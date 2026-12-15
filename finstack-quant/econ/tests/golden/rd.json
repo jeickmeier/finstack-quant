@@ -1,0 +1,159 @@
+{
+  "meta": {
+    "suite_id": "econ_rd",
+    "schema_version": 1,
+    "status": "provisional",
+    "description": "Sharp and fuzzy discontinuities with narrower, wider and equal pilot windows",
+    "reference_source": {
+      "name": "R stats::lm.wfit",
+      "version": "4.6.1",
+      "url": "https://rdpackages.github.io/references/Calonico-Cattaneo-Titiunik_2014_ECMA.pdf"
+    },
+    "generated": {
+      "at": "2026-12-13",
+      "by": "rd.R",
+      "command": "Rscript --vanilla finstack-quant/econ/tests/golden/rd.R",
+      "environment": {
+        "jsonlite": "2.0.0"
+      }
+    },
+    "extra": {
+      "source_md5": "62b0066aed1040189c3f2e4cec521ef9",
+      "cross_check": "uv run --no-project --script finstack-quant/econ/tests/golden/rd_check.py",
+      "sample": {
+        "score": [-4.5, -4, -3.5, -2.8999999999999999, -2, -1.5, -1, -0.29999999999999999, 0, 0.20000000000000001, 0.80000000000000004, 1.3999999999999999, 1.8999999999999999, 2.7999999999999998, 3.5, 4, 4.5],
+        "outcome": [-3, -2.2000000000000002, -1.8999999999999999, -0.20000000000000001, -1.2, 0.59999999999999998, 0.20000000000000001, 1.3999999999999999, 4, 4.2999999999999998, 3.8999999999999999, 5.7999999999999998, 5, 7.2999999999999998, 7, 8.9000000000000004, 9],
+        "treatment": [0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1]
+      },
+      "p": 1,
+      "q": 2,
+      "kernel": "triangular",
+      "vce": "hc0",
+      "ties": "right",
+      "abs_tolerance": 1e-10,
+      "rel_tolerance": 1e-08
+    }
+  },
+  "cases": [
+    {
+      "id": "sharp_3.5_4.5",
+      "spec": {
+        "cutoff": 0,
+        "bandwidth": 3.5,
+        "bias_bandwidth": 4.5,
+        "level": 0.94999999999999996
+      },
+      "fuzzy": false,
+      "outcome_jump": 2.3835250835618877,
+      "treatment_jump": null,
+      "treatment_std_error": null,
+      "weak_treatment": false,
+      "estimate": 2.3835250835618877,
+      "std_error": 0.32976204134600495,
+      "bias_corrected": 2.3492067307679014,
+      "robust_std_error": 0.34343157273786057,
+      "ci": [1.73720335905531, 3.0298468080684655],
+      "robust_ci": [1.6760932170477472, 3.0223202444880557]
+    },
+    {
+      "id": "fuzzy_3.5_4.5",
+      "spec": {
+        "cutoff": 0,
+        "bandwidth": 3.5,
+        "bias_bandwidth": 4.5,
+        "level": 0.94999999999999996
+      },
+      "fuzzy": true,
+      "outcome_jump": 2.3835250835618877,
+      "treatment_jump": 0.71231261982850835,
+      "treatment_std_error": 0.35180139331126042,
+      "weak_treatment": false,
+      "estimate": 3.3461783733885402,
+      "std_error": 1.7758149046423779,
+      "bias_corrected": 3.1532434513666829,
+      "robust_std_error": 1.7783765136691121,
+      "ci": [-0.13435488291994968, 6.82671162969703],
+      "robust_ci": [-0.33231046637667871, 6.6387973691100441]
+    },
+    {
+      "id": "sharp_4.5_3.5",
+      "spec": {
+        "cutoff": 0,
+        "bandwidth": 4.5,
+        "bias_bandwidth": 3.5,
+        "level": 0.94999999999999996
+      },
+      "fuzzy": false,
+      "outcome_jump": 2.3612172951552921,
+      "treatment_jump": null,
+      "treatment_std_error": null,
+      "weak_treatment": false,
+      "estimate": 2.3612172951552921,
+      "std_error": 0.31943175102922972,
+      "bias_corrected": 1.9223770913904721,
+      "robust_std_error": 0.50747589866432818,
+      "ci": [1.7351425676194367, 2.9872920226911477],
+      "robust_ci": [0.92774260698629107, 2.9170115757946533]
+    },
+    {
+      "id": "fuzzy_4.5_3.5",
+      "spec": {
+        "cutoff": 0,
+        "bandwidth": 4.5,
+        "bias_bandwidth": 3.5,
+        "level": 0.94999999999999996
+      },
+      "fuzzy": true,
+      "outcome_jump": 2.3612172951552921,
+      "treatment_jump": 0.66570885214817188,
+      "treatment_std_error": 0.36928118031259854,
+      "weak_treatment": true,
+      "estimate": 3.5469218826456856,
+      "std_error": 2.0958953348661575,
+      "bias_corrected": 2.0965535920710816,
+      "robust_std_error": 2.9219115548881716,
+      "ci": [-0.56095748905749776, 7.654801254348869],
+      "robust_ci": [-3.6302878215211618, 7.8233950056633255]
+    },
+    {
+      "id": "sharp_4_4",
+      "spec": {
+        "cutoff": 0,
+        "bandwidth": 4,
+        "bias_bandwidth": 4,
+        "level": 0.94999999999999996
+      },
+      "fuzzy": false,
+      "outcome_jump": 2.4066905397770566,
+      "treatment_jump": null,
+      "treatment_std_error": null,
+      "weak_treatment": false,
+      "estimate": 2.4066905397770566,
+      "std_error": 0.31850541162398316,
+      "bias_corrected": 2.2128683236586113,
+      "robust_std_error": 0.2925591391215428,
+      "ci": [1.7824314041129448, 3.0309496754411684],
+      "robust_ci": [1.6394629476323446, 2.786273699684878]
+    },
+    {
+      "id": "fuzzy_4_4",
+      "spec": {
+        "cutoff": 0,
+        "bandwidth": 4,
+        "bias_bandwidth": 4,
+        "level": 0.94999999999999996
+      },
+      "fuzzy": true,
+      "outcome_jump": 2.4066905397770566,
+      "treatment_jump": 0.64010473900240794,
+      "treatment_std_error": 0.37689102610738101,
+      "weak_treatment": true,
+      "estimate": 3.7598386531676704,
+      "std_error": 2.3513797030211845,
+      "bias_corrected": 2.365505868149862,
+      "robust_std_error": 1.8318924183216436,
+      "ci": [-0.8487808787323381, 8.3684581850676789],
+      "robust_ci": [-1.2249372953125408, 5.9559490316122652]
+    }
+  ]
+}

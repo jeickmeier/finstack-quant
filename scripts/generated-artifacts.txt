@@ -5,6 +5,7 @@ finstack-quant-py/finstack_quant/_wire/calibration.pyi
 finstack-quant-py/finstack_quant/_wire/cashflows.pyi
 finstack-quant-py/finstack_quant/_wire/core.pyi
 finstack-quant-py/finstack_quant/_wire/curve_fit.pyi
+finstack-quant-py/finstack_quant/_wire/econ.pyi
 finstack-quant-py/finstack_quant/_wire/features.pyi
 finstack-quant-py/finstack_quant/_wire/margin.pyi
 finstack-quant-py/finstack_quant/_wire/models.pyi
@@ -33,6 +34,8 @@ finstack-quant-wasm/types/generated/covenants/covenants.ts
 finstack-quant-wasm/types/generated/covenants/index.ts
 finstack-quant-wasm/types/generated/curve_fit/curve_fit.ts
 finstack-quant-wasm/types/generated/curve_fit/index.ts
+finstack-quant-wasm/types/generated/econ/econ.ts
+finstack-quant-wasm/types/generated/econ/index.ts
 finstack-quant-wasm/types/generated/features/features.ts
 finstack-quant-wasm/types/generated/features/index.ts
 finstack-quant-wasm/types/generated/index.ts

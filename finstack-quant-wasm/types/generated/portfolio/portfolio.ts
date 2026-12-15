@@ -339,6 +339,10 @@ export type PerPositionMetric =
  */
 export type Inequality = "le" | "ge" | "eq";
 /**
+ * Direction of a single cash-funded decision.
+ */
+export type CreditAction = "buy" | "hold" | "trim" | "pass";
+/**
  * Mapping from an admitted simulation state component to an exact market target.
  */
 export type ExposureFactor =
@@ -982,6 +986,327 @@ export interface CellReturn {
    * strictly half-open.
    */
   upper: number;
+}
+/**
+ * Single credit ticket and independently checked post-trade balances.
+ */
+export interface CreditAllocation {
+  /**
+   * Selected action. No trade wins ties with zero incremental profit.
+   */
+  action: CreditAction;
+  /**
+   * Independently reconstructed balances and risk under the selected action.
+   */
+  after: CreditBook;
+  /**
+   * Other standalone opportunities in descending incremental profit order.
+   */
+  alternatives: CreditTicket[];
+  /**
+   * Absolute funded principal traded in base currency.
+   */
+  amount: number;
+  /**
+   * Common decision and input date.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Currency used for every amount.
+   */
+  base_currency: _common.Currency;
+  /**
+   * Opening balances and the no-trade profit benchmark.
+   */
+  before: CreditBook;
+  /**
+   * Limits determining capacity or blocking the trade.
+   */
+  binding_limits: string[];
+  /**
+   * Continuous size in the evaluated direction before the minimum ticket.
+   */
+  capacity: number;
+  /**
+   * Funded capital including cash in base currency.
+   */
+  capital: number;
+  /**
+   * Common return horizon in months.
+   */
+  horizon_months: number;
+  /**
+   * Expected net profit improvement in base currency relative to no trade.
+   */
+  incremental_return: number;
+  /**
+   * Highest-ranked facility, including the evaluated name for a pass or hold.
+   */
+  position_id: string;
+}
+/**
+ * Reconciled book totals with fixed horizon economics and the cash leg.
+ */
+export interface CreditBook {
+  /**
+   * Uninvested base-currency capital before horizon P&L.
+   */
+  cash: number;
+  /**
+   * Total committed credit including undrawn balances in base currency.
+   */
+  committed: number;
+  /**
+   * Expected net credit profit excluding cash, divided by committed capital when positive.
+   */
+  committed_return?: number | null;
+  /**
+   * Weighted duration of total capital, in years.
+   */
+  duration: number;
+  /**
+   * Expected credit loss in base currency.
+   */
+  expected_loss: number;
+  /**
+   * Capital invested in credit, in base currency.
+   */
+  funded: number;
+  /**
+   * Expected net credit profit excluding cash, divided by funded principal when positive.
+   */
+  funded_return?: number | null;
+  /**
+   * Expected net profit in base currency including cash earnings.
+   */
+  net_return: number;
+  /**
+   * Per-facility contributions and remaining group limits in input order.
+   */
+  positions: CreditContribution[];
+  /**
+   * Downside scenario loss in base currency.
+   */
+  stress_loss: number;
+  /**
+   * Single transaction cost in base currency.
+   */
+  trade_cost: number;
+  /**
+   * One-way traded principal divided by capital, excluding the cash leg.
+   */
+  turnover: number;
+}
+/**
+ * One facility's exposure and additive loss contributions to a book.
+ */
+export interface CreditContribution {
+  /**
+   * Total commitment including the undrawn component in base currency.
+   */
+  committed: number;
+  /**
+   * Expected loss contribution in base currency.
+   */
+  expected_loss: number;
+  /**
+   * Funded principal in base currency.
+   */
+  funded: number;
+  /**
+   * Facility identifier from the frozen opportunity set.
+   */
+  id: string;
+  /**
+   * Remaining aggregate funded capacity at the ultimate parent in base currency.
+   */
+  parent_room: number;
+  /**
+   * Remaining aggregate funded capacity in this grade in base currency.
+   */
+  rating_room: number;
+  /**
+   * Remaining aggregate funded capacity in this sector in base currency.
+   */
+  sector_room: number;
+  /**
+   * Downside loss contribution in base currency.
+   */
+  stress_loss: number;
+  /**
+   * Fraction of funded capital invested in the facility.
+   */
+  weight: number;
+}
+/**
+ * Standalone alternative to the best ticket, measured against no trade.
+ */
+export interface CreditTicket {
+  /**
+   * Recommended trade direction for this facility in isolation.
+   */
+  action: CreditAction;
+  /**
+   * Absolute change in funded principal in base currency, zero for no trade.
+   */
+  amount: number;
+  /**
+   * Limiting mandate or facility fields, including a blocking minimum ticket.
+   */
+  binding_limits: string[];
+  /**
+   * Continuous capacity in the evaluated direction before the minimum ticket.
+   */
+  capacity: number;
+  /**
+   * Additional expected net profit versus no trade, in base currency.
+   */
+  incremental_return: number;
+  /**
+   * Facility being evaluated.
+   */
+  position_id: string;
+}
+/**
+ * Dated funded credit book, eligible facilities and hard allocation limits.
+ */
+export interface CreditAllocationSpec {
+  /**
+   * Decision date. Every input row must come from this date.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Currency of all balances, limits expressed as amounts and decision P&L.
+   */
+  base_currency: _common.Currency;
+  /**
+   * Positive funded capital including available cash, in base currency.
+   */
+  capital: number;
+  /**
+   * Simple return on cash over the holding period, as a decimal fraction.
+   */
+  cash_return: number;
+  /**
+   * Common positive holding period in months for all returns and loss rates.
+   */
+  horizon_months: number;
+  /**
+   * Hard limits for both the opening book and the proposed book.
+   */
+  limits: CreditMandate;
+  /**
+   * Unique facilities, including eligible candidates at zero funded balance.
+   */
+  positions: CreditOpportunity[];
+}
+/**
+ * Hard limits applied uniformly to each named group and to the whole book.
+ */
+export interface CreditMandate {
+  /**
+   * Minimum uninvested cash in base currency.
+   */
+  cash_floor: number;
+  /**
+   * Maximum sum of commitments including undrawn balances, in base currency.
+   */
+  committed_limit: number;
+  /**
+   * Maximum capital-weighted duration in years, with zero duration on cash.
+   */
+  duration_limit: number;
+  /**
+   * Maximum total expected loss in base currency over the horizon.
+   */
+  loss_limit: number;
+  /**
+   * Maximum aggregate funded fraction of capital for any one ultimate parent.
+   */
+  parent_cap: number;
+  /**
+   * Maximum aggregate funded fraction of capital for any one rating grade.
+   */
+  rating_cap: number;
+  /**
+   * Maximum aggregate funded fraction of capital for any one sector.
+   */
+  sector_cap: number;
+  /**
+   * Maximum total loss in the supplied downside scenario, in base currency.
+   */
+  stress_limit: number;
+  /**
+   * Maximum one-way funded change divided by capital, excluding the cash leg.
+   */
+  turnover_cap: number;
+}
+/**
+ * Frozen per-facility economics. Rates are decimal fractions of funded
+ * principal over the common horizon. Exposure and loss scale linearly with size.
+ */
+export interface CreditOpportunity {
+  /**
+   * Valuation and forecast input date, which must match the book date.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Committed amount per unit funded, at least one. Applies before and after a trade.
+   */
+  commitment_ratio: number;
+  /**
+   * Nonnegative effective duration in years.
+   */
+  duration: number;
+  /**
+   * Expected credit loss per unit funded, deducted once from return.
+   */
+  expected_loss: number;
+  /**
+   * Current funded balance in base currency. Zero designates a candidate.
+   */
+  funded: number;
+  /**
+   * Unique facility identifier, also used to break ties deterministically.
+   */
+  id: string;
+  /**
+   * Largest permitted closing funded balance, allowing for availability and settlement.
+   */
+  max_funded: number;
+  /**
+   * Smallest permitted closing funded balance. Set equal to funded to prevent sales.
+   */
+  min_funded: number;
+  /**
+   * Minimum absolute amount for a nonzero buy or trim in base currency.
+   */
+  minimum_ticket: number;
+  /**
+   * Ultimate parent obligor identifier, independent of the owning account.
+   */
+  parent: string;
+  /**
+   * Grade label used for the funded concentration limit.
+   */
+  rating: string;
+  /**
+   * Holding-period carry, fees and roll net of funding and hedging, before
+   * expected credit loss and trade costs. Exclude embedded default losses.
+   */
+  return_before_loss: number;
+  /**
+   * Sector label used for the funded concentration limit.
+   */
+  sector: string;
+  /**
+   * Standalone downside loss per unit funded, separate from expected loss.
+   */
+  stress_loss: number;
+  /**
+   * One-way implementation cost per absolute unit traded, charged to horizon P&L.
+   */
+  trade_cost: number;
 }
 /**
  * Aggregated credit risk grouped by hierarchy level.

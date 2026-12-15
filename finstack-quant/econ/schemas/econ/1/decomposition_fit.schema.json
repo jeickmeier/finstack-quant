@@ -1,0 +1,200 @@
+{
+  "$defs": {
+    "OutputDecomposition": {
+      "description": "Form of the two-period decomposition.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Mean of forward and reverse contribution paths in output units.",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative",
+          "description": "Geometric means of the two polar ratios for technology and demand.",
+          "type": "string"
+        }
+      ]
+    },
+    "OutputFactor": {
+      "description": "Determinants switched between the two years in the requested sequence.",
+      "oneOf": [
+        {
+          "const": "technology",
+          "description": "Total requirements matrix.",
+          "type": "string"
+        },
+        {
+          "const": "final_demand",
+          "description": "Unsplit vector of final sales.",
+          "type": "string"
+        },
+        {
+          "const": "level",
+          "description": "Aggregate volume of final sales.",
+          "type": "string"
+        },
+        {
+          "const": "mix",
+          "description": "Product shares overall or within each destination.",
+          "type": "string"
+        },
+        {
+          "const": "destination",
+          "description": "Allocation of demand across final-use categories.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/decomposition_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Contribution of technology and demand to the change in output.",
+  "examples": [
+    {
+      "base_output": [
+        100.0
+      ],
+      "change": [
+        100.0
+      ],
+      "current_output": [
+        200.0
+      ],
+      "destination": null,
+      "factors": [
+        "technology",
+        "final_demand"
+      ],
+      "final_demand": [
+        32.5
+      ],
+      "level": null,
+      "method": "additive",
+      "mix": null,
+      "residual": [
+        0.0
+      ],
+      "sectors": [
+        "Industry"
+      ],
+      "technology": [
+        67.5
+      ]
+    }
+  ],
+  "properties": {
+    "base_output": {
+      "description": "Earlier gross output in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "change": {
+      "description": "Later output less earlier output, or later divided by earlier for ratios.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "current_output": {
+      "description": "Later gross output matched to base labels.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "destination": {
+      "description": "Category mix effect when split, in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "factors": {
+      "description": "Forward switching order, reversed for the second path.",
+      "items": {
+        "$ref": "#/$defs/OutputFactor"
+      },
+      "type": "array"
+    },
+    "final_demand": {
+      "description": "Combined final-demand contribution, including any split effects.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "level": {
+      "description": "Aggregate demand effect when split, in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/OutputDecomposition",
+      "description": "Difference or ratio convention."
+    },
+    "mix": {
+      "description": "Product mix effect when split, in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "residual": {
+      "description": "Reported change less the sum or product of the two main contributions.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sectors": {
+      "description": "Common labels in base-period order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "technology": {
+      "description": "Effect of changing total requirements.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sectors",
+    "method",
+    "factors",
+    "base_output",
+    "current_output",
+    "change",
+    "technology",
+    "final_demand",
+    "residual"
+  ],
+  "title": "DecompositionFit",
+  "type": "object"
+}

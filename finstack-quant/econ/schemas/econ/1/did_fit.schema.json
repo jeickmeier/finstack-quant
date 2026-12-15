@@ -1,0 +1,319 @@
+{
+  "$defs": {
+    "DidCell": {
+      "additionalProperties": false,
+      "description": "One cohort's change from its baseline minus the never-treated change.",
+      "properties": {
+        "cohort": {
+          "description": "Calendar period of first exposure.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "effect": {
+          "$ref": "#/$defs/DidEstimate",
+          "description": "Pre-treatment contrast or post-treatment average effect on the treated."
+        },
+        "event_time": {
+          "description": "Signed calendar difference `period - cohort`. The reference is −1.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "event_weight": {
+          "description": "Share of the supported cohort population at this event time.",
+          "format": "double",
+          "type": "number"
+        },
+        "period": {
+          "description": "Calendar period compared with the cohort's baseline.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "pre": {
+          "description": "True before adoption, including the normalized reference period.",
+          "type": "boolean"
+        },
+        "simple_weight": {
+          "description": "Share of all treated observations. Zero before adoption.",
+          "format": "double",
+          "type": "number"
+        },
+        "units": {
+          "description": "Number of entities in this adoption cohort.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cohort",
+        "period",
+        "event_time",
+        "pre",
+        "units",
+        "event_weight",
+        "simple_weight",
+        "effect"
+      ],
+      "type": "object"
+    },
+    "DidEstimate": {
+      "additionalProperties": false,
+      "description": "An outcome contrast and its pointwise normal interval in outcome units.",
+      "properties": {
+        "estimate": {
+          "description": "Estimated contrast relative to the last period before adoption.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower pointwise confidence limit.",
+          "format": "double",
+          "type": "number"
+        },
+        "std_error": {
+          "description": "Standard error from independent entity influence contributions.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Upper pointwise confidence limit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "estimate",
+        "std_error",
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "DidEvent": {
+      "additionalProperties": false,
+      "description": "Cohort-size-weighted contrast for a supported event time.",
+      "properties": {
+        "cohorts": {
+          "description": "Number of contributing adoption cohorts.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effect": {
+          "$ref": "#/$defs/DidEstimate",
+          "description": "Weighted contrast. The reference at −1 is identically zero."
+        },
+        "event_time": {
+          "description": "Calendar periods since adoption, negative for pre-treatment contrasts.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "units": {
+          "description": "Total number of entities in cohorts observed at this event time.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event_time",
+        "units",
+        "cohorts",
+        "effect"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/did_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Cohort-time and event-time difference-in-differences estimates with support.",
+  "examples": [
+    {
+      "cells": [
+        {
+          "cohort": 1,
+          "effect": {
+            "estimate": 0.0,
+            "lower": 0.0,
+            "std_error": 0.0,
+            "upper": 0.0
+          },
+          "event_time": -1,
+          "event_weight": 1.0,
+          "period": 0,
+          "pre": true,
+          "simple_weight": 0.0,
+          "units": 2
+        },
+        {
+          "cohort": 1,
+          "effect": {
+            "estimate": 2.0,
+            "lower": 0.0400360154599,
+            "std_error": 1.0,
+            "upper": 3.95996398454
+          },
+          "event_time": 0,
+          "event_weight": 1.0,
+          "period": 1,
+          "pre": false,
+          "simple_weight": 1.0,
+          "units": 2
+        }
+      ],
+      "controls": 2,
+      "covariance": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "events": [
+        {
+          "cohorts": 1,
+          "effect": {
+            "estimate": 0.0,
+            "lower": 0.0,
+            "std_error": 0.0,
+            "upper": 0.0
+          },
+          "event_time": -1,
+          "units": 2
+        },
+        {
+          "cohorts": 1,
+          "effect": {
+            "estimate": 2.0,
+            "lower": 0.0400360154599,
+            "std_error": 1.0,
+            "upper": 3.95996398454
+          },
+          "event_time": 0,
+          "units": 2
+        }
+      ],
+      "labels": [
+        "cell(1,0)",
+        "cell(1,1)",
+        "event(-1)",
+        "event(0)",
+        "simple"
+      ],
+      "level": 0.95,
+      "observations": 8,
+      "simple": {
+        "estimate": 2.0,
+        "lower": 0.0400360154599,
+        "std_error": 1.0,
+        "upper": 3.95996398454
+      },
+      "units": 4
+    }
+  ],
+  "properties": {
+    "cells": {
+      "description": "Cohort-date contrasts ordered by adoption date, then observation date.",
+      "items": {
+        "$ref": "#/$defs/DidCell"
+      },
+      "type": "array"
+    },
+    "controls": {
+      "description": "Number of never-treated entities used for every comparison.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "covariance": {
+      "description": "Joint covariance in squared outcome units, indexed by `labels` on both axes.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "events": {
+      "description": "Supported signed horizons in ascending order. An absent horizon has no\nsupport and cannot be estimated. Calendar gaps are preserved.",
+      "items": {
+        "$ref": "#/$defs/DidEvent"
+      },
+      "type": "array"
+    },
+    "labels": {
+      "description": "Ordered axis names for all cells, followed by events and the simple effect.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "level": {
+      "description": "Two-sided coverage of each pointwise normal interval.",
+      "format": "double",
+      "type": "number"
+    },
+    "observations": {
+      "description": "Number of input rows. All observations are retained.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "simple": {
+      "$ref": "#/$defs/DidEstimate",
+      "description": "Average effect across all treated observations, weighted by cohort size."
+    },
+    "units": {
+      "description": "Number of distinct entities, including controls.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cells",
+    "events",
+    "simple",
+    "covariance",
+    "labels",
+    "observations",
+    "units",
+    "controls",
+    "level"
+  ],
+  "title": "DidFit",
+  "type": "object"
+}

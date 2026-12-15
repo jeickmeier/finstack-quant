@@ -1,0 +1,129 @@
+// The same issuer, positions and decision date drive the Node and browser checks.
+export const creditFixture = new URL(
+  '../../../finstack-quant/tests/fixtures/credit_review.json',
+  import.meta.url
+);
+
+function equal(label, actual, expected) {
+  if (actual !== expected) throw new Error(`${label}: expected ${expected}, got ${actual}`);
+}
+
+function close(label, actual, expected) {
+  if (
+    !Number.isFinite(actual) ||
+    !Number.isFinite(expected) ||
+    Math.abs(actual - expected) > 1e-10 + 1e-12 * Math.abs(expected)
+  ) {
+    throw new Error(`${label}: expected ${expected}, got ${actual}`);
+  }
+}
+
+function rejects(label, run) {
+  try {
+    run();
+  } catch (error) {
+    equal(label, error.kind, 'validation');
+    return;
+  }
+  throw new Error(`${label}: invalid input was accepted`);
+}
+
+export function checkCreditReview({ econ, statements_analytics: financials, portfolio }, data) {
+  const review = financials.financialReview(data.financial_review);
+  const sample = econ.sample(data.sample);
+  equal('issuer', review.issuer, 'Juniper Packaging');
+  equal('decision date', review.as_of, '2026-02-15');
+  equal('quarters', review.quarters.length, 4);
+  equal('sample rows', sample.rows.length, 4);
+  equal('March restatement', sample.exclusions[4], 'not_released');
+  for (const [i, quarter] of review.quarters.entries()) {
+    equal('quarter', quarter.period, `2025Q${i + 1}`);
+    equal('filing source', quarter.observation.source, sample.rows[i].id);
+    equal('balance sheet', quarter.balance_gap, 0);
+    equal('cash movement', quarter.cash_gap, 0);
+    equal('free cash flow', quarter.free_cash_flow_gap, 0);
+    equal(
+      'cash roll-forward',
+      quarter.flags.some((flag) => flag.startsWith('check:cash_reconciliation:')),
+      false
+    );
+    close('quarterly EBITDA', quarter.reported_ebitda, sample.rows[i].values[1]);
+  }
+  const q4 = review.quarters[3];
+  close('trailing EBITDA', q4.ttm.contractual_ebitda, 100_000_000);
+  close('Q4 cash flow', q4.observation.free_cash_flow, 4_000_000);
+
+  const forecast = econ.evaluateForecasts(data.evaluate_forecasts);
+  equal('matched forecasts', forecast.matched, 1);
+  equal('review cutoff', forecast.as_of, 20499);
+  equal('September forecast', forecast.rows[0].schedule_id, 'juniper-fcf-sep');
+  equal('first available actual', forecast.rows[0].actual_available, 20494);
+  const { challenger, management } = forecast.summaries[0].scores;
+  close('challenger MAE', challenger.mae, 2_000_000);
+  close('management MAE', management.mae, 6_000_000);
+  const events = econ.evaluateEvents(data.evaluate_events);
+  equal('review capacity', events.capacity, 1);
+  equal('observed events', events.overall.observed, 1);
+  equal('model reviews', events.overall.model.reviewed, 1);
+  equal('model hits', events.overall.model.hits, 1);
+  equal('policy hits', events.overall.policy.hits, 0);
+  equal('Juniper selected', events.decisions[0].model, true);
+
+  const risk = financials.creditDownside(data.credit_downside);
+  equal('obligor', risk.obligor_id, review.issuer);
+  equal('exposure date', risk.as_of, review.as_of);
+  close('base EBITDA', risk.base.periods[0].observation.ebitda, q4.ttm.contractual_ebitda);
+  close('base leverage', risk.base.periods[0].leverage, 4);
+  close('downside leverage', risk.downside.periods[0].leverage, 5);
+  equal('inclusive limit', risk.downside.periods[0].breach, false);
+  equal('downside breach date', risk.downside.first_breach, null);
+  equal('severe breach date', risk.severe.first_breach, '2026-03-31');
+  close('exposure', risk.ead, 8_000_000);
+  close('base loss rate', risk.base.expected_loss / risk.ead, 0.01);
+  const stressedLoss = risk.ead - risk.severe.recovery.total_distributed;
+  close('severe loss rate', stressedLoss / risk.ead, 0.1);
+
+  const book = data.credit_allocation;
+  const trade = portfolio.creditAllocation(book);
+  equal('allocation date', trade.as_of, review.as_of);
+  close('opening expected loss', trade.before.expected_loss, risk.base.expected_loss);
+  close('opening stress loss', trade.before.stress_loss, stressedLoss);
+  equal('selected facility', trade.position_id, 'B');
+  equal('action', trade.action, 'buy');
+  close('purchase', trade.amount, 1_500_000);
+  close('net uplift', trade.incremental_return, 73_500);
+  close('reconciled uplift', trade.after.net_return - trade.before.net_return, 73_500);
+  close('stress limit', trade.after.stress_loss, book.limits.stress_limit);
+  const largerTicket = structuredClone(book);
+  largerTicket.positions[1].minimum_ticket = 2_000_000;
+  equal('alternative facility', portfolio.creditAllocation(largerTicket).position_id, 'C');
+
+  for (const tag of ['parent', 'sector', 'rating']) {
+    const incomplete = structuredClone(book);
+    delete incomplete.positions[1][tag];
+    rejects(`missing ${tag}`, () => portfolio.creditAllocation(incomplete));
+  }
+  const stale = structuredClone(book);
+  stale.positions[1].as_of = '2026-02-14';
+  rejects('stale position', () => portfolio.creditAllocation(stale));
+  const mismatched = structuredClone(data.credit_downside);
+  mismatched.severe.periods[0].date = '2026-04-01';
+  rejects('misaligned test date', () => financials.creditDownside(mismatched));
+  const wrongQuarter = structuredClone(data.financial_review);
+  wrongQuarter.observations[3].period_end = '2025-09-30';
+  rejects('wrong quarter end', () => financials.financialReview(wrongQuarter));
+
+  return {
+    issuer: review.issuer,
+    as_of: review.as_of,
+    quarters: sample.rows.length,
+    ttm_ebitda: q4.ttm.contractual_ebitda,
+    management_mae: management.mae,
+    challenger_mae: challenger.mae,
+    watchlist_hits: events.overall.model.hits,
+    severe_breach: risk.severe.first_breach,
+    facility: trade.position_id,
+    amount: trade.amount,
+    incremental_return: trade.incremental_return,
+  };
+}

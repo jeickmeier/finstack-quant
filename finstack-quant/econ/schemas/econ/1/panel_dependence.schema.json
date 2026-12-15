@@ -1,0 +1,181 @@
+{
+  "$defs": {
+    "PanelPair": {
+      "additionalProperties": false,
+      "description": "Residual correlation for two distinct entities over exactly shared periods.",
+      "properties": {
+        "correlation": {
+          "description": "Pearson correlation after centring each residual series on the shared dates.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "left": {
+          "description": "Smaller entity code in this unordered pair.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "overlap": {
+          "description": "Number of retained periods observed for both entities.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "description": "`insufficient_overlap` for fewer than two dates or `constant_residuals` for\nzero variation, including residuals indistinguishable from numerical noise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "right": {
+          "description": "Larger entity code in this unordered pair.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "left",
+        "right",
+        "overlap"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_dependence.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Cross-sectional residual dependence with pairwise overlap and Pesaran CD diagnostics.",
+  "examples": [
+    {
+      "cd": -1.15470053838,
+      "entities": 4,
+      "excluded_pairs": 0,
+      "mean_absolute_correlation": 1.0,
+      "mean_correlation": -0.333333333333,
+      "p_value": 0.24821307899,
+      "pairs": [
+        {
+          "correlation": -1.0,
+          "left": 0,
+          "overlap": 2,
+          "reason": null,
+          "right": 1
+        },
+        {
+          "correlation": 1.0,
+          "left": 0,
+          "overlap": 2,
+          "reason": null,
+          "right": 2
+        },
+        {
+          "correlation": -1.0,
+          "left": 0,
+          "overlap": 2,
+          "reason": null,
+          "right": 3
+        },
+        {
+          "correlation": -1.0,
+          "left": 1,
+          "overlap": 2,
+          "reason": null,
+          "right": 2
+        },
+        {
+          "correlation": 1.0,
+          "left": 1,
+          "overlap": 2,
+          "reason": null,
+          "right": 3
+        },
+        {
+          "correlation": -1.0,
+          "left": 2,
+          "overlap": 2,
+          "reason": null,
+          "right": 3
+        }
+      ],
+      "reason": null,
+      "valid_pairs": 6
+    }
+  ],
+  "properties": {
+    "cd": {
+      "description": "Signed CD statistic, available only for full pair support without date absorption.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "entities": {
+      "description": "Number of entities after singleton removal.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "excluded_pairs": {
+      "description": "Number of distinct entity pairs with insufficient overlap or no residual variation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mean_absolute_correlation": {
+      "description": "Unweighted mean absolute correlation over the same valid pairs.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mean_correlation": {
+      "description": "Unweighted mean over valid pairs, absent when no correlations are defined.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "p_value": {
+      "description": "Two-sided asymptotic standard normal probability for the null of independence.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pairs": {
+      "description": "All unordered pairs, sorted by left then right entity code.",
+      "items": {
+        "$ref": "#/$defs/PanelPair"
+      },
+      "type": "array"
+    },
+    "reason": {
+      "description": "Why inference is absent, one of `too_few_entities`, `time_effects` or `undefined_pairs`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "valid_pairs": {
+      "description": "Number of distinct entity pairs with defined residual correlation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "entities",
+    "valid_pairs",
+    "excluded_pairs",
+    "pairs"
+  ],
+  "title": "PanelDependence",
+  "type": "object"
+}

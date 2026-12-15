@@ -505,6 +505,193 @@ class ConstraintBudget(TypedDict):
 
     budget: Budget
 
+CreditAction: TypeAlias = Literal["buy", "hold", "trim", "pass"]
+"""
+Direction of a single cash-funded decision.
+"""
+
+class CreditContribution(TypedDict):
+    """
+    One facility's exposure and additive loss contributions to a book.
+    """
+
+    committed: float
+    """
+    Total commitment including the undrawn component in base currency.
+    """
+    expected_loss: float
+    """
+    Expected loss contribution in base currency.
+    """
+    funded: float
+    """
+    Funded principal in base currency.
+    """
+    id: str
+    """
+    Facility identifier from the frozen opportunity set.
+    """
+    parent_room: float
+    """
+    Remaining aggregate funded capacity at the ultimate parent in base currency.
+    """
+    rating_room: float
+    """
+    Remaining aggregate funded capacity in this grade in base currency.
+    """
+    sector_room: float
+    """
+    Remaining aggregate funded capacity in this sector in base currency.
+    """
+    stress_loss: float
+    """
+    Downside loss contribution in base currency.
+    """
+    weight: float
+    """
+    Fraction of funded capital invested in the facility.
+    """
+
+class CreditMandate(TypedDict):
+    """
+    Hard limits applied uniformly to each named group and to the whole book.
+    """
+
+    cash_floor: float
+    """
+    Minimum uninvested cash in base currency.
+    """
+    committed_limit: float
+    """
+    Maximum sum of commitments including undrawn balances, in base currency.
+    """
+    duration_limit: float
+    """
+    Maximum capital-weighted duration in years, with zero duration on cash.
+    """
+    loss_limit: float
+    """
+    Maximum total expected loss in base currency over the horizon.
+    """
+    parent_cap: float
+    """
+    Maximum aggregate funded fraction of capital for any one ultimate parent.
+    """
+    rating_cap: float
+    """
+    Maximum aggregate funded fraction of capital for any one rating grade.
+    """
+    sector_cap: float
+    """
+    Maximum aggregate funded fraction of capital for any one sector.
+    """
+    stress_limit: float
+    """
+    Maximum total loss in the supplied downside scenario, in base currency.
+    """
+    turnover_cap: float
+    """
+    Maximum one-way funded change divided by capital, excluding the cash leg.
+    """
+
+class CreditOpportunity(TypedDict):
+    """
+    Frozen per-facility economics. Rates are decimal fractions of funded
+    principal over the common horizon. Exposure and loss scale linearly with size.
+    """
+
+    as_of: DateWire
+    """
+    Valuation and forecast input date, which must match the book date.
+    """
+    commitment_ratio: float
+    """
+    Committed amount per unit funded, at least one. Applies before and after a trade.
+    """
+    duration: float
+    """
+    Nonnegative effective duration in years.
+    """
+    expected_loss: float
+    """
+    Expected credit loss per unit funded, deducted once from return.
+    """
+    funded: float
+    """
+    Current funded balance in base currency. Zero designates a candidate.
+    """
+    id: str
+    """
+    Unique facility identifier, also used to break ties deterministically.
+    """
+    max_funded: float
+    """
+    Largest permitted closing funded balance, allowing for availability and settlement.
+    """
+    min_funded: float
+    """
+    Smallest permitted closing funded balance. Set equal to funded to prevent sales.
+    """
+    minimum_ticket: float
+    """
+    Minimum absolute amount for a nonzero buy or trim in base currency.
+    """
+    parent: str
+    """
+    Ultimate parent obligor identifier, independent of the owning account.
+    """
+    rating: str
+    """
+    Grade label used for the funded concentration limit.
+    """
+    return_before_loss: float
+    """
+    Holding-period carry, fees and roll net of funding and hedging, before
+    expected credit loss and trade costs. Exclude embedded default losses.
+    """
+    sector: str
+    """
+    Sector label used for the funded concentration limit.
+    """
+    stress_loss: float
+    """
+    Standalone downside loss per unit funded, separate from expected loss.
+    """
+    trade_cost: float
+    """
+    One-way implementation cost per absolute unit traded, charged to horizon P&L.
+    """
+
+class CreditTicket(TypedDict):
+    """
+    Standalone alternative to the best ticket, measured against no trade.
+    """
+
+    action: CreditAction
+    """
+    Recommended trade direction for this facility in isolation.
+    """
+    amount: float
+    """
+    Absolute change in funded principal in base currency, zero for no trade.
+    """
+    binding_limits: list[str]
+    """
+    Limiting mandate or facility fields, including a blocking minimum ticket.
+    """
+    capacity: float
+    """
+    Continuous capacity in the evaluated direction before the minimum ticket.
+    """
+    incremental_return: float
+    """
+    Additional expected net profit versus no trade, in base currency.
+    """
+    position_id: str
+    """
+    Facility being evaluated.
+    """
+
 class CsrQuoteClassificationDict(TypedDict):
     """
     Dated issuer identity and approved ordinary CSR risk bucket.
@@ -2988,6 +3175,94 @@ class CarinoLinkedAttributionDict(TypedDict):
     `∏_t (1 + r_p,t) − 1`.
     """
 
+class CreditAllocationSpec(TypedDict):
+    """
+    Dated funded credit book, eligible facilities and hard allocation limits.
+    """
+
+    as_of: DateWire
+    """
+    Decision date. Every input row must come from this date.
+    """
+    base_currency: Currency
+    """
+    Currency of all balances, limits expressed as amounts and decision P&L.
+    """
+    capital: float
+    """
+    Positive funded capital including available cash, in base currency.
+    """
+    cash_return: float
+    """
+    Simple return on cash over the holding period, as a decimal fraction.
+    """
+    horizon_months: int
+    """
+    Common positive holding period in months for all returns and loss rates.
+    """
+    limits: CreditMandate
+    """
+    Hard limits for both the opening book and the proposed book.
+    """
+    positions: list[CreditOpportunity]
+    """
+    Unique facilities, including eligible candidates at zero funded balance.
+    """
+
+class CreditBook(TypedDict):
+    """
+    Reconciled book totals with fixed horizon economics and the cash leg.
+    """
+
+    cash: float
+    """
+    Uninvested base-currency capital before horizon P&L.
+    """
+    committed: float
+    """
+    Total committed credit including undrawn balances in base currency.
+    """
+    committed_return: NotRequired[float | None]
+    """
+    Expected net credit profit excluding cash, divided by committed capital when positive.
+    """
+    duration: float
+    """
+    Weighted duration of total capital, in years.
+    """
+    expected_loss: float
+    """
+    Expected credit loss in base currency.
+    """
+    funded: float
+    """
+    Capital invested in credit, in base currency.
+    """
+    funded_return: NotRequired[float | None]
+    """
+    Expected net credit profit excluding cash, divided by funded principal when positive.
+    """
+    net_return: float
+    """
+    Expected net profit in base currency including cash earnings.
+    """
+    positions: list[CreditContribution]
+    """
+    Per-facility contributions and remaining group limits in input order.
+    """
+    stress_loss: float
+    """
+    Downside scenario loss in base currency.
+    """
+    trade_cost: float
+    """
+    Single transaction cost in base currency.
+    """
+    turnover: float
+    """
+    One-way traded principal divided by capital, excluding the cash leg.
+    """
+
 class CreditVolReportDict(TypedDict):
     """
     Aggregated credit risk grouped by hierarchy level.
@@ -3696,6 +3971,64 @@ class TradeSpecDict(TypedDict):
     trade_type: TradeType
     """
     Trade type (existing, new position, close‑out).
+    """
+
+class CreditAllocation(TypedDict):
+    """
+    Single credit ticket and independently checked post-trade balances.
+    """
+
+    action: CreditAction
+    """
+    Selected action. No trade wins ties with zero incremental profit.
+    """
+    after: CreditBook
+    """
+    Independently reconstructed balances and risk under the selected action.
+    """
+    alternatives: list[CreditTicket]
+    """
+    Other standalone opportunities in descending incremental profit order.
+    """
+    amount: float
+    """
+    Absolute funded principal traded in base currency.
+    """
+    as_of: DateWire
+    """
+    Common decision and input date.
+    """
+    base_currency: Currency
+    """
+    Currency used for every amount.
+    """
+    before: CreditBook
+    """
+    Opening balances and the no-trade profit benchmark.
+    """
+    binding_limits: list[str]
+    """
+    Limits determining capacity or blocking the trade.
+    """
+    capacity: float
+    """
+    Continuous size in the evaluated direction before the minimum ticket.
+    """
+    capital: float
+    """
+    Funded capital including cash in base currency.
+    """
+    horizon_months: int
+    """
+    Common return horizon in months.
+    """
+    incremental_return: float
+    """
+    Expected net profit improvement in base currency relative to no trade.
+    """
+    position_id: str
+    """
+    Highest-ranked facility, including the evaluated name for a pass or hold.
     """
 
 class CsrQuoteDeltaDict(TypedDict):
@@ -4568,9 +4901,17 @@ __all__ = [
     "CollateralEligibility",
     "ComparisonOp",
     "Constraint",
+    "CreditAction",
+    "CreditAllocation",
+    "CreditAllocationSpec",
+    "CreditBook",
     "CreditCarryByLevel",
     "CreditCarryDecomposition",
+    "CreditContribution",
     "CreditFactorAttribution",
+    "CreditMandate",
+    "CreditOpportunity",
+    "CreditTicket",
     "CreditVolReport",
     "CrossFactorDetail",
     "CsaSpec",

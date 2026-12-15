@@ -1,0 +1,652 @@
+//! Retrospective checks of binary event forecasts and capacity-limited review policies.
+//!
+//! Calibration and ranking answer different questions. See Basel Committee,
+//! *Studies on the Validation of Internal Rating Systems* (2005), WP 14.
+//! The probability scores use the binary Brier loss and natural logarithms.
+
+use crate::check_workspace;
+use finstack_quant_core::{
+    Error, Result, dates::Date, math::summation::neumaier_sum, wire::DateWire,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Frozen forecasts of one event definition, evaluated through a calendar cutoff.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EventEvaluationSpec {
+    /// Inclusive date when outcomes must be mature and available.
+    #[schemars(with = "DateWire")]
+    pub as_of: Date,
+    /// Maximum number of reviews available on each decision date, across segments.
+    pub capacity: u32,
+    /// Shared, nonempty name of the event being predicted, such as default.
+    pub outcome: String,
+    /// One forecast per entity and decision date in original input order.
+    pub rows: Vec<EventObservation>,
+}
+
+/// A dated binary forecast, policy information and subsequent observation.
+/// Each decision is a separate trial, even for a previously evaluated entity.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EventObservation {
+    /// Stable entity identifier. This breaks ranking ties in ascending lexical order.
+    pub entity: String,
+    /// Date when the probability, flags, grade and group labels were frozen.
+    #[schemars(with = "DateWire")]
+    pub decision: Date,
+    /// Inclusive last date in the forecast window, strictly after the decision.
+    #[schemars(with = "DateWire")]
+    pub maturity: Date,
+    /// Last training observation date, when applicable. Must precede the decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<DateWire>")]
+    pub trained_through: Option<Date>,
+    /// Segment membership known at the decision.
+    pub segment: String,
+    /// Vintage identifier known at the decision.
+    pub vintage: String,
+    /// Optional incumbent risk grade known at the decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade: Option<String>,
+    /// Forecast event probability as a fraction in the closed interval [0, 1].
+    pub probability: f64,
+    /// Original policy signal before any override.
+    pub policy_flag: bool,
+    /// Optional replacement policy signal, evaluated in a separate queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_flag: Option<bool>,
+    /// Nonblank contemporaneous rationale required exactly when an override is supplied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_reason: Option<String>,
+    /// First event in (decision, maturity]. An absent event means no event
+    /// only once a complete, uncensored outcome window is available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<DateWire>")]
+    pub event_date: Option<Date>,
+    /// Outcome release date. Defaults to maturity. A late release delays evaluation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<DateWire>")]
+    pub outcome_available: Option<Date>,
+    /// True if observation ended before the event window was resolved.
+    #[serde(default)]
+    pub censored: bool,
+}
+
+/// Review outcomes among scored trials, with no capacity reassignment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewMetrics {
+    /// Reviews with a mature, observed outcome.
+    pub reviewed: usize,
+    /// Reviews followed by the target event.
+    pub hits: usize,
+    /// Reviews with no event during the observation window.
+    pub false_alerts: usize,
+    /// Events among entities outside this queue.
+    pub missed: usize,
+    /// Hits divided by reviews, absent without reviews.
+    pub precision: Option<f64>,
+    /// Hits divided by events, absent without events.
+    pub recall: Option<f64>,
+    /// Mean calendar days from decision to event among hits, absent without hits.
+    pub mean_lead_days: Option<f64>,
+}
+
+/// Calibration, discrimination and review counts on the same mature sample.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EventMetrics {
+    /// Number of mature, available and uncensored entity decisions.
+    pub count: usize,
+    /// Number of realized events.
+    pub observed: usize,
+    /// Expected event count, the sum of forecast probabilities.
+    pub expected: f64,
+    /// Realized fraction, absent on an empty sample.
+    pub observed_rate: Option<f64>,
+    /// Mean forecast probability, absent on an empty sample.
+    pub mean_probability: Option<f64>,
+    /// Realized over expected event count, absent with zero expected events.
+    pub observed_to_expected: Option<f64>,
+    /// Mean squared probability error, absent on an empty sample.
+    pub brier: Option<f64>,
+    /// Mean negative log likelihood in nats. Absent on an empty sample or
+    /// when a realized outcome had zero assigned probability (infinite loss).
+    pub log_loss: Option<f64>,
+    /// Number of observations with infinite log loss. Probabilities are never clipped.
+    pub impossible: usize,
+    /// ROC area with half credit for equal scores. Absent unless both classes occur.
+    pub auc: Option<f64>,
+    /// Highest predicted probabilities up to the per-date limit.
+    pub model: ReviewMetrics,
+    /// Original policy flags up to the per-date limit.
+    pub policy: ReviewMetrics,
+    /// Policy flags after documented overrides, at the same limit.
+    pub overridden: ReviewMetrics,
+    /// Number of evaluated rows with an override instruction.
+    pub overrides: usize,
+}
+
+/// One decision's allocation and scoring status, indexed to the source row.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EventDecision {
+    /// Zero-based input row.
+    pub row: usize,
+    /// Selected by the probability ranking.
+    pub model: bool,
+    /// Selected by the original policy flags.
+    pub policy: bool,
+    /// Selected after applying documented overrides.
+    pub overridden: bool,
+    /// Calendar days to a realized event, only for scored events.
+    pub lead_days: Option<u32>,
+    /// Reason for exclusion from scoring: future, pending or censored.
+    /// Absent for a mature observed outcome.
+    pub exclusion: Option<String>,
+}
+
+/// Probability evaluation and comparison of frozen review decisions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EventEvaluation {
+    /// Inclusive evaluation cutoff.
+    #[schemars(with = "DateWire")]
+    pub as_of: Date,
+    /// Event definition supplied by the caller.
+    pub outcome: String,
+    /// Review limit applied independently on each decision date.
+    pub capacity: u32,
+    /// Combined statistics for all scored decisions.
+    pub overall: EventMetrics,
+    /// Statistics by segment for scored decisions.
+    pub segments: BTreeMap<String, EventMetrics>,
+    /// Statistics by vintage for scored decisions.
+    pub vintages: BTreeMap<String, EventMetrics>,
+    /// Statistics by incumbent grade for scored decisions with a grade.
+    pub grades: BTreeMap<String, EventMetrics>,
+    /// Allocation and exclusion status in input order, including pending rows.
+    pub decisions: Vec<EventDecision>,
+}
+
+fn validate(spec: &EventEvaluationSpec) -> Result<()> {
+    if spec.rows.is_empty() || spec.capacity == 0 || spec.outcome.trim().is_empty() {
+        return Err(Error::Validation(
+            "event evaluation requires forecasts, a named outcome and positive capacity".into(),
+        ));
+    }
+    // Bound row indices, decisions, temporary sort buffers and three maps
+    // of group-level results before allocating. Each row can form its own group.
+    let bytes = spec.rows.iter().fold(spec.outcome.len(), |size, row| {
+        size.saturating_add(2048)
+            .saturating_add(row.segment.len())
+            .saturating_add(row.vintage.len())
+            .saturating_add(row.grade.as_deref().map_or(0, str::len))
+    });
+    check_workspace(bytes.div_ceil(size_of::<f64>()))?;
+    let mut keys = BTreeSet::new();
+    for (i, row) in spec.rows.iter().enumerate() {
+        let invalid = |message: &str| Error::Validation(format!("event row {i}: {message}"));
+        if [
+            row.entity.as_str(),
+            row.segment.as_str(),
+            row.vintage.as_str(),
+        ]
+        .into_iter()
+        .chain(row.grade.as_deref())
+        .any(|name| name.trim().is_empty())
+        {
+            return Err(invalid(
+                "entity, segment, vintage and supplied grade must be nonblank",
+            ));
+        }
+        if !keys.insert((row.decision, &row.entity)) {
+            return Err(invalid("duplicate entity and decision date"));
+        }
+        if !(0.0..=1.0).contains(&row.probability) {
+            return Err(invalid("probability must be finite and in [0, 1]"));
+        }
+        if row.maturity <= row.decision || row.trained_through.is_some_and(|d| d >= row.decision) {
+            return Err(invalid(
+                "training must precede the decision and maturity must follow it",
+            ));
+        }
+        if row
+            .event_date
+            .is_some_and(|d| d <= row.decision || d > row.maturity || row.censored)
+        {
+            return Err(invalid(
+                "events require an uncensored date in (decision, maturity]",
+            ));
+        }
+        if row
+            .outcome_available
+            .is_some_and(|d| d < row.event_date.unwrap_or(row.maturity))
+        {
+            return Err(invalid(
+                "outcome release precedes the event or completion of a negative outcome",
+            ));
+        }
+        match (row.override_flag, row.override_reason.as_deref()) {
+            (None, None) => {}
+            (Some(_), Some(reason)) if !reason.trim().is_empty() => {}
+            _ => return Err(invalid("each override needs a flag and a nonblank reason")),
+        }
+    }
+    Ok(())
+}
+
+// Rank all forecasts available at a decision, before looking at outcomes.
+// Filtering for maturity first would give a future-dependent queue.
+fn allocate(spec: &EventEvaluationSpec) -> Vec<EventDecision> {
+    let mut by_day = BTreeMap::<Date, Vec<usize>>::new();
+    let mut decisions = Vec::with_capacity(spec.rows.len());
+    for (row, obs) in spec.rows.iter().enumerate() {
+        let exclusion = if obs.decision > spec.as_of {
+            Some("future")
+        } else {
+            by_day.entry(obs.decision).or_default().push(row);
+            if obs.maturity > spec.as_of || obs.outcome_available.is_some_and(|d| d > spec.as_of) {
+                Some("pending")
+            } else if obs.censored {
+                Some("censored")
+            } else {
+                None
+            }
+        };
+        let lead_days = if exclusion.is_none() {
+            obs.event_date
+                .map(|date| (date - obs.decision).whole_days() as u32)
+        } else {
+            None
+        };
+        decisions.push(EventDecision {
+            row,
+            model: false,
+            policy: false,
+            overridden: false,
+            lead_days,
+            exclusion: exclusion.map(str::to_owned),
+        });
+    }
+    let capacity = spec.capacity as usize;
+    for rows in by_day.values_mut() {
+        rows.sort_unstable_by_key(|&i| &spec.rows[i].entity);
+        for &i in rows
+            .iter()
+            .filter(|&&i| spec.rows[i].policy_flag)
+            .take(capacity)
+        {
+            decisions[i].policy = true;
+        }
+        for &i in rows
+            .iter()
+            .filter(|&&i| {
+                let obs = &spec.rows[i];
+                obs.override_flag.unwrap_or(obs.policy_flag)
+            })
+            .take(capacity)
+        {
+            decisions[i].overridden = true;
+        }
+        // Stable sort keeps the same entity ordering for probability ties.
+        rows.sort_by(|&a, &b| {
+            (spec.rows[b].probability + 0.0).total_cmp(&(spec.rows[a].probability + 0.0))
+        });
+        for &i in rows.iter().take(capacity) {
+            decisions[i].model = true;
+        }
+    }
+    decisions
+}
+
+fn ratio(value: f64, n: usize) -> Option<f64> {
+    (n > 0).then(|| value / n as f64)
+}
+
+fn review(
+    rows: &[usize],
+    decisions: &[EventDecision],
+    observed: usize,
+    selected: fn(&EventDecision) -> bool,
+) -> ReviewMetrics {
+    let mut reviewed = 0;
+    let mut hits = 0;
+    let mut lead = 0_u64;
+    for &i in rows {
+        let decision = &decisions[i];
+        if selected(decision) {
+            reviewed += 1;
+            if let Some(days) = decision.lead_days {
+                hits += 1;
+                lead += u64::from(days);
+            }
+        }
+    }
+    ReviewMetrics {
+        reviewed,
+        hits,
+        missed: observed - hits,
+        false_alerts: reviewed - hits,
+        precision: ratio(hits as f64, reviewed),
+        recall: ratio(hits as f64, observed),
+        mean_lead_days: ratio(lead as f64, hits),
+    }
+}
+
+// Mann–Whitney concordance: assign one point for a strictly lower negative
+// score and half a point for a tie. Count doubled points in integers.
+fn auc(rows: &[usize], data: &[EventObservation], observed: usize) -> Option<f64> {
+    if observed == 0 || observed == rows.len() {
+        return None;
+    }
+    let mut order = rows.to_vec();
+    let score = |i: usize| data[i].probability + 0.0;
+    order.sort_unstable_by(|&a, &b| score(a).total_cmp(&score(b)));
+    let mut below = 0_u64;
+    let mut twice = 0_u64;
+    for tied in order.chunk_by(|&a, &b| score(a).total_cmp(&score(b)).is_eq()) {
+        let events = tied
+            .iter()
+            .filter(|&&i| data[i].event_date.is_some())
+            .count() as u64;
+        let negatives = tied.len() as u64 - events;
+        twice += events * (2 * below + negatives);
+        below += negatives;
+    }
+    Some(twice as f64 / (2.0 * observed as f64 * below as f64))
+}
+
+fn summarize(
+    rows: &[usize],
+    spec: &EventEvaluationSpec,
+    decisions: &[EventDecision],
+) -> Result<EventMetrics> {
+    let count = rows.len();
+    let observations = || rows.iter().map(|&i| &spec.rows[i]);
+    let observed = observations()
+        .filter(|row| row.event_date.is_some())
+        .count();
+    let expected = neumaier_sum(observations().map(|row| row.probability))?;
+    let observed_to_expected = (expected > 0.0).then(|| observed as f64 / expected);
+    if observed_to_expected.is_some_and(|value| !value.is_finite()) {
+        return Err(Error::Internal(
+            "observed to expected ratio exceeds finite range".into(),
+        ));
+    }
+    let brier = neumaier_sum(observations().map(|row| {
+        let residual = row.probability - f64::from(row.event_date.is_some());
+        residual * residual
+    }))?;
+    let impossible = observations()
+        .filter(|row| {
+            if row.event_date.is_some() {
+                row.probability <= 0.0
+            } else {
+                row.probability >= 1.0
+            }
+        })
+        .count();
+    let log_loss = if impossible == 0 && count > 0 {
+        Some(
+            neumaier_sum(observations().map(|row| {
+                if row.event_date.is_some() {
+                    -row.probability.ln()
+                } else {
+                    -(-row.probability).ln_1p()
+                }
+            }))? / count as f64,
+        )
+    } else {
+        None
+    };
+    Ok(EventMetrics {
+        count,
+        observed,
+        expected,
+        observed_to_expected,
+        observed_rate: ratio(observed as f64, count),
+        mean_probability: ratio(expected, count),
+        brier: ratio(brier, count),
+        log_loss,
+        impossible,
+        auc: auc(rows, &spec.rows, observed),
+        model: review(rows, decisions, observed, |d| d.model),
+        policy: review(rows, decisions, observed, |d| d.policy),
+        overridden: review(rows, decisions, observed, |d| d.overridden),
+        overrides: observations()
+            .filter(|row| row.override_flag.is_some())
+            .count(),
+    })
+}
+
+/// Evaluate frozen probabilities and compare review queues on matured outcomes.
+///
+/// Each date has one common capacity across all groups. The model takes the
+/// highest probabilities, breaking ties by entity code. Policy queues take
+/// flagged entities in the same lexical order without filling unflagged slots.
+/// Each queue includes pending decisions before outcomes are filtered. Group
+/// reports reuse these selections. All summaries weight entity decisions equally.
+///
+/// # Arguments
+///
+/// * `spec` - One named event definition with dated forecasts, known policy
+///   signals and documented overrides. Only rows whose complete horizon and
+///   outcome release are on or before the inclusive cutoff enter the scores.
+///
+/// # Errors
+///
+/// Invalid dates, probabilities, labels, overrides, duplicate keys, empty inputs,
+/// excessive workspace or zero capacity are validation errors. Unrepresentable
+/// arithmetic returns a computation error.
+pub fn evaluate_events(spec: &EventEvaluationSpec) -> Result<EventEvaluation> {
+    validate(spec)?;
+    let decisions = allocate(spec);
+    let rows: Vec<_> = decisions
+        .iter()
+        .filter(|d| d.exclusion.is_none())
+        .map(|d| d.row)
+        .collect();
+    let group = |label: fn(&EventObservation) -> Option<&str>| {
+        let mut groups = BTreeMap::<&str, Vec<usize>>::new();
+        for &i in &rows {
+            if let Some(name) = label(&spec.rows[i]) {
+                groups.entry(name).or_default().push(i);
+            }
+        }
+        groups
+            .into_iter()
+            .map(|(name, members)| Ok((name.to_owned(), summarize(&members, spec, &decisions)?)))
+            .collect::<Result<BTreeMap<_, _>>>()
+    };
+    Ok(EventEvaluation {
+        as_of: spec.as_of,
+        outcome: spec.outcome.clone(),
+        capacity: spec.capacity,
+        overall: summarize(&rows, spec, &decisions)?,
+        segments: group(|r| Some(&r.segment))?,
+        vintages: group(|r| Some(&r.vintage))?,
+        grades: group(|r| r.grade.as_deref())?,
+        decisions,
+    })
+}
+
+pub(crate) fn event_example() -> EventEvaluationSpec {
+    let day = |ordinal| Date::from_ordinal_date(2025, ordinal).expect("valid January example day");
+    let trial = |entity: &str, probability, policy_flag, event_date| EventObservation {
+        entity: entity.into(),
+        decision: day(1),
+        maturity: day(31),
+        trained_through: None,
+        segment: "trade".into(),
+        vintage: "2025Q1".into(),
+        grade: None,
+        probability,
+        policy_flag,
+        event_date,
+        override_flag: None,
+        override_reason: None,
+        outcome_available: None,
+        censored: false,
+    };
+    EventEvaluationSpec {
+        as_of: day(31),
+        capacity: 1,
+        outcome: "deterioration".into(),
+        rows: vec![
+            trial("A", 0.8, false, Some(day(11))),
+            trial("B", 0.2, true, None),
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: Option<f64>, b: f64) {
+        assert!(
+            a.is_some_and(|x| (x - b).abs() < 1e-12),
+            "{a:?} differs from {b}"
+        );
+    }
+
+    #[test]
+    fn scores_and_review_workloads_use_the_same_book() {
+        let mut spec = event_example();
+        spec.rows[0].grade = Some("CCC".into());
+        spec.rows[1].grade = Some("BBB".into());
+        spec.rows[1].segment = "other".into();
+        spec.rows[1].vintage = "2024Q4".into();
+        spec.rows[0].override_flag = Some(true);
+        spec.rows[0].override_reason = Some("Escalation approved".into());
+        let fit = evaluate_events(&spec).unwrap();
+        let all = &fit.overall;
+        assert_eq!((all.count, all.observed, all.overrides), (2, 1, 1));
+        close(all.observed_to_expected, 1.);
+        close(all.brier, 0.04);
+        close(all.log_loss, -0.8_f64.ln());
+        close(all.auc, 1.);
+        close(all.model.precision, 1.);
+        close(all.model.recall, 1.);
+        close(all.model.mean_lead_days, 10.);
+        assert_eq!((all.policy.missed, all.policy.false_alerts), (1, 1));
+        assert_eq!(all.overridden, all.model);
+        assert_eq!(fit.segments["other"].auc, None);
+        assert_eq!(fit.grades["BBB"].model.recall, None);
+        assert_eq!(fit.vintages["2024Q4"].model.reviewed, 0);
+        assert_eq!(fit.grades["CCC"].model.hits, 1);
+        assert_eq!(fit.segments["trade"].policy.precision, None);
+        assert_eq!(fit.grades["CCC"].auc, None);
+    }
+
+    #[test]
+    fn ranking_precedes_maturity_and_outcomes_never_reassign_capacity() {
+        let mut spec = event_example();
+        spec.rows[0].outcome_available = spec.as_of.next_day();
+        let early = evaluate_events(&spec).unwrap();
+        assert_eq!(early.overall.count, 1);
+        assert_eq!(early.overall.model.reviewed, 0);
+        assert!(early.decisions[0].model);
+        assert_eq!(early.decisions[0].exclusion.as_deref(), Some("pending"));
+        assert_eq!(early.decisions[0].lead_days, None);
+        spec.as_of = spec.as_of.next_day().unwrap();
+        let late = evaluate_events(&spec).unwrap();
+        assert_eq!(late.overall.model.hits, 1);
+        assert_eq!(early.decisions[1], late.decisions[1]);
+        spec.as_of = spec.rows[0].event_date.unwrap();
+        let immature = evaluate_events(&spec).unwrap();
+        assert_eq!(immature.overall.count, 0);
+        assert_eq!(immature.overall.brier, None);
+        assert_eq!(immature.overall.log_loss, None);
+        assert_eq!(immature.overall.auc, None);
+        spec.as_of = spec.rows[0].decision.previous_day().unwrap();
+        let future = evaluate_events(&spec).unwrap();
+        assert!(
+            future
+                .decisions
+                .iter()
+                .all(|d| !d.model && !d.policy && d.exclusion.as_deref() == Some("future"))
+        );
+    }
+
+    #[test]
+    fn discrimination_credits_ties_and_daily_capacity_breaks_ties_by_entity() {
+        let mut spec = event_example();
+        spec.rows[1].probability = 0.8;
+        spec.rows.reverse();
+        let tied = evaluate_events(&spec).unwrap();
+        close(tied.overall.auc, 0.5);
+        assert!(tied.decisions[1].model);
+        let mut third = spec.rows[0].clone();
+        third.decision = third.decision.previous_day().unwrap();
+        third.probability = 0.3;
+        spec.rows.push(third);
+        let with_earlier = evaluate_events(&spec).unwrap();
+        close(with_earlier.overall.auc, 0.75);
+        assert_eq!(with_earlier.overall.model.reviewed, 2);
+        spec.rows[2].censored = true;
+        let censored = evaluate_events(&spec).unwrap();
+        assert_eq!(censored.decisions[2].exclusion.as_deref(), Some("censored"));
+        assert_eq!(censored.overall, tied.overall);
+    }
+
+    #[test]
+    fn certain_forecasts_have_exact_scores_or_explicit_infinite_loss() {
+        let mut spec = event_example();
+        spec.rows[0].probability = 1.;
+        spec.rows[1].probability = 0.;
+        let perfect = evaluate_events(&spec).unwrap().overall;
+        close(perfect.brier, 0.);
+        close(perfect.log_loss, 0.);
+        spec.rows[0].probability = 0.;
+        spec.rows[1].probability = 1.;
+        let wrong = evaluate_events(&spec).unwrap().overall;
+        close(wrong.brier, 1.);
+        close(wrong.auc, 0.);
+        assert_eq!(wrong.impossible, 2);
+        assert_eq!(wrong.log_loss, None);
+        spec.rows[1].probability = -0.;
+        let zero = evaluate_events(&spec).unwrap().overall;
+        assert_eq!(zero.observed_to_expected, None);
+        close(zero.auc, 0.5);
+    }
+
+    #[test]
+    fn rejects_invalid_probabilities_dates_overrides_and_duplicate_decisions() {
+        let reject = |change: fn(&mut EventEvaluationSpec)| {
+            let mut spec = event_example();
+            change(&mut spec);
+            assert!(matches!(evaluate_events(&spec), Err(Error::Validation(_))));
+        };
+        reject(|s| s.capacity = 0);
+        reject(|s| s.rows[0].probability = f64::NAN);
+        reject(|s| s.rows[0].probability = 1.1);
+        reject(|s| s.rows[0].probability = -0.01);
+        reject(|s| s.rows[0].trained_through = Some(s.rows[0].decision));
+        reject(|s| s.rows[0].event_date = Some(s.rows[0].decision));
+        reject(|s| s.rows[0].event_date = s.as_of.next_day());
+        reject(|s| s.rows[1].outcome_available = s.as_of.previous_day());
+        reject(|s| s.rows[0].override_flag = Some(true));
+        reject(|s| s.rows[1].override_reason = Some("unpaired".into()));
+        reject(|s| s.rows[0].censored = true);
+        reject(|s| s.rows[0].segment = " ".into());
+        reject(|s| s.rows.push(s.rows[0].clone()));
+    }
+
+    #[test]
+    fn wire_dates_round_trip_and_unknown_fields_are_rejected() {
+        let spec = event_example();
+        let mut value = serde_json::to_value(&spec).unwrap();
+        assert_eq!(value["as_of"], "2025-01-31");
+        assert_eq!(
+            serde_json::from_value::<EventEvaluationSpec>(value.clone()).unwrap(),
+            spec
+        );
+        value["rows"][0]["extra"] = true.into();
+        assert!(serde_json::from_value::<EventEvaluationSpec>(value).is_err());
+    }
+}

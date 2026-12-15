@@ -1,0 +1,387 @@
+# Finstack Quant Econ
+
+`finstack-quant-econ` owns econometric estimators and statistical inference in
+the Finstack Quant workspace. It builds on Core's checked numerical primitives
+and shared result contracts while keeping econometric design and model
+assumptions within this crate.
+
+Use `finstack_quant::econ` in Rust, `from finstack_quant import econ` in
+Python and the `econ` namespace of `finstack-quant-wasm` in JavaScript.
+Specifications and results share the `econ` schema namespace. Rust and
+Python use snake case. JavaScript function names use camel case and
+specification fields retain their Rust names.
+
+To choose an estimator or pass a real fit between the three languages,
+follow the [installation and replay guide](examples/README.md).
+For an economic scenario and its effect on an issuer, start with
+[quarterly borrower forecasts](#quarterly-borrower-forecasts).
+The [credit review](../../docs/examples/credit-review.md) combines
+dated samples, forecast comparisons and watchlist evaluation with
+borrower statements, recovery and portfolio sizing.
+
+## First fit
+
+Rows are observations. Supply finite predictors in the order of the slope
+labels and let the model add the constant. The following regression has an
+intercept of 2 and slope of 1.3. At x = 2, the fitted mean is 4.6.
+
+```rust
+use finstack_quant_econ::{Covariance, LinearSpec, coefficient_table, linear, predict};
+
+fn main() -> finstack_quant_core::Result<()> {
+    let spec = LinearSpec {
+        names: vec!["x".into()],
+        intercept: true,
+        covariance: Covariance::Hc0,
+        level: 0.95,
+        weights: None,
+        clusters: None,
+        other_clusters: None,
+    };
+    let fit = linear(&[-2., -1., 0., 1., 2.], &[0., 0., 2., 3., 5.], &spec)?;
+    let estimates = coefficient_table(&fit)?;
+    let forecast = predict(&fit, &[2.], &spec.names)?;
+    assert_eq!(estimates.row_count, 2);
+    assert!((forecast.mean[0] - 4.6).abs() < 1e-12);
+    Ok(())
+}
+```
+
+The confidence interval here describes uncertainty in the conditional mean.
+It excludes future observation noise. The coefficient table preserves the
+fitted confidence level, full precision and nulls for undefined tests.
+
+## Estimate an event probability
+
+Use `logit` for a binary outcome over a fixed horizon. Supply training
+outcomes known at the cutoff. In this example one of four rows with a
+zero signal and three of four rows with a positive signal had the event.
+
+```python
+from finstack_quant import econ
+
+fit = econ.logit(
+    [[0], [0], [0], [0], [1], [1], [1], [1]],
+    [0, 0, 0, 1, 0, 1, 1, 1],
+    {"names": ["signal"], "intercept": True},
+)
+scores = econ.predict_logit(fit, [[0], [1]], ["signal"])
+assert [round(p, 2) for p in scores] == [0.25, 0.75]
+```
+
+The model pools all rows. Ordinary standard errors assume independent
+observations. For separation, an explicitly positive `ridge` penalizes
+slopes in their original units and omits ordinary standard errors.
+The [method note](../../docs/decisions/financial/econ/18-logit.md)
+specifies the penalty and convergence checks. The
+[held-out evaluation](tests/regression/logit.rs) passes predictions to `evaluate_events`
+and scores them only once the outcomes are available.
+
+## Applied research
+
+Run the same three studies in each host with the [synthetic inputs](examples/applied_research.json).
+Use matching Python and WASM builds from this checkout.
+
+```sh
+cargo run -p finstack-quant-econ --example applied_research
+uv run --no-sync python finstack-quant-py/examples/scripts/applied_research.py
+node finstack-quant-wasm/examples/applied-research.mjs
+```
+
+| Question | Econ methods | Check on these inputs |
+| --- | --- | --- |
+| Which model predicts downgrades better? | `logit`, `predict_logit`, `evaluate_events` | Brier score 0.0625 against 0.25 on three matured observations |
+| How uncertain is a spread exposure? | `fixed_effects` with entity and period clustering, `panel_dependence` | 30 basis points per leverage turn, two-way standard error 3.99 |
+| How low could cash flow be at −1% sales growth? | `quantile` and `predict_quantile` with issuer bootstrap | Conditional tenth percentile $6m and median $10m |
+| Does the challenger improve on the baseline? | `robust`, `predict_robust`, `linear` and `evaluate_forecasts` | Median forecast MAE $1.67m versus management $3.67m. Six origins give a paired test p-value of 0.136. |
+| How much variation do spread changes share? | `pca`, `project_pca` and `reconstruct_pca` | PC1 explains 94.2% of training variance. Holdout return MAE is 1.17 bp versus 2.83 bp for the flat forecast. |
+
+The cash-flow study holds each fitted model fixed. Changing the supplied
+growth path to flat growth raises the median model's MAE from $1.67m to
+$4.00m. Use a dated replay to check performance with the predictors
+actually available at each decision.
+
+Use `cr0_two_way` or `cr1_two_way` with `clusters` and `other_clusters`
+for a pooled regression. In fixed effects the retained entity and period
+keys supply the groups. Use the original panel index for
+[residual dependence](../../docs/decisions/financial/econ/20-dependence.md).
+
+For [quantile and Huber estimates](../../docs/decisions/financial/econ/21-resistant-regression.md)
+request `bootstrap: {"seed": 42}` for 999 independent-row draws at 95%
+coverage. Include `clusters` inside the bootstrap object to draw whole
+issuers. A failed draw excludes all its terms. More than 5% failures
+suppresses intervals and standard errors. For [PCA](../../docs/decisions/financial/econ/22-pca.md)
+fit on training rows alone. Use the saved fit for projection and reconstruction.
+
+## Quarterly borrower forecasts
+
+At the 30 September 2025 review, what could Juniper Packaging expect for Q4
+free cash flow (FCF)? The latest filing covers Q2. A recursive model
+must forecast Q3 to reach Q4, even though the target is only one fiscal
+quarter ahead. Run the [Rust](examples/quarterly_borrower.rs),
+[Python](../../finstack-quant-py/examples/scripts/quarterly_borrower.py) or
+[JavaScript](../../finstack-quant-wasm/examples/quarterly-borrower.mjs)
+example from the workspace root with matching local builds.
+
+```sh
+cargo run -p finstack-quant-econ --example quarterly_borrower
+uv run --no-sync python finstack-quant-py/examples/scripts/quarterly_borrower.py
+node finstack-quant-wasm/examples/quarterly-borrower.mjs
+```
+
+The short example selects FCF and EBITDA margin from 2023 onward and uses
+49 simulations. Append `-- --full` to the Rust command or `--full` to either
+host command for the complete [synthetic case](examples/quarterly_borrower.json).
+The [generator](tests/golden/quarterly_borrower.py) supplies 12 issuers,
+monthly indicators, changing peer membership and staggered releases. The
+full schedule starts in 2018 and requests 199 simulations. A shorter
+schedule can change the history available for combination weights.
+
+Follow the release timeline in the
+[Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/quarterly_borrower.ipynb).
+For the [browser example](../../finstack-quant-wasm/tests/browser/quarterly-borrower.html),
+serve the workspace root over loopback after building the WASM package.
+The page runs the example in a worker. Append `?full` to its URL for the
+complete replay.
+
+### Read the decision
+
+Call `forecast` with a fiscal calendar, dated observations, guidance,
+membership and the expected decisions. Keep one series name per measure,
+unit and accounting basis. The example uses unscaled USD for amounts,
+positive cash interest expense and working-capital use, signed FCF, and
+decimals for margins, quarterly growth and annual rates. A 200 bp rate
+increase adds 0.02. FCF is modeled directly.
+
+For the full case, use `growth` for quarter-on-quarter revenue growth and
+read its projected revenue from `level` when the forecast includes every
+intervening growth rate. A missing point has a reason. Keep zero-valued
+forecasts in the comparison.
+
+| Question | Where to look in the run |
+| --- | --- |
+| Which inputs were known? | Inspect `decisions` for sources, fitted terms, bridge estimates for pending quarters and economic paths. Check the cutoff on the corresponding `schedule` entry. |
+| What is the issuer forecast? | Filter `rows` by issuer, target, decision, period, scenario and model. Compare the forecast to guidance with `guidance_gap` and to its own base with `base_delta`. Both subtract the reference from the forecast. |
+| What changes under weaker demand? | Compare `dynamic` under `base` and `downside`. The downside case lowers output growth by two percentage points in quarters +1 and +2 and raises cost growth by one point and rates by 200 bp in +1. It has no assigned probability. |
+| How does the borrower compare? | Inspect `pooled` and `within` projections, eligible peer counts and the difference from the peer median. A borrower without a retained issuer effect can still qualify for a pooled projection. |
+| How far might FCF fall? | Read `distribution` for P10, median and P90. Simulated forecasts can also report the share strictly below zero. Check draw counts and unavailable-result reasons. |
+
+The `arima` and `dynamic` models share the fitted borrower equation.
+The first projects economic drivers separately. The second uses a joint
+path initialized from monthly releases for unfinished quarters. Only
+`dynamic`, `pooled` and `within` take conditional paths directly. Use
+`quantile` for direct percentile forecasts at a specified horizon. The
+[method inventory](../../docs/decisions/financial/econ/README.md#quarterly-borrower-forecasts)
+links each choice to its assumptions and checks.
+
+### Score and explain the forecast
+
+Use `evaluate_forecasts` (`evaluateForecasts` in JavaScript). Select the
+desired `schedule` rows and matching `forecasts` by `schedule_id` and model,
+then pass the dated `actuals`. Supply two model names for a pair. With
+three or more, every pair uses the same matched point sample. Keep
+baseline and scenario comparisons separate.
+Including a model that cannot forecast the requested scenario would
+exclude the whole comparison. Issue dates can differ while sharing one
+information cutoff. Use `policy` of `first` or `latest` (default) to choose
+the actual visible through `as_of`. Errors are forecast minus actual.
+
+| Q4 2025 FCF, USD millions | Forecast | Error vs 10 Feb 2026 first release of 4 | Error vs 6 Mar 2026 revision to 3 |
+| --- | ---: | ---: | ---: |
+| September management guidance | 10 | +6 | +7 |
+| September seasonal benchmark | 12 | +8 | +9 |
+| September supplied challenger | 6 | +2 | +3 |
+| October management update | 8 | +4 | +5 |
+
+The supplied challenger is an external estimate. The 2 October guidance
+update enters the 3 October nowcast of the same quarter. Keep the January
+post-close estimate separate too. Check `counts` for missing attempts,
+failures and pending outcomes. In `summaries`, negative paired mean loss
+differences favor the first model. Paired `cohorts` comparisons give each
+issuer equal weight. Read [inference limits](../../docs/decisions/financial/econ/19-forecast-tests.md)
+before interpreting a test statistic.
+
+Use `explain_forecast` (`explainForecast` in JavaScript) to reconcile
+changes or misses. The example's prescribed 80/20 mix of management and
+the supplied challenger gives $9.2m. Check the separate `combination`
+records for weights estimated from earlier forecasts. Keep realized
+drivers for [attribution](../../docs/decisions/financial/econ/29-forecast-attribution.md)
+only. See the [wire contracts](../../docs/CONTRACTS.md#dated-forecasts).
+
+### Measuring workflow coverage
+
+These synthetic examples illustrate mechanics. They cannot establish
+forecast quality or the share of analyst work covered. Record recurring
+Econ forecasting tasks and baseline analyst minutes for four quarters.
+Use three for development, then independently replay the fourth and
+shadow one live cycle. For each evaluation period divide baseline minutes
+for accepted tasks by baseline minutes for all sampled tasks, including
+failed and abandoned work. Count shared tasks once. Require at least 80%
+in both periods and report economic and borrower tasks separately with
+at least one accepted case in each. Acceptance requires reproducible inputs
+and results in the required host, explained exclusions, no look-ahead and
+no unplanned spreadsheet corrections. Report time saved, availability,
+prediction errors and downside calibration separately.
+
+## Implemented scope
+
+The [external comparisons](tests/golden/julia/README.md) show where results
+agree with the pinned MacroEconometricModels.jl v2.1.0 on tested inputs and
+where conventions differ. The [coverage inventory](tests/golden/INVENTORY.md)
+records that comparison snapshot, not the current feature list.
+
+| Area | Available in Rust, Python and WebAssembly | Scope and limits |
+| --- | --- | --- |
+| Regression | `linear` with analytic weights, classical, HC0–HC3 and one-way or two-way CR0/CR1 covariance, leverage and Cook's distance; binary logit, quantile and Huber regression | Linear fits require full rank and positive residual degrees of freedom |
+| Panels | `sample` with dated revisions and exact lags; `fixed_effects` with entity and optional time effects, singleton pruning, two-way clustering and residual dependence checks | Unweighted fixed-effect fits, no leverage correction after absorption |
+| Instruments and moments | `iv`, `panel_iv`, `anderson_rubin` with structural residuals and first-stage diagnostics; `gmm` for linear moments | IV takes one endogenous regressor; GMM assumes independent observations |
+| Policy and cutoffs | `did` with group-time, event and treated-cell estimates and joint covariance; `rd` with sharp and fuzzy local-linear estimates and bias correction | DiD uses balanced absorbing adoption, never-treated comparisons and a common pre-adoption baseline per cohort. For RD, supply both bandwidths. |
+| Series | `correlogram`, VAR order selection, forecasts, recursive shocks, variance shares and Granger tests; Kalman filtering and smoothing with missing measurements, nonseasonal ARIMA by conditional sums of squares, static PCA and seven series transformations | VAR identification is recursive; Kalman takes a specified system, not an estimated one |
+| Borrower forecasting | `forecast` with vintage-aware quarterly models, scenario paths and predictive distributions; `explain_forecast` for attribution | Supply dated inputs, the fiscal calendar and scheduled decisions |
+| Evaluation | `evaluate_forecasts` on common dated support and `evaluate_events` for binary probabilities and review capacity | Forecast comparison requires at least two named models; event scoring requires known outcomes |
+| Economic systems | `leontief` sector accounts and shocks, `balance` by RAS or GRAS, `decompose` across two periods, `equilibrium` and `bellman` | Stable backward-looking linear systems and finite discounted decisions; no forward-looking equilibrium solve |
+
+### Source map
+
+The public Rust API is re-exported from [the crate root](src/lib.rs).
+Implementation and integration tests are organized by domain:
+
+| Implementation | Integration tests | Responsibility |
+| --- | --- | --- |
+| [Regression](src/regression/) | [Regression tests](tests/regression/) | Regression fits, covariance, prediction and coefficient tables |
+| [Panel](src/panel/) | [Panel tests](tests/panel/) | Dated sample selection, fixed effects and residual dependence |
+| [Causal](src/causal/) | [Causal tests](tests/causal/) | IV, GMM, DiD and RD |
+| [Series](src/series/) | [Series tests](tests/series/) | Transforms, time-series diagnostics, VAR, ARIMA, Kalman and PCA |
+| [Forecast](src/forecast/) | [Forecast tests](tests/forecast/) | Decision replay, borrower and macro projections, simulation and attribution |
+| [Evaluation](src/evaluation/) | [Forecast scoring](tests/forecast/forecast_inference.rs), [event scoring](tests/regression/logit.rs) | Matching releases, scoring forecasts and evaluating event policies |
+| [Economic systems](src/macro_econ/) | [Economic systems tests](tests/macro_econ/) | Sector accounts, linear equilibrium and dynamic programming |
+
+The [schema registry](src/schema/) owns the published wire examples.
+The [method decisions](../../docs/decisions/financial/econ/README.md) explain
+estimator choices, conventions and reference comparisons.
+
+## Policy studies
+
+Run `cargo run -p finstack-quant-econ --example policy_studies` at the
+workspace root. The [Rust example](examples/policy_studies.rs) compares
+within OLS (4) with IV (3), reports event effects of 6, 8 and 6 with a
+treated-cell mean of 6.8, and recovers sharp and fuzzy cutoff effects of
+5 and 4. Companion examples are the [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/policy_studies.ipynb)
+and the [TypeScript study](../../finstack-quant-wasm/examples/econ-policy-studies.ts).
+The notebook also plots event-time intervals and cohort support, creates
+SVG, PNG and PDF figures in memory, reloads a validated panel IV fit and
+exports its coefficient table as CSV. To run the TypeScript example against
+a built WASM package, use `node finstack-quant-wasm/examples/run-econ-policy-studies.mjs`.
+
+These synthetic designs supply the identifying assumptions. Researchers
+must justify those assumptions for their own data.
+
+## Forecasting as releases arrive
+
+Run `cargo run -p finstack-quant-econ --example vintage_forecast`.
+The [Rust example](examples/vintage_forecast.rs) uses 35 months of
+[synthetic monthly data](tests/golden/vintages.json) to forecast December
+growth. It selects the VAR order by BIC, reconstructs the observed history
+from shocks and compares the initial forecast with AR(1) and Kalman estimates.
+
+| Information available | Estimated growth | Change in percentage points |
+| --- | ---: | ---: |
+| Dec 3 · Original history | 0.4920% | — |
+| Dec 17 · Revised November output | 0.5493% | +0.0573 |
+| Dec 29 · December survey | 0.4230% | −0.1263 |
+
+The survey changes the estimate by its surprise multiplied by the Kalman
+gain. December output of 0.4030% arrives on January 9 and is kept out of
+the fits. One observation illustrates how to score forecasts from a common
+date. It provides little evidence about which model will forecast best.
+The [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/vintage_forecast.ipynb) plots
+the changes and distinguishes uncertainty about the latent state from
+uncertainty about the next release.
+
+## Reproducing the numerical checks
+
+From the workspace root, run `mise run rust-test-crate -- finstack-quant-econ`.
+The tests use checked-in [numerical fixtures](tests/golden/) and require
+no additional statistics runtime. Fixture metadata record sources,
+options, generation commands or tolerances. The repository contains R
+and Python generators alongside the fixtures. The
+[evidence record](tests/golden/EVIDENCE.md) maps methods to their reference
+cases and documents the normalized baseline convention for DiD. Cargo
+packages include the JSON data and omit the external reference generators.
+
+To see the [simulation](tests/coverage.rs) output, run
+`NEXTEST_SUCCESS_OUTPUT=immediate mise run rust-test-filter -- finstack-quant-econ causal_intervals`.
+Each design uses 1,000 draws of 1,200 observations and 95% pointwise
+intervals. The following results are from the initial native run.
+
+| Design | Bias | Empirical SD | Mean SE | Coverage |
+| --- | ---: | ---: | ---: | ---: |
+| Staggered adoption | −0.00407 | 0.11683 | 0.11949 | 95.0% |
+| Panel IV, CR0 | 0.00026 | 0.03209 | 0.03131 | 95.4% |
+| Panel IV, CR1 | 0.00026 | 0.03209 | 0.03628 | 97.0% |
+| Sharp cutoff | −0.01007 | 0.17862 | 0.18097 | 95.3% |
+| Fuzzy cutoff | −0.01530 | 0.26135 | 0.26265 | 95.3% |
+
+The two panel rows use identical draws. CR1 counts absorbed effects in
+the full rank of 304. With 300 clusters its standard errors exceed CR0 by
+the factor `sqrt((300 / 299) × (1199 / 896))`, about 1.16. Coverage is
+specific to these data-generating processes.
+
+For the [Criterion benchmark](benches/econ.rs), run
+`mise run rust-bench-crate -- finstack-quant-econ econ`. The first local
+run took about 45 ms for 100,000 observations with ten slopes, 5,000
+entities and 20 periods, and 127 ms after dropping about one row in
+eleven. The balanced panel took one sweep of the fixed effects. The
+90,909-row unbalanced panel took nine. Both retained rank 5,029.
+
+The matching Python benchmark includes input conversion and result
+construction. After building the extension, run
+`uv run --no-sync pytest finstack-quant-py/benchmarks/bench_bindings.py -k TestEconBenchmarks --benchmark-only`.
+The installed CPython 3.14 release wheel took 65 and 149 ms respectively
+at the median after compilation finished. The local development extension
+took 109 and 209 ms during concurrent compilation. In a separate macOS process
+the balanced predictors and response occupied 8.8 MB of NumPy buffers.
+The process high-water mark rose from 79.0 MiB after input construction
+to 142.4 MiB after the first fit, measured with `getrusage`. This includes
+the interpreter, Python objects and native allocations.
+
+With the optimized web build, run
+`node finstack-quant-wasm/benchmarks/econ.mjs balanced_fe` and repeat
+with `unbalanced_fe` in a fresh process. On macOS arm64 with Node 26.7,
+the medians across ten samples were 152 and 323 ms respectively. WASM
+linear memory reached 60,686,336 and 54,853,632 bytes. Each call copied
+the predictors and outcome once into WASM, totaling 8,800,000 and
+7,999,992 bytes respectively before panel metadata and results. These
+measurements use different runtimes and build profiles. A portable
+performance budget remains open.
+
+## Applied study validation
+
+[Seeded simulation tests](tests/applied_coverage.rs) use planted slopes and
+known null hypotheses. For 800 samples at a nominal 5% rejection rate, the
+observed rejection rates were 5.25% for calibration and residual dependence
+and 5.75% for equal accuracy. Two-way CR1 intervals covered the planted
+slope in 95.375% of samples at a 95% target. These checks apply to the
+specified designs. The slower tests draw 250 samples with 99 bootstrap
+replications per sample and report 90% pointwise interval coverage.
+
+| Resampling unit | Huber slope | First-quartile slope |
+| --- | ---: | ---: |
+| Independent row | 88.4% | 89.2% |
+| Issuer, three rows per issuer | 89.6% | 91.6% |
+
+```sh
+NEXTEST_SUCCESS_OUTPUT=immediate mise run rust-test-filter -- finstack-quant-econ applied_coverage --slow
+```
+
+The following local measurements used ten Criterion samples for native
+estimates and ten measured calls per Node process for WASM medians on
+macOS arm64. Memory growth is the change in linear memory from before
+preflight. It excludes host allocations. Timings depend on the build and machine.
+
+| Workload | Rust estimate | Node 24 WASM median | WASM memory growth |
+| --- | ---: | ---: | ---: |
+| Two-way fixed effects, 100,000 rows | 68.7 ms | 165.3 ms | 53.6 MiB |
+| Quantile bootstrap, 99 draws | 68.9 ms | 89.3 ms | 0.25 MiB |
+| Huber issuer bootstrap, 99 draws | 7.72 ms | 16.46 ms | 0.063 MiB |
+| PCA, 120 rows by 512 series | 5.73 ms | 19.25 ms | 2.06 MiB |

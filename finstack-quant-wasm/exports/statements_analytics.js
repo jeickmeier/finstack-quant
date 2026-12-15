@@ -30,6 +30,8 @@ export const statements_analytics = {
   explainFormulaText: wasm.explainFormulaText,
   plSummaryReportText: wasm.plSummaryReportText,
   creditAssessmentToText: wasm.creditAssessmentToText,
+  financialReview: wasm.financialReview,
+  creditDownside: wasm.creditDownside,
   evaluateCreditContext: wasm.evaluateCreditContext,
   scoreStatement: wasm.scoreStatement,
   scoreStatementSeries: wasm.scoreStatementSeries,

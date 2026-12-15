@@ -13,6 +13,7 @@ export { calibration } from './exports/calibration.js';
 export { cashflows } from './exports/cashflows.js';
 export { covenants } from './exports/covenants.js';
 export { curve_fit } from './exports/curve_fit.js';
+export { econ } from './exports/econ.js';
 export { features } from './exports/features.js';
 export { models } from './exports/models.js';
 export { margin } from './exports/margin.js';

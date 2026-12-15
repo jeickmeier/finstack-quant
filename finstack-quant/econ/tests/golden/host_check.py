@@ -1,0 +1,78 @@
+"""Replay successful WASM facade calls in Python and check every result field.
+
+Run against matching local packages from the workspace root with
+node finstack-quant-wasm/tests/facade/econ_export.mjs | uv run --no-sync python finstack-quant/econ/tests/golden/host_check.py
+"""
+
+import json
+import math
+import re
+import sys
+from typing import Any
+
+from finstack_quant import econ
+
+type _Value = dict[str, _Value] | list[_Value] | float | int | bool | str | None
+
+
+def _reshape(name: str, args: list[Any]) -> None:
+    """Restore observation rows for flat JS buffers passed to Python matrix inputs."""
+    columns = {}
+    if name in {"linear", "logit", "fixed_effects", "var", "select_lags", "gmm", "quantile", "robust", "pca"}:
+        columns[0] = len(args[-1]["names"])
+    if name in {"predict", "predict_logit", "predict_quantile", "predict_robust", "project_pca"}:
+        columns[1] = len(args[2])
+    if name == "reconstruct_pca":
+        columns[1] = args[0]["components"]
+    if name == "gmm":
+        columns[2] = len(args[3]["instruments"])
+    if name in {"iv", "panel_iv", "anderson_rubin"}:
+        columns[0] = len(args[4]["controls"])
+        columns[3] = len(args[4]["instruments"])
+    for position, width in columns.items():
+        values = args[position]
+        if values and not isinstance(values[0], list):
+            if not width or len(values) % width:
+                raise ValueError(f"{name} received a partial matrix row in argument {position}")
+            args[position] = [values[i : i + width] for i in range(0, len(values), width)]
+
+
+def _compare(actual: _Value, expected: _Value, path: str) -> float:
+    """Require exact structure and discrete fields, and return peak absolute numeric error."""
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        if actual.keys() != expected.keys():
+            raise ValueError(f"{path} keys differ by {actual.keys() ^ expected.keys()}")
+        return max((_compare(actual[k], v, f"{path}.{k}") for k, v in expected.items()), default=0)
+    if isinstance(expected, list) and isinstance(actual, list):
+        if len(actual) != len(expected):
+            raise ValueError(f"{path} expected {len(expected)} entries, got {len(actual)}")
+        return max((_compare(actual[i], v, f"{path}[{i}]") for i, v in enumerate(expected)), default=0)
+    if isinstance(actual, float) and isinstance(expected, int | float) and not isinstance(expected, bool):
+        error = abs(actual - expected)
+        if math.isfinite(actual) and error <= 1e-10 + 1e-8 * abs(expected):
+            return error
+    elif type(actual) is type(expected) and actual == expected:
+        return 0
+    raise ValueError(f"{path} differs between Python ({actual!r}) and WASM ({expected!r})")
+
+
+def main() -> None:
+    """Read the facade call array on stdin and reject any unexercised operation."""
+    operations = {name: getattr(econ, name) for name in econ.__all__ if name != "schema"}
+    seen = set()
+    peak = 0.0
+    calls = json.load(sys.stdin)
+    for index, call in enumerate(calls):
+        name = re.sub(r"([A-Z])", r"_\1", call["name"]).lower()
+        args = call["args"]
+        _reshape(name, args)
+        result = operations[name](*args)
+        peak = max(peak, _compare(result, call["result"], f"{name} call {index}"))
+        seen.add(name)
+    if missing := operations.keys() - seen:
+        raise ValueError(f"No comparison for {sorted(missing)}")
+    sys.stdout.write(f"Matched {len(calls)} calls across {len(seen)} operations, max absolute difference {peak:g}\n")
+
+
+if __name__ == "__main__":
+    main()

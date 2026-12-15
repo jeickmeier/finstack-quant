@@ -1,0 +1,120 @@
+{
+  "$defs": {
+    "BellmanMethod": {
+      "description": "Iteration used to maximize expected discounted rewards.",
+      "oneOf": [
+        {
+          "const": "value_iteration",
+          "description": "Apply the optimal Bellman operator to all states simultaneously, starting at zero.",
+          "type": "string"
+        },
+        {
+          "const": "policy_iteration",
+          "description": "Evaluate a fixed policy by linear solve and improve it, starting with immediate rewards.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bellman_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Discounted values, optimal decisions and a Bellman residual.",
+  "examples": [
+    {
+      "actions": [
+        "hold",
+        "sell"
+      ],
+      "iterations": 1,
+      "method": "policy_iteration",
+      "policy": [
+        0,
+        1
+      ],
+      "residual": 1.11022302463e-16,
+      "states": [
+        "empty",
+        "stocked"
+      ],
+      "transition": [
+        0.0,
+        1.0,
+        1.0,
+        0.0
+      ],
+      "values": [
+        1.33333333333,
+        2.66666666667
+      ]
+    }
+  ],
+  "properties": {
+    "actions": {
+      "description": "Action names indexed by the policy.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Completed value updates or policy evaluations, excluding the final residual check.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/BellmanMethod",
+      "description": "Iteration used to compute the values and policy."
+    },
+    "policy": {
+      "description": "Zero-based greedy action index per state. Exact ties favor the first available action.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "residual": {
+      "description": "Maximum absolute difference between a value and its optimal one-step update.",
+      "format": "double",
+      "type": "number"
+    },
+    "states": {
+      "description": "State names in value, policy and transition order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "transition": {
+      "description": "Flat row-major n × n transition probabilities under the selected actions.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "values": {
+      "description": "Estimated maximal discounted sum of rewards for each initial state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "states",
+    "actions",
+    "values",
+    "policy",
+    "transition",
+    "method",
+    "iterations",
+    "residual"
+  ],
+  "title": "BellmanFit",
+  "type": "object"
+}

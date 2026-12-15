@@ -1,11 +1,9 @@
 # WASM benchmarks
 
-Node.js micro-benchmarks for the raw wasm-bindgen exports. Timings include
-argument marshalling, the Rust computation inside WebAssembly, and result
-conversion back to JavaScript. They are end-to-end raw-binding timings, not an
-isolated measurement of boundary overhead or public-facade performance.
-
-`bench.mjs` is the entry point. Timing uses `performance.now()`; the checked
+`bench.mjs` runs the raw wasm-bindgen suite in Node. A separate `econ.mjs`
+measures the public web facade in Node. Both time argument marshalling, the
+Rust computation inside WebAssembly and conversion back to JavaScript
+together. Timing uses `performance.now()`. The checked
 core/model controls use fixed batches to keep tiny calls above clock overhead.
 
 ## Layout
@@ -14,11 +12,52 @@ core/model controls use fixed batches to keep tiny calls above clock overhead.
 | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `bench.mjs`       | ESM entry point; invoke as `node benchmarks/bench.mjs`. Contains the finance fixtures and checked operations.    |
 | `ccm-measure.mjs` | Private fixed core/model row identities, selector parsing, batched observation and deterministic handle cleanup. |
+| `econ.mjs`        | Panel inference, bootstrap regression and wide PCA using the built web artifact in `pkg/`.                       |
 
 Nothing here is published. `scripts` and `benchmarks` are absent from the
 `files` list in `package.json`, so this directory ships to nobody.
 
-## Requires the Node build
+## Econometrics with the web package
+
+Run each case in a fresh Node process from the repository root after the web
+package has been built. Each command prints a JSON report.
+
+```sh
+node finstack-quant-wasm/benchmarks/econ.mjs balanced_fe
+node finstack-quant-wasm/benchmarks/econ.mjs unbalanced_fe
+node finstack-quant-wasm/benchmarks/econ.mjs two_way_fe
+node finstack-quant-wasm/benchmarks/econ.mjs quantile_bootstrap
+node finstack-quant-wasm/benchmarks/econ.mjs robust_bootstrap
+node finstack-quant-wasm/benchmarks/econ.mjs wide_pca
+```
+
+Inputs match the [Rust Econ benchmark](../../finstack-quant/econ/benches/econ.rs).
+
+- The first two cases also match Python's `TestEconBenchmarks`. Both use
+  5,000 entities, 20 periods, ten slopes and CR1 entity clustering. The
+  unbalanced case drops rows where `(entity + 3 * period) % 11 === 0`,
+  leaving 90,909 of 100,000 rows. `two_way_fe` adds issuer and period
+  exposure shocks to the balanced panel and clusters by both dimensions.
+- The bootstrap cases fit 144 observations for 48 issuers with 99 resamples
+  per call. The 10th percentile regression resamples independent rows.
+  Huber regression resamples entire issuer histories.
+- `wide_pca` retains three components of 512 standardized series over 120
+  months. Together they explain about 95.3% of the variance.
+
+One untimed preflight and one warmup precede ten single-call samples in
+milliseconds. Each sample includes argument conversion, estimation and
+result conversion. Input construction and output checks run outside timing.
+For a smoke run, set `FQ_CCM_JS_SAMPLES=1 FQ_CCM_JS_WARMUP_SAMPLES=0`.
+
+`numeric_input_bytes` counts the Float64Array payloads, excluding
+metadata, intermediate storage and outputs. `wasm_bytes` records linear
+memory capacity after each fit. `wasm_bytes_growth` measures capacity
+growth from before preflight through the last call. `max_rss_kib`
+reports the peak for the entire Node process, including startup and fixture
+construction. Compare `wasm_sha256` with the optimized web size report to
+identify the measured binary.
+
+## Raw benchmarks require the Node build
 
 `bench.mjs` imports `../pkg-node/finstack_quant_wasm.js` **directly** — the raw
 wasm-bindgen output, not the `index.js` facade — and exits 1 with a build hint if

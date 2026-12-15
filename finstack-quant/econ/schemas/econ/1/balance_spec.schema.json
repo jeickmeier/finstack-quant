@@ -1,0 +1,177 @@
+{
+  "$defs": {
+    "BalanceAccounts": {
+      "additionalProperties": false,
+      "description": "Fixed margins of a square industry table in a common monetary unit.",
+      "properties": {
+        "final_demand": {
+          "description": "Final uses, subtracted from gross output to set intermediate sales.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "output": {
+          "description": "Nonnegative gross output per sector.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "value_added": {
+          "description": "Primary inputs, subtracted from gross output to set intermediate purchases.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "output",
+        "final_demand",
+        "value_added"
+      ],
+      "type": "object"
+    },
+    "BalanceMethod": {
+      "description": "Biproportional scaling rule.",
+      "oneOf": [
+        {
+          "const": "ras",
+          "description": "Conventional RAS for nonnegative priors and targets.",
+          "type": "string"
+        },
+        {
+          "const": "gras",
+          "description": "Generalized RAS. Every nonzero prior retains its sign.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/balance_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Labelled transaction table, target margins and balancing method.",
+  "examples": [
+    {
+      "accounts": null,
+      "column_targets": [
+        6.0,
+        2.0
+      ],
+      "columns": null,
+      "max_iterations": null,
+      "method": "ras",
+      "row_targets": [
+        2.0,
+        6.0
+      ],
+      "sectors": [
+        "Energy",
+        "Industry"
+      ],
+      "tolerance": null,
+      "transactions": [
+        [
+          1.0,
+          1.0
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "accounts": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BalanceAccounts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional fixed accounts in sector order, mutually exclusive with direct margins."
+    },
+    "column_targets": {
+      "default": [],
+      "description": "Intermediate purchase totals in column order. Omit when supplying accounts.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "columns": {
+      "description": "Distinct purchaser labels. Omit to reuse the supplier order.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "max_iterations": {
+      "description": "Positive limit on complete row and column sweeps, default 1,000.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/BalanceMethod",
+      "default": "ras",
+      "description": "Scaling rule. Defaults to nonnegative RAS."
+    },
+    "row_targets": {
+      "default": [],
+      "description": "Intermediate sales totals in row order. Omit when supplying accounts.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sectors": {
+      "description": "Distinct supplier labels in matrix row order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "Relative margin tolerance in (0, 1), default 1e-10.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "transactions": {
+      "description": "Prior flows with supplier rows and purchaser columns. All zeros are structural.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sectors",
+    "transactions"
+  ],
+  "title": "BalanceSpec",
+  "type": "object"
+}

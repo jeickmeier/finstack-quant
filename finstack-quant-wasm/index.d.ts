@@ -1445,7 +1445,7 @@ export interface CoreNamespace {
    * @param y - Finite response with one value per observation.
    * @param addIntercept - Include a constant term by default. False fits through the origin and uses uncentered R².
    * @returns Fitted slopes, optional intercept, residuals and fit diagnostics.
-   * @throws TypeError for incompatible host types, or FinstackError for mismatched dimensions, non-finite or rank-deficient inputs, zero response variation or unrepresentable results.
+   * @throws TypeError for incompatible host types, FinstackError (kind `validation`) for mismatched dimensions, non-finite or rank-deficient inputs or zero total variation, or FinstackError (kind `computation`) for failure to converge or to represent the fit in the original units.
    */
   readonly ols: typeof wasm.ols;
   /**
@@ -3719,6 +3719,382 @@ export interface CurveFitNamespace {
    * `spec` is neither a string nor a plain object.
    */
   readonly modelSpecNew: typeof wasm.modelSpecNew;
+}
+
+/**
+ * Inspect the specification and result schemas for econometric models.
+ * @example
+ * ```typescript
+ * import init, { econ } from "finstack-quant-wasm";
+ * await init();
+ * const spec = { names: ["cost"], intercept: true, covariance: "hc0", level: 0.95 };
+ * const failures = econ.schema.validate("linear_spec.schema.json", spec);
+ * console.log(failures.length);
+ * ```
+ */
+export interface EconSchemaNamespace {
+  /**
+   * List every JSON Schema this crate publishes.
+   *
+   * Each row carries `path`, `$id`, `title`, `type_name` (the Rust root
+   * type), `summary`, `bytes` and `kind` (`input` for documents you
+   * author, `output` for documents the library emits, `component` for
+   * shared definitions).
+   * @returns `{ artifacts, schema_index_version }`, with one row per published schema.
+   * @throws Error - Throws with kind `internal` if a schema cannot be rendered (does not occur for a released build).
+   */
+  readonly index: () => SchemaIndex;
+  /**
+   * Fetch one published JSON Schema of this crate.
+   * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
+   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @returns JSON Schema document.
+   * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
+   */
+  readonly get: (selector: string, profile?: SchemaProfile) => Record<string, unknown>;
+  /**
+   * Validate a payload against one published JSON Schema of this crate.
+   *
+   * A failure inside a tagged union is reported at the offending field of
+   * the branch the payload most nearly matches, not at the union.
+   * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
+   * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
+   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
+   */
+  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+}
+
+/**
+ * Econometric estimation, inference and macroeconomic models.
+ *
+ * Numeric matrices accept rows or flat row-major buffers. Supply observation
+ * arrays in one common order and use the Rust schema's field names in specs.
+ * @example
+ * ```typescript
+ * import init, { econ } from "finstack-quant-wasm";
+ * await init();
+ * const fit = econ.linear(new Float64Array([-2, -1, 0, 1, 2]), [0, 0, 2, 3, 5], {
+ *   names: ["x"], intercept: true, covariance: "hc0", level: 0.95
+ * });
+ * const forecast = econ.predict(fit, [[0], [1]], ["x"]);
+ * const table = econ.coefficientTable(fit);
+ * console.log(forecast.mean, table.columns.map((column) => column.name));
+ * ```
+ */
+export interface EconNamespace {
+  readonly schema: EconSchemaNamespace;
+  /**
+   * Select the latest available revision per entity and period and compute exact-period changes.
+   * @param spec - Named columns, matching units, peers, positive lag and lead distances, and complete row revisions. Use signed days since 1970-01-01 for period ends, release dates and inclusive cutoffs. Periods are integer ordinals. Missing cells are null.
+   * @returns Selected rows, zero-based source positions and exclusions, presence masks, lags, leads, differences and reasons for unavailable cells. Missing periods remain gaps.
+   * @throws Error - Throws for invalid labels, dates, revision order, dimensions or distances, duplicate keys, nonfinite values or arithmetic overflow.
+   */
+  readonly sample: typeof wasm.sample;
+  /**
+   * Generate quarterly borrower forecasts from the information available at each decision.
+   * @param spec - Issuers, targets with units, model names, quarterly decisions and dated releases. Use fiscal quarter ordinals, nonnegative quarter horizons and signed days since 1970-01-01. Each cutoff precedes its decision. Supply a fiscal calendar for forward horizons. Select seasonal, arima, dynamic, pooled, within, quantile or a named external model. The training window expands by default. Optional driver scenarios, combinations and simulations use the same information cutoff.
+   * @returns A scheduled forecast run with model predictions, diagnostic rows, decision metadata and actual releases. Unavailable predictions have a null value and an explanatory reason.
+   * @throws Error - Throws for malformed inputs, invalid timing, duplicate identifiers, unsupported model settings, nonfinite values or excessive workspace.
+   */
+  readonly forecast: typeof wasm.forecast;
+  /**
+   * Explain a weighted forecast error or change between two borrower decisions.
+   * @param spec - Target, fiscal period ordinal, decision day and named contributions with nonnegative weights summing to one. Supply actual releases, a later update or both. Express forecasts, realized-driver reruns and intermediate revised, news and assumption levels in the same target units. Use signed days since 1970-01-01, with each decision before the first release.
+   * @returns Weighted forecast and per-model contributions. Available error decompositions use forecast minus actual and separate driver, borrower, unattributed and revision effects. Updates measure the later forecast minus the original.
+   * @throws Error - Throws for invalid weights, inconsistent model labels, incomplete releases, invalid timing, nonfinite values or arithmetic overflow.
+   */
+  readonly explainForecast: typeof wasm.explainForecast;
+  /**
+   * Compare scheduled forecasts from named models using the same decisions and realized outcomes.
+   * @param spec - Two or more ordered model names (unique, nonblank, excluding "__proto__"), a quarterly (default) or monthly schedule, predictions and actual releases. Use fiscal period ordinals and days since 1970-01-01 for dates including as_of. Each prediction must be issued by its slot cutoff, with a value in target units or a failure reason. Select first or latest (default) release and absolute (default) or squared loss. Optional moving-block bootstrap takes a seed, at least two replications and a positive block length in periods.
+   * @returns Scheduled coverage, exclusions, source rows, quantile scores, calibration tests, pairwise comparisons and equal-issuer cohort summaries. Errors are forecast minus actual. A negative Diebold–Mariano loss difference favours the first model. Nowcasts and post-close estimates receive descriptive scores only.
+   * @throws Error - Throws for invalid schedule keys, model names, dates, predictions, duplicate releases, malformed intervals, nonfinite values or arithmetic overflow.
+   */
+  readonly evaluateForecasts: typeof wasm.evaluateForecasts;
+  /**
+   * Evaluate event probabilities and review decisions on outcomes known by the cutoff.
+   * @param spec - Outcome label, positive capacity per decision date and entity decisions with probabilities in [0, 1], policy flags and documented overrides. Use YYYY-MM-DD dates. Outcome availability defaults to maturity and censored defaults to false.
+   * @returns Overall, segment, vintage and grade scores and decisions. Highest probabilities win, with ties and policy flags ordered by entity. Pending outcomes retain capacity but are excluded from scores. Lead times are in days. Unavailable metrics are null.
+   * @throws Error - Throws for invalid labels, dates, probability, capacity, duplicate decisions, undocumented overrides or arithmetic overflow.
+   */
+  readonly evaluateEvents: typeof wasm.evaluateEvents;
+  /**
+   * Estimate ordinary or analytically weighted least squares with coefficient inference.
+   * @param x - Finite predictor rows or a flat row-major buffer. Supply one column per name and omit the intercept.
+   * @param y - Finite outcomes in predictor row order, one per observation.
+   * @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way.
+   * @returns Named estimates, covariance, tests, residuals and diagnostics for the retained sample, including both group counts and the number of intersections for two-way clustering.
+   * @throws Error - Throws for invalid types, mismatched or nonfinite inputs, rank loss, invalid inference options or numerical failure.
+   */
+  readonly linear: typeof wasm.linear;
+  /**
+   * Predict conditional means and pointwise confidence intervals from an ordinary or weighted linear fit.
+   * @param fit - Result of linear. The fitted covariance, reference degrees of freedom and confidence level determine interval widths.
+   * @param x - Finite predictor rows or a flat row-major buffer in the fitted units. Omit the constant. For an intercept-only model, [] or [[]] requests one mean.
+   * @param names - Exact ordered slope labels used for estimation, excluding the intercept. Supply [] for an intercept-only model.
+   * @returns Mean, standard error and confidence limits per row in the outcome units, plus the stored level. Intervals exclude future observation noise.
+   * @throws Error - Throws for malformed or unsupported fits, reordered or mismatched labels, invalid predictors or numerical failure.
+   */
+  readonly predict: typeof wasm.predict;
+  /**
+   * Fit a binary logistic regression by maximum likelihood with optional ridge regularization.
+   * @param x - Finite predictor rows or a flat row-major buffer. Supply one column per slope name, omitting the intercept. Use [] for the intercept alone.
+   * @param y - One numeric 0 or 1 per observation in predictor order, with both classes present.
+   * @param spec - Ordered slope names, intercept flag and nonnegative ridge strength (default zero). The penalty added to the summed negative log likelihood is half the strength times the sum of squared slopes in their original units. The intercept is unpenalized.
+   * @returns Ordered log-odds coefficients, fitted probabilities, unpenalized log likelihood and iteration count. Model-based standard errors are available only for zero ridge strength.
+   * @throws Error - Throws for invalid labels, shapes, outcomes or penalties, nonfinite data or numerical failure. Unpenalized fitting also requires more rows than coefficients, full rank and no complete or quasi-complete separation.
+   */
+  readonly logit: typeof wasm.logit;
+  /**
+   * Predict the probability of outcome 1 from a fitted binary logistic regression.
+   * @param fit - The fitted logit record, including its coefficient order and intercept flag.
+   * @param x - Finite predictor rows or a flat row-major buffer in the original units. Omit the constant. For an intercept-only fit, [] or [[]] requests one probability.
+   * @param names - Exact ordered slope labels from estimation. Supply [] when the fit has only an intercept.
+   * @returns A Float64Array with one probability in [0, 1] per input row in the supplied order.
+   * @throws Error - Throws for malformed fits, mismatched names or dimensions, nonfinite predictors or numerical failure.
+   */
+  readonly predictLogit: typeof wasm.predictLogit;
+  /**
+   * Fit linear conditional quantiles by minimizing asymmetric absolute loss.
+   * @param x - Finite predictor rows or a flat row-major buffer, omitting any intercept. Pass [] for an intercept-only fit.
+   * @param y - Finite outcomes in the same row order, in the original target units.
+   * @param spec - Ordered predictor names, intercept choice and strictly increasing quantiles in (0, 1). Optional bootstrap requires a seed and defaults to 999 draws and 95% pointwise intervals. Supply clusters to resample whole groups instead of individual rows.
+   * @returns Coefficients, fits, residuals and solver diagnostics per quantile, adjacent crossing count and optional uncertainty flattened in quantile then coefficient order.
+   * @throws Error - Throws for malformed data, invalid quantiles or resampling options, rank loss, solver failure or unrepresentable results.
+   */
+  readonly quantile: typeof wasm.econQuantile;
+  /**
+   * Predict conditional quantiles in the original outcome units without rearranging crossings.
+   * @param fit - Stored quantile regression fit, including the estimated slopes in quantile order.
+   * @param x - Finite predictor rows or a flat row-major buffer in the training units. Omit the intercept. Supply [] for one intercept-only prediction.
+   * @param names - Original ordered slope labels excluding the intercept.
+   * @returns One prediction vector per quantile in input row order, plus the number of adjacent quantile crossings across rows.
+   * @throws Error - Throws for invalid fits, reordered columns, partial rows, nonfinite predictors or numerical failure.
+   */
+  readonly predictQuantile: typeof wasm.predictQuantile;
+  /**
+   * Fit a Huber regression with iterative observation weights and a robust residual scale.
+   * @param x - Finite predictor rows or a flat row-major buffer in specification order. Omit the intercept and pass [] for an intercept-only fit.
+   * @param y - One finite outcome in the original target units per predictor row.
+   * @param spec - Ordered slope names, intercept choice, positive tuning constant (default 1.345), tolerance (default 1e-8) and iteration limit (default 100). Optional bootstrap requires a seed and defaults to 999 draws and 95% pointwise intervals. Supply clusters to resample whole groups instead of individual rows.
+   * @returns Named coefficients, fitted values, residuals, final weights, scale in target units, iteration count and optional bootstrap uncertainty.
+   * @throws Error - Throws for malformed inputs, invalid controls, rank loss, unresolved scale, nonconvergence or numerical failure.
+   */
+  readonly robust: typeof wasm.robust;
+  /**
+   * Apply the fitted Huber regression coefficients to new observations.
+   * @param fit - Stored robust fit with its original coefficient order and intercept choice.
+   * @param x - Finite predictor rows or a flat row-major buffer on the original scale. Omit the intercept. Pass [] for one intercept-only prediction.
+   * @param names - Exact original slope labels in column order, excluding the intercept.
+   * @returns A Float64Array of predictions in target units, one per input row.
+   * @throws Error - Throws for inconsistent fits, reordered columns, invalid predictors or numerical failure.
+   */
+  readonly predictRobust: typeof wasm.predictRobust;
+  /**
+   * Export the fitted coefficient estimates and inference as a column-oriented table.
+   * @param fit - Result of linear or the nested fit field from fixedEffects, iv or panelIv. Coefficient order and the stored confidence level are preserved.
+   * @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. Undefined tests have null cells.
+   * @throws Error - Throws for a malformed fit, inconsistent coefficient columns or an invalid output table.
+   */
+  readonly coefficientTable: typeof wasm.coefficientTable;
+  /**
+   * Estimate within slopes after absorbing entity and optional period effects.
+   * @param x - Finite predictor rows or a flat row-major buffer, without an intercept or absorbed columns.
+   * @param y - Finite outcomes in the original panel row order.
+   * @param spec - Predictor names, aligned entity and period codes, time-effects flag, covariance and interval probability. Choose classical errors, entity clustering (cr0 or cr1), or entity and period clustering (cr0_two_way or cr1_two_way) independently of the time-effects flag.
+   * @returns Within regression, retained and pruned row indices, absorbed rank and convergence diagnostics.
+   * @throws Error - Throws for malformed inputs, repeated panel keys, unsupported inference, rank loss or failure to converge.
+   */
+  readonly fixedEffects: typeof wasm.fixedEffects;
+  /**
+   * Measure cross-sectional dependence in the retained fixed-effects residuals.
+   * @param fit - Result of fixedEffects with retained row indices and regression residuals.
+   * @param panel - Original entity codes, integer periods and time-effects flag from estimation, including pruned input rows.
+   * @returns Pairwise overlaps on exact periods, correlations and the Pesaran CD statistic and two-sided probability. Time effects or undefined pairs suppress inference with a reason.
+   * @throws Error - Throws for malformed fits or panels, inconsistent row indices, duplicate entity-period keys or numerical failure.
+   */
+  readonly panelDependence: typeof wasm.panelDependence;
+  /**
+   * Estimate a cross-sectional two-stage least-squares model with one endogenous regressor.
+   * @param controls - Exogenous predictor rows or flat row-major values, excluding the intercept. Pass [] for no controls.
+   * @param y - Finite outcomes, one per observation.
+   * @param treatment - Finite values of the endogenous regressor in outcome order.
+   * @param instruments - Excluded instrument rows or a flat row-major buffer aligned with the outcomes.
+   * @param spec - Control, treatment and instrument names, intercept flag, covariance and confidence level. Omit panel keys.
+   * @returns Structural estimates, covariance and first-stage identification diagnostics.
+   * @throws Error - Throws for malformed data, invalid covariance options, insufficient instrument rank or numerical failure.
+   */
+  readonly iv: typeof wasm.iv;
+  /**
+   * Estimate two-stage least squares using the same fixed effects for every model column.
+   * @param controls - Exogenous predictor rows or flat row-major values without a constant. Pass [] for no controls.
+   * @param y - Finite outcomes in the original panel order.
+   * @param treatment - One finite endogenous regressor value per outcome.
+   * @param instruments - Excluded instrument rows or flat row-major values in panel order.
+   * @param spec - Variable names, panel keys and effects, covariance and confidence level. Set intercept to false.
+   * @returns Structural fit and first-stage diagnostics on the common retained panel sample.
+   * @throws Error - Throws for invalid panel keys, absorbed regressors or instruments, incompatible options or numerical failure.
+   */
+  readonly panelIv: typeof wasm.panelIv;
+  /**
+   * Test a specified structural effect using the Anderson–Rubin reduced form.
+   * @param controls - Exogenous predictor rows or flat row-major values, excluding the constant. Pass [] for no controls.
+   * @param y - Finite outcomes in observation order.
+   * @param treatment - One finite endogenous regressor value per outcome.
+   * @param instruments - Excluded instrument rows or flat row-major values aligned with outcomes.
+   * @param spec - Variable names, covariance, confidence level, intercept choice and optional panel keys.
+   * @param nullValue - Finite hypothesized coefficient, in outcome units per unit of treatment.
+   * @returns Joint instrument test on the null-adjusted outcome, with its reference law and tail probability.
+   * @throws Error - Throws for invalid inputs, an unidentified reduced form or numerical failure. Singular test covariance marks the test unavailable.
+   */
+  readonly andersonRubin: typeof wasm.andersonRubin;
+  /**
+   * Estimate a linear generalized method of moments model with a declared instrument matrix.
+   * @param x - Finite predictor rows or flat row-major values, in coefficient-name order. Omit the intercept.
+   * @param y - Finite outcome per observation in predictor row order.
+   * @param instruments - Rows or a flat row-major buffer containing all instruments, including any exogenous controls, excluding the intercept.
+   * @param spec - Predictor and instrument names, shared intercept flag and identity, two-stage or two-step weighting.
+   * @returns Named estimates, residuals, covariance and the overidentification test or its reason for unavailability.
+   * @throws Error - Throws for malformed inputs, insufficient instruments, rank loss or numerical failure.
+   */
+  readonly gmm: typeof wasm.gmm;
+  /**
+   * Estimate cohort-time differences in differences against never-treated units.
+   * @param y - Finite outcomes on a balanced panel, one per entity-period key.
+   * @param treated - Boolean status per row. Adoption is absorbing and at least one unit must remain untreated.
+   * @param spec - Entity and period codes aligned with outcomes and a confidence level strictly between zero and one.
+   * @returns Cohort-time effects, event-time aggregates, support and joint uncertainty against the pre-adoption baseline.
+   * @throws Error - Throws for invalid data types, incomplete panels, treatment reversals, missing controls or numerical failure.
+   */
+  readonly did: typeof wasm.did;
+  /**
+   * Estimate a sharp or fuzzy regression discontinuity with robust bias correction.
+   * @param score - Finite running variable in the same units as the cutoff. Ties enter the right side.
+   * @param y - Finite outcomes in score order, one per input observation.
+   * @param treatment - Take-up values aligned with the scores for a fuzzy design, or null for a sharp design.
+   * @param spec - Cutoff, positive estimation and bias bandwidths in score units, and interval probability.
+   * @returns Conventional and bias-corrected estimates, uncertainty, local row indices and support diagnostics.
+   * @throws Error - Throws for invalid inputs, too few distinct local scores, an undefined fuzzy ratio or numerical failure.
+   */
+  readonly rd: typeof wasm.rd;
+  /**
+   * Extract static principal components from a complete observation matrix.
+   * @param x - Finite observation rows or a flat row-major buffer with one column per named variable.
+   * @param spec - Ordered column names and standardize flag. Centre all columns and optionally divide by their sample standard deviations. Supply either a positive component count or a cumulative explained-variance threshold in (0, 1].
+   * @returns Training means and scales, variable-by-component loadings, observation-by-component scores, retained variance shares, eigenvalues and residuals in original units.
+   * @throws Error - Throws for invalid data, inadequate rank, unresolved component selection, a constant variable under standardization or numerical failure.
+   */
+  readonly pca: typeof wasm.pca;
+  /**
+   * Project held-out observations using the original PCA means, scales and loadings.
+   * @param fit - Stored principal component fit from the training sample.
+   * @param x - Finite observation rows or a flat row-major buffer in original variable units.
+   * @param names - Exact training variable labels in column order.
+   * @returns One row of scores per observation, with columns in retained component order.
+   * @throws Error - Throws for an inconsistent fit, mismatched names, incomplete rows, nonfinite values or numerical failure.
+   */
+  readonly projectPca: typeof wasm.projectPca;
+  /**
+   * Reconstruct variables from retained component scores using a stored PCA fit.
+   * @param fit - Training fit supplying the loadings, original means and scales.
+   * @param scores - Finite score rows or a flat row-major buffer, one column per retained component in fitted order.
+   * @returns One reconstruction per row in the original variable order and units.
+   * @throws Error - Throws for an inconsistent fit, mismatched component count, nonfinite scores or numerical failure.
+   */
+  readonly reconstructPca: typeof wasm.reconstructPca;
+  /**
+   * Estimate serial dependence using exact calendar pairs when period codes are supplied.
+   * @param y - Finite series in observation order, one value per period.
+   * @param spec - Maximum lag, fitted degrees of freedom, HAC kernel, bandwidth, demeaning flag and optional integer periods or second series.
+   * @returns Pair counts, autocorrelations, partial autocorrelations, optional cross-correlations, long-run covariance and Ljung–Box diagnostics when available.
+   * @throws Error - Throws for invalid lag or bandwidth choices, incompatible series, degenerate variation or numerical failure.
+   */
+  readonly correlogram: typeof wasm.correlogram;
+  /**
+   * Fit an unrestricted vector autoregression and compute recursive shock responses.
+   * @param x - Chronological finite rows or a flat row-major buffer with one column per series in the declared order.
+   * @param spec - Series names, positive lag order, intercept choice and positive forecast horizon H.
+   * @returns Equation-major coefficients, historical contributions, Granger tests, stability, forecasts and variance shares at 1 through H and responses at 0 through H.
+   * @throws Error - Throws for malformed data, insufficient sample, rank loss, invalid covariance or numerical failure.
+   */
+  readonly var: typeof wasm.econVar;
+  /**
+   * Compare candidate VAR orders using the same estimation dates for every lag order.
+   * @param x - Finite ordered series as chronological rows or a flat row-major buffer, one column per name.
+   * @param spec - Series names and intercept flag. The positive lag count sets the maximum candidate order. Supply a positive horizon as for var.
+   * @returns Common observation count, AIC, HQ and BIC choices and criterion values for every candidate.
+   * @throws Error - Throws for malformed series, too few dates, singular candidate fits or numerical failure.
+   */
+  readonly selectLags: typeof wasm.selectLags;
+  /**
+   * Estimate conditional ARIMA dynamics and forecast in the original series units.
+   * @param y - Finite, evenly spaced levels, oldest first.
+   * @param spec - AR, difference and MA orders, intercept choice and forecast horizon. Set select_p for BIC order selection with zero MA order.
+   * @returns Coefficients including positive-sign MA terms, innovations, stability diagnostics, order criteria, forecasts and their variances.
+   * @throws Error - Throws for invalid orders, short samples, nonstationary or noninvertible fits, or numerical failure.
+   */
+  readonly arima: typeof wasm.arima;
+  /**
+   * Filter and smooth a linear Gaussian state-space model with fixed parameters.
+   * @param y - Flat date-major observations with one value per series per date. Use null for a missing measurement.
+   * @param spec - Initial state moments, transition and measurement matrices in row-major order, offsets, noise covariances and forecast horizon.
+   * @returns Date-major predicted, filtered and smoothed states, observation forecasts, covariance arrays and Gaussian log likelihood.
+   * @throws Error - Throws for invalid dimensions, nonfinite observations or parameters, invalid covariances or numerical failure.
+   */
+  readonly kalman: typeof wasm.kalman;
+  /**
+   * Solve a sector input-output system and trace demand and cost shocks.
+   * @param spec - Ordered sector labels, square intersectoral transactions, final demand, demand shocks in output units and cost shocks in price units.
+   * @returns Sector outputs, quantity changes and price responses in the declared sector order.
+   * @throws Error - Throws for incompatible sectors or dimensions, nonfinite values, invalid accounts or an unsolvable system.
+   */
+  readonly leontief: typeof wasm.leontief;
+  /**
+   * Balance a transaction table by nonnegative RAS or sign-preserving GRAS.
+   * @param spec - Supplier and purchaser labels, transaction rows, direct margins or fixed accounts in a common unit, scaling rule, tolerance and iteration limit.
+   * @returns Balanced transaction rows and convergence diagnostics in sector order.
+   * @throws Error - Throws for invalid dimensions, inconsistent totals, infeasible margins or an unsuccessful iteration.
+   */
+  readonly balance: typeof wasm.balance;
+  /**
+   * Split changes in sector output into technology and final-demand contributions.
+   * @param spec - Two input-output tables with matching sectors, units and valuation. Use additive changes by default or choose multiplicative ratios.
+   * @returns Output changes and contributions from technology and final demand in base-period sector order.
+   * @throws Error - Throws for invalid tables, incompatible sector labels, a singular system or numerical failure.
+   */
+  readonly decompose: typeof wasm.decompose;
+  /**
+   * Solve a linear backward-looking equilibrium and simulate its shock paths.
+   * @param spec - Variable and shock names, row-major system matrices, constant, optional initial conditions, date-major innovations and horizon including impact.
+   * @returns Steady state, transition and impact matrices, impulse responses, simulated levels and solution diagnostics.
+   * @throws Error - Throws for incompatible shapes or labels, nonfinite inputs, an unsolvable system or an unrepresentable result.
+   */
+  readonly equilibrium: typeof wasm.equilibrium;
+  /**
+   * Solve a finite discounted Markov decision problem by policy or value iteration.
+   * @param spec - State and action labels, state-major rewards and feasibility, transitions ordered by state, action and next state, discount in [0,1), method, tolerance and iteration limit.
+   * @returns State values, zero-based optimal action indices, induced transition matrix and convergence diagnostics.
+   * @throws Error - Throws for invalid dimensions, infeasible states, invalid transition probabilities or convergence failure.
+   */
+  readonly bellman: typeof wasm.bellman;
+  /**
+   * Transform a chronological series using one of the seven stationarity codes.
+   * @param values - Finite original levels in date order. Codes 4 through 7 require strictly positive values.
+   * @param code - Integer from 1 through 7 for levels, first or second differences, logs, first or second log differences, or changes in fractional growth.
+   * @returns Chronological Float64Array, shortened by the number of leading observations needed by the transformation.
+   * @throws Error - Throws for invalid codes or values, too few observations or unrepresentable arithmetic.
+   */
+  readonly transform: typeof wasm.transform;
+  /**
+   * Recover original levels from transformed observations or forecast paths.
+   * @param values - Finite transformed observations in chronological order.
+   * @param code - Integer stationarity code from 1 through 7, matching the forward transform.
+   * @param anchors - Prior levels in chronological order. Supply none for codes 1 and 4, one for 2 and 5, or two for 3, 6 and 7. Codes 5 through 7 require positive anchors.
+   * @returns Float64Array of reconstructed levels aligned with the transformed path.
+   * @throws Error - Throws for invalid codes, an incorrect anchor count, inadmissible levels or numerical failure.
+   */
+  readonly inverseTransform: typeof wasm.inverseTransform;
 }
 
 /**
@@ -10416,6 +10792,20 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly creditAssessmentToText: typeof wasm.creditAssessmentToText;
   /**
+   * Review an issuer's quarterly financial results using disclosures available by the decision date.
+   * @param spec - Issuer, reporting currency, inclusive ISO as_of date and disclosures in major units of one currency. Use Gregorian quarters such as 2025Q1 or specify fiscal settings for labels such as FY2025Q1. The revision defaults to zero.
+   * @returns Chronological quarters with selected sources, decimal margins, cash conversion and complete annual totals. Unavailable measures are null. Trailing twelve-month figures are null without four consecutive quarters.
+   * @throws TypeError for a non-object specification or non-JSON values. Throws Error for invalid dates, missing fields, inconsistent disclosures or numerical failure.
+   */
+  readonly financialReview: typeof wasm.financialReview;
+  /**
+   * Compare one borrower's base, downside and severe scenarios under a leverage limit.
+   * @param spec - Disjoint tranches in major units of one currency, an inclusive debt-to-EBITDA limit in turns and three runs with unique IDs and matching, increasing ISO dates after as_of. Use contractual trailing EBITDA and decimal fractions in [0, 1] for one-year physical PD, LGD and credit conversion factors.
+   * @returns Balances, exposure at default, leverage tests and first funding gaps. Absent events and tests with missing or nonpositive EBITDA are null. Undiscounted expected loss needs PD and LGD on material exposures. Recoveries require a separate net estate, paid to lower ranks first.
+   * @throws TypeError for a non-object specification or non-JSON values. Throws Error for invalid exposures, scenario dates, probabilities, missing fields or numerical failure.
+   */
+  readonly creditDownside: typeof wasm.creditDownside;
+  /**
    * Measure qualified same-currency credit ratios for one borrowing in a dated statement run.
    * @param results - Statement run and capital cash flows with verified observation metadata.
    * @param spec - Explicit borrowing, expected run identity, currency, periods and selected credit measures.
@@ -12328,6 +12718,43 @@ export interface PortfolioNamespace {
    */
   readonly allocateWeights: typeof wasm.allocateWeights;
   /**
+   * Choose one credit purchase or trim against the expected profit of making no trade.
+   *
+   * Each facility competes for the same cash while all other balances stay
+   * fixed. The opening book must comply with the mandate. Expected loss
+   * reduces holding-period return once. Stress loss constrains size.
+   *
+   * @param spec - Unique facilities and a single ISO decision date, currency and horizon in months. Zero funded principal identifies a candidate. Use base currency for cash, funding, tickets, commitment limits and portfolio loss limits. Give horizon returns, loss rates and trade costs as decimals, commitment ratios of at least one, concentration and turnover caps as fractions of capital and duration in years.
+   * @returns The selected action (buy, trim, hold or pass), absolute amount and incremental profit in base currency, before and after exposures, binding limits and alternatives. Funded and committed returns are null for zero denominators.
+   * @throws TypeError if the request is not a plain object or contains nonfinite numbers.
+   * @throws FinstackError if required fields are missing, dates disagree or the portfolio inputs are invalid.
+   * @example
+   * ```typescript
+   * import init, { portfolio } from "finstack-quant-wasm";
+   * await init();
+   * const loan = {
+   *   parent: "P", sector: "tech", rating: "BB", as_of: "2026-12-14",
+   *   minimum_ticket: 0, commitment_ratio: 1, duration: 2,
+   *   return_before_loss: 0.08, expected_loss: 0.01, stress_loss: 0.1, trade_cost: 0.001,
+   * };
+   * const review = portfolio.creditAllocation({
+   *   as_of: "2026-12-14", base_currency: "USD", horizon_months: 12,
+   *   capital: 100_000_000, cash_return: 0.02,
+   *   limits: {
+   *     cash_floor: 0, parent_cap: 0.1, sector_cap: 1, rating_cap: 1,
+   *     turnover_cap: 1, loss_limit: 1_000_000, stress_limit: 950_000,
+   *     committed_limit: 100_000_000, duration_limit: 10,
+   *   },
+   *   positions: [
+   *     { ...loan, id: "A", funded: 8_000_000, min_funded: 8_000_000, max_funded: 8_000_000 },
+   *     { ...loan, id: "B", funded: 0, min_funded: 0, max_funded: 5_000_000 },
+   *   ],
+   * });
+   * console.log(review.action, review.position_id, Math.round(review.amount)); // buy B 1500000
+   * ```
+   */
+  readonly creditAllocation: typeof wasm.creditAllocation;
+  /**
    * Build a credit volatility report from a risk decomposition and a credit factor model.
    *
    * Rolls the decomposition's factor contributions up by credit-hierarchy
@@ -13221,6 +13648,7 @@ export declare const calibration: CalibrationNamespace;
 export declare const cashflows: CashflowsNamespace;
 export declare const covenants: CovenantsNamespace;
 export declare const curve_fit: CurveFitNamespace;
+export declare const econ: EconNamespace;
 export declare const features: FeaturesNamespace;
 export declare const models: ModelsNamespace;
 export declare const margin: MarginNamespace;

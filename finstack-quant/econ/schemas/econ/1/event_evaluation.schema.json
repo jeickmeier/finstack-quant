@@ -1,0 +1,437 @@
+{
+  "$defs": {
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "EventDecision": {
+      "additionalProperties": false,
+      "description": "One decision's allocation and scoring status, indexed to the source row.",
+      "properties": {
+        "exclusion": {
+          "description": "Reason for exclusion from scoring: future, pending or censored.\nAbsent for a mature observed outcome.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lead_days": {
+          "description": "Calendar days to a realized event, only for scored events.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "Selected by the probability ranking.",
+          "type": "boolean"
+        },
+        "overridden": {
+          "description": "Selected after applying documented overrides.",
+          "type": "boolean"
+        },
+        "policy": {
+          "description": "Selected by the original policy flags.",
+          "type": "boolean"
+        },
+        "row": {
+          "description": "Zero-based input row.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "row",
+        "model",
+        "policy",
+        "overridden"
+      ],
+      "type": "object"
+    },
+    "EventMetrics": {
+      "additionalProperties": false,
+      "description": "Calibration, discrimination and review counts on the same mature sample.",
+      "properties": {
+        "auc": {
+          "description": "ROC area with half credit for equal scores. Absent unless both classes occur.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "brier": {
+          "description": "Mean squared probability error, absent on an empty sample.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "count": {
+          "description": "Number of mature, available and uncensored entity decisions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expected": {
+          "description": "Expected event count, the sum of forecast probabilities.",
+          "format": "double",
+          "type": "number"
+        },
+        "impossible": {
+          "description": "Number of observations with infinite log loss. Probabilities are never clipped.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_loss": {
+          "description": "Mean negative log likelihood in nats. Absent on an empty sample or\nwhen a realized outcome had zero assigned probability (infinite loss).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_probability": {
+          "description": "Mean forecast probability, absent on an empty sample.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model": {
+          "$ref": "#/$defs/ReviewMetrics",
+          "description": "Highest predicted probabilities up to the per-date limit."
+        },
+        "observed": {
+          "description": "Number of realized events.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observed_rate": {
+          "description": "Realized fraction, absent on an empty sample.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "observed_to_expected": {
+          "description": "Realized over expected event count, absent with zero expected events.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "overridden": {
+          "$ref": "#/$defs/ReviewMetrics",
+          "description": "Policy flags after documented overrides, at the same limit."
+        },
+        "overrides": {
+          "description": "Number of evaluated rows with an override instruction.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "policy": {
+          "$ref": "#/$defs/ReviewMetrics",
+          "description": "Original policy flags up to the per-date limit."
+        }
+      },
+      "required": [
+        "count",
+        "observed",
+        "expected",
+        "impossible",
+        "model",
+        "policy",
+        "overridden",
+        "overrides"
+      ],
+      "type": "object"
+    },
+    "ReviewMetrics": {
+      "additionalProperties": false,
+      "description": "Review outcomes among scored trials, with no capacity reassignment.",
+      "properties": {
+        "false_alerts": {
+          "description": "Reviews with no event during the observation window.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hits": {
+          "description": "Reviews followed by the target event.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mean_lead_days": {
+          "description": "Mean calendar days from decision to event among hits, absent without hits.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "missed": {
+          "description": "Events among entities outside this queue.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "precision": {
+          "description": "Hits divided by reviews, absent without reviews.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "recall": {
+          "description": "Hits divided by events, absent without events.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reviewed": {
+          "description": "Reviews with a mature, observed outcome.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reviewed",
+        "hits",
+        "false_alerts",
+        "missed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/event_evaluation.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Event calibration, ranking and decision outcomes on a frozen review sample.",
+  "examples": [
+    {
+      "as_of": "2025-01-31",
+      "capacity": 1,
+      "decisions": [
+        {
+          "exclusion": null,
+          "lead_days": 10,
+          "model": true,
+          "overridden": false,
+          "policy": false,
+          "row": 0
+        },
+        {
+          "exclusion": null,
+          "lead_days": null,
+          "model": false,
+          "overridden": true,
+          "policy": true,
+          "row": 1
+        }
+      ],
+      "grades": {},
+      "outcome": "deterioration",
+      "overall": {
+        "auc": 1.0,
+        "brier": 0.04,
+        "count": 2,
+        "expected": 1.0,
+        "impossible": 0,
+        "log_loss": 0.223143551314,
+        "mean_probability": 0.5,
+        "model": {
+          "false_alerts": 0,
+          "hits": 1,
+          "mean_lead_days": 10.0,
+          "missed": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "reviewed": 1
+        },
+        "observed": 1,
+        "observed_rate": 0.5,
+        "observed_to_expected": 1.0,
+        "overridden": {
+          "false_alerts": 1,
+          "hits": 0,
+          "mean_lead_days": null,
+          "missed": 1,
+          "precision": 0.0,
+          "recall": 0.0,
+          "reviewed": 1
+        },
+        "overrides": 0,
+        "policy": {
+          "false_alerts": 1,
+          "hits": 0,
+          "mean_lead_days": null,
+          "missed": 1,
+          "precision": 0.0,
+          "recall": 0.0,
+          "reviewed": 1
+        }
+      },
+      "segments": {
+        "trade": {
+          "auc": 1.0,
+          "brier": 0.04,
+          "count": 2,
+          "expected": 1.0,
+          "impossible": 0,
+          "log_loss": 0.223143551314,
+          "mean_probability": 0.5,
+          "model": {
+            "false_alerts": 0,
+            "hits": 1,
+            "mean_lead_days": 10.0,
+            "missed": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reviewed": 1
+          },
+          "observed": 1,
+          "observed_rate": 0.5,
+          "observed_to_expected": 1.0,
+          "overridden": {
+            "false_alerts": 1,
+            "hits": 0,
+            "mean_lead_days": null,
+            "missed": 1,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reviewed": 1
+          },
+          "overrides": 0,
+          "policy": {
+            "false_alerts": 1,
+            "hits": 0,
+            "mean_lead_days": null,
+            "missed": 1,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reviewed": 1
+          }
+        }
+      },
+      "vintages": {
+        "2025Q1": {
+          "auc": 1.0,
+          "brier": 0.04,
+          "count": 2,
+          "expected": 1.0,
+          "impossible": 0,
+          "log_loss": 0.223143551314,
+          "mean_probability": 0.5,
+          "model": {
+            "false_alerts": 0,
+            "hits": 1,
+            "mean_lead_days": 10.0,
+            "missed": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "reviewed": 1
+          },
+          "observed": 1,
+          "observed_rate": 0.5,
+          "observed_to_expected": 1.0,
+          "overridden": {
+            "false_alerts": 1,
+            "hits": 0,
+            "mean_lead_days": null,
+            "missed": 1,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reviewed": 1
+          },
+          "overrides": 0,
+          "policy": {
+            "false_alerts": 1,
+            "hits": 0,
+            "mean_lead_days": null,
+            "missed": 1,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reviewed": 1
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Inclusive evaluation cutoff."
+    },
+    "capacity": {
+      "description": "Review limit applied independently on each decision date.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "decisions": {
+      "description": "Allocation and exclusion status in input order, including pending rows.",
+      "items": {
+        "$ref": "#/$defs/EventDecision"
+      },
+      "type": "array"
+    },
+    "grades": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EventMetrics"
+      },
+      "description": "Statistics by incumbent grade for scored decisions with a grade.",
+      "type": "object"
+    },
+    "outcome": {
+      "description": "Event definition supplied by the caller.",
+      "type": "string"
+    },
+    "overall": {
+      "$ref": "#/$defs/EventMetrics",
+      "description": "Combined statistics for all scored decisions."
+    },
+    "segments": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EventMetrics"
+      },
+      "description": "Statistics by segment for scored decisions.",
+      "type": "object"
+    },
+    "vintages": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EventMetrics"
+      },
+      "description": "Statistics by vintage for scored decisions.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "as_of",
+    "outcome",
+    "capacity",
+    "overall",
+    "segments",
+    "vintages",
+    "grades",
+    "decisions"
+  ],
+  "title": "EventEvaluation",
+  "type": "object"
+}

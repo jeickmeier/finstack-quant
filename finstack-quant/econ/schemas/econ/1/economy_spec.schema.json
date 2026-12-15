@@ -1,0 +1,120 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/economy_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Structural economy model specification.",
+  "examples": [
+    {
+      "constant": [
+        2.0
+      ],
+      "current": [
+        1.0
+      ],
+      "horizon": 3,
+      "initial": null,
+      "innovations": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "lagged": [
+        0.5
+      ],
+      "loadings": [
+        0.25
+      ],
+      "shocks": [
+        "demand"
+      ],
+      "variables": [
+        "output"
+      ]
+    }
+  ],
+  "properties": {
+    "constant": {
+      "description": "Constant c in equation units, one value per equation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "current": {
+      "description": "Invertible n × n matrix A of current coefficients on the left side.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "horizon": {
+      "description": "Positive number H of response periods, counting the impact period as the first.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "initial": {
+      "description": "Levels of the n variables immediately before period zero. Omit to start at steady state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "innovations": {
+      "description": "Supplied shocks in chronological T × k order. An empty path skips simulation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lagged": {
+      "description": "Matrix B of n × n lag coefficients on the right side.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "loadings": {
+      "description": "Matrix D of n × k innovation coefficients on the right side.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Nonempty, unique names for the k exogenous shocks in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "variables": {
+      "description": "Nonempty, unique names for the n endogenous variables in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "shocks",
+    "current",
+    "lagged",
+    "constant",
+    "loadings",
+    "innovations",
+    "horizon"
+  ],
+  "title": "EconomySpec",
+  "type": "object"
+}

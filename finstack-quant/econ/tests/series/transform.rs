@@ -1,0 +1,143 @@
+use finstack_quant_core::Error;
+use finstack_quant_econ::{inverse_transform, transform};
+use finstack_quant_test_utils::golden::load_suite_from_str;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct SeriesFixture {
+    transforms: Vec<TransformReference>,
+}
+
+#[derive(Deserialize)]
+struct TransformReference {
+    code: u8,
+    levels: Vec<f64>,
+    anchors: Vec<f64>,
+    transformed: Vec<f64>,
+    restored: Vec<f64>,
+}
+
+fn close(actual: &[f64], expected: &[f64], tolerance: f64) {
+    assert_eq!(actual.len(), expected.len());
+    for (actual, expected) in actual.iter().zip(expected) {
+        assert!(
+            (actual - expected).abs() <= tolerance * expected.abs().max(1.0),
+            "actual {actual}, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn seven_codes_match_definitions() {
+    let values = [1.0, 2.0, 4.0, 8.0];
+    close(&transform(&values, 1).unwrap(), &values, 0.0);
+    close(&transform(&values, 2).unwrap(), &[1.0, 2.0, 4.0], 0.0);
+    close(&transform(&values, 3).unwrap(), &[1.0, 2.0], 0.0);
+    close(
+        &transform(&values, 4).unwrap(),
+        &[0.0, 2.0_f64.ln(), 4.0_f64.ln(), 8.0_f64.ln()],
+        1e-14,
+    );
+    close(&transform(&values, 5).unwrap(), &[2.0_f64.ln(); 3], 1e-14);
+    close(&transform(&values, 6).unwrap(), &[0.0; 2], 1e-14);
+    close(&transform(&values, 7).unwrap(), &[0.0; 2], 1e-14);
+}
+
+#[test]
+fn transformations_match_base_r_fixture() {
+    let fixture = load_suite_from_str::<SeriesFixture>(include_str!("../golden/series.json"))
+        .expect("base R transformation fixture");
+    assert_eq!(fixture.cases.len(), 1);
+    assert_eq!(fixture.cases[0].transforms.len(), 7);
+    for reference in &fixture.cases[0].transforms {
+        let transformed = transform(&reference.levels, reference.code).expect("transform");
+        close(&transformed, &reference.transformed, 2e-12);
+        let restored = inverse_transform(&transformed, reference.code, &reference.anchors)
+            .expect("inverse transform");
+        close(&restored, &reference.restored, 2e-12);
+    }
+}
+
+#[test]
+fn inverse_restores_levels_using_anchors() {
+    let values = [4.0, 5.0, 7.0, 10.0, 14.0];
+    for (code, anchor_count) in [(1, 0), (2, 1), (3, 2)] {
+        let transformed = transform(&values, code).unwrap();
+        let restored = inverse_transform(&transformed, code, &values[..anchor_count]).unwrap();
+        close(&restored, &values[values.len() - restored.len()..], 1e-14);
+    }
+
+    let positive = [2.0, 3.0, 4.5, 6.75, 10.125];
+    for code in 4..=7 {
+        let transformed = transform(&positive, code).unwrap();
+        let anchor_count = match code {
+            4 => 0,
+            5 => 1,
+            _ => 2,
+        };
+        let restored = inverse_transform(&transformed, code, &positive[..anchor_count]).unwrap();
+        close(
+            &restored,
+            &positive[positive.len() - restored.len()..],
+            1e-12,
+        );
+    }
+}
+
+#[test]
+fn invalid_inputs_are_rejected() {
+    assert!(matches!(transform(&[1.0], 0), Err(Error::Validation(_))));
+    assert!(matches!(
+        transform(&[1.0, 2.0], 8),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(transform(&[1.0], 2), Err(Error::Validation(_))));
+    assert!(matches!(
+        transform(&[1.0, 2.0], 3),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        transform(&[0.0, 1.0], 4),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        transform(&[1.0, f64::NAN], 1),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        inverse_transform(&[1.0], 2, &[]),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        inverse_transform(&[1.0], 5, &[0.0]),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        inverse_transform(&[f64::INFINITY], 1, &[]),
+        Err(Error::Validation(_))
+    ));
+}
+
+#[test]
+fn non_finite_arithmetic_is_rejected() {
+    assert!(matches!(
+        transform(&[-f64::MAX, f64::MAX], 2),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        inverse_transform(&[f64::MAX], 4, &[]),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        inverse_transform(&[f64::MAX], 2, &[f64::MAX]),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        inverse_transform(&[-2.0], 7, &[1.0, 1.0]),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        inverse_transform(&[-1000.0], 4, &[]),
+        Err(Error::Validation(_))
+    ));
+}

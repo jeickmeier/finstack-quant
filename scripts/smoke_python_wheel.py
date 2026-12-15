@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import math
 from types import ModuleType
 
@@ -40,6 +41,12 @@ def _import_public_packages() -> dict[str, ModuleType]:
 def main() -> None:
     """Exercise the installed wheel's package surface and pricing primitives."""
     packages = _import_public_packages()
+
+    econ = packages["econ"]
+    stored = json.loads(econ.schema.get("linear_fit.schema.json"))["examples"][0]
+    prediction = econ.predict(stored, [[2.0]], ["x"])
+    _require(math.isclose(prediction["mean"][0], 4.6, rel_tol=1e-12), "Econ saved-fit prediction changed")
+    _require(prediction["level"] == stored["level"], "Econ prediction lost the fit's confidence level")
 
     version = finstack_quant.__version__
     _require(isinstance(version, str) and bool(version), "finstack_quant.__version__ must be a non-empty str")

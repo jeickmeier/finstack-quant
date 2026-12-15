@@ -3,14 +3,15 @@
 //! Uses bounded regularized incomplete-beta evaluation from [`super::beta`] for
 //! finite-`df` tails and a four-term Hill / Cornish-Fisher `1/df` asymptotic
 //! expansion around the Gaussian kernel for large degrees of freedom
-//! (`df >= 1e5` with `x² / df <= 1e-3`).
+//! (`df >= 1e4` with `x² / df <= 1e-3` for the CDF or `z² / df <= 1e-3`
+//! for a standard normal quantile `z`).
 
-use super::beta::{inverse_beta, ln_beta_half, log_regularized_beta};
+use super::beta::{inverse_beta, ln_beta_half, log_regularized_beta, softplus};
 use super::{norm_cdf_unchecked, standard_normal_inv_cdf};
 use crate::{Error, Result};
 use std::f64::consts::LN_2;
 
-/// Degrees-of-freedom threshold above which the 4-term Cornish-Fisher expansion
+/// Degrees-of-freedom threshold at or above which the 4-term Cornish-Fisher expansion
 /// applies whenever `x² / df <= ASYMPTOTIC_RATIO_LIMIT`.
 const LARGE_DF_THRESHOLD: f64 = 1e4;
 
@@ -104,7 +105,7 @@ fn cornish_fisher_z_from_t(t: f64, df: f64) -> f64 {
 ///
 /// Uses a bounded regularized incomplete beta fraction for general `df`, and a
 /// four-term Cornish-Fisher asymptotic expansion around the standard normal CDF
-/// when `df >= 1e5` and `x² / df <= 1e-3` (avoiding complement cancellation as
+/// when `df >= 1e4` and `x² / df <= 1e-3` (avoiding complement cancellation as
 /// `df / (df + x²) -> 1`).
 ///
 /// # Errors
@@ -182,7 +183,7 @@ pub fn student_t_cdf(x: f64, df: f64) -> Result<f64> {
 ///
 /// Uses bounded inverse regularized incomplete beta refinement for general `df`,
 /// and a four-term Cornish-Fisher `1/df` asymptotic expansion around
-/// [`standard_normal_inv_cdf`] when `df >= 1e5` and `z² / df <= 1e-3`.
+/// [`standard_normal_inv_cdf`] when `df >= 1e4` and `z² / df <= 1e-3`.
 ///
 /// # Errors
 /// Returns a validation error for non-finite or nonpositive `df` or for `p`
@@ -250,10 +251,6 @@ fn checked_shape(df: f64) -> Result<f64> {
 
 fn computation_error(message: &str) -> Error {
     Error::Internal(format!("Student-t distribution: {message}"))
-}
-
-fn softplus(x: f64) -> f64 {
-    x.max(0.0) + (-x.abs()).exp().ln_1p()
 }
 
 #[cfg(test)]

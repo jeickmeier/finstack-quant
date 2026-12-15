@@ -31,6 +31,7 @@
 //! | `cashflows`        | [`finstack_quant_cashflows`]            |
 //! | `covenants`        | [`finstack_quant_covenants`]            |
 //! | `curve_fit`        | [`finstack_quant_curve_fit`]            |
+//! | `econ`             | [`finstack_quant_econ`]                 |
 //! | `features`         | [`finstack_quant_features`]             |
 //! | `margin`           | [`finstack_quant_margin`]               |
 //! | `models`           | [`finstack_quant_models`], plus `models::factor` = [`finstack_quant_factor`] |
@@ -68,6 +69,7 @@ pub use finstack_quant_cashflows as cashflows;
 pub use finstack_quant_core as core;
 pub use finstack_quant_covenants as covenants;
 pub use finstack_quant_curve_fit as curve_fit;
+pub use finstack_quant_econ as econ;
 pub use finstack_quant_features as features;
 pub use finstack_quant_margin as margin;
 /// Model kernels from [`finstack_quant_models`], plus the factor-model crate at

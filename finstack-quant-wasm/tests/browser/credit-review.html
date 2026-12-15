@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Credit review across the WASM facade</title>
+  </head>
+  <body>
+    <pre id="results" data-status="running">Loading the credit review fixture…</pre>
+    <script type="module">
+      const results = document.querySelector('#results');
+      try {
+        const facade = await import('../../index.js');
+        const { checkCreditReview, creditFixture } =
+          await import('../facade/credit_review_cases.mjs');
+        const response = await fetch(creditFixture);
+        if (!response.ok) throw new Error(`Fixture request failed: ${response.status}`);
+        await facade.default();
+        const summary = checkCreditReview(facade, await response.json());
+        results.textContent = JSON.stringify(summary, null, 2);
+        results.dataset.status = 'passed';
+      } catch (error) {
+        results.dataset.status = 'failed';
+        results.textContent = error?.stack ?? String(error);
+        throw error;
+      }
+    </script>
+  </body>
+</html>

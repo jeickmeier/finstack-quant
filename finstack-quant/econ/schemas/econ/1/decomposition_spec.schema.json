@@ -1,0 +1,461 @@
+{
+  "$defs": {
+    "DemandBreakdown": {
+      "additionalProperties": false,
+      "description": "Final demand by use category for splitting destination and product effects.",
+      "properties": {
+        "base": {
+          "description": "Base-period sector rows by destination, summing to base final demand.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "current": {
+          "description": "Current-period sector rows in current order, summing to current final demand.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "destinations": {
+          "description": "Common ordered list of distinct final-use categories.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "destinations",
+        "base",
+        "current"
+      ],
+      "type": "object"
+    },
+    "Extraction": {
+      "additionalProperties": false,
+      "description": "Counterfactual applied to the baseline, independently of demand and price shocks.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ExtractionMode",
+          "description": "Directed links and final sales affected."
+        },
+        "sectors": {
+          "description": "Unique labels of one or more sectors in the table.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "share": {
+          "description": "Fraction removed in (0, 1]. Complete extraction requires one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sectors",
+        "mode",
+        "share"
+      ],
+      "type": "object"
+    },
+    "ExtractionMode": {
+      "description": "Which links to attenuate when measuring hypothetical extraction losses.",
+      "oneOf": [
+        {
+          "const": "complete",
+          "description": "Remove both sales and purchases and all selected final demand.",
+          "type": "string"
+        },
+        {
+          "const": "backward",
+          "description": "Reduce selected sectors' intermediate purchases only.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Reduce selected sectors' sales to both industries and final users.",
+          "type": "string"
+        },
+        {
+          "const": "partial",
+          "description": "Reduce both sales and purchases, including selected final demand.",
+          "type": "string"
+        }
+      ]
+    },
+    "IoMetadata": {
+      "additionalProperties": false,
+      "description": "Descriptive information about one national table.",
+      "properties": {
+        "final_demand_label": {
+          "description": "Name of the final-use aggregate.",
+          "type": "string"
+        },
+        "primary_input_label": {
+          "description": "Name of the value-added aggregate.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Economy or geographical area covered.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Provider and vintage identifier.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of all monetary flows, for example \"million CAD\".",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Valuation convention, for example \"basic prices\".",
+          "type": "string"
+        },
+        "year": {
+          "description": "Reference calendar year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region",
+        "year",
+        "unit",
+        "valuation",
+        "source",
+        "final_demand_label",
+        "primary_input_label"
+      ],
+      "type": "object"
+    },
+    "IoSpec": {
+      "additionalProperties": false,
+      "description": "National table, exogenous changes and optional household and extraction scenarios.",
+      "properties": {
+        "cost_shock": {
+          "description": "Change in primary cost per unit output, in decimals relative to unit prices.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "demand_shock": {
+          "description": "Final sale changes in table units. Omit for zero or when using named changes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "employment": {
+          "description": "Job counts by sector. Required for jobs per unit of final demand.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "extraction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Extraction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional experiment on baseline industry connections."
+        },
+        "final_demand": {
+          "description": "Nonnegative final sales by supplier in the same units as intermediate flows.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fixed_output_change": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Fixed gross output changes by sector in table units. These replace the\ncorresponding demand equations. Supply no demand shock for fixed sectors.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "household_consumption": {
+          "description": "Household purchases out of labor income by supplier, included in final demand.\nSupply together with income to request household-closed multipliers.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "income": {
+          "description": "Labor payments by sector in table units. Required for income multipliers.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IoMetadata"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Provenance and units when available."
+        },
+        "named_demand_shock": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Final sale changes keyed by sector, with omitted sectors unchanged.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "Reported gross output by sector. Defaults to intermediate plus final sales.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sectors": {
+          "description": "Unique, nonempty labels in the order of every sector vector and both matrix axes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tax_shock": {
+          "description": "Additive tax wedge per unit output, in decimals. Omission means zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "transactions": {
+          "description": "Square nonnegative intermediate flows. Row i supplies column j, in table units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "value_added": {
+          "description": "Reported primary inputs. Defaults to output less intermediate purchases.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sectors",
+        "transactions",
+        "final_demand"
+      ],
+      "type": "object"
+    },
+    "OutputDecomposition": {
+      "description": "Form of the two-period decomposition.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Mean of forward and reverse contribution paths in output units.",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative",
+          "description": "Geometric means of the two polar ratios for technology and demand.",
+          "type": "string"
+        }
+      ]
+    },
+    "OutputFactor": {
+      "description": "Determinants switched between the two years in the requested sequence.",
+      "oneOf": [
+        {
+          "const": "technology",
+          "description": "Total requirements matrix.",
+          "type": "string"
+        },
+        {
+          "const": "final_demand",
+          "description": "Unsplit vector of final sales.",
+          "type": "string"
+        },
+        {
+          "const": "level",
+          "description": "Aggregate volume of final sales.",
+          "type": "string"
+        },
+        {
+          "const": "mix",
+          "description": "Product shares overall or within each destination.",
+          "type": "string"
+        },
+        {
+          "const": "destination",
+          "description": "Allocation of demand across final-use categories.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/decomposition_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Matched sector accounts and structural decomposition choices.",
+  "examples": [
+    {
+      "base": {
+        "cost_shock": null,
+        "demand_shock": null,
+        "employment": null,
+        "extraction": null,
+        "final_demand": [
+          80.0
+        ],
+        "fixed_output_change": null,
+        "household_consumption": null,
+        "income": null,
+        "metadata": null,
+        "named_demand_shock": null,
+        "output": null,
+        "sectors": [
+          "Industry"
+        ],
+        "tax_shock": null,
+        "transactions": [
+          [
+            20.0
+          ]
+        ],
+        "value_added": null
+      },
+      "breakdown": null,
+      "current": {
+        "cost_shock": null,
+        "demand_shock": null,
+        "employment": null,
+        "extraction": null,
+        "final_demand": [
+          100.0
+        ],
+        "fixed_output_change": null,
+        "household_consumption": null,
+        "income": null,
+        "metadata": null,
+        "named_demand_shock": null,
+        "output": null,
+        "sectors": [
+          "Industry"
+        ],
+        "tax_shock": null,
+        "transactions": [
+          [
+            100.0
+          ]
+        ],
+        "value_added": null
+      },
+      "factors": null,
+      "method": "additive"
+    }
+  ],
+  "properties": {
+    "base": {
+      "$ref": "#/$defs/IoSpec",
+      "description": "Earlier period in the desired output order. Only baseline accounts enter effects."
+    },
+    "breakdown": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DemandBreakdown"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Required exactly when splitting demand by destination."
+    },
+    "current": {
+      "$ref": "#/$defs/IoSpec",
+      "description": "Later period, with the same sector set, unit, valuation and region."
+    },
+    "factors": {
+      "description": "Switching order. Defaults to technology and final demand. For additive\neffects, replace final demand with level and mix, plus destination if supplied.",
+      "items": {
+        "$ref": "#/$defs/OutputFactor"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/OutputDecomposition",
+      "default": "additive",
+      "description": "Defaults to additive changes."
+    }
+  },
+  "required": [
+    "base",
+    "current"
+  ],
+  "title": "DecompositionSpec",
+  "type": "object"
+}

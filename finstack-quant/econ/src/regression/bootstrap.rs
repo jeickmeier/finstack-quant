@@ -1,0 +1,291 @@
+//! Shared pairs bootstrap. Each replication fits all requested coefficients on one draw.
+
+use crate::{check_level, check_workspace};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        random::Pcg64Rng,
+        stats::{quantile_sorted, std_dev},
+    },
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+fn default_replications() -> usize {
+    999
+}
+fn default_level() -> f64 {
+    0.95
+}
+
+/// Pointwise percentile intervals from resampling observations or independent groups.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapSpec {
+    /// Explicit unsigned seed for a reproducible stream of resampling indices.
+    pub seed: u32,
+    /// Attempted resamples, at least two. Defaults to 999. Failed draws are never replaced.
+    #[serde(default = "default_replications")]
+    pub replications: usize,
+    /// Central interval coverage as a fraction in (0, 1), default 0.95.
+    #[serde(default = "default_level")]
+    pub level: f64,
+    /// One group code per input row. Draw whole groups with replacement, or omit for independent rows.
+    pub clusters: Option<Vec<i32>>,
+}
+
+/// Bootstrap inference for every coefficient, flattened in quantile then coefficient order.
+///
+/// Uncertainty is absent if fewer than two draws succeed or more than 5% fail.
+/// Intervals are pointwise. They do not provide simultaneous coverage across terms.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapFit {
+    /// Initial seed used for all requested terms.
+    pub seed: u32,
+    /// Number of attempted draws, including failures.
+    pub replications: usize,
+    /// Requested central coverage probability.
+    pub level: f64,
+    /// Distinct resampling groups, absent for independent rows.
+    pub cluster_count: Option<usize>,
+    /// Number of failed fits omitted from every coefficient's distribution.
+    pub failed: usize,
+    /// Sample deviations of successful estimates, in coefficient units.
+    pub std_errors: Option<Vec<f64>>,
+    /// Lower interpolated percentiles in coefficient units.
+    pub lower: Option<Vec<f64>>,
+    /// Upper interpolated percentiles in coefficient units.
+    pub upper: Option<Vec<f64>>,
+    /// Limitations from small group counts, failed draws or suppressed inference.
+    pub warnings: Vec<String>,
+}
+
+fn groups(ids: &[i32], n: usize) -> Result<Vec<Vec<usize>>> {
+    if ids.len() != n {
+        return Err(Error::Validation(
+            "bootstrap needs one cluster code per row".into(),
+        ));
+    }
+    let mut rows: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+    for (i, &id) in ids.iter().enumerate() {
+        rows.entry(id).or_default().push(i);
+    }
+    if rows.len() < 2 {
+        return Err(Error::Validation(
+            "bootstrap requires at least two clusters".into(),
+        ));
+    }
+    Ok(rows.into_values().collect())
+}
+
+pub(crate) fn bootstrap(
+    x: &[f64],
+    y: &[f64],
+    width: usize,
+    spec: &BootstrapSpec,
+    terms: usize,
+    workspace_per_row: usize,
+    mut fit: impl FnMut(&[f64], &[f64]) -> Result<Vec<f64>>,
+) -> Result<BootstrapFit> {
+    check_level(spec.level)?;
+    if spec.replications < 2
+        || y.is_empty()
+        || terms == 0
+        || y.len().checked_mul(width) != Some(x.len())
+    {
+        return Err(Error::Validation(
+            "bootstrap requires aligned observations, coefficients and at least two draws".into(),
+        ));
+    }
+    // Keep the original fit, all successful slopes and one resampled fit
+    // within the same memory budget. Allow for Vec growth in draw buffers.
+    let draw_cost = width
+        .saturating_add(2)
+        .saturating_mul(2)
+        .saturating_add(workspace_per_row);
+    let storage = terms
+        .saturating_mul(spec.replications.saturating_add(8))
+        .saturating_add(y.len().saturating_mul(workspace_per_row.saturating_add(16)));
+    check_workspace(storage.saturating_add(y.len().saturating_mul(draw_cost)))?;
+    let blocks = spec
+        .clusters
+        .as_deref()
+        .map(|ids| groups(ids, y.len()))
+        .transpose()?;
+    let cluster_count = blocks.as_ref().map(Vec::len);
+    let mut estimates: Vec<Vec<f64>> = (0..terms)
+        .map(|_| Vec::with_capacity(spec.replications))
+        .collect();
+    let mut rng = Pcg64Rng::new(u64::from(spec.seed), 0);
+    let mut indices = Vec::with_capacity(y.len());
+    let mut draw_x = Vec::new();
+    let mut draw_y = Vec::new();
+    let mut failed = 0;
+    for _ in 0..spec.replications {
+        indices.clear();
+        if let Some(blocks) = &blocks {
+            for _ in 0..blocks.len() {
+                let block = &blocks[rng.index(blocks.len())];
+                // Unbalanced panels can yield a larger sample than the original.
+                let size = indices.len().saturating_add(block.len());
+                check_workspace(storage.saturating_add(size.saturating_mul(draw_cost)))?;
+                indices.extend_from_slice(block);
+            }
+        } else {
+            indices.extend((0..y.len()).map(|_| rng.index(y.len())));
+        }
+        draw_x.clear();
+        draw_y.clear();
+        for &i in &indices {
+            draw_x.extend_from_slice(&x[i * width..(i + 1) * width]);
+            draw_y.push(y[i]);
+        }
+        match fit(&draw_x, &draw_y) {
+            Ok(values) if values.len() == terms && values.iter().all(|v| v.is_finite()) => {
+                for (sample, value) in estimates.iter_mut().zip(values) {
+                    sample.push(value);
+                }
+            }
+            _ => failed += 1,
+        }
+    }
+    let mut result = BootstrapFit {
+        seed: spec.seed,
+        replications: spec.replications,
+        level: spec.level,
+        cluster_count,
+        failed,
+        std_errors: None,
+        lower: None,
+        upper: None,
+        warnings: Vec::new(),
+    };
+    if let Some(g) = cluster_count
+        && g < 30
+    {
+        result.warnings.push(format!(
+            "Only {g} independent clusters. Bootstrap intervals may be unreliable."
+        ));
+    }
+    if failed > 0 {
+        result.warnings.push(format!(
+            "{failed} of {} draws failed and were excluded.",
+            spec.replications
+        ));
+    }
+    if failed > spec.replications / 20 || spec.replications - failed < 2 {
+        result
+            .warnings
+            .push("Insufficient successful draws for bootstrap inference.".into());
+        return Ok(result);
+    }
+    let alpha = (1.0 - spec.level) * 0.5;
+    let mut se = Vec::with_capacity(terms);
+    let mut lower = Vec::with_capacity(terms);
+    let mut upper = Vec::with_capacity(terms);
+    let missing = || Error::Internal("bootstrap statistic is unavailable".into());
+    for values in &mut estimates {
+        values.sort_unstable_by(f64::total_cmp);
+        se.push(std_dev(values)?.ok_or_else(missing)?);
+        lower.push(quantile_sorted(values, alpha)?.ok_or_else(missing)?);
+        upper.push(quantile_sorted(values, 1.0 - alpha)?.ok_or_else(missing)?);
+    }
+    result.std_errors = Some(se);
+    result.lower = Some(lower);
+    result.upper = Some(upper);
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resamples_complete_unbalanced_groups_and_keeps_term_order() {
+        let spec = BootstrapSpec {
+            seed: 42,
+            replications: 200,
+            level: 0.95,
+            clusters: Some(vec![9, 3, 9]),
+        };
+        let mut sizes = [0; 5];
+        let mut run = || {
+            bootstrap(&[10., 20., 30.], &[1., 2., 3.], 1, &spec, 2, 0, |x, y| {
+                assert!(x.iter().zip(y).all(|(a, b)| *a == 10.0 * b));
+                assert_eq!(
+                    y.iter().filter(|&&z| z == 1.).count(),
+                    y.iter().filter(|&&z| z == 3.).count()
+                );
+                sizes[y.len()] += 1;
+                Ok(vec![y.len() as f64, 2.0 * y.len() as f64])
+            })
+            .unwrap()
+        };
+        let a = run();
+        assert_eq!(a, run());
+        assert!(sizes[2..].iter().all(|&v| v > 0));
+        assert_eq!(a.cluster_count, Some(2));
+        assert_eq!(a.lower, Some(vec![2., 4.]));
+        assert_eq!(a.upper, Some(vec![4., 8.]));
+        assert_eq!(a.failed, 0);
+    }
+
+    #[test]
+    fn exactly_five_percent_failures_still_allow_percentiles() {
+        let spec: BootstrapSpec = serde_json::from_str(r#"{"seed":34,"replications":20}"#).unwrap();
+        assert_eq!(spec.level, 0.95);
+        for failures in [1, 2] {
+            let mut i = 0;
+            let fit = bootstrap(&[], &[0., 1.], 0, &spec, 1, 0, |_, y| {
+                i += 1;
+                assert_eq!(y.len(), 2);
+                if i <= failures {
+                    return Err(Error::Validation("insufficient variation".into()));
+                }
+                Ok(vec![i as f64])
+            })
+            .unwrap();
+            assert_eq!(fit.failed, failures);
+            assert_eq!(i, 20);
+            if failures == 1 {
+                assert!((fit.lower.unwrap()[0] - 2.45).abs() < 1e-12);
+                assert!((fit.upper.unwrap()[0] - 19.55).abs() < 1e-12);
+                assert!((fit.std_errors.unwrap()[0] - (190.0_f64 / 6.).sqrt()).abs() < 1e-12);
+            } else {
+                assert!(fit.std_errors.is_none() && fit.upper.is_none() && fit.lower.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_bad_draw_requests_before_fitting() {
+        let spec: BootstrapSpec = serde_json::from_str(r#"{"seed":0}"#).unwrap();
+        assert_eq!(spec.replications, 999);
+        for invalid in [
+            BootstrapSpec {
+                level: 1.,
+                ..spec.clone()
+            },
+            BootstrapSpec {
+                replications: 1,
+                ..spec.clone()
+            },
+            BootstrapSpec {
+                replications: usize::MAX,
+                ..spec.clone()
+            },
+            BootstrapSpec {
+                clusters: Some(vec![1]),
+                ..spec.clone()
+            },
+            BootstrapSpec {
+                clusters: Some(vec![1, 1]),
+                ..spec
+            },
+        ] {
+            assert!(bootstrap(&[], &[0., 1.], 0, &invalid, 1, 0, |_, _| unreachable!()).is_err());
+        }
+    }
+}

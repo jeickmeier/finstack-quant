@@ -1,0 +1,491 @@
+{
+  "artifacts": [
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/ar_test.schema.json",
+      "bytes": 2621,
+      "kind": "output",
+      "path": "schemas/econ/1/ar_test.schema.json",
+      "summary": "Anderson-Rubin test result for a specified structural effect.",
+      "title": "ArTest",
+      "type_name": "ArTest"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/arima_fit.schema.json",
+      "bytes": 5987,
+      "kind": "output",
+      "path": "schemas/econ/1/arima_fit.schema.json",
+      "summary": "Conditional estimates, root diagnostics and forecasts in original units.",
+      "title": "ArimaFit",
+      "type_name": "ArimaFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/arima_spec.schema.json",
+      "bytes": 1669,
+      "kind": "input",
+      "path": "schemas/econ/1/arima_spec.schema.json",
+      "summary": "Orders, conditional fitting policy and prediction horizon for ARIMA.",
+      "title": "ArimaSpec",
+      "type_name": "ArimaSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/balance_fit.schema.json",
+      "bytes": 4445,
+      "kind": "output",
+      "path": "schemas/econ/1/balance_fit.schema.json",
+      "summary": "Balanced flows, scaling and convergence diagnostics.",
+      "title": "BalanceFit",
+      "type_name": "BalanceFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/balance_spec.schema.json",
+      "bytes": 4327,
+      "kind": "input",
+      "path": "schemas/econ/1/balance_spec.schema.json",
+      "summary": "Labelled transaction table, target margins and balancing method.",
+      "title": "BalanceSpec",
+      "type_name": "BalanceSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/bellman_fit.schema.json",
+      "bytes": 3007,
+      "kind": "output",
+      "path": "schemas/econ/1/bellman_fit.schema.json",
+      "summary": "Discounted values, optimal decisions and a Bellman residual.",
+      "title": "BellmanFit",
+      "type_name": "BellmanFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/bellman_spec.schema.json",
+      "bytes": 3438,
+      "kind": "input",
+      "path": "schemas/econ/1/bellman_spec.schema.json",
+      "summary": "State and action labels, transition probabilities, rewards and discount factor.",
+      "title": "BellmanSpec",
+      "type_name": "BellmanSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/correlogram_fit.schema.json",
+      "bytes": 4773,
+      "kind": "output",
+      "path": "schemas/econ/1/correlogram_fit.schema.json",
+      "summary": "Pair counts, autocorrelations, serial-dependence test and long-run covariance.",
+      "title": "CorrelogramFit",
+      "type_name": "CorrelogramFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/correlogram_spec.schema.json",
+      "bytes": 2529,
+      "kind": "input",
+      "path": "schemas/econ/1/correlogram_spec.schema.json",
+      "summary": "Period alignment, dependence lags and long-run covariance options.",
+      "title": "CorrelogramSpec",
+      "type_name": "CorrelogramSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/decomposition_fit.schema.json",
+      "bytes": 4796,
+      "kind": "output",
+      "path": "schemas/econ/1/decomposition_fit.schema.json",
+      "summary": "Contribution of technology and demand to the change in output.",
+      "title": "DecompositionFit",
+      "type_name": "DecompositionFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/decomposition_spec.schema.json",
+      "bytes": 13031,
+      "kind": "input",
+      "path": "schemas/econ/1/decomposition_spec.schema.json",
+      "summary": "Matched sector accounts and structural decomposition choices.",
+      "title": "DecompositionSpec",
+      "type_name": "DecompositionSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/did_fit.schema.json",
+      "bytes": 8210,
+      "kind": "output",
+      "path": "schemas/econ/1/did_fit.schema.json",
+      "summary": "Cohort-time and event-time difference-in-differences estimates with support.",
+      "title": "DidFit",
+      "type_name": "DidFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/did_spec.schema.json",
+      "bytes": 1267,
+      "kind": "input",
+      "path": "schemas/econ/1/did_spec.schema.json",
+      "summary": "Staggered-adoption panel specification and support rules.",
+      "title": "DidSpec",
+      "type_name": "DidSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/economy_spec.schema.json",
+      "bytes": 2766,
+      "kind": "input",
+      "path": "schemas/econ/1/economy_spec.schema.json",
+      "summary": "Structural economy model specification.",
+      "title": "EconomySpec",
+      "type_name": "EconomySpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/equilibrium_fit.schema.json",
+      "bytes": 3250,
+      "kind": "output",
+      "path": "schemas/econ/1/equilibrium_fit.schema.json",
+      "summary": "Solved equilibrium values and convergence diagnostics.",
+      "title": "EquilibriumFit",
+      "type_name": "EquilibriumFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/event_evaluation.schema.json",
+      "bytes": 12012,
+      "kind": "output",
+      "path": "schemas/econ/1/event_evaluation.schema.json",
+      "summary": "Event calibration, ranking and decision outcomes on a frozen review sample.",
+      "title": "EventEvaluation",
+      "type_name": "EventEvaluation"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/event_evaluation_spec.schema.json",
+      "bytes": 5320,
+      "kind": "input",
+      "path": "schemas/econ/1/event_evaluation_spec.schema.json",
+      "summary": "Dated probability forecasts, observed events, policy flags and review capacity.",
+      "title": "EventEvaluationSpec",
+      "type_name": "EventEvaluationSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/explanation_spec.schema.json",
+      "bytes": 16061,
+      "kind": "input",
+      "path": "schemas/econ/1/explanation_spec.schema.json",
+      "summary": "Frozen component forecasts, update contributions, weights and realized releases.",
+      "title": "ExplanationSpec",
+      "type_name": "ExplanationSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/fe_fit.schema.json",
+      "bytes": 14392,
+      "kind": "output",
+      "path": "schemas/econ/1/fe_fit.schema.json",
+      "summary": "Fixed-effects estimates, covariance and panel support diagnostics.",
+      "title": "FeFit",
+      "type_name": "FeFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/fe_spec.schema.json",
+      "bytes": 4189,
+      "kind": "input",
+      "path": "schemas/econ/1/fe_spec.schema.json",
+      "summary": "Panel keys, fixed effects and inference choices for a within regression.",
+      "title": "FeSpec",
+      "type_name": "FeSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation.schema.json",
+      "bytes": 39540,
+      "kind": "output",
+      "path": "schemas/econ/1/forecast_evaluation.schema.json",
+      "summary": "Matched forecasts, exclusions, point and distributional scores and paired accuracy tests.",
+      "title": "ForecastEvaluation",
+      "type_name": "ForecastEvaluation"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation_spec.schema.json",
+      "bytes": 12842,
+      "kind": "input",
+      "path": "schemas/econ/1/forecast_evaluation_spec.schema.json",
+      "summary": "Expected forecast schedule, submissions, releases and scoring policy.",
+      "title": "ForecastEvaluationSpec",
+      "type_name": "ForecastEvaluationSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_explanation.schema.json",
+      "bytes": 9412,
+      "kind": "output",
+      "path": "schemas/econ/1/forecast_explanation.schema.json",
+      "summary": "Reconciliation of forecast changes and errors against first and revised outcomes.",
+      "title": "ForecastExplanation",
+      "type_name": "ForecastExplanation"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_run.schema.json",
+      "bytes": 48361,
+      "kind": "output",
+      "path": "schemas/econ/1/forecast_run.schema.json",
+      "summary": "Forecasts by issuer, decision and scenario with fit evidence and a scoring schedule.",
+      "title": "ForecastRun",
+      "type_name": "ForecastRun"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
+      "bytes": 4910,
+      "kind": "output",
+      "path": "schemas/econ/1/gmm_fit.schema.json",
+      "summary": "Linear moment estimates with covariance and overidentification diagnostics.",
+      "title": "GmmFit",
+      "type_name": "GmmFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_spec.schema.json",
+      "bytes": 2032,
+      "kind": "input",
+      "path": "schemas/econ/1/gmm_spec.schema.json",
+      "summary": "Regressor and instrument labels, intercept and moment weighting method.",
+      "title": "GmmSpec",
+      "type_name": "GmmSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/io_fit.schema.json",
+      "bytes": 14273,
+      "kind": "output",
+      "path": "schemas/econ/1/io_fit.schema.json",
+      "summary": "Input-output quantities, prices and balance diagnostics.",
+      "title": "IoFit",
+      "type_name": "IoFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/io_spec.schema.json",
+      "bytes": 8008,
+      "kind": "input",
+      "path": "schemas/econ/1/io_spec.schema.json",
+      "summary": "Input-output system, final-demand and price model specification.",
+      "title": "IoSpec",
+      "type_name": "IoSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/iv_fit.schema.json",
+      "bytes": 17686,
+      "kind": "output",
+      "path": "schemas/econ/1/iv_fit.schema.json",
+      "summary": "Instrumental-variable estimates, covariance and first-stage diagnostics.",
+      "title": "IvFit",
+      "type_name": "IvFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/iv_spec.schema.json",
+      "bytes": 4590,
+      "kind": "input",
+      "path": "schemas/econ/1/iv_spec.schema.json",
+      "summary": "Instrumental-variable specification and inference choices.",
+      "title": "IvSpec",
+      "type_name": "IvSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/kalman_fit.schema.json",
+      "bytes": 4102,
+      "kind": "output",
+      "path": "schemas/econ/1/kalman_fit.schema.json",
+      "summary": "State-space filtered and smoothed estimates with likelihood diagnostics.",
+      "title": "KalmanFit",
+      "type_name": "KalmanFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/kalman_spec.schema.json",
+      "bytes": 2936,
+      "kind": "input",
+      "path": "schemas/econ/1/kalman_spec.schema.json",
+      "summary": "Linear Gaussian state-space model specification.",
+      "title": "KalmanSpec",
+      "type_name": "KalmanSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/lag_selection.schema.json",
+      "bytes": 2667,
+      "kind": "output",
+      "path": "schemas/econ/1/lag_selection.schema.json",
+      "summary": "VAR lag scores and selected orders on a common estimation window.",
+      "title": "LagSelection",
+      "type_name": "LagSelection"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/linear_fit.schema.json",
+      "bytes": 10091,
+      "kind": "output",
+      "path": "schemas/econ/1/linear_fit.schema.json",
+      "summary": "Linear regression coefficients, uncertainty, diagnostics and retained sample.",
+      "title": "LinearFit",
+      "type_name": "LinearFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/linear_spec.schema.json",
+      "bytes": 3777,
+      "kind": "input",
+      "path": "schemas/econ/1/linear_spec.schema.json",
+      "summary": "Names, intercept, covariance estimator, confidence level and optional observation weights or clusters.",
+      "title": "LinearSpec",
+      "type_name": "LinearSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/logit_fit.schema.json",
+      "bytes": 2686,
+      "kind": "output",
+      "path": "schemas/econ/1/logit_fit.schema.json",
+      "summary": "Log odds coefficients, event probabilities, log likelihood and optional standard errors.",
+      "title": "LogitFit",
+      "type_name": "LogitFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/logit_spec.schema.json",
+      "bytes": 1092,
+      "kind": "input",
+      "path": "schemas/econ/1/logit_spec.schema.json",
+      "summary": "Binary logit predictor labels, intercept and optional ridge penalty.",
+      "title": "LogitSpec",
+      "type_name": "LogitSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/panel_dependence.schema.json",
+      "bytes": 4742,
+      "kind": "output",
+      "path": "schemas/econ/1/panel_dependence.schema.json",
+      "summary": "Cross-sectional residual dependence with pairwise overlap and Pesaran CD diagnostics.",
+      "title": "PanelDependence",
+      "type_name": "PanelDependence"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/panel_index.schema.json",
+      "bytes": 1299,
+      "kind": "input",
+      "path": "schemas/econ/1/panel_index.schema.json",
+      "summary": "Aligned entity and calendar keys with a choice of fixed effects.",
+      "title": "PanelIndex",
+      "type_name": "PanelIndex"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/pca_fit.schema.json",
+      "bytes": 4424,
+      "kind": "output",
+      "path": "schemas/econ/1/pca_fit.schema.json",
+      "summary": "Training means and scales, loadings, scores, residuals and retained variance.",
+      "title": "PcaFit",
+      "type_name": "PcaFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/pca_spec.schema.json",
+      "bytes": 1283,
+      "kind": "input",
+      "path": "schemas/econ/1/pca_spec.schema.json",
+      "summary": "Series order, scaling and principal component selection.",
+      "title": "PcaSpec",
+      "type_name": "PcaSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/prediction.schema.json",
+      "bytes": 1711,
+      "kind": "output",
+      "path": "schemas/econ/1/prediction.schema.json",
+      "summary": "Conditional means with pointwise confidence intervals for new linear design rows.",
+      "title": "Prediction",
+      "type_name": "Prediction"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_fit.schema.json",
+      "bytes": 7433,
+      "kind": "output",
+      "path": "schemas/econ/1/quantile_fit.schema.json",
+      "summary": "Conditional quantile coefficients, fitted values and solver diagnostics.",
+      "title": "QuantileFit",
+      "type_name": "QuantileFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_prediction.schema.json",
+      "bytes": 1048,
+      "kind": "output",
+      "path": "schemas/econ/1/quantile_prediction.schema.json",
+      "summary": "Predictions in quantile order with adjacent crossing count.",
+      "title": "QuantilePrediction",
+      "type_name": "QuantilePrediction"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_spec.schema.json",
+      "bytes": 2670,
+      "kind": "input",
+      "path": "schemas/econ/1/quantile_spec.schema.json",
+      "summary": "Conditional quantiles, design labels and optional pairs bootstrap settings.",
+      "title": "QuantileSpec",
+      "type_name": "QuantileSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/quarterly_forecast_spec.schema.json",
+      "bytes": 32988,
+      "kind": "input",
+      "path": "schemas/econ/1/quarterly_forecast_spec.schema.json",
+      "summary": "Quarterly borrower decisions, dated releases, guidance, drivers and forecast models.",
+      "title": "QuarterlyForecastSpec",
+      "type_name": "QuarterlyForecastSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/rd_fit.schema.json",
+      "bytes": 6262,
+      "kind": "output",
+      "path": "schemas/econ/1/rd_fit.schema.json",
+      "summary": "Regression-discontinuity estimates, uncertainty and local sample diagnostics.",
+      "title": "RdFit",
+      "type_name": "RdFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/rd_spec.schema.json",
+      "bytes": 1215,
+      "kind": "input",
+      "path": "schemas/econ/1/rd_spec.schema.json",
+      "summary": "Regression-discontinuity cutoff, bandwidth and polynomial specification.",
+      "title": "RdSpec",
+      "type_name": "RdSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/robust_fit.schema.json",
+      "bytes": 5626,
+      "kind": "output",
+      "path": "schemas/econ/1/robust_fit.schema.json",
+      "summary": "Huber coefficients, final observation weights, residual scale and optional uncertainty.",
+      "title": "RobustFit",
+      "type_name": "RobustFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/robust_spec.schema.json",
+      "bytes": 3096,
+      "kind": "input",
+      "path": "schemas/econ/1/robust_spec.schema.json",
+      "summary": "Huber regression design, iteration controls and optional pairs bootstrap settings.",
+      "title": "RobustSpec",
+      "type_name": "RobustSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/sample.schema.json",
+      "bytes": 9898,
+      "kind": "output",
+      "path": "schemas/econ/1/sample.schema.json",
+      "summary": "Selected vintage with original source rows, cell masks, changes and exclusions.",
+      "title": "Sample",
+      "type_name": "Sample"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/sample_spec.schema.json",
+      "bytes": 4456,
+      "kind": "input",
+      "path": "schemas/econ/1/sample_spec.schema.json",
+      "summary": "Dated panel releases, membership, cutoffs and exact-period offsets.",
+      "title": "SampleSpec",
+      "type_name": "SampleSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/var_fit.schema.json",
+      "bytes": 12843,
+      "kind": "output",
+      "path": "schemas/econ/1/var_fit.schema.json",
+      "summary": "Vector autoregression coefficients, covariance and stability diagnostics.",
+      "title": "VarFit",
+      "type_name": "VarFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/var_spec.schema.json",
+      "bytes": 1327,
+      "kind": "input",
+      "path": "schemas/econ/1/var_spec.schema.json",
+      "summary": "Vector autoregression lag, deterministic terms and sample specification.",
+      "title": "VarSpec",
+      "type_name": "VarSpec"
+    }
+  ],
+  "schema_index_version": 1
+}

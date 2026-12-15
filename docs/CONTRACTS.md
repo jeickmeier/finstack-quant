@@ -84,6 +84,9 @@ The registries also publish reusable, runtime-backed components:
   [`common/1`](../finstack-quant/valuations/schemas/common/1/);
 - credit calibration inputs and configuration under
   [`factor_model/1`](../finstack-quant/models/schemas/factor_model/1/);
+- econometric specifications, estimates and test results under
+  [`econ/1`](../finstack-quant/econ/schemas/econ/1/), listed in the
+  [Econ registry](../finstack-quant/econ/src/schema/registry.rs);
 - the financial-statement normalization sidecar/configuration contract
   (add-back and deduction adjustments, caps, and self-referential cap base
   mode) — not a root envelope — in
@@ -102,6 +105,58 @@ The registries also publish reusable, runtime-backed components:
 
 Every instrument artifact is generated from the same registry that owns its
 serde tag, example provider, binding exposure, and single-variant envelope.
+
+### Econometric inputs and results
+
+Econ publishes components without a persisted model envelope. The `1` in
+`econ/1` versions the schema path. A specification such as `LinearSpec`
+has no `schema` or `schema_version` field. Observations passed separately
+to the estimator stay separate from the specification. To reproduce a fit,
+retain those inputs, their order and units, and the specification together.
+
+The [Rust estimators](../finstack-quant/econ/src/lib.rs) check relationships
+between fields and arrays at calculation time. Names define coefficient,
+series or sector order. Flat matrices use row-major order. Original row
+indices are zero-based. When a test statistic or probability is unavailable,
+preserve its absence and the accompanying warning or reason. A probability
+of zero is a distinct result. See the [methodology inventory](decisions/financial/econ/README.md)
+for sample selection, axis conventions and inference assumptions.
+
+#### Dated forecasts
+
+The [Econ registry](../finstack-quant/econ/src/schema/registry.rs) exposes
+three pairs of input and result components. Names below omit the
+`.schema.json` suffix. Wire fields retain snake case in every host.
+
+| Rust and Python | WebAssembly | Input | Result |
+| --- | --- | --- | --- |
+| `forecast` | `forecast` | `quarterly_forecast_spec` | `forecast_run` |
+| `evaluate_forecasts` | `evaluateForecasts` | `forecast_evaluation_spec` | `forecast_evaluation` |
+| `explain_forecast` | `explainForecast` | `explanation_spec` | `forecast_explanation` |
+
+Use consecutive fiscal ordinals for `origin` and `period`. In a quarterly
+study, fiscal Q1 has an ordinal divisible by four. The evaluator also
+accepts a monthly grid. Keep `period_end`, `available`, `issued`, `cutoff`,
+`decision` and `as_of` in whole days since 1970-01-01. Inputs to each
+forecast must be visible by the inclusive information cutoff, which
+strictly precedes the decision. Each forecast must precede first publication.
+The scoring cutoff can be later. Keep the release history, peer membership,
+prior forecast archive, model options and seeds with the run. Future actuals
+in the result are for evaluation only.
+
+For scoring, link `forecasts` to `schedule` by `schedule_id`, with at most
+one submission per model and schedule row. A failed attempt has a missing
+`value` and a reason. An omitted submission remains missing. A genuine zero
+is a usable value. Match `actuals` by issuer, target and period, retaining
+each release ID and publication day. Preserve one unit and reporting basis
+per series. Model names must be distinct. Evaluation reserves `__proto__`
+for JavaScript transport.
+
+The [quarterly example](../finstack-quant/econ/README.md#quarterly-borrower-forecasts)
+shows how to select a comparison and change the release policy. A later
+revision can affect a subsequent decision under `latest`. Keep the original
+model and weights frozen when rescoring it. Use realized-driver reruns
+only in the explanation input.
 
 ## Canonical naming
 

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Juniper Packaging quarterly review</title>
+  </head>
+  <body>
+    <h1>Juniper Packaging quarterly review</h1>
+    <p>
+      Serve the repository root over loopback. Run the
+      <a href="?">short replay</a> or the <a href="?full">full panel</a>.
+      Amounts are synthetic USD. The downside path is a scenario.
+    </p>
+    <pre id="results" data-status="running">Loading the Juniper release history…</pre>
+    <script type="module">
+      const results = document.querySelector('#results');
+      const worker = new Worker('./quarterly-borrower.worker.mjs', { type: 'module' });
+      function finish(status, text) {
+        results.textContent = text;
+        results.dataset.status = status;
+        worker.terminate();
+      }
+      worker.addEventListener('message', ({ data }) =>
+        finish(data.status, data.error ?? JSON.stringify(data.result, null, 2))
+      );
+      worker.addEventListener('error', (error) => finish('failed', error.message));
+      try {
+        const response = await fetch('../../../finstack-quant/econ/examples/quarterly_borrower.json');
+        if (!response.ok) throw new Error(`Fixture request failed with HTTP ${response.status}`);
+        results.textContent = 'Replaying scheduled forecasts in the worker…';
+        worker.postMessage({
+          spec: await response.json(),
+          full: new URLSearchParams(location.search).has('full'),
+        });
+      } catch (error) {
+        finish('failed', error?.stack ?? String(error));
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,447 @@
+{
+  "$defs": {
+    "ForecastActual": {
+      "additionalProperties": false,
+      "description": "A dated release or revision of one realized target.",
+      "properties": {
+        "available": {
+          "description": "Publication day since 1970-01-01, at or after the target period end.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Stable identifier unique to this actual release.",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "Entity identifier from the schedule.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Fiscal period measured by this release.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "target": {
+          "description": "Measure identifier from the schedule.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Finite observed outcome in target units, including legitimate zeros.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "issuer",
+        "target",
+        "period",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ForecastBootstrap": {
+      "additionalProperties": false,
+      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "properties": {
+        "block_length": {
+          "description": "Positive number of consecutive fiscal periods in one block.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replications": {
+          "description": "Number of replication draws, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "block_length"
+      ],
+      "type": "object"
+    },
+    "ForecastFrequency": {
+      "description": "Frequency of the fiscal ordinal grid used to calculate forecast horizons.",
+      "oneOf": [
+        {
+          "const": "quarterly",
+          "description": "Each ordinal advances by one fiscal quarter.",
+          "type": "string"
+        },
+        {
+          "const": "monthly",
+          "description": "Each ordinal advances by one month.",
+          "type": "string"
+        }
+      ]
+    },
+    "ForecastLoss": {
+      "description": "Loss used to compare pairs of predictions on their common sample.",
+      "oneOf": [
+        {
+          "const": "absolute",
+          "description": "Absolute forecast error in target units.",
+          "type": "string"
+        },
+        {
+          "const": "squared",
+          "description": "Squared forecast error in squared target units.",
+          "type": "string"
+        }
+      ]
+    },
+    "ForecastPoint": {
+      "additionalProperties": false,
+      "description": "One frozen point prediction or an explicit failed attempt.",
+      "properties": {
+        "issued": {
+          "description": "Issue day since 1970-01-01, at or before the common cutoff.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "lower": {
+          "description": "Inclusive finite lower interval endpoint. Supply both endpoints or neither.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "Model name from the evaluation specification, unique within each scheduled comparison.",
+          "type": "string"
+        },
+        "p10": {
+          "description": "Optional predictive 10th percentile in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p50": {
+          "description": "Optional predictive median in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p90": {
+          "description": "Optional predictive 90th percentile in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Nonblank reason for a failed fit. Must be absent when a forecast was supplied.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schedule_id": {
+          "description": "Stable identifier of the comparison this prediction belongs to.",
+          "type": "string"
+        },
+        "steps": {
+          "description": "Steps from the latest observed base to target. Withheld if unknown.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive finite upper interval endpoint, at least as large as the lower endpoint.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "Finite point forecast in the target units. Absent only for a failed attempt.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schedule_id",
+        "model",
+        "issued"
+      ],
+      "type": "object"
+    },
+    "ForecastSchedule": {
+      "additionalProperties": false,
+      "description": "One expected comparison across all requested models, including missing attempts.",
+      "properties": {
+        "cohort": {
+          "description": "Comparable group for equal-issuer aggregation.",
+          "type": "string"
+        },
+        "cutoff": {
+          "description": "Inclusive information cutoff in days since 1970-01-01, strictly before the decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "decision": {
+          "description": "Decision day since 1970-01-01. Must precede the first release for a proposed forecast.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Stable, unique identifier shared by the forecasts at this information cutoff.",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "Entity identifier used to match forecasts with released actuals.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Fiscal decision ordinal. Use the original target ordinal for a post-close decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period": {
+          "description": "Target fiscal ordinal on the calendar specified by frequency.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Last day of the target fiscal period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "scenario": {
+          "description": "Scenario name. Conditional paths are scored separately from baseline forecasts.",
+          "type": "string"
+        },
+        "slot": {
+          "description": "Recurring update label distinguishing successive estimates of a realization.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Nonblank series key including reporting basis.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of forecasts, actuals and signed errors for this series.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "issuer",
+        "target",
+        "unit",
+        "slot",
+        "scenario",
+        "cohort",
+        "origin",
+        "period",
+        "period_end",
+        "decision",
+        "cutoff"
+      ],
+      "type": "object"
+    },
+    "ReleasePolicy": {
+      "description": "Version of each outcome to use for scoring.",
+      "oneOf": [
+        {
+          "const": "first",
+          "description": "Score the first publication once it has appeared.",
+          "type": "string"
+        },
+        {
+          "const": "latest",
+          "description": "Score the latest revision available through the inclusive scoring day.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Expected forecast schedule, submissions, releases and scoring policy.",
+  "examples": [
+    {
+      "actuals": [
+        {
+          "available": 40,
+          "id": "first",
+          "issuer": "issuer",
+          "period": 3,
+          "target": "revenue",
+          "value": 100.0
+        },
+        {
+          "available": 60,
+          "id": "revision",
+          "issuer": "issuer",
+          "period": 3,
+          "target": "revenue",
+          "value": 999.0
+        }
+      ],
+      "as_of": 50,
+      "bootstrap": null,
+      "forecasts": [
+        {
+          "issued": 19,
+          "lower": null,
+          "model": "management",
+          "p10": null,
+          "p50": null,
+          "p90": null,
+          "reason": null,
+          "schedule_id": "review",
+          "steps": null,
+          "upper": null,
+          "value": 110.0
+        },
+        {
+          "issued": 19,
+          "lower": null,
+          "model": "seasonal",
+          "p10": null,
+          "p50": null,
+          "p90": null,
+          "reason": null,
+          "schedule_id": "review",
+          "steps": null,
+          "upper": null,
+          "value": 96.0
+        },
+        {
+          "issued": 19,
+          "lower": 99.0,
+          "model": "challenger",
+          "p10": 99.0,
+          "p50": 101.0,
+          "p90": 103.0,
+          "reason": null,
+          "schedule_id": "review",
+          "steps": null,
+          "upper": 103.0,
+          "value": 101.0
+        }
+      ],
+      "frequency": "quarterly",
+      "loss": "absolute",
+      "models": [
+        "challenger",
+        "management",
+        "seasonal"
+      ],
+      "policy": "latest",
+      "schedule": [
+        {
+          "cohort": "peers",
+          "cutoff": 19,
+          "decision": 20,
+          "id": "review",
+          "issuer": "issuer",
+          "origin": 2,
+          "period": 3,
+          "period_end": 30,
+          "scenario": "base",
+          "slot": "quarter_end",
+          "target": "revenue",
+          "unit": "USD"
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "actuals": {
+      "description": "Dated outcomes and revisions. May be empty before the first publication.",
+      "items": {
+        "$ref": "#/$defs/ForecastActual"
+      },
+      "type": "array"
+    },
+    "as_of": {
+      "description": "Inclusive scoring day in whole days since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForecastBootstrap"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional common-date block bootstrap for cohort comparisons."
+    },
+    "forecasts": {
+      "description": "Frozen attempts, possibly empty. Missing models remain visible as exclusions.",
+      "items": {
+        "$ref": "#/$defs/ForecastPoint"
+      },
+      "type": "array"
+    },
+    "frequency": {
+      "$ref": "#/$defs/ForecastFrequency",
+      "default": "quarterly",
+      "description": "Fiscal grid, quarterly by default."
+    },
+    "loss": {
+      "$ref": "#/$defs/ForecastLoss",
+      "default": "absolute",
+      "description": "Loss function for paired comparisons. Defaults to absolute error."
+    },
+    "models": {
+      "description": "Ordered list of at least two unique nonblank names. Every comparison requires all named models.\nThe key `__proto__` is reserved for JavaScript object transport.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "policy": {
+      "$ref": "#/$defs/ReleasePolicy",
+      "default": "latest",
+      "description": "Actual revision rule, latest available by default."
+    },
+    "schedule": {
+      "description": "Required schedule. Each row expects every named model at one common cutoff.",
+      "items": {
+        "$ref": "#/$defs/ForecastSchedule"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "as_of",
+    "models",
+    "schedule",
+    "forecasts",
+    "actuals"
+  ],
+  "title": "ForecastEvaluationSpec",
+  "type": "object"
+}

@@ -1,0 +1,185 @@
+{
+  "$defs": {
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/correlogram_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Pair counts, autocorrelations, serial-dependence test and long-run covariance.",
+  "examples": [
+    {
+      "acf": [
+        1.0,
+        0.579787234043,
+        0.367021276596,
+        0.0425531914894
+      ],
+      "autocovariance": [
+        20.8888888889,
+        12.1111111111,
+        7.66666666667,
+        0.888888888889
+      ],
+      "bandwidth": 2,
+      "cross_correlation": null,
+      "demean": true,
+      "df": 3,
+      "kernel": "bartlett",
+      "ljung_box": 6.09488223905,
+      "long_run_covariance": [
+        [
+          42.1481481481
+        ]
+      ],
+      "n_obs": 9,
+      "p_value": 0.107084149487,
+      "pacf": [
+        1.0,
+        0.579787234043,
+        0.0464987427013,
+        -0.282763492299
+      ],
+      "pair_counts": [
+        9,
+        8,
+        7,
+        6
+      ],
+      "unavailable": null
+    }
+  ],
+  "properties": {
+    "acf": {
+      "description": "Primary autocovariances divided by the lag-zero value.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "autocovariance": {
+      "description": "Primary series lag products divided by N, starting at lag zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "bandwidth": {
+      "description": "Maximum included lag in the long-run covariance.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "cross_correlation": {
+      "description": "Correlation of `y[t]` with `other[t − h]` for h from −max_lag to\n+max_lag, absent when no second series was supplied.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "demean": {
+      "description": "Whether sample means were removed before computing lag products.",
+      "type": "boolean"
+    },
+    "df": {
+      "description": "Nominal chi-squared degrees of freedom, equal to max_lag minus fit_df.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kernel": {
+      "$ref": "#/$defs/HacKernel",
+      "description": "Weight function used for the long-run covariance."
+    },
+    "ljung_box": {
+      "description": "Ljung–Box statistic for zero autocorrelation through the requested lag.\nUnavailable for a series with calendar gaps.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "long_run_covariance": {
+      "description": "Symmetric HAC matrix in series order (primary, then optional second).\nUses divisor N, no prewhitening and no small-sample correction.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number N of observed dates, the common divisor of all lag moments.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Upper-tail chi-squared probability, absent when the test is unavailable.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pacf": {
+      "description": "Yule–Walker partial correlations, starting with one at lag zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "pair_counts": {
+      "description": "Exact calendar pairs at lags zero through the requested order.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "unavailable": {
+      "description": "Reason for an unavailable test, absent for consecutive observations.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "n_obs",
+    "pair_counts",
+    "autocovariance",
+    "acf",
+    "pacf",
+    "df",
+    "long_run_covariance",
+    "kernel",
+    "bandwidth",
+    "demean"
+  ],
+  "title": "CorrelogramFit",
+  "type": "object"
+}

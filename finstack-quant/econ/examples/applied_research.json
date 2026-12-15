@@ -1,0 +1,56 @@
+{
+  "quarter_ends": [19813, 19904, 19996, 20088, 20178, 20269, 20361],
+  "credit": {
+    "logit": {"names": ["debt_increased"], "intercept": true},
+    "signals": [[0], [0], [0], [0], [1], [1], [1], [1]],
+    "downgrades": [0, 0, 0, 1, 0, 1, 1, 1],
+    "new_signals": [[0], [1], [0], [1]],
+    "incumbent": {
+      "as_of": "2025-03-31",
+      "capacity": 2,
+      "outcome": "downgrade",
+      "rows": [
+        {"entity": "A", "decision": "2025-01-01", "maturity": "2025-03-31", "trained_through": "2024-12-31", "segment": "industrial", "vintage": "2025Q1", "probability": 0.5, "policy_flag": true},
+        {"entity": "B", "decision": "2025-01-01", "maturity": "2025-03-31", "trained_through": "2024-12-31", "segment": "industrial", "vintage": "2025Q1", "probability": 0.5, "policy_flag": true, "event_date": "2025-02-15"},
+        {"entity": "C", "decision": "2025-01-01", "maturity": "2025-03-31", "trained_through": "2024-12-31", "segment": "industrial", "vintage": "2025Q1", "probability": 0.5, "policy_flag": false},
+        {"entity": "D", "decision": "2025-01-01", "maturity": "2025-03-31", "trained_through": "2024-12-31", "segment": "industrial", "vintage": "2025Q1", "probability": 0.5, "policy_flag": false, "event_date": "2025-03-30", "outcome_available": "2025-04-05"}
+      ]
+    },
+    "within": {
+      "names": ["debt_to_ebitda"],
+      "covariance": "cr1_two_way",
+      "level": 0.95,
+      "panel": {
+        "entities": [1,1,1,1,1,1, 2,2,2,2,2,2, 3,3,3,3,3,3],
+        "periods": [1,2,3,4,5,6, 1,2,3,4,5,6, 1,2,3,4,5,6],
+        "time_effects": false
+      }
+    },
+    "leverage": [[2],[3],[4],[2],[3],[4], [3],[4],[5],[3],[4],[5], [4],[5],[6],[4],[5],[6]],
+    "spread_bp": [150,195,225,170,185,215, 202,241,277,220,235,265, 248,299,323,270,285,315]
+  },
+  "cash": {
+    "quantile": {
+      "names": ["sales_growth_pct"], "intercept": true, "quantiles": [0.10, 0.50],
+      "bootstrap": {
+        "seed": 42, "replications": 99,
+        "clusters": [1,2,3,4,5,6,7,8,9,10,11, 1,2,3,4,5,6,7,8,9,10,11]
+      }
+    },
+    "robust": {"names": ["sales_growth_pct"], "intercept": true},
+    "ols": {"names": ["sales_growth_pct"], "intercept": true, "covariance": "hc1", "level": 0.95},
+    "growth": [[-1],[-1],[-1],[-1],[-1],[-1],[-1],[-1],[-1],[-1],[-1], [1],[1],[1],[1],[1],[1],[1],[1],[1],[1],[1]],
+    "cash_flow_m": [5,6,7,8,9,10,11,12,13,14,40, 19,15,21,17,16,20,18,23,22,25,24],
+    "new_growth": [[-1],[-0.6],[-0.2],[0.2],[0.6],[1]],
+    "management_m": [15,16,19,18,22,24],
+    "actual_m": [9,13,12,15,20,23]
+  },
+  "portfolio": {
+    "pca": {"names": ["industrials", "utilities", "banks"], "standardize": false, "components": 1},
+    "exposure": {"names": ["prior_pc1"], "intercept": true, "covariance": "cr1", "level": 0.95, "clusters": [1,1,2,2,3,3,4,4]},
+    "changes_bp": [[-10,-5,-2],[-5,-5,-3],[-4,-1,0],[1,-1,-1],[2,3,2],[7,3,1],[8,7,4],[1,-1,-1]],
+    "next_return_bp": [7,4,1,-2,-3,-4,-5,2],
+    "new_changes_bp": [[6,4,2],[-7,-3,-1],[4,1,0],[0,0,0],[10,5,2],[-4,-1,0]],
+    "actual_bp": [-3,2,-2.5,-1,-5,3.5]
+  }
+}

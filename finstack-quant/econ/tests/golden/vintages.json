@@ -1,0 +1,109 @@
+{
+  "months": ["2023-01", "2023-02", "2023-03", "2023-04", "2023-05", "2023-06", "2023-07", "2023-08", "2023-09", "2023-10", "2023-11", "2023-12", "2024-01", "2024-02", "2024-03", "2024-04", "2024-05", "2024-06", "2024-07", "2024-08", "2024-09", "2024-10", "2024-11", "2024-12", "2025-01", "2025-02", "2025-03", "2025-04", "2025-05", "2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12"],
+  "history": [
+    [-0.066, -0.276],
+    [-0.137, -0.647],
+    [-0.344, -0.636],
+    [0.277, 0.26],
+    [0.397, 0.379],
+    [0.022, -0.174],
+    [0, -0.033],
+    [-0.053, 0.196],
+    [-0.003, -0.074],
+    [0.146, 0.174],
+    [0.695, 0.55],
+    [0.711, 0.44],
+    [0.403, 0.708],
+    [0.604, 0.48],
+    [0.923, 0.881],
+    [0.716, 0.382],
+    [0.28, -0.069],
+    [0.385, 0.243],
+    [0.3, 0.005],
+    [0.326, 0.282],
+    [0.525, 0.475],
+    [0.256, 0.068],
+    [0.18, 0.62],
+    [0.199, 0.115],
+    [0.309, 0.387],
+    [0.107, 0.181],
+    [-0.244, 0.272],
+    [0.032, 0.295],
+    [-0.055, -0.05],
+    [-0.05, -0.311],
+    [-0.089, -0.064],
+    [0.145, 0.305],
+    [0.142, 0.147],
+    [0.299, 0.309],
+    [0.754, 0.607]
+  ],
+  "releases": ["2025-12-03", "2025-12-17", "2025-12-29", "2026-01-09"],
+  "revised_output": 0.894,
+  "survey": 0.334,
+  "actual": 0.403,
+  "kalman": {
+    "initial_mean": [
+      0.2
+    ],
+    "initial_covariance": [
+      0.0529
+    ],
+    "transition": [
+      0.66
+    ],
+    "state_offset": [
+      0.068
+    ],
+    "process_covariance": [
+      0.0529
+    ],
+    "observation": [1, 1],
+    "observation_offset": [0, 0],
+    "measurement_covariance": [0.0144, 0, 0, 0.04],
+    "horizon": 0
+  },
+  "system": {
+    "names": ["output", "survey"],
+    "lags": 3,
+    "intercept": true,
+    "horizon": 1
+  },
+  "ar": {
+    "p": 1,
+    "d": 0,
+    "q": 0,
+    "intercept": true,
+    "select_p": false,
+    "horizon": 1
+  },
+  "expected": {
+    "nowcasts": [0.492030298217645, 0.549294365219972, 0.422976184223938],
+    "variances": [0.0567874120913579, 0.0567874120913579, 0.0234689246728722],
+    "bic_lags": 1,
+    "var_forecast": [0.596791092486723, 0.450165032705541],
+    "ar_forecast": 0.601904248558987,
+    "irf": [0.224616713313698, 0, 0.203730701922889, 0.207583662319758, 0.152055019502286, 0.0296447836431486, 0.11321600603155, 0.0724014210142497]
+  },
+  "metadata": {
+    "status": "provisional",
+    "source": "Synthetic monthly output and survey growth",
+    "units": "Month-over-month percent growth. Variances are in squared percentage points.",
+    "events": ["Initial November history", "November output revision", "December survey release", "December output holdout"],
+    "estimates": "December state moments by stacked Gaussian conditioning with fixed parameters",
+    "variance": "State uncertainty excludes the independent output measurement variance",
+    "benchmarks": "Initial history only. R lm.fit by QR. BIC compares months 4 through 35.",
+    "bic_by_order": [-5.77714178796836, -5.44746377561688, -5.09844435577049],
+    "var_radius": 0.639592892403573,
+    "irf_order": "Time, response, shock. Output precedes survey. ML covariance divisor.",
+    "seed": 371123,
+    "rng": ["Mersenne-Twister", "Inversion", "Rejection"],
+    "data_decimals": 3,
+    "abs_tolerance": 1e-11,
+    "R": "R version 4.6.1 (2026-06-24)",
+    "platform": "aarch64-apple-darwin23",
+    "stats": "4.6.1",
+    "jsonlite": "2.0.0",
+    "command": "Rscript --vanilla finstack-quant/econ/tests/golden/vintages.R",
+    "source_md5": "a3a5b6154e8c2fa5bf911864f06da2b6"
+  }
+}

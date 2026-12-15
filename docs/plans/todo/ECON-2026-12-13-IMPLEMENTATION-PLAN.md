@@ -289,7 +289,7 @@ additional method becomes public.
    Add direct versioned path dependencies in the umbrella, Python and WASM
    manifests. Re-export `finstack_quant_econ as econ` from
    [the umbrella](../../../finstack-quant/src/lib.rs). Update the crate map and dependency flow.
-2. **Schema.** Register the first fit in `econ/src/schema.rs` and
+2. **Schema.** Register the first fit in `econ/src/schema/registry.rs` and
    `econ/src/bin/gen_schemas.rs` as `gen_econ_schemas`. Extend
    [the generation list](../../../scripts/check_schema_generation.py#L43-L58)
    and [domain_registries](../../../finstack-quant/src/schema.rs#L38-L64), including both

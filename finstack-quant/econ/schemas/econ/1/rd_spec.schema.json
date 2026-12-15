@@ -1,0 +1,44 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/rd_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Regression-discontinuity cutoff, bandwidth and polynomial specification.",
+  "examples": [
+    {
+      "bandwidth": 6.0,
+      "bias_bandwidth": 6.0,
+      "cutoff": 0.0,
+      "level": 0.95
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Positive finite half-width of the local-linear fit, in score units.",
+      "format": "double",
+      "type": "number"
+    },
+    "bias_bandwidth": {
+      "description": "Positive finite half-width of the local-quadratic pilot, in score units.",
+      "format": "double",
+      "type": "number"
+    },
+    "cutoff": {
+      "description": "Finite score at which assignment changes. Ties belong to the right side.",
+      "format": "double",
+      "type": "number"
+    },
+    "level": {
+      "description": "Two-sided normal interval coverage, strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "cutoff",
+    "bandwidth",
+    "bias_bandwidth",
+    "level"
+  ],
+  "title": "RdSpec",
+  "type": "object"
+}

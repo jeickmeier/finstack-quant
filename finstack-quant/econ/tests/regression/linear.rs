@@ -1,0 +1,351 @@
+use finstack_quant_core::table::TableColumnData;
+use finstack_quant_econ::{
+    Covariance, LinearDesign, LinearSpec, coefficient_table, linear, predict,
+};
+use finstack_quant_test_utils::golden::load_suite_from_str;
+use serde::Deserialize;
+
+fn close(a: f64, b: f64) {
+    assert!((a - b).abs() < 1e-11, "{a} != {b}");
+}
+
+fn spec(covariance: Covariance) -> LinearSpec {
+    LinearSpec {
+        names: vec!["x".into()],
+        intercept: true,
+        level: 0.95,
+        covariance,
+        weights: None,
+        clusters: None,
+        other_clusters: None,
+    }
+}
+
+#[test]
+fn hc0_reference_and_row_permutation() {
+    let x = [-2., -1., 0., 1., 2.];
+    let y = [0., 0., 2., 3., 5.];
+    for order in [[0, 1, 2, 3, 4], [2, 4, 0, 1, 3]] {
+        let fit = linear(
+            &order.map(|i| x[i]),
+            &order.map(|i| y[i]),
+            &spec(Covariance::Hc0),
+        )
+        .unwrap();
+        assert_eq!(fit.names, ["intercept", "x"]);
+        assert_eq!(fit.rows, [0, 1, 2, 3, 4]);
+        close(fit.coefficients[0], 2.);
+        close(fit.coefficients[1], 1.3);
+        close(fit.rss, 1.1);
+        close(fit.covariance[0][0], 0.044);
+        close(fit.covariance[0][1], -0.016);
+        close(fit.covariance[1][0], -0.016);
+        close(fit.covariance[1][1], 0.0266);
+        for (residual, i) in fit.residuals.iter().zip(order) {
+            close(*residual, y[i] - 2. - 1.3 * x[i]);
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Case {
+    method: Covariance,
+    beta: Vec<f64>,
+    covariance: Vec<Vec<f64>>,
+    lower: Vec<f64>,
+    p_values: Vec<f64>,
+    leverage: Vec<f64>,
+    cooks: Vec<f64>,
+}
+
+#[test]
+fn weighted_inference_matches_r_qr_and_is_invariant_to_weight_units() {
+    let source = include_str!("../golden/linear.json");
+    let suite = load_suite_from_str::<Case>(source).unwrap();
+    assert_eq!(suite.cases.len(), 7);
+    let x = [
+        -2., 1., -1., 1., 0., -1., 1., 0., 2., 2., 3., -2., 4., 1., 6., 0.,
+    ];
+    let y = [2., -3., 1., 3., 6., 1., -2., 7.];
+    for case in suite.cases {
+        let clustered = matches!(case.method, Covariance::Cr0 | Covariance::Cr1);
+        for scale in [1.0, 1e120, 1e-120] {
+            let mut model = spec(case.method);
+            model.names.push("z".into());
+            model.weights = Some([1., 2., 1., 3., 1., 4., 2., 1.].map(|w| w * scale).to_vec());
+            model.clusters = clustered.then(|| vec![1, 1, 1, 2, 2, 2, 3, 3]);
+            let fit = linear(&x, &y, &model).unwrap();
+            assert_eq!(fit.reference_df, if clustered { 2 } else { 5 });
+            assert_eq!(fit.rank, 3);
+            for i in 0..3 {
+                close(fit.coefficients[i], case.beta[i]);
+                close(fit.lower[i], case.lower[i]);
+                close(fit.p_values[i].unwrap(), case.p_values[i]);
+                for j in 0..3 {
+                    close(fit.covariance[i][j], case.covariance[i][j]);
+                }
+            }
+            for i in 0..8 {
+                close(fit.leverage.as_ref().unwrap()[i], case.leverage[i]);
+                close(
+                    fit.cooks_distance.as_ref().unwrap()[i].unwrap(),
+                    case.cooks[i],
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_designs_and_undefined_inference_are_distinct() {
+    let x = [0., 0., 0., 1.];
+    let y = [1., 3., 4., -1.];
+    for cov in [Covariance::Hc2, Covariance::Hc3] {
+        assert!(linear(&x, &y, &spec(cov)).is_err());
+    }
+    let mut design = spec(Covariance::Classical);
+    for bad in [0., 1., -0.1, f64::NAN] {
+        design.level = bad;
+        assert!(linear(&x, &y, &design).is_err());
+    }
+    design.level = 0.95;
+    design.weights = Some(vec![1., 1., 0., 1.]);
+    assert!(linear(&x, &y, &design).is_err());
+    design.weights = None;
+    design.names = vec!["intercept".into()];
+    assert!(linear(&x, &y, &design).is_err());
+    design.names = vec!["a".into(), "a".into()];
+    assert!(linear(&[0., 1., 1., 2., 3., 0., 0., 2.], &y, &design).is_err());
+    design.names = vec!["a".into(), "b".into()];
+    assert!(linear(&[0., 0., 1., 1., 3., 3., 2., 2.], &y, &design).is_err());
+    let mut clustered = spec(Covariance::Cr1);
+    for codes in [None, Some(vec![1; 4]), Some(vec![1, 2])] {
+        clustered.clusters = codes;
+        assert!(linear(&x, &y, &clustered).is_err());
+    }
+    let fit = linear(&x, &[5.; 4], &spec(Covariance::Hc0)).unwrap();
+    assert_eq!(fit.statistics, [None, None]);
+    assert_eq!(fit.p_values, [None, None]);
+    assert!(!fit.warnings.is_empty());
+}
+
+#[test]
+fn intercept_only_influence_agrees_with_deleting_each_observation() {
+    let y = [1., 2., 4., 6., 12.];
+    let mut design = spec(Covariance::Classical);
+    design.names.clear();
+    let fit = linear(&[], &y, &design).unwrap();
+    for i in 0..y.len() {
+        let mut reduced = y.to_vec();
+        reduced.remove(i);
+        let deleted = linear(&[], &reduced, &design).unwrap();
+        let change = deleted.coefficients[0] - fit.coefficients[0];
+        close(
+            fit.cooks_distance.as_ref().unwrap()[i].unwrap(),
+            change * change / fit.covariance[0][0],
+        );
+    }
+}
+
+#[test]
+fn mean_prediction_matches_predict_lm_and_hc0_quadratic_form() {
+    let x = [-2., -1., 0., 1., 2.];
+    let y = [0., 0., 2., 3., 5.];
+    // R stats 4.6.1 predict(lm(y~x), list(x=c(-2.35,0,1.1)),
+    //                        interval="confidence", level=.83, se.fit=TRUE).
+    let mut spec = spec(Covariance::Classical);
+    spec.level = 0.83;
+    let fit = linear(&x, &y, &spec).unwrap();
+    let pred = predict(&fit, &[-2.35, 0., 1.1], &spec.names).unwrap();
+    assert_eq!(pred.level, spec.level);
+    close(pred.mean[0], -1.055);
+    close(pred.std_errors[1], 0.2708012801545325);
+    close(pred.lower[2], 2.813111760751279);
+    close(pred.upper[0], -0.1106454597365163);
+    spec.covariance = Covariance::Hc0;
+    let fit = linear(&x, &y, &spec).unwrap();
+    let pred = predict(&fit, &[-2., 2.], &spec.names).unwrap();
+    close(pred.std_errors[0].powi(2), 0.044 + 4. * (0.016 + 0.0266));
+    close(pred.std_errors[1].powi(2), 0.044 + 4. * (-0.016 + 0.0266));
+}
+
+#[test]
+fn prediction_distinguishes_a_constant_from_a_named_slope_and_rejects_corrupt_inputs() {
+    let mut spec = spec(Covariance::Classical);
+    spec.intercept = false;
+    spec.names = vec!["intercept".into()];
+    let mut fit = linear(&[1., 2., 3.], &[1., 2., 4.], &spec).unwrap();
+    let result = predict(&fit, &[2.], &spec.names).unwrap();
+    close(result.mean[0], 2. * 17. / 14.);
+    assert!(predict(&fit, &[], &[]).is_err());
+    assert!(predict(&fit, &[1.], &["x".into()]).is_err());
+    assert!(predict(&fit, &[f64::NAN], &spec.names).is_err());
+    fit.design = LinearDesign::Absorbed;
+    assert!(predict(&fit, &[1.], &spec.names).is_err());
+    fit.design = LinearDesign::ThroughOrigin;
+    fit.covariance.clear();
+    assert!(predict(&fit, &[1.], &spec.names).is_err());
+    spec.intercept = true;
+    spec.names.clear();
+    let fit = linear(&[], &[1., 2., 6.], &spec).unwrap();
+    close(predict(&fit, &[], &[]).unwrap().mean[0], 3.);
+}
+
+#[test]
+fn roundoff_alone_cannot_make_coefficient_tests_significant() {
+    let mut model = spec(Covariance::Classical);
+    let x = [-2., -1., 0., 1., 2.];
+    for scale in [1., 1e-90, 1e90] {
+        let y = x.map(|z| (1. + 3. * z) * scale);
+        let fit = linear(&x, &y, &model).unwrap();
+        assert_eq!(fit.p_values, [None, None]);
+        let noisy = linear(&x, &[scale, -scale, scale, scale, scale], &model).unwrap();
+        assert!(noisy.p_values.iter().all(Option::is_some));
+    }
+    let groups: Vec<i32> = (0..40).flat_map(|g| [g, g]).collect();
+    let x: Vec<f64> = groups.iter().copied().map(f64::from).collect();
+    let y: Vec<f64> = (0..40)
+        .flat_map(|g| [f64::from(g), f64::from(g + 2)])
+        .collect();
+    model.covariance = Covariance::Cr1;
+    model.clusters = Some(groups);
+    let fit = linear(&x, &y, &model).unwrap();
+    close(fit.rss, 80.);
+    assert_eq!(fit.statistics, [None, None]);
+    assert_eq!(fit.p_values, [None, None]);
+    assert!(!fit.warnings.is_empty());
+}
+
+#[test]
+fn published_native_fit_can_be_reloaded_without_the_original_design() {
+    let doc: serde_json::Value =
+        serde_json::from_str(include_str!("../../schemas/econ/1/linear_fit.schema.json")).unwrap();
+    let mut fit: finstack_quant_econ::LinearFit =
+        serde_json::from_value(doc["examples"][0].clone()).unwrap();
+    let columns = ["x".to_owned()];
+    let result = predict(&fit, &[0., 2.], &columns).unwrap();
+    close(result.mean[1], 4.6);
+    close(result.std_errors[1].powi(2), 0.0864);
+    close(result.lower[0], fit.lower[0]);
+    fit.std_errors[0] *= 1.000001;
+    assert!(predict(&fit, &[1.], &columns).is_err());
+}
+
+#[test]
+fn prediction_rejects_indefinite_and_unresolved_covariance_and_scales_before_squaring() {
+    let y = [0., 0., 2., 3., 5.];
+    let x = [-2., -1., 0., 1., 2.];
+    let mut model = spec(Covariance::Hc0);
+    let mut fit = linear(&x, &y, &model).unwrap();
+    fit.covariance = vec![vec![1., 2.], vec![2., 1.]];
+    fit.std_errors = vec![1., 1.];
+    assert!(predict(&fit, &[1.], &model.names).is_err());
+    for shift in [1e9, 1e10, 1e12] {
+        let shifted = linear(&x.map(|z| z + shift), &y, &model).unwrap();
+        assert!(predict(&shifted, &[shift], &model.names).is_err());
+    }
+    model.intercept = false;
+    let fit = linear(&x, &y, &model).unwrap();
+    let pred = predict(&fit, &[1e-200, 1e200], &model.names).unwrap();
+    close(pred.std_errors[0] / 1e-200, fit.std_errors[0]);
+    close(pred.std_errors[1] / 1e200, fit.std_errors[0]);
+}
+
+#[test]
+fn coefficient_export_preserves_labels_nulls_level_and_full_precision() {
+    let mut spec = spec(Covariance::Hc0);
+    spec.names = vec!["μ,\"cost\"\nprice".into()];
+    spec.level = 0.9;
+    let mut fit = linear(&[-1., 0., 1.], &[3.; 3], &spec).unwrap();
+    let table = coefficient_table(&fit).unwrap();
+    assert_eq!(table.row_count, 2);
+    assert_eq!(
+        table.columns[0].data,
+        TableColumnData::String(fit.names.clone())
+    );
+    assert_eq!(
+        table.columns[1].data,
+        TableColumnData::Float64(fit.coefficients.clone())
+    );
+    assert_eq!(
+        table.columns[4].data,
+        TableColumnData::NullableFloat64(vec![None; 2])
+    );
+    assert_eq!(
+        table.columns[7].data,
+        TableColumnData::Float64(vec![0.9; 2])
+    );
+    let wire = serde_json::to_vec(&table).unwrap();
+    assert_eq!(table, serde_json::from_slice(&wire).unwrap());
+    fit.upper.pop();
+    assert!(coefficient_table(&fit).is_err());
+}
+
+#[test]
+fn two_way_covariance_counts_intersections_and_rejects_indefinite_estimates() {
+    let mut model = spec(Covariance::Cr0TwoWay);
+    model.names.clear();
+    model.clusters = Some(vec![1, 1, 2, 2]);
+    model.other_clusters = Some(vec![1, 2, 1, 2]);
+    let y = [0., 0., 2., 2.];
+    // Score sums of squares by partition are 8/16, 0, 4/16.
+    let fit = linear(&[], &y, &model).unwrap();
+    close(fit.covariance[0][0], 0.25);
+    assert_eq!(fit.reference_df, 1);
+    assert_eq!(fit.intersection_count, Some(4));
+    model.covariance = Covariance::Cr1TwoWay;
+    close(linear(&[], &y, &model).unwrap().covariance[0][0], 2. / 3.);
+    // With alternating outcomes both marginal sums vanish, while cells
+    // remain nonzero. A negative variance cannot be used for inference.
+    let err = linear(&[], &[0., 2., 2., 0.], &model).unwrap_err();
+    assert!(err.to_string().contains("two-way cluster covariance"));
+
+    // Here both variances are positive (0.060 and 0.0116), but their
+    // product is smaller than (-0.029)^2. Diagonal checks alone miss this.
+    model.names = vec!["x".into()];
+    model.covariance = Covariance::Cr0TwoWay;
+    let err = linear(&[1., 2., 3., 4.], &[1., 0., 0., 0.], &model).unwrap_err();
+    assert!(err.to_string().contains("two-way cluster covariance"));
+    model.names.clear();
+
+    for codes in [None, Some(vec![5; 4]), Some(vec![1, 2])] {
+        model.other_clusters = codes;
+        assert!(linear(&[], &y, &model).is_err());
+    }
+    model.other_clusters = Some(vec![1, 2, 1, 2]);
+    model.covariance = Covariance::Cr0;
+    assert!(linear(&[], &y, &model).is_err());
+    model.clusters = None;
+    model.covariance = Covariance::Cr0TwoWay;
+    assert!(linear(&[], &y, &model).is_err());
+}
+
+#[test]
+fn nested_or_coincident_clusters_reduce_to_the_coarser_one_way_fit() {
+    let x = [-2., -1., 0., 1., 2., 3., 4., 6.];
+    let y = [2., -3., 1., 3., 6., 1., -2., 7.];
+    let coarse = vec![1, 1, 1, 1, 2, 2, 2, 2];
+    for (one, two) in [
+        (Covariance::Cr0, Covariance::Cr0TwoWay),
+        (Covariance::Cr1, Covariance::Cr1TwoWay),
+    ] {
+        let mut model = spec(one);
+        model.clusters = Some(coarse.clone());
+        let reference = linear(&x, &y, &model).unwrap();
+        model.covariance = two;
+        for second in [
+            vec![4, 4, 4, 4, -6, -6, -6, -6],
+            vec![4, 4, 0, 0, 3, 3, 5, 5],
+        ] {
+            model.clusters = Some(coarse.clone());
+            model.other_clusters = Some(second);
+            for _ in 0..2 {
+                let fit = linear(&x, &y, &model).unwrap();
+                assert_eq!(fit.reference_df, reference.reference_df);
+                assert_eq!(fit.covariance, reference.covariance);
+                assert_eq!(fit.statistics, reference.statistics);
+                std::mem::swap(&mut model.clusters, &mut model.other_clusters);
+            }
+        }
+    }
+}

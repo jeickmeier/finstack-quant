@@ -11,6 +11,7 @@ mod wasm_core_market_data;
 mod wasm_core_primitives;
 mod wasm_credit_factor_hierarchy;
 mod wasm_curve_fit;
+mod wasm_econ;
 mod wasm_features;
 mod wasm_fixed_income;
 mod wasm_implied_vol;

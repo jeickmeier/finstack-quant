@@ -12,6 +12,7 @@ mod credit;
 mod ecl;
 mod fixtures;
 mod registry;
+mod review;
 mod templates;
 mod valuation;
 

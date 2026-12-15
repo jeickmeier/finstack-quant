@@ -1,0 +1,273 @@
+use finstack_quant_econ::{KalmanFit, KalmanSpec, kalman};
+use finstack_quant_test_utils::golden::load_suite_from_str;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Case {
+    y: Vec<Option<f64>>,
+    spec: KalmanSpec,
+    expected: KalmanFit,
+}
+
+#[test]
+fn ragged_multivariate_system_matches_r_joint_distribution() {
+    let suite = load_suite_from_str::<Case>(include_str!("../golden/kalman.json")).unwrap();
+    assert_eq!(suite.cases.len(), 1);
+    for case in suite.cases {
+        let actual = kalman(&case.y, &case.spec).unwrap();
+        let expected = case.expected;
+        assert_eq!(actual.periods, expected.periods);
+        assert_eq!(actual.states, expected.states);
+        assert_eq!(actual.series, expected.series);
+        assert_eq!(actual.observed, expected.observed);
+        close(&[actual.log_likelihood], &[expected.log_likelihood]);
+        close(&actual.predicted_mean, &expected.predicted_mean);
+        close(&actual.predicted_covariance, &expected.predicted_covariance);
+        close(&actual.filtered_mean, &expected.filtered_mean);
+        close(&actual.filtered_covariance, &expected.filtered_covariance);
+        close(&actual.smoothed_mean, &expected.smoothed_mean);
+        close(&actual.smoothed_covariance, &expected.smoothed_covariance);
+        close(&actual.forecast_mean, &expected.forecast_mean);
+        close(&actual.forecast_covariance, &expected.forecast_covariance);
+    }
+}
+
+fn level() -> KalmanSpec {
+    KalmanSpec {
+        initial_mean: vec![0.0],
+        initial_covariance: vec![1.0],
+        transition: vec![1.0],
+        state_offset: vec![0.0],
+        process_covariance: vec![0.25],
+        observation: vec![1.0],
+        observation_offset: vec![0.0],
+        measurement_covariance: vec![3.0],
+        horizon: 2,
+    }
+}
+
+#[test]
+fn releases_reconcile_without_using_future_measurements() {
+    // The old observation has gain 1/4. Revising it by -1.2 moves
+    // the next mean by -0.3. Its variance is 3/4 + 1/4 = 1.
+    let mut spec = level();
+    let original = kalman(&[Some(0.), None], &spec).unwrap();
+    let revised = kalman(&[Some(-1.2), None], &spec).unwrap();
+    close(&original.filtered_mean, &[0., 0.]);
+    close(&revised.filtered_mean, &[-0.3, -0.3]);
+    close(&revised.filtered_covariance, &[0.75, 1.]);
+
+    // A separate survey with noise variance 1.5 has gain 0.4.
+    // Its surprise +2 contributes +0.8. Keep output unreleased.
+    spec.observation = vec![1., 1.];
+    spec.observation_offset = vec![0., 0.];
+    spec.measurement_covariance = vec![3., 0., 0., 1.5];
+    let updated = kalman(&[Some(-1.2), None, None, Some(1.7)], &spec).unwrap();
+    close(&updated.filtered_mean, &[-0.3, 0.5]);
+    close(&updated.filtered_covariance, &[0.75, 0.6]);
+
+    // Changing the drift by 1/16 adds (1 - gain)/16 to the second
+    // filtered mean and another 1/16 to the next forecast.
+    let mut shifted = spec.clone();
+    shifted.state_offset[0] = 1. / 16.;
+    let refit = kalman(&[Some(-1.2), None, None, Some(1.7)], &shifted).unwrap();
+    close(&[refit.forecast_mean[0] - updated.forecast_mean[0]], &[0.1]);
+    close(
+        &[refit.forecast_mean[0] - original.forecast_mean[0]],
+        &[0.6],
+    );
+    let late = kalman(&[Some(-1.2), None, None, Some(1.7), Some(9.), None], &spec).unwrap();
+    close(&late.filtered_mean[..2], &updated.filtered_mean);
+    close(&late.filtered_covariance[..2], &updated.filtered_covariance);
+    assert!(late.smoothed_mean[1] > updated.smoothed_mean[1]);
+}
+
+fn trend() -> KalmanSpec {
+    KalmanSpec {
+        initial_mean: vec![1.0, 2.0],
+        initial_covariance: vec![2.0, 0.0, 0.0, 1.0],
+        transition: vec![1.0, 1.0, 0.0, 1.0],
+        state_offset: vec![-1.0, 0.5],
+        process_covariance: vec![0.5, 0.0, 0.0, 0.0],
+        observation: vec![1.0, 0.0, 1.0, 1.0],
+        observation_offset: vec![1.0, -1.0],
+        measurement_covariance: vec![2.0, 1.0, 1.0, 3.0],
+        horizon: 1,
+    }
+}
+
+fn close(actual: &[f64], expected: &[f64]) {
+    assert_eq!(actual.len(), expected.len());
+    for (&got, &want) in actual.iter().zip(expected) {
+        assert!(
+            (got - want).abs() <= 1e-12 * (1.0 + want.abs()),
+            "{got} vs {want}"
+        );
+    }
+}
+
+#[test]
+fn missing_middle_date_matches_joint_gaussian_conditioning() {
+    let fit = kalman(&[Some(4.0), None, Some(-2.0)], &level()).unwrap();
+    assert_eq!(
+        (fit.periods, fit.states, fit.series, fit.observed),
+        (3, 1, 1, 2)
+    );
+    close(&fit.predicted_mean, &[0.0, 1.0, 1.0]);
+    close(&fit.predicted_covariance, &[1.0, 1.0, 1.25]);
+    close(&fit.filtered_mean, &[1.0, 1.0, 2.0 / 17.0]);
+    close(&fit.filtered_covariance, &[0.75, 1.0, 15.0 / 17.0]);
+
+    // The two observed levels jointly have covariance [[4,1],[1,4.5]].
+    // Its determinant is 17 and its inverse times y is [20,-12] / 17.
+    // Cross covariances of the three states with y are [1, 1 + t/4].
+    close(&fit.smoothed_mean, &[8.0 / 17.0, 5.0 / 17.0, 2.0 / 17.0]);
+    close(
+        &fit.smoothed_covariance,
+        &[21.0 / 34.0, 13.0 / 17.0, 15.0 / 17.0],
+    );
+    let log_density = -std::f64::consts::TAU.ln() - 0.5 * (17.0_f64.ln() + 104.0 / 17.0);
+    close(&[fit.log_likelihood], &[log_density]);
+    close(&fit.forecast_mean, &[2.0 / 17.0; 2]);
+    close(
+        &fit.forecast_covariance,
+        &[3.25 + 15.0 / 17.0, 3.5 + 15.0 / 17.0],
+    );
+}
+
+#[test]
+fn correlated_measurements_and_affine_trend_obey_row_major_order() {
+    let fit = kalman(&[Some(5.0), Some(6.0)], &trend()).unwrap();
+    // The joint observation covariance is [[4,3],[3,6]] and the two
+    // innovations are 3 and 4. Solve the two simultaneous equations by hand.
+    close(&fit.filtered_mean, &[41.0 / 15.0, 37.0 / 15.0]);
+    close(
+        &fit.filtered_covariance,
+        &[14.0 / 15.0, -2.0 / 15.0, -2.0 / 15.0, 11.0 / 15.0],
+    );
+    close(&fit.forecast_mean, &[26.0 / 5.0, 37.0 / 6.0]);
+    close(&fit.forecast_covariance, &[3.9, 3.5, 3.5, 41.0 / 6.0]);
+    assert_eq!(fit.smoothed_mean, fit.filtered_mean);
+    assert_eq!(fit.smoothed_covariance, fit.filtered_covariance);
+}
+
+#[test]
+fn partial_observation_is_equivalent_to_selecting_the_marginal_model() {
+    let mut spec = trend();
+    let fit = kalman(&[None, Some(4.0), None, Some(6.0)], &spec).unwrap();
+    spec.observation = vec![1.0, 1.0];
+    spec.observation_offset = vec![-1.0];
+    spec.measurement_covariance = vec![3.0];
+    let marginal = kalman(&[Some(4.0), Some(6.0)], &spec).unwrap();
+    assert_eq!(fit.observed, 2);
+    // Jointly condition the initial state on the two observed cells.
+    // Their covariance is [[6,4],[4,9.5]], residuals [2,2.5] and cross
+    // covariances with the initial state [[2,2],[1,2]].
+    close(&fit.smoothed_mean[..2], &[73.0 / 41.0, 105.0 / 41.0]);
+    close(
+        &fit.smoothed_covariance[..4],
+        &[52.0 / 41.0, -19.0 / 41.0, -19.0 / 41.0, 23.5 / 41.0],
+    );
+    close(&fit.filtered_mean, &marginal.filtered_mean);
+    close(&fit.smoothed_mean, &marginal.smoothed_mean);
+    close(&fit.smoothed_covariance, &marginal.smoothed_covariance);
+    close(&[fit.log_likelihood], &[marginal.log_likelihood]);
+}
+
+#[test]
+fn different_measurement_units_preserve_state_and_density_with_pivoting() {
+    // Three sensors share the same state. Their errors are independent
+    // with variances 1, 1 and 10 before changing units. The third sensor
+    // gives more independent information after standardization than the second.
+    let spec = KalmanSpec {
+        observation: vec![1e60, 1.0, 1e-60],
+        observation_offset: vec![0.0; 3],
+        measurement_covariance: vec![1e120, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1e-119],
+        horizon: 0,
+        ..level()
+    };
+    let fit = kalman(&[Some(3e60), Some(5.0), Some(1e-59)], &spec).unwrap();
+    // Summing the four precisions gives 3.1. Unit multipliers have product 1.
+    close(&fit.filtered_mean, &[90.0 / 31.0]);
+    close(&fit.filtered_covariance, &[10.0 / 31.0]);
+    let log_density = -0.5 * (3.0 * std::f64::consts::TAU.ln() + 31.0_f64.ln() + 554.0 / 31.0);
+    close(&[fit.log_likelihood], &[log_density]);
+}
+
+#[test]
+fn duplicated_exact_readings_have_no_nonsingular_joint_density() {
+    let spec = KalmanSpec {
+        initial_covariance: vec![2.0],
+        observation: vec![1.0, 1.0],
+        observation_offset: vec![0.0; 2],
+        measurement_covariance: vec![0.0; 4],
+        ..level()
+    };
+    assert!(kalman(&[Some(3.0), Some(3.0)], &spec).is_err());
+}
+
+#[test]
+fn all_missing_and_trailing_gaps_keep_the_time_axis() {
+    let fit = kalman(&[None, None, None], &level()).unwrap();
+    assert_eq!(fit.observed, 0);
+    assert_eq!(fit.log_likelihood, 0.0);
+    close(&fit.smoothed_covariance, &[1.0, 1.25, 1.5]);
+    close(&fit.forecast_covariance, &[4.75, 5.0]);
+    let fit = kalman(&[Some(4.0), None], &level()).unwrap();
+    close(&fit.smoothed_mean, &[1.0, 1.0]);
+    close(&fit.smoothed_covariance, &[0.75, 1.0]);
+    close(&fit.forecast_covariance, &[4.25, 4.5]);
+}
+
+#[test]
+fn smoothing_supports_a_deterministic_state_and_preserves_zero_variance() {
+    // The second coordinate is a known constant. Only the first carries
+    // posterior uncertainty and the future observation updates it exactly.
+    let spec = KalmanSpec {
+        initial_mean: vec![0.0, 2.0],
+        initial_covariance: vec![1.0, 0.0, 0.0, 0.0],
+        transition: vec![1.0, 0.0, 0.0, 1.0],
+        state_offset: vec![0.0, 0.0],
+        process_covariance: vec![0.0; 4],
+        observation: vec![1.0, 1.0],
+        measurement_covariance: vec![0.0],
+        horizon: 0,
+        ..level()
+    };
+    let fit = kalman(&[None, Some(5.0)], &spec).unwrap();
+    close(&fit.smoothed_mean, &[3.0, 2.0, 3.0, 2.0]);
+    close(&fit.smoothed_covariance, &[0.0; 8]);
+    assert!(fit.forecast_mean.is_empty() && fit.forecast_covariance.is_empty());
+    assert!(kalman(&[Some(5.0), Some(5.0)], &spec).is_err());
+}
+
+#[test]
+fn invalid_inputs_and_unrepresentable_results_fail_before_returning_a_fit() {
+    assert!(kalman(&[], &level()).is_err());
+    assert!(kalman(&[None], &trend()).is_err());
+    assert!(kalman(&[Some(f64::NAN)], &level()).is_err());
+    let mut spec = level();
+    spec.horizon = usize::MAX;
+    assert!(kalman(&[None], &spec).is_err());
+    spec.horizon = 0;
+    spec.transition[0] = f64::MAX;
+    assert!(kalman(&[None, None], &spec).is_err());
+    spec.state_offset.clear();
+    assert!(kalman(&[None], &spec).is_err());
+    let mut spec = trend();
+    spec.measurement_covariance = vec![2.0, 3.0, 3.0, 2.0];
+    assert!(kalman(&[None, None], &spec).is_err());
+    spec.measurement_covariance = vec![2.0, 1.0, 0.0, 2.0];
+    assert!(kalman(&[None, None], &spec).is_err());
+}
+
+#[test]
+fn kalman_wire_format_preserves_date_blocks_and_refuses_unknown_keys() {
+    let mut value = serde_json::to_value(trend()).unwrap();
+    value["unknown"] = true.into();
+    assert!(serde_json::from_value::<KalmanSpec>(value).is_err());
+    let fit = kalman(&[None, None], &level()).unwrap();
+    let restored: KalmanFit = serde_json::from_value(serde_json::to_value(&fit).unwrap()).unwrap();
+    assert_eq!(fit, restored);
+}

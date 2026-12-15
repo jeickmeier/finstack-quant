@@ -274,6 +274,9 @@ markets, portfolios, reporting, or the capstone workflow.
 | `correlation_and_credit_models.ipynb` | Copulas, recovery models, factor models, correlated Bernoulli |
 | `margin_collateral_and_xva.ipynb` | CSA specs, VM/IM, XVA, collateral analytics |
 | `regulatory_capital.ipynb` | FRTB SA, SA-CCR, initial-margin methodologies |
+| [Policy studies](07_advanced_quant/policy_studies.ipynb) | Panel IV, staggered adoption, cutoff effects and validation of saved estimates |
+| [Forecast vintages](07_advanced_quant/vintage_forecast.ipynb) | Forecast revisions, survey news and a common holdout for ARIMA, VAR and Kalman models |
+| [Quarterly borrower forecasts](07_advanced_quant/quarterly_borrower.ipynb) | Replay dated filings and guidance, compare downside cash flows, and explain changes and misses for Juniper Packaging |
 
 Deep dives:
 
@@ -291,6 +294,7 @@ Deep dives:
 
 | Path | Topics |
 |------|--------|
+| [Credit review](08_capstone/credit_review.ipynb) | A dated borrower review from financial statements and cash conversion through a covenant test, a recovery waterfall and competing portfolio tickets |
 | `end_to_end_credit_portfolio_workflow.ipynb` | The credit-track reference submission, in eight stages: market construction, pricing, risk, stress, margin, borrower credit, three-period attribution and the PM tear sheet, on the common book with the credit-track positions and a CLO note |
 | `end_to_end_volatility_portfolio_workflow.ipynb` | The volatility-track reference submission, the same eight stages on the common book with a bond future, a variance swap and a commodity spread option |
 

@@ -13,7 +13,7 @@ the Rust crate — not here.
 
 The crate depends on the domain crates under [`../finstack-quant/`](../finstack-quant)
 (`core`, `analytics`, `attribution`, `calibration`, `cashflows`, `covenants`,
-`curve_fit`, `factor`, `features`, `margin`, `models`, `valuations`, `statements`,
+`curve_fit`, `econ`, `factor`, `features`, `margin`, `models`, `valuations`, `statements`,
 `statements-analytics`, `portfolio`, `scenarios`) plus the umbrella crate
 `finstack-quant`. No Rust crate depends on this one.
 
@@ -61,12 +61,13 @@ Its `README.md` and `.d.ts` are wasm-pack copies; treat nothing in `pkg/` or
 | `cashflows`            | `CashFlowSchedule` / `CashFlowBuilder` / `AccrualIndex` handles, schedule build/validate (typed and `*Json`), accrual, period aggregation, spec constructors and presets, CPR↔SMM and CDR↔MDR conversions                                                                                                                                                                |
 | `covenants`            | `CovenantEngine` handle, covenant definitions as plain objects, preset packages (typed and `*Json`), series evaluation and breach forecasting, spec/report/engine validation                                                                                                                                                                                             |
 | `curve_fit`            | penalized additive curve fits: the checked `ModelSpec` factory, `fit`, `FittedModel`, and the stored and served `PublishedCurve`                                                                                                                                                                                                                                         |
+| `econ`                 | regression and GMM, fixed effects, instruments, policy adoption and score cutoffs, correlograms, VAR and lag selection, ARIMA, Kalman inference, sector accounts and decomposition, linear equilibrium, Bellman solvers and stationarity transforms                                                                                                                      |
 | `features`             | signal cleaning, neutralization, weighting, and timeseries / cross-sectional / panel transforms                                                                                                                                                                                                                                                                          |
 | `margin`               | CSA / schedule / metric twins over plain objects, VM / SIMM / schedule / haircut IM calculators, FRTB SBA, SA-CCR, bilateral XVA and MVA                                                                                                                                                                                                                                 |
 | `models`               | analytical/Fourier/SABR exports plus nested `monteCarlo`, `credit`, `correlation`, `factor`, `rates`, `volatility`, and `liquidity` model engines                                                                                                                                                                                                                        |
 | `portfolio`            | `Portfolio` and `InstrumentArtifactCache`, materialization, Brinson / Campisi / grid attribution, TWRR and MWR, valuation and scenario revaluation, VaR and ES decomposition, factor sensitivities                                                                                                                                                                       |
 | `scenarios`            | spec parse/compose/validate, builtin templates and components, `applyScenario`, `computeHorizonReturn`                                                                                                                                                                                                                                                                   |
-| `schema`               | workspace-wide JSON Schema registry: `index`, `get`, `validate`, `domains`. Each of `core`, `attribution`, `calibration`, `cashflows`, `margin`, `models.factor`, `portfolio`, `scenarios`, `statements` and `valuations` also has a `schema` sub-namespace for its own schemas                                                                                          |
+| `schema`               | workspace-wide JSON Schema registry with `index`, `get`, `validate` and `domains`. The `analytics`, `core`, `attribution`, `calibration`, `cashflows`, `econ`, `margin`, `models.factor`, `portfolio`, `scenarios`, `statements` and `valuations` namespaces also expose their own `schema`                                                                              |
 | `statements`           | model and check-suite validation, `Evaluator`, `ModelBuilder`, `Registry`, formula parsing                                                                                                                                                                                                                                                                               |
 | `statements_analytics` | sensitivity, variance, scenario sets, backtesting, goal seek, DCF, LBO, corporate analysis, WACC, check reports, comps, ECL, model templates, `DependencyTracer`, `CorkscrewExtension`, `CreditScorecardExtension`                                                                                                                                                       |
 | `valuations`           | nested `instruments`, `fx`, `composite`, `market`, and `schema`; product-specific coupon helpers (the reusable market handle is `core.MarketContext`)                                                                                                                                                                                                                    |
@@ -200,6 +201,35 @@ declares no `./pkg-node` subpath, so reach it by file path
 (`node_modules/finstack-quant-wasm/pkg-node/finstack_quant_wasm.js`) rather than by
 package specifier, and note that it exposes the flat bindgen names, not the
 namespaces.
+
+## Econometric inputs and results
+
+Pass predictors to `econ.linear` as rows or one row-major `Float64Array`.
+Supply a name per predictor in that order. When `intercept` is true, omit
+the constant from the data. The fit reports it first, and `names` labels
+both covariance axes. Every observation column uses the same original row
+order. For state-space measurements, encode a missing cell as `null`.
+
+```typescript
+import init, { econ, type LinearSpec } from 'finstack-quant-wasm';
+
+await init();
+const spec: LinearSpec = { names: ['x'], intercept: true, covariance: 'hc0', level: 0.95 };
+const fit = econ.linear(new Float64Array([-2, -1, 0, 1, 2]), [0, 0, 2, 3, 5], spec);
+const means = econ.predict(fit, [[0], [1]], spec.names);
+console.log(means.mean, means.lower, means.upper);
+console.log(econ.coefficientTable(fit).columns);
+```
+
+Prediction takes the original ordered predictor names and returns pointwise
+confidence intervals for the conditional means at the fitted coverage level.
+For fixed effects or IV, pass the result’s nested `fit` to `econ.coefficientTable`.
+
+Results are plain objects with snake_case fields. Use `econ.schema` for
+the specification and output contracts. See the [policy studies](examples/econ-policy-studies.ts)
+for fixed-effects IV, staggered adoption and score cutoffs. With Node 24 or
+later and the built web package, run the studies from this directory with
+`node examples/run-econ-policy-studies.mjs`.
 
 ## Conventions
 

@@ -1,0 +1,196 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/pca_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Training means and scales, loadings, scores, residuals and retained variance.",
+  "examples": [
+    {
+      "components": 1,
+      "eigenvalues": [
+        1.87787622514
+      ],
+      "explained_variance": [
+        0.93893811257
+      ],
+      "loadings": [
+        [
+          0.707106781187
+        ],
+        [
+          0.707106781187
+        ]
+      ],
+      "means": [
+        2.5,
+        4.75
+      ],
+      "n_obs": 4,
+      "names": [
+        "first",
+        "second"
+      ],
+      "rank": 2,
+      "residuals": [
+        [
+          -0.0399530531953,
+          0.0773687548278
+        ],
+        [
+          -0.314549722437,
+          0.609122918276
+        ],
+        [
+          0.44364916731,
+          -0.859122918276
+        ],
+        [
+          -0.0891463916783,
+          0.172631245172
+        ]
+      ],
+      "scales": [
+        1.29099444874,
+        2.5
+      ],
+      "scores": [
+        [
+          -1.59940129556
+        ],
+        [
+          -0.203150600634
+        ],
+        [
+          0.0617292443966
+        ],
+        [
+          1.7408226518
+        ]
+      ],
+      "singular_values": [
+        2.37352663255
+      ],
+      "standardize": true
+    }
+  ],
+  "properties": {
+    "components": {
+      "description": "Number of retained axes, in decreasing order of variance.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "eigenvalues": {
+      "description": "Sample variances of the retained scores, using an n − 1 divisor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "explained_variance": {
+      "description": "Fraction of total transformed variance explained by each retained axis.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "loadings": {
+      "description": "Orthonormal directions indexed by series, then retained component.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "means": {
+      "description": "Training arithmetic means in original series units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Training observation count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Original series labels in input column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rank": {
+      "description": "Numerical rank of the transformed training matrix before truncation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residuals": {
+      "description": "Original minus reconstructed training data in original units, row by series.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "scales": {
+      "description": "Training sample standard deviations, or ones for centring alone.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "scores": {
+      "description": "Transformed training observations projected onto the axes, row by component.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "singular_values": {
+      "description": "Singular values of the transformed data for the retained axes.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "standardize": {
+      "description": "Whether training series were divided by sample standard deviations.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "names",
+    "standardize",
+    "n_obs",
+    "rank",
+    "components",
+    "means",
+    "scales",
+    "loadings",
+    "scores",
+    "residuals",
+    "singular_values",
+    "eigenvalues",
+    "explained_variance"
+  ],
+  "title": "PcaFit",
+  "type": "object"
+}

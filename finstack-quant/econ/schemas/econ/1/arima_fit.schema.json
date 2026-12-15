@@ -1,0 +1,204 @@
+{
+  "$defs": {
+    "ArimaSpec": {
+      "additionalProperties": false,
+      "description": "Non-seasonal model for x, the series after d ordinary differences.\nThe equation is `x[t] = c + Σ φ[j] x[t−j] + e[t] + Σ θ[j] e[t−j]`.",
+      "properties": {
+        "d": {
+          "description": "Ordinary differencing order, zero, one or two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "horizon": {
+          "description": "Positive number of future periods to forecast in original levels.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Estimate an additive constant c in the differenced equation. With\none difference the long-run drift per period is c divided by 1 − Σ φ.",
+          "type": "boolean"
+        },
+        "p": {
+          "description": "AR order, or the largest candidate AR order when selecting by BIC.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Moving-average order. Zero uses linear least squares.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "select_p": {
+          "description": "Compare orders zero through p on identical response rows, choosing the\nstationary AR fit with lowest BIC. Requires q equal to zero.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "p",
+        "d",
+        "q",
+        "intercept",
+        "select_p",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/arima_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conditional estimates, root diagnostics and forecasts in original units.",
+  "examples": [
+    {
+      "aic": 33.1901252133,
+      "ar_radius": 0.677966101695,
+      "bic": 33.0278556605,
+      "bic_by_order": [],
+      "coefficients": [
+        2.77966101695,
+        -0.677966101695
+      ],
+      "forecast_variance": [
+        2.84745762712,
+        3.14275558845
+      ],
+      "forecasts": [
+        24.7457627119,
+        27.0198218903
+      ],
+      "innovations": [
+        -0.423728813559,
+        1.89830508475,
+        -2.06779661017,
+        -0.135593220339,
+        2.93220338983,
+        -1.74576271186,
+        -0.457627118644
+      ],
+      "iterations": 0,
+      "ma_radius": 0.0,
+      "nobs": 7,
+      "p": 1,
+      "spec": {
+        "d": 1,
+        "horizon": 2,
+        "intercept": true,
+        "p": 1,
+        "q": 0,
+        "select_p": false
+      },
+      "variance": 2.84745762712
+    }
+  ],
+  "properties": {
+    "aic": {
+      "description": "Conditional Gaussian AIC, counting the variance as a fitted parameter.",
+      "format": "double",
+      "type": "number"
+    },
+    "ar_radius": {
+      "description": "Largest inverse root modulus of the stationary AR polynomial, zero for p = 0.",
+      "format": "double",
+      "type": "number"
+    },
+    "bic": {
+      "description": "Conditional Gaussian BIC on the same sample and parameter count as AIC.",
+      "format": "double",
+      "type": "number"
+    },
+    "bic_by_order": {
+      "description": "Unrestricted BIC by candidate AR order, including unstable candidates.\nEmpty when selection is disabled. An unidentified candidate fails the search.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "coefficients": {
+      "description": "Optional constant in differenced units, followed by dimensionless AR\nand positive-sign MA coefficients, each block in increasing lag order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecast_variance": {
+      "description": "Forecast error variances in squared original units, conditional on fixed\ncoefficients and past innovations. Parameter uncertainty is excluded.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecasts": {
+      "description": "Conditional means for steps one through horizon in original series units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "innovations": {
+      "description": "One-step residuals from zero-based input row d + requested p onward.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Attempted damped steps of the retained nonlinear fit, zero for linear fits.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ma_radius": {
+      "description": "Largest inverse root modulus of the invertible MA polynomial, zero for q = 0.",
+      "format": "double",
+      "type": "number"
+    },
+    "nobs": {
+      "description": "Number of innovations scored, equal to input length minus d and requested p.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p": {
+      "description": "Selected AR order. Equal to the requested order for a fixed fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec": {
+      "$ref": "#/$defs/ArimaSpec",
+      "description": "Requested orders, deterministic term, selection policy and horizon."
+    },
+    "variance": {
+      "description": "Conditional innovation sum of squares divided by nobs, in squared units.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "spec",
+    "p",
+    "nobs",
+    "coefficients",
+    "innovations",
+    "variance",
+    "ar_radius",
+    "ma_radius",
+    "aic",
+    "bic",
+    "bic_by_order",
+    "iterations",
+    "forecasts",
+    "forecast_variance"
+  ],
+  "title": "ArimaFit",
+  "type": "object"
+}

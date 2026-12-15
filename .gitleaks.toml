@@ -4,3 +4,17 @@ useDefault = true
 [allowlist]
 description = "Generated tranche oracle fixture: oracle_cache_key values are content hashes, not secrets"
 paths = ['''finstack-quant/valuations/credit/tests/fixtures/valuation_b4_tranche_reference\.json''']
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "AxisKeys and oneAPI weak-dependency UUIDs verified against Julia General"
+condition = "AND"
+paths = ['''^finstack-quant/econ/tests/golden/julia/Manifest\.toml$''']
+regexTarget = "line"
+# Gitleaks 8.24 includes the preceding newline in non-first-line findings.
+regexes = [
+  '''^\n?[ \t]*AxisKeys = "94b1ba4f-4ee9-5380-92f1-94cde586c3c5"$''',
+  '''^\n?[ \t]*oneAPI = "8f75cd03-7ff8-4ecb-9b8f-daf728133b1b"$''',
+]

@@ -35,6 +35,7 @@ pub mod attribution;
 pub mod brinson;
 pub mod builder;
 pub mod cashflows;
+pub mod credit_allocation;
 pub mod excess_return;
 pub mod exposure;
 pub mod factor_brinson;

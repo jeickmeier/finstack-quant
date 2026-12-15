@@ -119,9 +119,14 @@ fn beta_error(message: &str) -> Error {
     Error::Internal(format!("Beta distribution: {message}"))
 }
 
+/// Stable `ln(1 + exp(x))` for the beta coordinates used by Student-t and F.
+pub(super) fn softplus(x: f64) -> f64 {
+    x.max(0.0) + (-x.abs()).exp().ln_1p()
+}
+
 /// Stirling correction `ln Gamma(x) - ((x - 0.5) ln x - x + 0.5 ln(2*pi))` for `x >= 10`.
 #[inline]
-fn stirling_correction(x: f64) -> f64 {
+pub(super) fn stirling_correction(x: f64) -> f64 {
     let inv = x.recip();
     let inv2 = inv * inv;
     inv * (1.0_f64 / 1188.0)
@@ -201,6 +206,17 @@ pub(crate) fn log_regularized_beta(
     log_complement: f64,
     log_front: f64,
 ) -> Result<f64> {
+    log_regularized_beta_bounded(a, b, log_x, log_complement, log_front, 200)
+}
+
+pub(super) fn log_regularized_beta_bounded(
+    a: f64,
+    b: f64,
+    log_x: f64,
+    log_complement: f64,
+    log_front: f64,
+    max_updates: u32,
+) -> Result<f64> {
     // Compare equivalent odds to preserve the threshold near either endpoint.
     let reflected = log_x - log_complement >= (a + 1.0).ln() - (b + 1.0).ln();
     let (a, b, log_coordinate, log_remaining) = if reflected {
@@ -223,7 +239,7 @@ pub(crate) fn log_regularized_beta(
             ));
         }
     }
-    let log_mass = log_front + beta_fraction(a, b, x)?.ln() - a.ln();
+    let log_mass = log_front + beta_fraction(a, b, x, max_updates)?.ln() - a.ln();
     if !log_mass.is_finite() || log_mass > 0.0 {
         return Err(beta_error("invalid incomplete beta mass"));
     }
@@ -244,11 +260,11 @@ pub(crate) fn log_regularized_beta(
 }
 
 // Modified Lentz recurrence adapted from statrs 0.18 (MIT license).
-fn beta_fraction(a: f64, b: f64, x: f64) -> Result<f64> {
+fn beta_fraction(a: f64, b: f64, x: f64, max_updates: u32) -> Result<f64> {
     let mut c = 1.0;
     let mut d = protect_denominator(1.0 - (a + b) / (a + 1.0) * x).recip();
     let mut fraction = d;
-    for index in 1..=200 {
+    for index in 1..=max_updates {
         let m = f64::from(index);
         let double_m = 2.0 * m;
         let even = m / ((a - 1.0) + double_m) * ((b - m) * x / (a + double_m));

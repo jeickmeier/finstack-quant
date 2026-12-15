@@ -1,0 +1,60 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/arima_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Orders, conditional fitting policy and prediction horizon for ARIMA.",
+  "examples": [
+    {
+      "d": 1,
+      "horizon": 2,
+      "intercept": true,
+      "p": 1,
+      "q": 0,
+      "select_p": false
+    }
+  ],
+  "properties": {
+    "d": {
+      "description": "Ordinary differencing order, zero, one or two.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "horizon": {
+      "description": "Positive number of future periods to forecast in original levels.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "intercept": {
+      "description": "Estimate an additive constant c in the differenced equation. With\none difference the long-run drift per period is c divided by 1 − Σ φ.",
+      "type": "boolean"
+    },
+    "p": {
+      "description": "AR order, or the largest candidate AR order when selecting by BIC.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "q": {
+      "description": "Moving-average order. Zero uses linear least squares.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "select_p": {
+      "description": "Compare orders zero through p on identical response rows, choosing the\nstationary AR fit with lowest BIC. Requires q equal to zero.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "p",
+    "d",
+    "q",
+    "intercept",
+    "select_p",
+    "horizon"
+  ],
+  "title": "ArimaSpec",
+  "type": "object"
+}

@@ -150,8 +150,8 @@ print(settle)           # 2025-01-06
 ```
 
 `finstack-quant-py` builds the Python package `finstack_quant`. It exposes the
-same fifteen domains — `analytics`, `attribution`, `calibration`, `cashflows`,
-`core`, `covenants`, `curve_fit`, `features`, `margin`, `models`, `portfolio`,
+same sixteen domains — `analytics`, `attribution`, `calibration`, `cashflows`,
+`core`, `covenants`, `curve_fit`, `econ`, `features`, `margin`, `models`, `portfolio`,
 `scenarios`, `statements`, `statements_analytics`, `valuations` — plus
 `reporting` (a pure-Python presentation layer with no Rust crate) and `schema`
 (a compiled submodule). Submodules load lazily, and `finstack_quant.__version__`

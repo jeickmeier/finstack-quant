@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "BootstrapSpec": {
+      "additionalProperties": false,
+      "description": "Pointwise percentile intervals from resampling observations or independent groups.",
+      "properties": {
+        "clusters": {
+          "description": "One group code per input row. Draw whole groups with replacement, or omit for independent rows.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Central interval coverage as a fraction in (0, 1), default 0.95.",
+          "format": "double",
+          "type": "number"
+        },
+        "replications": {
+          "default": 999,
+          "description": "Attempted resamples, at least two. Defaults to 999. Failed draws are never replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Explicit unsigned seed for a reproducible stream of resampling indices.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conditional quantiles, design labels and optional pairs bootstrap settings.",
+  "examples": [
+    {
+      "bootstrap": null,
+      "intercept": true,
+      "names": [],
+      "quantiles": [
+        0.25,
+        0.5,
+        0.75
+      ]
+    }
+  ],
+  "properties": {
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BootstrapSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional paired resampling of rows or entire clusters, shared across quantiles."
+    },
+    "intercept": {
+      "description": "Estimate a separate constant for each probability.",
+      "type": "boolean"
+    },
+    "names": {
+      "description": "Unique slope labels in predictor order, excluding the implicit intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "quantiles": {
+      "description": "Strictly increasing probabilities in (0, 1). Supply 0.5 for the median.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "intercept",
+    "quantiles"
+  ],
+  "title": "QuantileSpec",
+  "type": "object"
+}

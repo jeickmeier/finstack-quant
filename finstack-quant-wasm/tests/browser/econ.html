@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Econ WASM facade checks</title>
+  </head>
+  <body>
+    <pre id="results" data-status="running">Loading the Econ package…</pre>
+    <script type="module">
+      const results = document.querySelector('#results');
+      try {
+        const { default: init, econ } = await import('../../index.js');
+        const { econCases } = await import('../facade/econ_cases.mjs');
+        await init();
+        results.textContent = '';
+        for (const [name, check] of Object.entries(econCases)) {
+          results.textContent += `${name} … `;
+          check(econ);
+          results.textContent += 'passed\n';
+        }
+        results.dataset.status = 'passed';
+      } catch (error) {
+        results.dataset.status = 'failed';
+        results.textContent += `failed\n${error.stack || error}`;
+        throw error;
+      }
+    </script>
+  </body>
+</html>

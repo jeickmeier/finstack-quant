@@ -66,6 +66,7 @@ CRATES_BY_DOMAIN = {
     "core": ("core", "arrow-interchange"),
     "covenants": ("covenants",),
     "curve_fit": ("curve_fit",),
+    "econ": ("econ",),
     "features": ("features",),
     "margin": ("margin",),
     "models": ("models", "factor", "core"),

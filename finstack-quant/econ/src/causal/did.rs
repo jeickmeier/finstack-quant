@@ -1,0 +1,450 @@
+//! Balanced-panel difference-in-differences with never-treated comparisons.
+//!
+//! Based on Callaway and Sant'Anna (2021), *Difference-in-Differences with
+//! Multiple Time Periods*, doi:10.1016/j.jeconom.2020.12.001.
+
+use crate::{normal_critical, panel::sorted_rows};
+use finstack_quant_core::{
+    Error, Result,
+    math::{MAX_WORKSPACE_BYTES, stats::mean, summation::neumaier_sum},
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Observation keys and interval coverage for an unadjusted adoption study.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DidSpec {
+    /// Entity codes in outcome row order. Each entity must have the same dates.
+    pub entities: Vec<i32>,
+    /// Integer calendar periods. A difference of one denotes one time step.
+    pub periods: Vec<i32>,
+    /// Two-sided pointwise confidence level, strictly between zero and one.
+    pub level: f64,
+}
+
+/// An outcome contrast and its pointwise normal interval in outcome units.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DidEstimate {
+    /// Estimated contrast relative to the last period before adoption.
+    pub estimate: f64,
+    /// Standard error from independent entity influence contributions.
+    pub std_error: f64,
+    /// Lower pointwise confidence limit.
+    pub lower: f64,
+    /// Upper pointwise confidence limit.
+    pub upper: f64,
+}
+
+/// One cohort's change from its baseline minus the never-treated change.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DidCell {
+    /// Calendar period of first exposure.
+    pub cohort: i32,
+    /// Calendar period compared with the cohort's baseline.
+    pub period: i32,
+    /// Signed calendar difference `period - cohort`. The reference is −1.
+    pub event_time: i32,
+    /// True before adoption, including the normalized reference period.
+    pub pre: bool,
+    /// Number of entities in this adoption cohort.
+    pub units: usize,
+    /// Share of the supported cohort population at this event time.
+    pub event_weight: f64,
+    /// Share of all treated observations. Zero before adoption.
+    pub simple_weight: f64,
+    /// Pre-treatment contrast or post-treatment average effect on the treated.
+    pub effect: DidEstimate,
+}
+
+/// Cohort-size-weighted contrast for a supported event time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DidEvent {
+    /// Calendar periods since adoption, negative for pre-treatment contrasts.
+    pub event_time: i32,
+    /// Total number of entities in cohorts observed at this event time.
+    pub units: usize,
+    /// Number of contributing adoption cohorts.
+    pub cohorts: usize,
+    /// Weighted contrast. The reference at −1 is identically zero.
+    pub effect: DidEstimate,
+}
+
+/// Group-time and event-time results with joint entity-level uncertainty.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DidFit {
+    /// Cohort-date contrasts ordered by adoption date, then observation date.
+    pub cells: Vec<DidCell>,
+    /// Supported signed horizons in ascending order. An absent horizon has no
+    /// support and cannot be estimated. Calendar gaps are preserved.
+    pub events: Vec<DidEvent>,
+    /// Average effect across all treated observations, weighted by cohort size.
+    pub simple: DidEstimate,
+    /// Joint covariance in squared outcome units, indexed by `labels` on both axes.
+    pub covariance: Vec<Vec<f64>>,
+    /// Ordered axis names for all cells, followed by events and the simple effect.
+    pub labels: Vec<String>,
+    /// Number of input rows. All observations are retained.
+    pub observations: usize,
+    /// Number of distinct entities, including controls.
+    pub units: usize,
+    /// Number of never-treated entities used for every comparison.
+    pub controls: usize,
+    /// Two-sided coverage of each pointwise normal interval.
+    pub level: f64,
+}
+
+/// Estimate two-period or staggered-adoption difference-in-differences.
+///
+/// Every cohort uses its own period just before adoption as the reference.
+/// Treatment must be absorbing. A causal interpretation assumes no anticipation
+/// and parallel untreated outcome trends between each adoption cohort and the
+/// never-treated controls. Inference treats entities as independent and allows
+/// arbitrary within-entity dependence. Each interval has pointwise coverage.
+///
+/// # Arguments
+///
+/// * `y` - Finite outcomes, one per entity-period key in any common row order.
+/// * `treated` - Exposure at each outcome row. Once true for an entity, it
+///   must remain true for every later observation of that entity.
+/// * `spec` - Balanced panel keys and confidence level. The calendar period
+///   immediately preceding each first exposure must be observed.
+///
+/// # Errors
+///
+/// Returns a validation error for malformed data, missing comparisons or
+/// unsupported timing, and a computation error for an excessive workspace,
+/// excessive covariance work or unrepresentable arithmetic.
+pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
+    let critical = normal_critical(spec.level)?;
+    let panel = Panel::new(y, treated, spec)?;
+    let count = panel.groups.len() * panel.periods.len();
+    check_budget(y.len(), count + 1, panel.adoption.len())?;
+    let cells = panel.contrasts()?;
+    let mut by_event = BTreeMap::<i32, Vec<usize>>::new();
+    let mut post = Vec::new();
+    for (index, cell) in cells.iter().enumerate() {
+        by_event.entry(cell.horizon).or_default().push(index);
+        if cell.horizon >= 0 {
+            post.push(index);
+        }
+    }
+    let dim = count + by_event.len() + 1;
+    check_budget(y.len(), dim, panel.adoption.len())?;
+    let mut aggregates = by_event
+        .values()
+        .map(|members| Aggregate::new(members, &cells))
+        .collect::<Result<Vec<_>>>()?;
+    aggregates.push(Aggregate::new(&post, &cells)?);
+    let covariance = panel.covariance(&cells, &aggregates)?;
+    let interval = |i: usize, value: f64| -> Result<DidEstimate> {
+        let std_error = covariance[i][i].sqrt();
+        let lower = finite(value - critical * std_error)?;
+        let upper = finite(value + critical * std_error)?;
+        Ok(DidEstimate {
+            estimate: value,
+            std_error,
+            lower,
+            upper,
+        })
+    };
+    let mut labels = Vec::with_capacity(dim);
+    let mut results = Vec::with_capacity(count);
+    let simple_units = aggregates[by_event.len()].units;
+    for (i, cell) in cells.iter().enumerate() {
+        let cohort = panel.periods[cell.group];
+        let period = panel.periods[cell.date];
+        labels.push(format!("cell({cohort},{period})"));
+        results.push(DidCell {
+            cohort,
+            period,
+            event_time: cell.horizon,
+            pre: cell.horizon < 0,
+            units: cell.units,
+            event_weight: 0.0,
+            simple_weight: if cell.horizon >= 0 {
+                cell.units as f64 / simple_units as f64
+            } else {
+                0.0
+            },
+            effect: interval(i, cell.effect)?,
+        });
+    }
+    let mut events = Vec::with_capacity(by_event.len());
+    for (i, (&event_time, members)) in by_event.iter().enumerate() {
+        let aggregate = &aggregates[i];
+        for &j in members {
+            results[j].event_weight = cells[j].units as f64 / aggregate.units as f64;
+        }
+        labels.push(format!("event({event_time})"));
+        events.push(DidEvent {
+            event_time,
+            units: aggregate.units,
+            cohorts: members.len(),
+            effect: interval(count + i, aggregate.effect)?,
+        });
+    }
+    labels.push("simple".into());
+    Ok(DidFit {
+        cells: results,
+        events,
+        simple: interval(dim - 1, aggregates[by_event.len()].effect)?,
+        covariance,
+        labels,
+        observations: y.len(),
+        units: panel.adoption.len(),
+        controls: panel.controls.len(),
+        level: spec.level,
+    })
+}
+
+// Conservative bound on sorted row indices, group lists, temporary changes,
+// labels, cell and event records, one influence vector, and the dense output.
+// Estimate in u128 so unsupported dimensions fail before allocation on wasm32.
+fn check_budget(rows: usize, dim: usize, units: usize) -> Result<()> {
+    let d = dim as u128;
+    let bytes = 128 * rows as u128 + 512 * d + 8 * d * d;
+    let products = units as u128 * d * (d + 1) / 2;
+    if bytes > MAX_WORKSPACE_BYTES as u128 || products > 1_000_000_000 {
+        return Err(Error::Internal(format!(
+            "DiD workspace or covariance work limit exceeded ({rows} rows, {dim} estimates, {units} units)"
+        )));
+    }
+    Ok(())
+}
+
+fn finite(value: f64) -> Result<f64> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(Error::Internal(
+            "DiD contrast or uncertainty exceeded finite range".into(),
+        ))
+    }
+}
+
+struct Panel<'a> {
+    y: &'a [f64],
+    rows: Vec<usize>,
+    periods: Vec<i32>,
+    adoption: Vec<Option<usize>>,
+    groups: BTreeMap<usize, Vec<usize>>,
+    controls: Vec<usize>,
+}
+
+struct Contrast {
+    group: usize,
+    date: usize,
+    horizon: i32,
+    units: usize,
+    treated_change: f64,
+    control_change: f64,
+    effect: f64,
+}
+
+struct Aggregate<'a> {
+    members: &'a [usize],
+    units: usize,
+    effect: f64,
+}
+
+impl<'a> Aggregate<'a> {
+    fn new(members: &'a [usize], cells: &[Contrast]) -> Result<Self> {
+        let units = members.iter().map(|&j| cells[j].units).sum::<usize>();
+        let effect = neumaier_sum(
+            members
+                .iter()
+                .map(|&j| cells[j].effect * (cells[j].units as f64 / units as f64)),
+        )?;
+        Ok(Self {
+            members,
+            units,
+            effect,
+        })
+    }
+}
+
+impl<'a> Panel<'a> {
+    fn new(y: &'a [f64], treated: &[bool], spec: &DidSpec) -> Result<Self> {
+        if treated.len() != y.len()
+            || spec.entities.len() != y.len()
+            || spec.periods.len() != y.len()
+            || y.is_empty()
+        {
+            return Err(Error::Validation(
+                "DiD requires nonempty matching outcome, exposure and key columns".into(),
+            ));
+        }
+        check_budget(y.len(), 0, 0)?;
+        if let Some(i) = y.iter().position(|v| !v.is_finite()) {
+            return Err(Error::Validation(format!(
+                "DiD outcome at row {i} is not finite"
+            )));
+        }
+        let rows = sorted_rows(&spec.entities, &spec.periods)?;
+        let periods = rows
+            .iter()
+            .take_while(|&&i| spec.entities[i] == spec.entities[rows[0]])
+            .map(|&i| spec.periods[i])
+            .collect::<Vec<_>>();
+        let mut groups = BTreeMap::<usize, Vec<usize>>::new();
+        let mut controls = Vec::new();
+        let mut adoption = Vec::new();
+        for (unit, block) in rows
+            .chunk_by(|&i, &j| spec.entities[i] == spec.entities[j])
+            .enumerate()
+        {
+            let entity = spec.entities[block[0]];
+            if block
+                .iter()
+                .map(|&i| spec.periods[i])
+                .ne(periods.iter().copied())
+            {
+                return Err(Error::Validation(format!(
+                    "DiD requires a balanced panel, check entity {entity}"
+                )));
+            }
+            let group = block.iter().position(|&i| treated[i]);
+            if let Some(g) = group {
+                if g == 0 || periods[g].checked_sub(1) != Some(periods[g - 1]) {
+                    return Err(Error::Validation(format!(
+                        "DiD lacks the period before adoption for entity {entity}"
+                    )));
+                }
+                if block[g..].iter().any(|&i| !treated[i]) {
+                    return Err(Error::Validation(format!(
+                        "DiD treatment reverses for entity {entity}"
+                    )));
+                }
+                groups.entry(g).or_default().push(unit);
+            } else {
+                controls.push(unit);
+            }
+            adoption.push(group);
+        }
+        if controls.is_empty() || groups.is_empty() {
+            return Err(Error::Validation(
+                "DiD requires treated and never-treated entities".into(),
+            ));
+        }
+        Ok(Self {
+            y,
+            rows,
+            periods,
+            adoption,
+            groups,
+            controls,
+        })
+    }
+
+    fn change(&self, unit: usize, date: usize, group: usize) -> Result<f64> {
+        let start = unit * self.periods.len();
+        let current = self.y[self.rows[start + date]];
+        let baseline = self.y[self.rows[start + group - 1]];
+        finite(current - baseline)
+    }
+
+    fn contrasts(&self) -> Result<Vec<Contrast>> {
+        let mut cells = Vec::with_capacity(self.groups.len() * self.periods.len());
+        let mut changes = Vec::new();
+        for (&group, members) in &self.groups {
+            for (date, &period) in self.periods.iter().enumerate() {
+                let horizon = period.checked_sub(self.periods[group]).ok_or_else(|| {
+                    Error::Validation(
+                        "DiD calendar difference exceeds the signed 32-bit range".into(),
+                    )
+                })?;
+                let mut average = |units: &[usize]| {
+                    changes.clear();
+                    for &unit in units {
+                        changes.push(self.change(unit, date, group)?);
+                    }
+                    mean(&changes)?.ok_or_else(|| Error::Internal("DiD empty comparison".into()))
+                };
+                let treated_change = average(members)?;
+                let control_change = average(&self.controls)?;
+                cells.push(Contrast {
+                    group,
+                    date,
+                    horizon,
+                    units: members.len(),
+                    treated_change,
+                    control_change,
+                    effect: finite(treated_change - control_change)?,
+                });
+            }
+        }
+        Ok(cells)
+    }
+
+    fn covariance(
+        &self,
+        cells: &[Contrast],
+        aggregates: &[Aggregate<'_>],
+    ) -> Result<Vec<Vec<f64>>> {
+        let dim = cells.len() + aggregates.len();
+        let mut cov = vec![vec![0.0; dim]; dim];
+        let mut score = vec![0.0; dim];
+        // Each entry is the entity influence divided by the panel's entity
+        // count. Summing outer products gives the covariance of the estimates.
+        for (unit, &adoption) in self.adoption.iter().enumerate() {
+            for (j, cell) in cells.iter().enumerate() {
+                score[j] = match adoption {
+                    None => {
+                        (cell.control_change - self.change(unit, cell.date, cell.group)?)
+                            / self.controls.len() as f64
+                    }
+                    Some(g) if g == cell.group => {
+                        (self.change(unit, cell.date, cell.group)? - cell.treated_change)
+                            / cell.units as f64
+                    }
+                    Some(_) => 0.0,
+                };
+            }
+            for (k, agg) in aggregates.iter().enumerate() {
+                // The second term differentiates the empirical cohort weights.
+                // A treated entity contributes once per eligible cell.
+                score[cells.len() + k] = neumaier_sum(agg.members.iter().map(|&j| {
+                    let cell = &cells[j];
+                    let share = cell.units as f64 / agg.units as f64;
+                    let shift = if adoption == Some(cell.group) {
+                        (cell.effect - agg.effect) / agg.units as f64
+                    } else {
+                        0.0
+                    };
+                    share * score[j] + shift
+                }))
+                .map_err(|_| {
+                    Error::Internal("DiD aggregate influence exceeded finite range".into())
+                })?;
+            }
+            for (i, &a) in score.iter().enumerate() {
+                if a == 0.0 {
+                    continue;
+                }
+                if a * a == 0.0 {
+                    return Err(Error::Internal(
+                        "DiD variance contribution underflowed".into(),
+                    ));
+                }
+                for (entry, &b) in cov[i][..=i].iter_mut().zip(&score) {
+                    *entry = a.mul_add(b, *entry);
+                }
+            }
+        }
+        for i in 0..dim {
+            let (previous, rest) = cov.split_at_mut(i);
+            let row = &rest[0];
+            finite(row[i])?;
+            for (earlier, &value) in previous.iter_mut().zip(row) {
+                earlier[i] = finite(value)?;
+            }
+        }
+        Ok(cov)
+    }
+}

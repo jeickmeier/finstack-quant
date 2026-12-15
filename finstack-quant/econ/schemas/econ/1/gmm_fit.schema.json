@@ -1,0 +1,193 @@
+{
+  "$defs": {
+    "GmmWeighting": {
+      "description": "Weight on the vector of sample mean moments.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Identity in original instrument units. Rescaling an instrument can change the fit.",
+          "type": "string"
+        },
+        {
+          "const": "two_stage",
+          "description": "Inverse mean instrument cross-product, yielding two-stage least squares.",
+          "type": "string"
+        },
+        {
+          "const": "two_step",
+          "description": "Inverse mean outer product of the moment contributions at the two-stage fit.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Linear moment estimates with covariance and overidentification diagnostics.",
+  "examples": [
+    {
+      "coefficients": [
+        0.253063191609,
+        2.69798998763
+      ],
+      "covariance": [
+        [
+          0.6063877217,
+          -0.112176573133
+        ],
+        [
+          -0.112176573133,
+          0.0253159592204
+        ]
+      ],
+      "df": 1,
+      "hansen_j": 3.19337382457,
+      "instruments": [
+        "intercept",
+        "offer",
+        "distance"
+      ],
+      "n_obs": 8,
+      "names": [
+        "intercept",
+        "dose"
+      ],
+      "objective": 0.399171728071,
+      "p_value": 0.0739372703915,
+      "rank": 2,
+      "residuals": [
+        -0.649043166866,
+        0.652966845506,
+        3.25698687025,
+        -0.138993105008,
+        -0.857083216353,
+        3.04894682076,
+        -0.0450231421225,
+        -1.34703315449
+      ],
+      "std_errors": [
+        0.778709009644,
+        0.159109896676
+      ],
+      "unavailable": null,
+      "weighting": "two_step"
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Structural parameters in original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "HC0 sandwich covariance using final residuals, indexed by `names` on both axes.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "df": {
+      "description": "Instrument count less parameter count, including any added constants on both sides.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "hansen_j": {
+      "description": "N times the objective for an overidentified, two-step robust fit.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "instruments": {
+      "description": "Moment order, including the leading constant when requested.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Common sample size used by every moment.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Structural coefficient order and covariance axes, with any intercept first.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "objective": {
+      "description": "Minimized weighted quadratic form in the mean moments, before multiplication by N.",
+      "format": "double",
+      "type": "number"
+    },
+    "p_value": {
+      "description": "Upper tail of the asymptotic chi-square law with `df` degrees of freedom.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "rank": {
+      "description": "Numerical rank of the weighted moment Jacobian, including any intercept.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residuals": {
+      "description": "Observed minus structural fitted outcomes in input row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Nonnegative coefficient standard errors in the same order as `names`.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "unavailable": {
+      "description": "Reason Hansen's test is unavailable, absent when the test is reported.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "weighting": {
+      "$ref": "#/$defs/GmmWeighting",
+      "description": "Weight used for the reported estimates and objective."
+    }
+  },
+  "required": [
+    "names",
+    "instruments",
+    "coefficients",
+    "residuals",
+    "covariance",
+    "std_errors",
+    "n_obs",
+    "rank",
+    "weighting",
+    "objective",
+    "df"
+  ],
+  "title": "GmmFit",
+  "type": "object"
+}

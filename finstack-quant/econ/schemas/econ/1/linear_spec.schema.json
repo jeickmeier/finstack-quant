@@ -1,0 +1,134 @@
+{
+  "$defs": {
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/linear_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Names, intercept, covariance estimator, confidence level and optional observation weights or clusters.",
+  "examples": [
+    {
+      "clusters": null,
+      "covariance": "hc0",
+      "intercept": true,
+      "level": 0.95,
+      "names": [
+        "x"
+      ],
+      "other_clusters": null,
+      "weights": null
+    }
+  ],
+  "properties": {
+    "clusters": {
+      "description": "First grouping dimension, one code per observation for all clustered methods.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "covariance": {
+      "$ref": "#/$defs/Covariance",
+      "description": "Sampling covariance used for standard errors, tests and intervals."
+    },
+    "intercept": {
+      "description": "Fit an additional constant and report it before the slopes.",
+      "type": "boolean"
+    },
+    "level": {
+      "description": "Two-sided coverage probability, strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Distinct slope labels in design order. Exclude the automatically named intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "other_clusters": {
+      "description": "Second grouping dimension, one code per observation for two-way clustering only.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "weights": {
+      "description": "Positive finite inverse-variance weights, one per row. None gives OLS.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "intercept",
+    "covariance",
+    "level"
+  ],
+  "title": "LinearSpec",
+  "type": "object"
+}

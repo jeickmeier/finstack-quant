@@ -1,0 +1,568 @@
+{
+  "$defs": {
+    "ExtractionLoss": {
+      "additionalProperties": false,
+      "description": "Losses from extraction, measured against the original table.",
+      "properties": {
+        "gdp_share": {
+          "description": "Gross loss divided by baseline value added, as a fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "output_share": {
+          "description": "Gross loss divided by baseline aggregate gross output, as a fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "sector_loss": {
+          "description": "Gross output displaced in each sector, in table units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "total_loss": {
+          "description": "Sum of displaced gross output.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sector_loss",
+        "total_loss",
+        "output_share",
+        "gdp_share"
+      ],
+      "type": "object"
+    },
+    "IoMetadata": {
+      "additionalProperties": false,
+      "description": "Descriptive information about one national table.",
+      "properties": {
+        "final_demand_label": {
+          "description": "Name of the final-use aggregate.",
+          "type": "string"
+        },
+        "primary_input_label": {
+          "description": "Name of the value-added aggregate.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Economy or geographical area covered.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Provider and vintage identifier.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of all monetary flows, for example \"million CAD\".",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Valuation convention, for example \"basic prices\".",
+          "type": "string"
+        },
+        "year": {
+          "description": "Reference calendar year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region",
+        "year",
+        "unit",
+        "valuation",
+        "source",
+        "final_demand_label",
+        "primary_input_label"
+      ],
+      "type": "object"
+    },
+    "IoMultipliers": {
+      "additionalProperties": false,
+      "description": "Effects of one additional table unit of exogenous final demand by sector.",
+      "properties": {
+        "employment": {
+          "description": "Jobs per unit of demand when employment is available.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "income": {
+          "description": "Economy-wide labor payments per unit of demand when income is available.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "Economy-wide gross output per unit of demand.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "output"
+      ],
+      "type": "object"
+    },
+    "IoNetwork": {
+      "additionalProperties": false,
+      "description": "Interindustry linkage statistics with zero scores for inactive sectors.",
+      "properties": {
+        "backward": {
+          "description": "Mean-normalized column sums of the Leontief inverse.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "classification": {
+          "description": "Rasmussen quadrants with Ghosh forward linkages.",
+          "items": {
+            "$ref": "#/$defs/Linkage"
+          },
+          "type": "array"
+        },
+        "concentration": {
+          "description": "Herfindahl concentration of shares in aggregate gross output.",
+          "format": "double",
+          "type": "number"
+        },
+        "forward": {
+          "description": "Mean-normalized row sums of the Ghosh inverse.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "in_degree": {
+          "description": "Number of distinct other suppliers to each sector.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "leontief_classification": {
+          "description": "Rasmussen quadrants with Leontief forward linkages.",
+          "items": {
+            "$ref": "#/$defs/Linkage"
+          },
+          "type": "array"
+        },
+        "leontief_forward": {
+          "description": "Mean-normalized row sums of the Leontief inverse.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "multiplier_dispersion": {
+          "description": "Population standard deviation of open output multipliers across active sectors.",
+          "format": "double",
+          "type": "number"
+        },
+        "out_degree": {
+          "description": "Number of distinct other customers of each sector.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "propagation_lengths": {
+          "description": "Average steps along intermediate paths, excluding the zero-step identity.\nA missing cell denotes no path from the row to the column.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "upstreamness": {
+          "description": "Ghosh row sums measuring distance from final demand.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "backward",
+        "forward",
+        "leontief_forward",
+        "classification",
+        "leontief_classification",
+        "concentration",
+        "multiplier_dispersion",
+        "in_degree",
+        "out_degree",
+        "upstreamness",
+        "propagation_lengths"
+      ],
+      "type": "object"
+    },
+    "Linkage": {
+      "description": "Position relative to the mean backward and forward linkage among active sectors.",
+      "oneOf": [
+        {
+          "const": "key",
+          "description": "Both linkages exceed their respective averages.",
+          "type": "string"
+        },
+        {
+          "const": "backward",
+          "description": "Only the intermediate purchasing linkage exceeds its average.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Only the supplying linkage exceeds its average.",
+          "type": "string"
+        },
+        {
+          "const": "independent",
+          "description": "Neither linkage exceeds its average.",
+          "type": "string"
+        },
+        {
+          "const": "inactive",
+          "description": "No gross output in the baseline.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/io_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Input-output quantities, prices and balance diagnostics.",
+  "examples": [
+    {
+      "allocation": [
+        [
+          0.0,
+          0.125
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "closed": null,
+      "demand_change": [
+        0.0,
+        4.0
+      ],
+      "extraction": null,
+      "ghosh_inverse": [
+        [
+          1.0,
+          0.125
+        ],
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "ghosh_price_change": [
+        0.125,
+        0.0
+      ],
+      "leontief_inverse": [
+        [
+          1.0,
+          0.25
+        ],
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "leontief_price_change": [
+        0.125,
+        0.03125
+      ],
+      "metadata": null,
+      "network": {
+        "backward": [
+          0.888888888889,
+          1.11111111111
+        ],
+        "classification": [
+          "forward",
+          "backward"
+        ],
+        "concentration": 0.555555555556,
+        "forward": [
+          1.05882352941,
+          0.941176470588
+        ],
+        "in_degree": [
+          0,
+          1
+        ],
+        "leontief_classification": [
+          "forward",
+          "backward"
+        ],
+        "leontief_forward": [
+          1.11111111111,
+          0.888888888889
+        ],
+        "multiplier_dispersion": 0.125,
+        "out_degree": [
+          1,
+          0
+        ],
+        "propagation_lengths": [
+          [
+            null,
+            1.0
+          ],
+          [
+            null,
+            null
+          ]
+        ],
+        "upstreamness": [
+          1.125,
+          1.0
+        ]
+      },
+      "open": {
+        "employment": null,
+        "income": null,
+        "output": [
+          1.0,
+          1.25
+        ]
+      },
+      "output": [
+        32.0,
+        16.0
+      ],
+      "output_change": [
+        1.0,
+        4.0
+      ],
+      "sectors": [
+        "Energy",
+        "Industry"
+      ],
+      "technical": [
+        [
+          0.0,
+          0.25
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "value_added": [
+        32.0,
+        12.0
+      ],
+      "value_added_change": [
+        1.0,
+        3.0
+      ]
+    }
+  ],
+  "properties": {
+    "allocation": {
+      "description": "Fraction of supplier sales allocated to each intermediate purchaser.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "closed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IoMultipliers"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Multipliers with endogenous household demand if requested."
+    },
+    "demand_change": {
+      "description": "Final demand changes including implied sales of fixed-output industries.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "extraction": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ExtractionLoss"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Counterfactual extraction losses if requested."
+    },
+    "ghosh_inverse": {
+      "description": "Supply allocation inverse, related by output scaling on the active sectors.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "ghosh_price_change": {
+      "description": "Descriptive Ghosh pass-through, expressed as changes from unit prices.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "leontief_inverse": {
+      "description": "Total requirements per unit of exogenous demand, including direct output.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "leontief_price_change": {
+      "description": "Leontief cost pass-through, expressed as changes from unit prices.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "metadata": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IoMetadata"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Source and valuation units copied from the table."
+    },
+    "network": {
+      "$ref": "#/$defs/IoNetwork",
+      "description": "Sector linkages and distances based on the open table."
+    },
+    "open": {
+      "$ref": "#/$defs/IoMultipliers",
+      "description": "Open multipliers. Output multipliers also measure downstreamness."
+    },
+    "output": {
+      "description": "Baseline output in table units. Zero indicates an inactive industry.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "output_change": {
+      "description": "Output responses to the demand experiment in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sectors": {
+      "description": "Labels shared by all vectors and both matrix axes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "technical": {
+      "description": "Inputs per unit of purchasing-sector output, by supplier and purchaser.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "value_added": {
+      "description": "Baseline value added by sector in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "value_added_change": {
+      "description": "Sector value-added responses at unchanged primary-input coefficients.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sectors",
+    "output",
+    "value_added",
+    "technical",
+    "allocation",
+    "leontief_inverse",
+    "ghosh_inverse",
+    "open",
+    "output_change",
+    "demand_change",
+    "value_added_change",
+    "leontief_price_change",
+    "ghosh_price_change",
+    "network"
+  ],
+  "title": "IoFit",
+  "type": "object"
+}

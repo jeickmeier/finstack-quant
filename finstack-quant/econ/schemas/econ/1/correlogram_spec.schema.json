@@ -1,0 +1,93 @@
+{
+  "$defs": {
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/correlogram_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Period alignment, dependence lags and long-run covariance options.",
+  "examples": [
+    {
+      "bandwidth": 2,
+      "demean": true,
+      "fit_df": 0,
+      "kernel": "bartlett",
+      "max_lag": 3,
+      "other": null,
+      "periods": null
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Largest included HAC lag, from zero through N − 1, independent of `max_lag`.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "demean": {
+      "description": "Subtract each series' full-sample mean. False assumes known zero means.",
+      "type": "boolean"
+    },
+    "fit_df": {
+      "description": "Number of fitted parameters subtracted from the Ljung–Box order.\nMust be strictly smaller than `max_lag`.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kernel": {
+      "$ref": "#/$defs/HacKernel",
+      "description": "Symmetric lag window for the long-run covariance estimate."
+    },
+    "max_lag": {
+      "description": "Largest reported positive lag and Ljung–Box order, from one through N − 1.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "other": {
+      "description": "Optional finite second series aligned row for row with the primary one.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "periods": {
+      "description": "Unique signed integer dates in input order. Omit for consecutive rows.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "max_lag",
+    "fit_df",
+    "bandwidth",
+    "kernel",
+    "demean"
+  ],
+  "title": "CorrelogramSpec",
+  "type": "object"
+}

@@ -1,0 +1,940 @@
+"""Python declarations for the estimators.rs regression and causal inference bindings."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import numpy as np
+import numpy.typing as npt
+
+from finstack_quant._wire.core import TableEnvelope
+from finstack_quant._wire.econ import (
+    ArTest,
+    DidFit,
+    DidSpec,
+    FeFit,
+    FeSpec,
+    GmmFit,
+    GmmSpec,
+    IvFit,
+    IvSpec,
+    LinearFit,
+    LinearSpec,
+    LogitFit,
+    LogitSpec,
+    PanelDependence,
+    PanelIndex,
+    Prediction,
+    QuantileFit,
+    QuantilePrediction,
+    QuantileSpec,
+    RdFit,
+    RdSpec,
+    RobustFit,
+    RobustSpec,
+)
+from finstack_quant.core.math.stats import MatrixInput, SeriesInput
+
+def linear(
+    x: MatrixInput,
+    y: SeriesInput,
+    spec: LinearSpec,
+) -> LinearFit:
+    """Fit a labelled linear regression with pointwise Student-t inference.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite predictor matrix with observations in rows. Supply named columns in
+        specification order and omit the constant. Pass [] for an intercept-only model.
+    y : SeriesInput
+        Finite outcome values, one for each observation in the same row order.
+    spec : LinearSpec
+        Supply unique predictor names, an intercept flag, covariance and level in (0, 1).
+        Use "classical" or "hc0" through "hc3" without cluster IDs. Supply clusters for
+        "cr0" or "cr1", and both clusters and other_clusters for "cr0_two_way" or
+        "cr1_two_way". Use one signed 32-bit code per observation and at least two groups
+        on each axis. Optional weights are positive inverse variances. Omit weights for
+        ordinary least squares.
+
+    Returns
+    -------
+    LinearFit
+        Dictionary with the intercept first when present, followed by slopes. Names label both
+        covariance axes. Residuals and row indices follow input order. Undefined coefficient
+        tests and unavailable Cook's distances use None. The fit also records rank, reference
+        degrees of freedom and warnings. Two-way fits report both cluster counts, their
+        intersection count and a reference degree count of the smaller group count minus one.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        The sample, names, weights or covariance choice are invalid, the design loses rank,
+        the requested leverage adjustment is undefined or the two-way estimate is indefinite.
+    RuntimeError
+        The solve fails to converge or a numerical result exceeds finite range.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-linear
+    docs/REFERENCES.md#econ-two-way
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
+    >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
+    >>> round(fit["covariance"][0][1], 3)
+    -0.016
+    """
+    ...
+
+def logit(
+    x: MatrixInput,
+    y: SeriesInput,
+    spec: LogitSpec,
+) -> LogitFit:
+    """Fit a binary logistic regression with an optional ridge penalty.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite predictor matrix with observations in rows and columns in specification
+        order. Omit the constant. Pass [] for an intercept-only model.
+    y : SeriesInput
+        One outcome per row, with 1 for an event and 0 otherwise. Both values must occur.
+    spec : LogitSpec
+        Unique slope names, an intercept flag and an optional nonnegative ridge strength
+        (default 0). The penalty adds half the ridge strength times the sum of squared
+        slopes in the original predictor units to the summed negative log likelihood.
+        The intercept is unpenalized.
+
+    Returns
+    -------
+    LogitFit
+        Dictionary with labelled log-odds coefficients, intercept first when present,
+        event probabilities in training order and log likelihood excluding the penalty.
+        Standard errors use inverse Fisher information and are None with positive ridge.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        The design, labels, binary outcomes or ridge strength are invalid. Without ridge,
+        the design must have full rank, more observations than coefficients and no
+        complete or quasi-complete separation.
+    RuntimeError
+        The fit fails to converge or a numerical result exceeds finite range.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-logit
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> fit = econ.logit([], [0, 1, 1, 1], {"names": [], "intercept": True})
+    >>> round(fit["probabilities"][0], 3)
+    0.75
+    """
+    ...
+
+def quantile(
+    x: MatrixInput,
+    y: SeriesInput,
+    spec: QuantileSpec,
+) -> QuantileFit:
+    """Estimate conditional quantiles by minimizing asymmetric absolute loss.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite predictor rows, one column per slope in specification order.
+        Omit the constant. Pass [] for an intercept-only fit.
+    y : SeriesInput
+        Finite responses in matching row order and common units. Supply more observations
+        than fitted coefficients.
+    spec : QuantileSpec
+        Supply unique slope names, an intercept flag and strictly increasing quantiles
+        in (0, 1). For pointwise percentile intervals, include a bootstrap record with
+        an unsigned 32-bit seed. Replications default to 999 (minimum 2) and level to
+        0.95 in (0, 1). Omit clusters for independent row draws or supply aligned signed
+        32-bit IDs for at least two clusters to draw whole groups. All quantiles share
+        the same draws.
+
+    Returns
+    -------
+    QuantileFit
+        Coefficients by quantile then term, with any intercept first. Intercept-only
+        fits use empirical quantiles and choose the midpoint of an interval of optima.
+        Fitted values and residuals have one row per quantile and one column per
+        observation in response units. Includes objectives, solver diagnostics and
+        the count of adjacent crossings beyond numerical tolerance.
+        Uncertainty is None by default. Bootstrap errors and bounds follow flattened
+        quantile-major coefficient order and are None if fewer than two draws or fewer
+        than 95% of draws succeed.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        Data, labels, quantiles or bootstrap settings are invalid, the design loses rank
+        or the workspace limit is exceeded.
+    RuntimeError
+        The optimizer cannot resolve a finite solution within numerical tolerances.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-quantile
+    docs/REFERENCES.md#econ-bootstrap
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"names": [], "intercept": True, "quantiles": [0.5]}
+    >>> fit = econ.quantile([], [0, 1, 3, 5, 100], spec)
+    >>> round(fit["coefficients"][0][0], 5)
+    3.0
+    """
+    ...
+
+def robust(
+    x: MatrixInput,
+    y: SeriesInput,
+    spec: RobustSpec,
+) -> RobustFit:
+    """Fit a Huber regression by iteratively reweighting large residuals.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite predictor rows in specification order without a constant. Pass [] for
+        an intercept-only fit. Extreme predictor values can still have high leverage.
+    y : SeriesInput
+        One finite response per predictor row in matching order and common units. Supply
+        more observations than fitted coefficients.
+    spec : RobustSpec
+        Supply unique slope names and an intercept flag. Optional tuning is a positive
+        threshold in residual scale units (default 1.345). The tolerance limits each
+        fitted value change and the scale change relative to the previous scale.
+        It lies in (0, 1) and defaults to 1e-8. Positive max_iterations defaults to 100.
+        Optional bootstrap requires an unsigned 32-bit seed. Replications
+        default to 999 (minimum 2), level to 0.95 in (0, 1). Omit clusters to resample
+        independent rows or supply aligned signed 32-bit IDs for at least two groups to
+        resample whole clusters.
+
+    Returns
+    -------
+    RobustFit
+        Coefficients with the intercept first when present, fitted responses, residuals,
+        final row weights and iteration count. Scale is the median absolute residual
+        divided by the standard normal 75th percentile, in response units. Uncertainty
+        is None by default. Bootstrap errors and pointwise percentile bounds follow
+        coefficient order and are None if fewer than two draws or fewer than 95% succeed.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        The design, labels, convergence controls or bootstrap settings are invalid,
+        rank is deficient, or residual scale is zero or unresolved.
+    RuntimeError
+        Reweighting fails to converge or the result is outside finite range.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-robust
+    docs/REFERENCES.md#econ-bootstrap
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> fit = econ.robust([], [1, 2, 3, 4, 5], {"names": [], "intercept": True})
+    >>> round(fit["coefficients"][0], 5)
+    3.0
+    """
+    ...
+
+def predict(
+    fit: LinearFit,
+    x: MatrixInput,
+    names: Sequence[str],
+) -> Prediction:
+    """Estimate conditional means and pointwise confidence intervals at new observations.
+
+    Parameters
+    ----------
+    fit : LinearFit
+        Result of linear with coefficient covariance and confidence level.
+    x : MatrixInput
+        New predictors in finite observation rows without a constant. For one
+        intercept-only estimate, pass [] as both x and names.
+    names : Sequence[str]
+        Slope names in exactly the fitted order. Exclude the intercept.
+
+    Returns
+    -------
+    Prediction
+        Dictionary of means, standard errors and confidence bounds in row order,
+        with the original confidence level. Bounds quantify uncertainty in the
+        conditional mean and exclude individual outcome noise.
+
+    Raises
+    ------
+    TypeError
+        The matrix or labels have incompatible types.
+    ValueError
+        The fitted model is unsupported or malformed, the columns or names disagree
+        with the model or an observation is invalid.
+    RuntimeError
+        A numerical result cannot be represented.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-linear
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
+    >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
+    >>> [round(v, 3) for v in econ.predict(fit, [[0], [2]], ["x"])["mean"]]
+    [2.0, 4.6]
+    """
+    ...
+
+def predict_logit(
+    fit: LogitFit,
+    x: MatrixInput,
+    names: Sequence[str],
+) -> list[float]:
+    """Estimate the probability of outcome 1 for each new observation.
+
+    Parameters
+    ----------
+    fit : LogitFit
+        Fitted coefficient record returned by logit, with or without ridge.
+    x : MatrixInput
+        Finite predictor rows in the same units as training, without a constant.
+        Pass [] as both x and names for one intercept-only prediction.
+    names : Sequence[str]
+        Slope names in exactly the fitted order. Exclude the intercept.
+
+    Returns
+    -------
+    list[float]
+        Event probabilities on the unit interval in input row order.
+
+    Raises
+    ------
+    TypeError
+        The fitted record, matrix or labels have incompatible types.
+    ValueError
+        The fit is malformed, the column names or shape disagree with the model, or
+        the predictor matrix contains invalid values.
+    RuntimeError
+        A numerical result cannot be represented.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-logit
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"names": ["x"], "intercept": True}
+    >>> fit = econ.logit([[0]] * 4 + [[1]] * 4, [0, 0, 0, 1, 0, 1, 1, 1], spec)
+    >>> [round(p, 3) for p in econ.predict_logit(fit, [[0], [0.5], [1]], ["x"])]
+    [0.25, 0.5, 0.75]
+    """
+    ...
+
+def predict_quantile(
+    fit: QuantileFit,
+    x: MatrixInput,
+    names: Sequence[str],
+) -> QuantilePrediction:
+    """Predict conditional quantiles and count adjacent quantile crossings.
+
+    Parameters
+    ----------
+    fit : QuantileFit
+        Complete quantile fit, including its original quantile and coefficient order.
+    x : MatrixInput
+        New finite predictor rows in the original units without a constant.
+        Pass [] for one intercept-only prediction.
+    names : Sequence[str]
+        Slope labels in the fitted order, excluding the intercept.
+
+    Returns
+    -------
+    QuantilePrediction
+        Predictions in response units by quantile then observation. Adjacent inversions
+        beyond numerical tolerance are counted across all observations. Predictions
+        preserve the original order.
+
+    Raises
+    ------
+    TypeError
+        The supplied record, matrix or labels have incompatible types.
+    ValueError
+        The fit, predictor shape, labels or observations are invalid.
+    RuntimeError
+        A prediction cannot be represented in finite precision.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-quantile
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"names": [], "intercept": True, "quantiles": [0.25, 0.75]}
+    >>> fit = econ.quantile([], [0, 1, 3, 5, 100], spec)
+    >>> [round(row[0], 4) for row in econ.predict_quantile(fit, [], [])["predictions"]]
+    [1.0, 5.0]
+    """
+    ...
+
+def predict_robust(
+    fit: RobustFit,
+    x: MatrixInput,
+    names: Sequence[str],
+) -> list[float]:
+    """Compute point predictions from a fitted Huber regression.
+
+    Parameters
+    ----------
+    fit : RobustFit
+        Complete model dictionary returned by robust.
+    x : MatrixInput
+        Finite new predictor rows in the training units, excluding the intercept.
+        Pass [] for one intercept-only prediction.
+    names : Sequence[str]
+        Slope labels matching the training columns in order, without the constant.
+
+    Returns
+    -------
+    list[float]
+        One predicted value in response units per supplied row, in input order.
+
+    Raises
+    ------
+    TypeError
+        The supplied record, matrix or labels have incompatible types.
+    ValueError
+        The model, column names, matrix shape or predictor values are invalid.
+    RuntimeError
+        A prediction cannot be represented in finite precision.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-robust
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> fit = econ.robust([], [1, 2, 3, 4, 5], {"names": [], "intercept": True})
+    >>> round(econ.predict_robust(fit, [], [])[0], 5)
+    3.0
+    """
+    ...
+
+def coefficient_table(fit: LinearFit) -> TableEnvelope:
+    """Collect labelled coefficient estimates and inference into a column-oriented table.
+
+    Parameters
+    ----------
+    fit : LinearFit
+        Result of linear, or the "fit" entry of a fixed_effects, iv or panel_iv result.
+
+    Returns
+    -------
+    TableEnvelope
+        Dictionary with row_count and ordered columns for term, estimate, std_error,
+        statistic, p_value, lower, upper and level. Each column has a name and typed
+        data with a values array. Unavailable statistics and probabilities remain None.
+
+    Raises
+    ------
+    TypeError
+        The supplied object cannot be converted to a record.
+    ValueError
+        The coefficient or inference fields are malformed or misaligned.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-linear
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
+    >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
+    >>> econ.coefficient_table(fit)["columns"][0]["data"]["values"]
+    ['intercept', 'x']
+    """
+    ...
+
+def fixed_effects(
+    x: MatrixInput,
+    y: SeriesInput,
+    spec: FeSpec,
+) -> FeFit:
+    """Estimate within-unit slopes on a balanced or unbalanced panel.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite predictors in named column order. Omit the intercept and regressors spanned by
+        the absorbed effects.
+    y : SeriesInput
+        Finite outcome values, one for each observation in the same row order.
+    spec : FeSpec
+        Predictor names and a panel with signed 32-bit entity and period codes for each row.
+        Set time_effects to absorb period effects as well as entity effects. Supply level
+        in (0, 1). Use covariance "classical" for independent errors, "cr0" or "cr1" for
+        entity clustering, or "cr0_two_way" or "cr1_two_way" for entity and period
+        clustering. Clustering uses retained rows and is independent of time_effects.
+
+    Returns
+    -------
+    FeFit
+        Dictionary containing the within regression under "fit" and a "panel" record with
+        retained and recursively pruned singleton row indices, absorbed rank and convergence
+        diagnostics. Residuals preserve retained row order.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        Keys repeat, rows disagree, the transformed predictors lose rank, or the requested
+        covariance or level is invalid.
+    RuntimeError
+        Absorption fails to converge or a result cannot be represented.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-panel
+    docs/REFERENCES.md#econ-two-way
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> panel = {"entities": [1, 1, 1, 2, 2, 2], "periods": [1, 2, 3] * 2, "time_effects": False}
+    >>> spec = {"names": ["x"], "panel": panel, "covariance": "classical", "level": 0.95}
+    >>> fit = econ.fixed_effects([[0], [1], [2]] * 2, [1, 2, 5, 3, 6, 7], spec)
+    >>> round(fit["fit"]["coefficients"][0], 4)
+    2.0
+    """
+    ...
+
+def panel_dependence(fit: FeFit, panel: PanelIndex) -> PanelDependence:
+    """Measure cross-sectional dependence among fixed-effect residuals.
+
+    Parameters
+    ----------
+    fit : FeFit
+        Complete fixed_effects result, including the retained row positions.
+    panel : PanelIndex
+        The original entity and period codes and time_effects setting used for fitting.
+        Keep all rows, including pruned singletons, in the original order.
+
+    Returns
+    -------
+    PanelDependence
+        Pairwise residual correlations on shared dates, overlap and exclusion counts,
+        signed and absolute means and the two-sided Pesaran CD test. Undefined pairs
+        carry a reason. The CD statistic and p-value are None with absorbed time effects,
+        too few entities or incomplete pair support.
+
+    Raises
+    ------
+    TypeError
+        A supplied argument has an incompatible type.
+    ValueError
+        The fitted record, row positions or panel keys are inconsistent or invalid.
+    RuntimeError
+        A numerical result cannot be represented.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-panel-dependence
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> panel = {"entities": [10] * 3 + [20] * 3, "periods": [1, 2, 3] * 2, "time_effects": False}
+    >>> spec = {"names": ["x"], "panel": panel, "covariance": "classical", "level": 0.95}
+    >>> fit = econ.fixed_effects([[1], [-2], [1]] * 2, [0, -2, 2] * 2, spec)
+    >>> round(econ.panel_dependence(fit, panel)["cd"], 4)
+    1.7321
+    """
+    ...
+
+def gmm(
+    x: MatrixInput,
+    y: SeriesInput,
+    instruments: MatrixInput,
+    spec: GmmSpec,
+) -> GmmFit:
+    """Fit a linear generalized method of moments regression.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite regressors in observation rows, with no implicit constant column.
+    y : SeriesInput
+        Outcomes aligned with the rows of both matrices.
+    instruments : MatrixInput
+        All included exogenous regressors and excluded instruments in specification order.
+    spec : GmmSpec
+        Regressor and instrument names, intercept flag and weighting type. Select identity
+        for unit weighting, two_stage for two-stage least squares or two_step for a second
+        fit weighted by the first fit's heteroskedastic moment covariance. The intercept
+        flag adds a constant to both matrices.
+
+    Returns
+    -------
+    GmmFit
+        Dictionary of coefficients, residuals, robust covariance, objective and overidentifying
+        restriction diagnostics. Check unavailable before using the Hansen J statistic.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        The sample, label counts or instrument order conditions are invalid or a required
+        matrix is rank deficient.
+    RuntimeError
+        The numerical procedure fails or a result cannot be represented.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-gmm
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"names": ["d"], "instruments": ["z"], "intercept": True, "weighting": "two_step"}
+    >>> fit = econ.gmm([[0], [0], [2], [2]], [1, 3, 7, 9], [[-1], [-1], [1], [1]], spec)
+    >>> [round(v, 5) for v in fit["coefficients"]]
+    [2.0, 3.0]
+    """
+    ...
+
+def iv(
+    controls: MatrixInput,
+    y: SeriesInput,
+    treatment: SeriesInput,
+    instruments: MatrixInput,
+    spec: IvSpec,
+) -> IvFit:
+    """Estimate a cross-sectional treatment coefficient by two-stage least squares.
+
+    Parameters
+    ----------
+    controls : MatrixInput
+        Finite matrix of exogenous controls included in both stages, one row per outcome. Use
+        [] when there are no controls.
+    y : SeriesInput
+        Finite outcome values, one for each observation in the same row order.
+    treatment : SeriesInput
+        One finite endogenous treatment measurement per outcome.
+    instruments : MatrixInput
+        Finite excluded instruments in named column order, one row per outcome. Exclude the
+        controls.
+    spec : IvSpec
+        Name controls, instruments and treatment. Specify intercept, covariance and interval
+        level in (0, 1). Omit panel and choose "classical" or "hc1" covariance.
+
+    Returns
+    -------
+    IvFit
+        Dictionary containing structural estimates under "fit" with treatment last, a partial
+        R² and the excluded-instrument test. A singular test covariance yields a reason and
+        None for its statistic and probability.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        Dimensions or labels disagree, the first stage fails to identify treatment, or the
+        model options are invalid.
+    RuntimeError
+        The numerical solve or covariance computation fails.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-iv
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> d = [0, 2, 0, 2, 2, 4, 2, 4]
+    >>> y = [3 * t + e for t, e in zip(d, [-1, 1, 1, -1] * 2)]
+    >>> z = [[0]] * 4 + [[1]] * 4
+    >>> spec = {
+    ...     "controls": [],
+    ...     "instruments": ["z"],
+    ...     "treatment": "d",
+    ...     "intercept": True,
+    ...     "covariance": "classical",
+    ...     "level": 0.95,
+    ... }
+    >>> round(econ.iv([], y, d, z, spec)["fit"]["coefficients"][-1], 6)
+    3.0
+    """
+    ...
+
+def panel_iv(
+    controls: MatrixInput,
+    y: SeriesInput,
+    treatment: SeriesInput,
+    instruments: MatrixInput,
+    spec: IvSpec,
+) -> IvFit:
+    """Estimate an instrumented treatment effect after absorbing panel effects.
+
+    Parameters
+    ----------
+    controls : MatrixInput
+        Finite matrix of exogenous controls included in both stages, one row per outcome. Use
+        [] when there are no controls.
+    y : SeriesInput
+        Finite outcome values, one for each observation in the same row order.
+    treatment : SeriesInput
+        One finite endogenous treatment measurement per outcome.
+    instruments : MatrixInput
+        Finite excluded instruments in named column order, one row per outcome. Exclude the
+        controls.
+    spec : IvSpec
+        Name controls, instruments and treatment. Specify intercept, covariance and interval
+        level in (0, 1). Set intercept to False, choose entity-clustered "cr0" or "cr1"
+        covariance and supply panel with signed 32-bit entities and periods plus a time_effects
+        flag.
+
+    Returns
+    -------
+    IvFit
+        Dictionary with the structural slope on treatment last in "fit", remaining first-stage
+        variation explained by instruments, a joint test and panel support. Structural
+        residuals follow retained row order.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        Invalid keys or options, missing rows, or loss of identification after absorbing
+        effects prevents estimation.
+    RuntimeError
+        Within projections fail to converge or the numerical solve fails.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-iv
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> z = [-1, 0, 1] * 2 + [1, 0, -1] * 2
+    >>> u = [-1, 0, 1, 1, 0, -1] * 2
+    >>> d = [a + b for a, b in zip(z, u)]
+    >>> y = [3 * t + 2 * b for t, b in zip(d, u)]
+    >>> panel = {"entities": [i // 3 for i in range(12)], "periods": [1, 2, 3] * 4, "time_effects": True}
+    >>> spec = {
+    ...     "controls": [],
+    ...     "instruments": ["z"],
+    ...     "treatment": "d",
+    ...     "intercept": False,
+    ...     "covariance": "cr1",
+    ...     "level": 0.95,
+    ...     "panel": panel,
+    ... }
+    >>> fit = econ.panel_iv([], y, d, [[a] for a in z], spec)
+    >>> round(fit["fit"]["coefficients"][-1], 6)
+    3.0
+    """
+    ...
+
+def anderson_rubin(
+    controls: MatrixInput,
+    y: SeriesInput,
+    treatment: SeriesInput,
+    instruments: MatrixInput,
+    spec: IvSpec,
+    null: float,
+) -> ArTest:
+    """Test a treatment effect in the instrument regression of the adjusted outcome.
+
+    Parameters
+    ----------
+    controls : MatrixInput
+        Finite matrix of exogenous controls included in both stages, one row per outcome. Use
+        [] when there are no controls.
+    y : SeriesInput
+        Finite outcome values, one for each observation in the same row order.
+    treatment : SeriesInput
+        One finite endogenous treatment measurement per outcome.
+    instruments : MatrixInput
+        Finite excluded instruments in named column order, one row per outcome. Exclude the
+        controls.
+    spec : IvSpec
+        Name controls, instruments and treatment. Specify intercept, covariance and interval
+        level in (0, 1). For cross sections choose "classical" or "hc1". For panel IV include
+        the panel keys, disable the intercept and choose "cr0" or "cr1".
+    null : float
+        Candidate finite treatment effect in outcome units per treatment unit.
+
+    Returns
+    -------
+    ArTest
+        Dictionary with the null, F or chi-square law, degrees of freedom and upper-tail
+        probability. The test remains available without a strong first stage. A singular
+        restriction covariance gives None for the statistic and p-value plus a reason.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        The null, sample, design or covariance specification is invalid, or the reduced form is
+        rank deficient.
+    RuntimeError
+        The null adjustment, absorption or numerical inference fails.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-iv
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> d = [0, 2, 0, 2, 2, 4, 2, 4]
+    >>> y = [3 * t + e for t, e in zip(d, [-1, 1, 1, -1] * 2)]
+    >>> z = [[0]] * 4 + [[1]] * 4
+    >>> spec = {
+    ...     "controls": [],
+    ...     "instruments": ["z"],
+    ...     "treatment": "d",
+    ...     "intercept": True,
+    ...     "covariance": "classical",
+    ...     "level": 0.95,
+    ... }
+    >>> round(econ.anderson_rubin([], y, d, z, spec, 3.0)["p_value"], 6)
+    1.0
+    """
+    ...
+
+def did(
+    y: SeriesInput,
+    treated: Sequence[bool] | npt.NDArray[np.bool_],
+    spec: DidSpec,
+) -> DidFit:
+    """Compare changes after staggered adoption to changes for never-treated units.
+
+    Parameters
+    ----------
+    y : SeriesInput
+        Finite outcome values, one for each observation in the same row order.
+    treated : Sequence[bool] | npt.NDArray[np.bool_]
+        Boolean treatment status per outcome. Exposure begins at the first True for an entity
+        and must persist.
+    spec : DidSpec
+        Signed 32-bit entity and calendar period codes aligned with y, with each entity
+        observed on the same dates. Supply pointwise confidence level in (0, 1).
+
+    Returns
+    -------
+    DidFit
+        Dictionary with cohort-period effects relative to the last pre-treatment period,
+        event-time averages, the treated-cell average under "simple" and joint covariance
+        indexed by "labels". Only supported horizons appear. Causal interpretation requires
+        parallel trends and no anticipation.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        The panel is unbalanced, a key repeats, no control or treated cohort exists, exposure
+        reverses, or a baseline is missing.
+    RuntimeError
+        A contrast or its uncertainty cannot be represented.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-did
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spec = {"entities": [0, 0, 1, 1], "periods": [1, 2, 1, 2], "level": 0.95}
+    >>> fit = econ.did([0, 4, 1, 2], [False, True, False, False], spec)
+    >>> fit["simple"]["estimate"]
+    3.0
+    """
+    ...
+
+def rd(
+    score: SeriesInput,
+    y: SeriesInput,
+    treatment: SeriesInput | None,
+    spec: RdSpec,
+) -> RdFit:
+    """Estimate a sharp or fuzzy local-linear discontinuity at a known threshold.
+
+    Parameters
+    ----------
+    score : SeriesInput
+        Finite running variable. Observations at the cutoff belong to the right side.
+    y : SeriesInput
+        Finite outcome values, one for each observation in the same row order.
+    treatment : SeriesInput | None
+        Use None for a sharp design. Supply finite, row-aligned treatment receipt for a fuzzy
+        design.
+    spec : RdSpec
+        Cutoff and positive estimation and pilot half-widths (bandwidth and bias_bandwidth) in
+        score units. Set level in (0, 1). Boundary weights of the triangular kernel are zero.
+
+    Returns
+    -------
+    RdFit
+        Dictionary with right-minus-left outcome jump, optional treatment jump, conventional
+        and bias-corrected estimates, HC0 uncertainty, support counts and original row indices.
+        For fuzzy designs the ratio uses both jumps and weak_treatment flags a treatment
+        interval containing zero.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible container or element type.
+    ValueError
+        Samples disagree, bandwidths or support are insufficient, or a treatment jump is
+        numerically unidentified.
+    RuntimeError
+        The local regression or the bias correction cannot be represented.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-rd
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> score = [x for x in range(-4, 5) for _ in range(4)]
+    >>> y = [1 + 2 * x + 5 * (x >= 0) for x in score]
+    >>> spec = {"cutoff": 0, "bandwidth": 5, "bias_bandwidth": 5, "level": 0.95}
+    >>> round(econ.rd(score, y, None, spec)["bias_corrected"], 5)
+    5.0
+    """
+    ...

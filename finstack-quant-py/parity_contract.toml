@@ -83,7 +83,7 @@ note = "Subset scope: the Rust money module's FormatOpts struct is not bound as 
 
 [crates.core.module_symbols.math]
 public = ["Compounding", "linalg", "special_functions", "stats", "summation"]
-note = "Subset scope: 11 Rust-only math submodules are deliberately unbound (distributions, fractional, integration, interp, piecewise, probability, random, solver, solver_multi, time_grid, units) — they are engine internals consumed by the domain crates, not host-facing numerics. Per-submodule subsets of the bound modules: `stats` binds mean, variance, population_variance, std_dev, mean_var, median, finite_min, finite_max, finite_count, correlation, covariance, quantile, expected_shortfall, OlsResult/ols, log_returns, realized_variance and realized_variance_ohlc (RealizedVarMethod passed as its snake_case name) — OnlineStats/OnlineCovariance stay Rust-only; `linalg` binds cholesky_decomposition, cholesky_solve, apply_lower_triangular, apply_lower_triangular_many, symmetric_eigen and ledoit_wolf_shrinkage (LedoitWolfResult returned as a (covariance, shrinkage) tuple) — CorrelationFactor, the two halves of cholesky_solve (solve_lower_triangular, solve_lower_triangular_transpose), its form for several right-hand sides (cholesky_solve_many) and the pivoted factorization for solvers (cholesky_pivoted, PivotedCholesky) stay Rust-only, and cholesky_correlation and the correlation validators are bound under models.correlation (cholesky_correlation, validate_correlation_matrix, nearest_correlation); `special_functions` binds erf, ln_gamma, log_norm_cdf, norm_cdf, norm_pdf, norm_cdf_with_params, norm_pdf_with_params, standard_normal_inv_cdf, student_t_cdf, student_t_inv_cdf; `summation` binds kahan_sum and neumaier_sum."
+note = "Subset scope: 11 Rust-only math submodules are deliberately unbound (distributions, fractional, integration, interp, piecewise, probability, random, solver, solver_multi, time_grid, units) — they are engine internals consumed by the domain crates, not host-facing numerics. Per-submodule subsets of the bound modules: `stats` binds mean, variance, population_variance, std_dev, mean_var, median, finite_min, finite_max, finite_count, correlation, covariance, quantile, expected_shortfall, OlsResult/ols, log_returns, realized_variance and realized_variance_ohlc (RealizedVarMethod passed as its snake_case name) — OnlineStats/OnlineCovariance stay Rust-only; `linalg` binds cholesky_decomposition, cholesky_solve, apply_lower_triangular, apply_lower_triangular_many, symmetric_eigen and ledoit_wolf_shrinkage (LedoitWolfResult returned as a (covariance, shrinkage) tuple) — CorrelationFactor, the two halves of cholesky_solve (solve_lower_triangular, solve_lower_triangular_transpose), its form for several right-hand sides (cholesky_solve_many) and the pivoted factorization for solvers (cholesky_pivoted, PivotedCholesky) stay Rust-only, and cholesky_correlation and the correlation validators are bound under models.correlation (cholesky_correlation, validate_correlation_matrix, nearest_correlation); `special_functions` binds erf, ln_gamma, log_norm_cdf, norm_cdf, norm_pdf, norm_cdf_with_params, norm_pdf_with_params, standard_normal_inv_cdf, student_t_cdf, student_t_inv_cdf; `summation` binds kahan_sum and neumaier_sum. The checked LeastSquares decomposition and f_survival and chi_squared_survival tail functions remain Rust-only helpers used by Econ."
 
 [crates.core.module_symbols.dates]
 public = [
@@ -1557,6 +1557,7 @@ public = [
     "compute_impaired_ecl_weighted",
     "compute_multiple",
     "credit_assessment",
+    "credit_downside",
     "dcf_sensitivity_grid",
     "dcf_sensitivity_on_results",
     "evaluate_credit_context",
@@ -1566,6 +1567,7 @@ public = [
     "evaluate_dcf_monte_carlo",
     "evaluate_scenario_set",
     "explain_formula",
+    "financial_review",
     "forecast_statement_covenants",
     "generate_tornado_entries",
     "goal_seek",
@@ -1662,6 +1664,57 @@ schema = { python = "finstack_quant.curve_fit.schema", status = "missing", note 
 # datetime.date in Python and an ISO string in WASM.
 # CurveQuery is a class in Python, whose constructor only assembles the three
 # fields, and the generated plain object in WASM.
+
+[crates.econ]
+rust_crate = "finstack-quant-econ"
+rust_lib = "finstack-quant/econ/src/lib.rs"
+python_package = "finstack_quant.econ"
+public = [
+    "anderson_rubin",
+    "arima",
+    "balance",
+    "bellman",
+    "coefficient_table",
+    "correlogram",
+    "decompose",
+    "did",
+    "equilibrium",
+    "evaluate_events",
+    "evaluate_forecasts",
+    "explain_forecast",
+    "fixed_effects",
+    "forecast",
+    "gmm",
+    "inverse_transform",
+    "iv",
+    "kalman",
+    "leontief",
+    "linear",
+    "logit",
+    "panel_dependence",
+    "panel_iv",
+    "pca",
+    "predict",
+    "predict_logit",
+    "predict_quantile",
+    "predict_robust",
+    "project_pca",
+    "quantile",
+    "rd",
+    "reconstruct_pca",
+    "robust",
+    "sample",
+    "select_lags",
+    "transform",
+    "var",
+]
+note = "The public estimator functions take typed model specifications and return plain records. Rust owns the estimator, inference and sample. The schema generator supplies the Python and TypeScript record types."
+
+[crates.econ.modules]
+schema = { python = "finstack_quant.econ.schema", status = "exists", note = "Registry-backed access to Econ specifications and fits." }
+
+[crates.econ.module_symbols.schema]
+public = ["get", "index", "validate"]
 
 [crates.features]
 rust_crate = "finstack-quant-features"
@@ -1810,6 +1863,7 @@ public = [
     "cell_returns_from_reference",
     "compute_factor_sensitivities",
     "compute_pnl_profiles",
+    "credit_allocation",
     "excess_returns",
     "factor_brinson_attribution",
     "grid_attribution",
@@ -1993,6 +2047,7 @@ names = [
     "core",
     "covenants",
     "curve_fit",
+    "econ",
     "features",
     "margin",
     "models",
@@ -2266,6 +2321,12 @@ excluded = { breaches_table = "arrow", reports_table = "arrow" }
 js = "curve_fit"
 constructors = { ModelSpec = "curve_fit.modelSpecNew" }
 types = { CurveQuery = "CurveQuery", Diagnostics = "Diagnostics", ModelSpec = "ModelSpec" }
+
+[parity.modules."finstack_quant.econ"]
+js = "econ"
+
+[parity.modules."finstack_quant.econ.schema"]
+js = "econ.schema"
 
 [parity.modules."finstack_quant.features"]
 js = "features"

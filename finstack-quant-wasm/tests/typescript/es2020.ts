@@ -2,6 +2,7 @@ import {
   analytics,
   cashflows,
   core,
+  econ,
   features,
   models,
   portfolio,
@@ -13,6 +14,23 @@ import {
   type PairwiseOp,
   type TimeSeriesOp,
   type HorizonReport,
+  type BootstrapSpec,
+  type ExplanationSpec,
+  type ForecastEvaluation,
+  type ForecastExplanation,
+  type ForecastRun,
+  type QuarterlyForecastSpec,
+  type LinearFit,
+  type LinearSpec,
+  type LogitFit,
+  type LogitSpec,
+  type PanelDependence,
+  type PanelIndex,
+  type PcaFit,
+  type Prediction,
+  type QuantileFit,
+  type QuantilePrediction,
+  type RobustFit,
   type PnlBucketShare,
   type MaterializationPhases,
   type MaterializationReport,
@@ -22,6 +40,143 @@ import {
 
 const numberValues: number[] = [0, 1, 1, 0.99];
 const typedValues = new Float64Array(numberValues);
+
+// Econ accepts flat numeric buffers or checked rows and returns plain schema values.
+const predictorSpec: LinearSpec = { names: ['x'], intercept: true, covariance: 'hc0', level: 0.95 };
+const linearFit: LinearFit = econ.linear(typedValues, numberValues, predictorSpec);
+linearFit.covariance[0][1] satisfies number;
+econ.predict(linearFit, typedValues, ['x']) satisfies Prediction;
+econ.coefficientTable(linearFit).columns[0].name satisfies string;
+// @ts-expect-error Prediction must use the ordered string labels from estimation.
+econ.predict(linearFit, typedValues, [1]);
+const logitSpec: LogitSpec = { names: ['x'], intercept: true, ridge: 0.25 };
+const logitFit: LogitFit = econ.logit(typedValues, [0, 1, 0, 1], logitSpec);
+logitFit.probabilities satisfies number[];
+econ.predictLogit(logitFit, [[0], [1]], ['x']) satisfies Float64Array;
+// @ts-expect-error Probability prediction requires a fitted logit model.
+econ.predictLogit(linearFit, typedValues, ['x']);
+// @ts-expect-error Ridge strength must be a number.
+econ.logit(typedValues, [0, 1, 0, 1], { ...logitSpec, ridge: '0.25' });
+const forecastSpec: QuarterlyForecastSpec = {
+  issuers: ['A'],
+  targets: [{ name: 'sales', unit: 'USD', higher_better: true }],
+  decisions: [
+    { id: 'q1', origin: 4, period_end: 50, decision: 49, cutoff: 48, slot: 'close', horizons: [0] },
+  ],
+  releases: [
+    { id: 'r', entity: 'A', name: 'sales', period: 0, period_end: 1, available: 2, value: 12 },
+  ],
+  models: ['seasonal'],
+};
+const run: ForecastRun = econ.forecast(forecastSpec);
+const explanationSpec: ExplanationSpec = {
+  target: 'sales',
+  period: 4,
+  decision: 49,
+  components: [{ model: 'seasonal', forecast: 12, weight: 1 }],
+  actual: { first: 11, first_day: 60 },
+};
+econ.explainForecast(explanationSpec) satisfies ForecastExplanation;
+// @ts-expect-error A forecast run needs the original estimation inputs to be rerun.
+econ.forecast(run);
+// @ts-expect-error Forecast explanations require dated model contributions.
+econ.explainForecast(forecastSpec);
+const evaluation: ForecastEvaluation = econ.evaluateForecasts({
+  models: ['peer', 'trend'],
+  loss: 'squared',
+  as_of: 30,
+  schedule: [
+    {
+      id: 's',
+      issuer: 'A',
+      target: 'sales',
+      unit: 'USD',
+      origin: 1,
+      period: 2,
+      period_end: 20,
+      decision: 10,
+      cutoff: 9,
+      slot: 'close',
+      scenario: 'base',
+      cohort: 'industrial',
+    },
+  ],
+  forecasts: ['peer', 'trend'].map((model, value) => ({
+    model,
+    value,
+    schedule_id: 's',
+    issued: 9,
+  })),
+  actuals: [{ id: 'r', issuer: 'A', target: 'sales', period: 2, available: 20, value: 2 }],
+});
+evaluation.summaries[0].comparisons[0].mean_difference satisfies number;
+const panel: PanelIndex = {
+  entities: [1, 1, 1, 2, 2, 2],
+  periods: [1, 2, 3, 1, 2, 3],
+  time_effects: false,
+};
+const withinFit = econ.fixedEffects([1, -2, 1, 1, -2, 1], [0, -2, 2, 0, -2, 2], {
+  names: ['x'],
+  panel,
+  covariance: 'cr0_two_way',
+  level: 0.95,
+});
+econ.panelDependence(withinFit, panel) satisfies PanelDependence;
+econ.linear(typedValues, numberValues, {
+  ...predictorSpec,
+  covariance: 'cr1_two_way',
+  clusters: [1, 1, 2, 2],
+  other_clusters: [1, 2, 1, 2],
+}) satisfies LinearFit;
+const bootstrap: BootstrapSpec = { seed: 42, replications: 20, clusters: [1, 1, 2, 2] };
+const quantileFit: QuantileFit = econ.quantile([], typedValues, {
+  names: [],
+  intercept: true,
+  quantiles: [0.25, 0.75],
+  bootstrap,
+});
+econ.predictQuantile(quantileFit, [], []) satisfies QuantilePrediction;
+const robustFit: RobustFit = econ.robust([[1], [2], [3], [4]], typedValues, {
+  names: ['x'],
+  intercept: true,
+  bootstrap,
+});
+econ.predictRobust(robustFit, typedValues, ['x']) satisfies Float64Array;
+const pcaFit: PcaFit = econ.pca(
+  [
+    [1, 2],
+    [3, 1],
+    [1, 4],
+  ],
+  {
+    names: ['a', 'b'],
+    standardize: true,
+    threshold: 0.9,
+  }
+);
+const componentScores: number[][] = econ.projectPca(pcaFit, [[4, 3]], ['a', 'b']);
+econ.reconstructPca(pcaFit, componentScores) satisfies number[][];
+// @ts-expect-error Each quantile fit needs numerical probability levels.
+econ.quantile([], numberValues, { names: [], intercept: true, quantiles: ['median'] });
+// @ts-expect-error An OLS fit cannot supply the weights and scale of a robust fit.
+econ.predictRobust(linearFit, typedValues, ['x']);
+// @ts-expect-error The original training variable labels are required.
+econ.projectPca(pcaFit, typedValues);
+econ.linear([[1], [2], [3], [4]], typedValues, predictorSpec).residuals satisfies number[];
+econ.transform(numberValues, 2) satisfies Float64Array;
+econ.selectLags(typedValues, { names: ['x'], lags: 1, intercept: false, horizon: 1 }).scores[0]
+  .bic satisfies number;
+// @ts-expect-error Required outcome rows cannot contain nulls.
+econ.linear(typedValues, [1, 2, null, 3], predictorSpec);
+// @ts-expect-error Covariance must use a supported wire label.
+econ.linear(typedValues, numberValues, { ...predictorSpec, covariance: 'unknown' });
+// @ts-expect-error Treatment status is a boolean indicator.
+econ.did(numberValues, [0, 1, 0, 0], {
+  entities: [0, 0, 1, 1],
+  periods: [0, 1, 0, 1],
+  level: 0.95,
+});
+
 declare const materializationReport: MaterializationReport;
 const materializationPhases: MaterializationPhases = materializationReport.phase_nanos;
 const materializationParseNanos: number = materializationPhases.parse;

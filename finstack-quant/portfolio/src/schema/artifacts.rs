@@ -7,16 +7,16 @@ use crate::margin::{
 use crate::margin::{ExposureCashVm, ExposureSimulationConfig};
 use crate::margin::{PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult};
 use crate::{
-    PortfolioResult, PortfolioSpec, allocation::WeightAllocationResult,
-    allocation::WeightAllocationSpec, attribution::ReconciliationReport,
-    brinson::CarinoLinkedAttribution, brinson::SectorPeriod, cashflows::CashflowAggregationOptions,
-    cashflows::PortfolioCashflows, dependencies::MarketFactorKey, excess_return::CellConfig,
-    excess_return::DurationCellTable, excess_return::ExcessReturnPosition,
-    excess_return::ExcessReturnResult, excess_return::ReferenceReturn,
-    factor_brinson::FactorBrinsonInput, factor_brinson::FactorBrinsonResult,
-    factor_model::CreditVolReport, factor_model::FactorAssignmentReport,
-    factor_model::PositionChange, factor_model::StressPnl, factor_model::StressResult,
-    factor_model::WhatIfResult, fi_attribution::FiAttributionConfig,
+    CreditAllocation, CreditAllocationSpec, PortfolioResult, PortfolioSpec,
+    allocation::WeightAllocationResult, allocation::WeightAllocationSpec,
+    attribution::ReconciliationReport, brinson::CarinoLinkedAttribution, brinson::SectorPeriod,
+    cashflows::CashflowAggregationOptions, cashflows::PortfolioCashflows,
+    dependencies::MarketFactorKey, excess_return::CellConfig, excess_return::DurationCellTable,
+    excess_return::ExcessReturnPosition, excess_return::ExcessReturnResult,
+    excess_return::ReferenceReturn, factor_brinson::FactorBrinsonInput,
+    factor_brinson::FactorBrinsonResult, factor_model::CreditVolReport,
+    factor_model::FactorAssignmentReport, factor_model::PositionChange, factor_model::StressPnl,
+    factor_model::StressResult, factor_model::WhatIfResult, fi_attribution::FiAttributionConfig,
     fi_attribution::FiCarinoLinkedResult, grid_attribution::GridCarinoLinkedResult,
     grid_attribution::GridPosition, margin::PortfolioMarginResult,
     materialization::MaterializationReport, materialization::PortfolioMaterializationEnvelope,
@@ -256,6 +256,24 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::cell_config),
+    finstack_quant_core::schema_artifact!(
+        CreditAllocation,
+        "portfolio",
+        "credit_allocation",
+        Output,
+        "Single credit ticket and independently checked post-trade balances."
+    )
+    .with_packager(package_materialization_schema)
+    .with_examples(super::examples::credit_allocation),
+    finstack_quant_core::schema_artifact!(
+        CreditAllocationSpec,
+        "portfolio",
+        "credit_allocation_spec",
+        Input,
+        "Dated funded credit book, eligible facilities and hard allocation limits."
+    )
+    .with_packager(package_materialization_schema)
+    .with_examples(super::examples::credit_allocation_spec),
     finstack_quant_core::schema_artifact!(
         CreditVolReport,
         "portfolio",

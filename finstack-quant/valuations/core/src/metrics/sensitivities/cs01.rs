@@ -65,10 +65,7 @@ use crate::market::conventions::ids::CdsDocClause;
 use crate::metrics::finite_difference::sensitivity_central_diff;
 use crate::metrics::sensitivities::bump_config;
 use crate::metrics::{MetricContext, MetricId};
-use crate::recalibration::{
-    DealCdsQuoteOverride, HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump,
-    RecalibrationProvider,
-};
+use crate::recalibration::{DealCdsQuoteOverride, QuoteBump};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
@@ -85,6 +82,9 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 mod parallel_pool {
     use super::*;
+    use crate::recalibration::{
+        HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
+    };
 
     pub(super) struct BatchCommon {
         pub(super) provider: Arc<dyn RecalibrationProvider>,

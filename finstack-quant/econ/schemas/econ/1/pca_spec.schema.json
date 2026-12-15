@@ -1,0 +1,53 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/pca_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Series order, scaling and principal component selection.",
+  "examples": [
+    {
+      "components": 1,
+      "names": [
+        "first",
+        "second"
+      ],
+      "standardize": true,
+      "threshold": null
+    }
+  ],
+  "properties": {
+    "components": {
+      "description": "Positive retained rank. Supply exactly one of `components` and `threshold`.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "names": {
+      "description": "Unique nonblank series labels in input column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "standardize": {
+      "description": "After centring, divide by training sample standard deviations (n − 1 divisor).",
+      "type": "boolean"
+    },
+    "threshold": {
+      "description": "Smallest cumulative variance fraction to retain, in (0, 1].",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "standardize"
+  ],
+  "title": "PcaSpec",
+  "type": "object"
+}

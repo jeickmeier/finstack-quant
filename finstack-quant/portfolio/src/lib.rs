@@ -69,16 +69,21 @@
 //! - Euler capital allocation: `docs/REFERENCES.md#tasche-2008-capital-allocation`
 //! - Liquidity-adjusted VaR: `docs/REFERENCES.md#bangia-1999-lvar`
 
-// One public path per item: the four modules below hold the crate-defining
+// One public path per item: the modules below hold the crate-defining
 // types and stay private, so `Error`, `Result`, `Portfolio`, `PortfolioSpec`,
-// `PortfolioBuilder` and `PortfolioResult` live at the crate root only. Every
+// `PortfolioBuilder`, `PortfolioResult` and credit decisions live at the crate root only. Every
 // other item is reached through its public module and is not re-exported here.
 mod builder;
+mod credit_decision;
 mod error;
 mod portfolio;
 mod results;
 
 pub use builder::PortfolioBuilder;
+pub use credit_decision::{
+    CreditAction, CreditAllocation, CreditAllocationSpec, CreditBook, CreditContribution,
+    CreditMandate, CreditOpportunity, CreditTicket, credit_allocation,
+};
 pub use error::{Error, Result};
 pub use portfolio::{Portfolio, PortfolioSpec};
 pub use results::PortfolioResult;

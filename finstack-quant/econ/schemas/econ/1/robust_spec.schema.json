@@ -1,0 +1,109 @@
+{
+  "$defs": {
+    "BootstrapSpec": {
+      "additionalProperties": false,
+      "description": "Pointwise percentile intervals from resampling observations or independent groups.",
+      "properties": {
+        "clusters": {
+          "description": "One group code per input row. Draw whole groups with replacement, or omit for independent rows.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Central interval coverage as a fraction in (0, 1), default 0.95.",
+          "format": "double",
+          "type": "number"
+        },
+        "replications": {
+          "default": 999,
+          "description": "Attempted resamples, at least two. Defaults to 999. Failed draws are never replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Explicit unsigned seed for a reproducible stream of resampling indices.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/robust_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Huber regression design, iteration controls and optional pairs bootstrap settings.",
+  "examples": [
+    {
+      "bootstrap": null,
+      "intercept": true,
+      "max_iterations": 100,
+      "names": [
+        "x"
+      ],
+      "tolerance": 1e-8,
+      "tuning": 1.345
+    }
+  ],
+  "properties": {
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BootstrapSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Resample rows or whole clusters for coefficient uncertainty. Omit for estimates alone."
+    },
+    "intercept": {
+      "description": "Estimate a constant before the slopes.",
+      "type": "boolean"
+    },
+    "max_iterations": {
+      "default": 100,
+      "description": "Positive limit on reweighted solves after initialization. Defaults to 100.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Unique nonblank predictor labels in column order, excluding any implicit intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "default": 1e-8,
+      "description": "Tolerance in (0, 1) for fitted values and scale relative to the previous scale. Defaults to 1e-8.",
+      "format": "double",
+      "type": "number"
+    },
+    "tuning": {
+      "default": 1.345,
+      "description": "Positive clipping threshold in residual scale units. Defaults to 1.345.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "names",
+    "intercept"
+  ],
+  "title": "RobustSpec",
+  "type": "object"
+}

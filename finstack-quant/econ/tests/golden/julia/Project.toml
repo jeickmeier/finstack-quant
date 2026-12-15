@@ -1,0 +1,6 @@
+[deps]
+DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
+MacroEconometricModels = "14a6ec33-bcac-448e-845f-2fb6769698f1"
+
+[sources]
+MacroEconometricModels = {rev = "6df1a43128650bef96b84d5391a6262bd93b30b9", url = "https://github.com/FriedmanJP/MacroEconometricModels.jl"}

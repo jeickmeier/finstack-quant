@@ -1942,6 +1942,173 @@
   "curve_fit.modelSpecNew": {
     "kind": "function"
   },
+  "econ": {
+    "kind": "namespace",
+    "keys": [
+      "andersonRubin",
+      "arima",
+      "balance",
+      "bellman",
+      "coefficientTable",
+      "correlogram",
+      "decompose",
+      "did",
+      "equilibrium",
+      "evaluateEvents",
+      "evaluateForecasts",
+      "explainForecast",
+      "fixedEffects",
+      "forecast",
+      "gmm",
+      "inverseTransform",
+      "iv",
+      "kalman",
+      "leontief",
+      "linear",
+      "logit",
+      "panelDependence",
+      "panelIv",
+      "pca",
+      "predict",
+      "predictLogit",
+      "predictQuantile",
+      "predictRobust",
+      "projectPca",
+      "quantile",
+      "rd",
+      "reconstructPca",
+      "robust",
+      "sample",
+      "schema",
+      "selectLags",
+      "transform",
+      "var"
+    ]
+  },
+  "econ.schema": {
+    "kind": "namespace",
+    "keys": ["get", "index", "validate"]
+  },
+  "econ.schema.index": {
+    "kind": "function"
+  },
+  "econ.schema.get": {
+    "kind": "function"
+  },
+  "econ.schema.validate": {
+    "kind": "function"
+  },
+  "econ.sample": {
+    "kind": "function"
+  },
+  "econ.forecast": {
+    "kind": "function"
+  },
+  "econ.explainForecast": {
+    "kind": "function"
+  },
+  "econ.evaluateForecasts": {
+    "kind": "function"
+  },
+  "econ.evaluateEvents": {
+    "kind": "function"
+  },
+  "econ.linear": {
+    "kind": "function"
+  },
+  "econ.predict": {
+    "kind": "function"
+  },
+  "econ.logit": {
+    "kind": "function"
+  },
+  "econ.predictLogit": {
+    "kind": "function"
+  },
+  "econ.quantile": {
+    "kind": "function"
+  },
+  "econ.predictQuantile": {
+    "kind": "function"
+  },
+  "econ.robust": {
+    "kind": "function"
+  },
+  "econ.predictRobust": {
+    "kind": "function"
+  },
+  "econ.coefficientTable": {
+    "kind": "function"
+  },
+  "econ.fixedEffects": {
+    "kind": "function"
+  },
+  "econ.panelDependence": {
+    "kind": "function"
+  },
+  "econ.iv": {
+    "kind": "function"
+  },
+  "econ.panelIv": {
+    "kind": "function"
+  },
+  "econ.andersonRubin": {
+    "kind": "function"
+  },
+  "econ.gmm": {
+    "kind": "function"
+  },
+  "econ.did": {
+    "kind": "function"
+  },
+  "econ.rd": {
+    "kind": "function"
+  },
+  "econ.pca": {
+    "kind": "function"
+  },
+  "econ.projectPca": {
+    "kind": "function"
+  },
+  "econ.reconstructPca": {
+    "kind": "function"
+  },
+  "econ.correlogram": {
+    "kind": "function"
+  },
+  "econ.var": {
+    "kind": "function"
+  },
+  "econ.selectLags": {
+    "kind": "function"
+  },
+  "econ.arima": {
+    "kind": "function"
+  },
+  "econ.kalman": {
+    "kind": "function"
+  },
+  "econ.leontief": {
+    "kind": "function"
+  },
+  "econ.balance": {
+    "kind": "function"
+  },
+  "econ.decompose": {
+    "kind": "function"
+  },
+  "econ.equilibrium": {
+    "kind": "function"
+  },
+  "econ.bellman": {
+    "kind": "function"
+  },
+  "econ.transform": {
+    "kind": "function"
+  },
+  "econ.inverseTransform": {
+    "kind": "function"
+  },
   "features": {
     "kind": "namespace",
     "keys": [
@@ -3696,6 +3863,7 @@
       "constraintExposureLimit",
       "constraintExposureMinimum",
       "constraintLabel",
+      "creditAllocation",
       "csrQuoteDelta",
       "excessReturns",
       "factorBrinsonAttribution",
@@ -3916,6 +4084,9 @@
     "getters": []
   },
   "portfolio.allocateWeights": {
+    "kind": "function"
+  },
+  "portfolio.creditAllocation": {
     "kind": "function"
   },
   "portfolio.buildCreditVolReport": {
@@ -4532,6 +4703,7 @@
       "covenantCushionsTable",
       "creditAssessment",
       "creditAssessmentToText",
+      "creditDownside",
       "dcfInputs",
       "dcfOptions",
       "dcfSensitivityGrid",
@@ -4550,6 +4722,7 @@
       "explainFormula",
       "explainFormulaText",
       "explanationToText",
+      "financialReview",
       "forecastMetricsSummaryText",
       "forecastStatementCovenants",
       "generateTornadoEntries",
@@ -4679,6 +4852,12 @@
     "kind": "function"
   },
   "statements_analytics.creditAssessmentToText": {
+    "kind": "function"
+  },
+  "statements_analytics.financialReview": {
+    "kind": "function"
+  },
+  "statements_analytics.creditDownside": {
     "kind": "function"
   },
   "statements_analytics.evaluateCreditContext": {

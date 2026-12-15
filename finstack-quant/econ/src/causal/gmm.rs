@@ -1,0 +1,308 @@
+//! Linear GMM with independent observations and uncentered moment products.
+//!
+//! Uses the [linear IV moment and sandwich formulas](https://bashtage.github.io/linearmodels/iv/mathematical-formula.html).
+//! Weighted least squares in moment space needs only thin singular value
+//! decompositions. No instrument projection matrix or normal inverse is formed.
+
+use crate::{check_names, check_workspace};
+use finstack_quant_core::{
+    Error, Result,
+    math::{linalg::rows_of, special_functions::chi_squared_survival},
+};
+use nalgebra::{DMatrix, DVector, linalg::SVD};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Weight on the vector of sample mean moments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum GmmWeighting {
+    /// Identity in original instrument units. Rescaling an instrument can change the fit.
+    Identity,
+    /// Inverse mean instrument cross-product, yielding two-stage least squares.
+    TwoStage,
+    /// Inverse mean outer product of the moment contributions at the two-stage fit.
+    TwoStep,
+}
+
+/// Predictor and instrument layout for linear generalized method of moments.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GmmSpec {
+    /// Unique regressor labels in column order, including any exogenous controls.
+    pub names: Vec<String>,
+    /// Unique instrument labels in column order. Include exogenous controls used as instruments.
+    pub instruments: Vec<String>,
+    /// Add a leading constant to both designs. Omit it from the supplied columns.
+    pub intercept: bool,
+    /// Choice of moment weight. All three fits use a heteroskedasticity-robust sandwich.
+    pub weighting: GmmWeighting,
+}
+
+/// Linear moment estimates, heteroskedasticity-robust uncertainty and overidentification test.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GmmFit {
+    /// Structural coefficient order and covariance axes, with any intercept first.
+    pub names: Vec<String>,
+    /// Moment order, including the leading constant when requested.
+    pub instruments: Vec<String>,
+    /// Structural parameters in original units.
+    pub coefficients: Vec<f64>,
+    /// Observed minus structural fitted outcomes in input row order.
+    pub residuals: Vec<f64>,
+    /// HC0 sandwich covariance using final residuals, indexed by `names` on both axes.
+    pub covariance: Vec<Vec<f64>>,
+    /// Nonnegative coefficient standard errors in the same order as `names`.
+    pub std_errors: Vec<f64>,
+    /// Common sample size used by every moment.
+    pub n_obs: usize,
+    /// Numerical rank of the weighted moment Jacobian, including any intercept.
+    pub rank: usize,
+    /// Weight used for the reported estimates and objective.
+    pub weighting: GmmWeighting,
+    /// Minimized weighted quadratic form in the mean moments, before multiplication by N.
+    pub objective: f64,
+    /// N times the objective for an overidentified, two-step robust fit.
+    pub hansen_j: Option<f64>,
+    /// Instrument count less parameter count, including any added constants on both sides.
+    pub df: usize,
+    /// Upper tail of the asymptotic chi-square law with `df` degrees of freedom.
+    pub p_value: Option<f64>,
+    /// Reason Hansen's test is unavailable, absent when the test is reported.
+    pub unavailable: Option<String>,
+}
+
+/// Fit a linear model with moments `mean(z_i (y_i − x_i′β))`.
+///
+/// Two-step weighting uses the uncentered second moment of the instrument
+/// times the first-stage structural error, with divisor N. The final
+/// sandwich allows heteroskedasticity and assumes independent observations.
+/// Only two-step weighting supports the robust Hansen overidentification test.
+///
+/// # Arguments
+///
+/// * `x` - Finite, observation-major structural regressors. The width is
+///   `spec.names.len()`. Supply an empty slice for an intercept-only model.
+/// * `y` - Finite outcomes in the same row order, with more observations than moments.
+/// * `instruments` - Complete finite instrument matrix in observation-major
+///   order, with one column per instrument label. Include exogenous controls
+///   explicitly. An intercept is added separately if requested.
+/// * `spec` - Regressor and instrument labels, constant policy and moment weighting.
+///   The two label lists must each be unique but may share names.
+///
+/// # Errors
+///
+/// Rejects malformed inputs, underidentification, singular weighting or
+/// rank loss. A computation error reports nonconvergence or unrepresentable
+/// arithmetic. Exactly identified models have no overidentification test.
+pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<GmmFit> {
+    let n = y.len();
+    let intercept = usize::from(spec.intercept);
+    let k = spec.names.len() + intercept;
+    let q = spec.instruments.len() + intercept;
+    if k == 0
+        || q < k
+        || n <= q
+        || n.checked_mul(spec.names.len()) != Some(x.len())
+        || n.checked_mul(spec.instruments.len()) != Some(instruments.len())
+    {
+        return Err(Error::Validation(format!(
+            "Linear GMM requires aligned observations and 0 < parameters ({k}) <= instruments ({q}) < rows ({n})"
+        )));
+    }
+    check_workspace(n.saturating_mul(q.saturating_mul(16).saturating_add(24)))?;
+    check_names(&spec.names, spec.intercept)?;
+    check_names(&spec.instruments, spec.intercept)?;
+    if x.iter().chain(y).chain(instruments).any(|v| !v.is_finite()) {
+        return Err(Error::Validation(
+            "GMM requires finite regressors, instruments and outcomes".into(),
+        ));
+    }
+
+    let matrix = |values: &[f64], width: usize| {
+        DMatrix::from_fn(n, width, |i, j| {
+            if j < intercept {
+                1.0
+            } else {
+                values[i * (width - intercept) + j - intercept]
+            }
+        })
+    };
+    let mut inputs = matrix(x, k);
+    let scales = normalize(&mut inputs, "regressor")?;
+    let z = matrix(instruments, q);
+    let y = DVector::from_column_slice(y);
+    let initial = moment_map(&z, None, spec.weighting == GmmWeighting::Identity)?;
+    let mut fit = solve(&inputs, &y, initial)?;
+    if spec.weighting == GmmWeighting::TwoStep {
+        if fit.errors.amax() <= 8.0 * f64::EPSILON * n as f64 * y.amax() {
+            return Err(Error::Validation(
+                "Two-step GMM needs residual variation in the initial 2SLS fit".into(),
+            ));
+        }
+        let updated = moment_map(&z, Some(&fit.errors), false)?;
+        fit = solve(&inputs, &y, updated)?;
+    }
+    let mut influence = fit.derivative;
+    for (j, &scale) in scales.iter().enumerate() {
+        let scaled = fit.beta[j];
+        fit.beta[j] /= scale;
+        if scaled != 0.0 && fit.beta[j] == 0.0 {
+            return Err(Error::Internal(format!(
+                "GMM coefficient {j} underflowed in original regressor units"
+            )));
+        }
+        influence.row_mut(j).unscale_mut(scale);
+    }
+    for (mut column, &error) in influence.column_iter_mut().zip(fit.errors.iter()) {
+        column.scale_mut(error);
+    }
+    let covariance = &influence * influence.transpose();
+    check_finite(covariance.iter().chain(fit.beta.iter()))?;
+    let mut std_errors = Vec::with_capacity(k);
+    for j in 0..k {
+        let variance = covariance[(j, j)];
+        if variance == 0.0 && influence.row(j).iter().any(|x| *x != 0.0) {
+            return Err(Error::Internal("GMM covariance underflowed".into()));
+        }
+        std_errors.push(variance.sqrt());
+    }
+    let df = q - k;
+    let (hansen_j, p_value, unavailable) = if df == 0 {
+        (None, None, Some("Exactly identified model".into()))
+    } else if spec.weighting != GmmWeighting::TwoStep {
+        (
+            None,
+            None,
+            Some("Hansen J requires two-step heteroskedastic weighting".into()),
+        )
+    } else {
+        let j = n as f64 * fit.objective;
+        check_finite([&j])?;
+        (Some(j), Some(chi_squared_survival(j, df)?), None)
+    };
+    let labels = |names: &[String]| {
+        spec.intercept
+            .then(|| "intercept".to_owned())
+            .into_iter()
+            .chain(names.iter().cloned())
+            .collect()
+    };
+    Ok(GmmFit {
+        names: labels(&spec.names),
+        instruments: labels(&spec.instruments),
+        coefficients: fit.beta.as_slice().to_vec(),
+        residuals: fit.errors.as_slice().to_vec(),
+        covariance: rows_of(&covariance),
+        std_errors,
+        n_obs: n,
+        rank: k,
+        weighting: spec.weighting,
+        objective: fit.objective,
+        hansen_j,
+        df,
+        p_value,
+        unavailable,
+    })
+}
+
+fn check_finite<'a>(values: impl IntoIterator<Item = &'a f64>) -> Result<()> {
+    if values.into_iter().any(|x| !x.is_finite()) {
+        return Err(Error::Internal(
+            "Linear GMM arithmetic exceeded finite precision".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn normalize(matrix: &mut DMatrix<f64>, label: &str) -> Result<Vec<f64>> {
+    let mut scales = Vec::with_capacity(matrix.ncols());
+    for (j, mut column) in matrix.column_iter_mut().enumerate() {
+        let scale = column.amax();
+        if scale == 0.0 {
+            return Err(Error::Validation(format!("GMM {label} column {j} is zero")));
+        }
+        column.unscale_mut(scale);
+        scales.push(scale);
+    }
+    Ok(scales)
+}
+
+// If diag(e) Z D⁻¹ = U Σ V′, return Σ⁻¹ V′ D⁻¹ Z′ / sqrt(N).
+// Its product with the residual vector has squared norm g′ W g, where g
+// is the mean moment and W the inverse sample second moment of e_i z_i.
+// Use e_i = 1 for the initial 2SLS step. The identity choice still checks
+// the rank of Z but preserves the original instrument units.
+fn moment_map(
+    z: &DMatrix<f64>,
+    errors: Option<&DVector<f64>>,
+    identity: bool,
+) -> Result<DMatrix<f64>> {
+    let n = z.nrows();
+    let mut weighted = z.clone();
+    if let Some(errors) = errors {
+        for (mut row, &error) in weighted.row_iter_mut().zip(errors.iter()) {
+            row.scale_mut(error);
+        }
+        check_finite(weighted.iter())?;
+    }
+    let scales = normalize(&mut weighted, "weighted instrument")?;
+    let svd = SVD::try_new(weighted, false, !identity, f64::EPSILON, 1000)
+        .ok_or_else(|| Error::Internal("GMM instrument SVD did not converge".into()))?;
+    let cutoff = 8.0 * f64::EPSILON * n as f64 * svd.singular_values[0];
+    if svd.singular_values.iter().any(|&s| s <= cutoff) {
+        return Err(Error::Validation(
+            "GMM instrument weighting matrix is rank deficient".into(),
+        ));
+    }
+    if identity {
+        return Ok(z.transpose() / n as f64);
+    }
+    let mut transform = svd
+        .v_t
+        .ok_or_else(|| Error::Internal("GMM weighting SVD omitted its factors".into()))?;
+    for (j, scale) in scales.into_iter().enumerate() {
+        transform.column_mut(j).unscale_mut(scale);
+    }
+    for (i, &sigma) in svd.singular_values.iter().enumerate() {
+        transform.row_mut(i).unscale_mut(sigma * (n as f64).sqrt());
+    }
+    let map = transform * z.transpose();
+    check_finite(map.iter())?;
+    Ok(map)
+}
+
+struct LinearMoments {
+    beta: DVector<f64>,
+    errors: DVector<f64>,
+    derivative: DMatrix<f64>,
+    objective: f64,
+}
+
+fn solve(x: &DMatrix<f64>, y: &DVector<f64>, map: DMatrix<f64>) -> Result<LinearMoments> {
+    let jacobian = &map * x;
+    check_finite(jacobian.iter())?;
+    let svd = SVD::try_new(jacobian, true, true, f64::EPSILON, 1000)
+        .ok_or_else(|| Error::Internal("GMM moment SVD did not converge".into()))?;
+    // Include the scale of Z even when all cross-products vanish together.
+    let cutoff = 8.0 * f64::EPSILON * x.nrows() as f64 * svd.singular_values[0].max(map.amax());
+    if svd.singular_values.iter().any(|&s| s <= cutoff) {
+        return Err(Error::Validation(
+            "GMM instruments do not identify all structural coefficients".into(),
+        ));
+    }
+    let derivative = svd
+        .solve(&map, cutoff)
+        .map_err(|e| Error::Internal(format!("GMM coefficient solve failed: {e}")))?;
+    let beta = &derivative * y;
+    let errors = y - x * &beta;
+    let objective = (map * &errors).norm_squared();
+    check_finite(beta.iter().chain(errors.iter()).chain([&objective]))?;
+    Ok(LinearMoments {
+        beta,
+        errors,
+        derivative,
+        objective,
+    })
+}

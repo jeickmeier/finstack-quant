@@ -15,6 +15,7 @@ pub mod covenants;
 pub mod curve_fit;
 pub(crate) mod dataframe_utils;
 pub(crate) mod date_utils;
+pub mod econ;
 pub(crate) mod extract;
 pub mod features;
 pub(crate) mod json_bridge;
@@ -49,6 +50,7 @@ pub fn register_root(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     cashflows::register(py, m)?;
     covenants::register(py, m)?;
     curve_fit::register(py, m)?;
+    econ::register(py, m)?;
     features::register(py, m)?;
     models::register(py, m)?;
     margin::register(py, m)?;
@@ -69,6 +71,7 @@ pub fn register_root(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
             "cashflows",
             "covenants",
             "curve_fit",
+            "econ",
             "features",
             "models",
             "margin",

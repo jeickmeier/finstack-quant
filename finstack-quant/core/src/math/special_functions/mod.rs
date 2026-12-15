@@ -1,7 +1,8 @@
 //! Special mathematical functions for financial computation.
 //!
 //! Checked evaluations of the error function, its inverses, positive-real
-//! log-Gamma, normal probabilities and densities, and Student-t distributions.
+//! log-Gamma, normal probabilities and densities, Student-t distributions,
+//! and upper tails for F and chi-squared tests.
 //! Error-function, Gaussian CDF, and log-Gamma evaluations delegate to `libm`;
 //! inverse error and normal quantiles use an owned Acklam rational seed with
 //! Halley / log-asymptotic refinement; Student-t tails and inverse
@@ -72,6 +73,7 @@
 mod beta;
 mod normal;
 mod student_t;
+mod survival;
 
 pub use beta::beta_quantile;
 pub use normal::{
@@ -81,6 +83,7 @@ pub use normal::{
 #[doc(hidden)]
 pub use normal::{norm_cdf_unchecked, norm_pdf_unchecked};
 pub use student_t::{student_t_cdf, student_t_inv_cdf};
+pub use survival::{chi_squared_survival, f_survival};
 
 #[cfg(test)]
 mod tests;

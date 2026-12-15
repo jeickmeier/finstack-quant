@@ -1,0 +1,309 @@
+//! Discounted finite-state decisions. See [Discrete State Dynamic Programming](https://tools-techniques.quantecon.org/discrete_dp.html)
+//! for the Bellman operator and Howard policy iteration.
+
+use crate::{check_names, check_workspace};
+use finstack_quant_core::{
+    Error, Result,
+    math::summation::{NeumaierAccumulator, neumaier_sum},
+};
+use nalgebra::{DMatrix, DVectorViewMut};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Iteration used to maximize expected discounted rewards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum BellmanMethod {
+    /// Apply the optimal Bellman operator to all states simultaneously, starting at zero.
+    ValueIteration,
+    /// Evaluate a fixed policy by linear solve and improve it, starting with immediate rewards.
+    PolicyIteration,
+}
+
+/// Stationary infinite-horizon decision problem with n states and k actions.
+///
+/// Arrays are flat and row-major. Each state needs at least one feasible
+/// action. Only feasible actions participate in the maximization.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BellmanSpec {
+    /// Nonempty, unique labels for the n states in current and next-state order.
+    pub states: Vec<String>,
+    /// Nonempty, unique labels for the k actions in tie-breaking order.
+    pub actions: Vec<String>,
+    /// Finite n × k one-period rewards in common units. Infeasible entries are ignored.
+    pub rewards: Vec<f64>,
+    /// Boolean n × k mask, true when the action is available in the current state.
+    pub feasible: Vec<bool>,
+    /// Probabilities in n × k × n order by current state, action and next state.
+    /// Feasible rows must sum to one within 1e−12 and remain contractive after
+    /// discounting. Infeasible rows must contain only zeros.
+    pub transitions: Vec<f64>,
+    /// One-period discount factor in [0, 1).
+    pub discount: f64,
+    /// Choose simultaneous value updates or Howard policy iteration.
+    pub method: BellmanMethod,
+    /// Positive finite upper bound on the absolute Bellman residual in reward units.
+    pub tolerance: f64,
+    /// Positive limit on value updates or policy evaluations.
+    pub max_iterations: usize,
+}
+
+/// A stationary policy and a value approximation checked against all feasible actions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BellmanFit {
+    /// State names in value, policy and transition order.
+    pub states: Vec<String>,
+    /// Action names indexed by the policy.
+    pub actions: Vec<String>,
+    /// Estimated maximal discounted sum of rewards for each initial state.
+    pub values: Vec<f64>,
+    /// Zero-based greedy action index per state. Exact ties favor the first available action.
+    pub policy: Vec<usize>,
+    /// Flat row-major n × n transition probabilities under the selected actions.
+    pub transition: Vec<f64>,
+    /// Iteration used to compute the values and policy.
+    pub method: BellmanMethod,
+    /// Completed value updates or policy evaluations, excluding the final residual check.
+    pub iterations: usize,
+    /// Maximum absolute difference between a value and its optimal one-step update.
+    pub residual: f64,
+}
+
+impl BellmanSpec {
+    fn validate(&self) -> Result<()> {
+        let n = self.states.len();
+        let k = self.actions.len();
+        if n == 0
+            || k == 0
+            || n.checked_mul(k) != Some(self.rewards.len())
+            || self.feasible.len() != self.rewards.len()
+            || self.rewards.len().checked_mul(n) != Some(self.transitions.len())
+        {
+            return Err(Error::Validation(
+                "Bellman requires positive state and action counts, n × k rewards and mask, and n × k × n transitions".into()
+            ));
+        }
+        if !(0.0..1.0).contains(&self.discount)
+            || !self.tolerance.is_finite()
+            || self.tolerance <= 0.0
+            || self.max_iterations == 0
+        {
+            return Err(Error::Validation(
+                "Bellman requires discount in [0,1), finite positive tolerance and a positive iteration limit".into()
+            ));
+        }
+        // A policy evaluation factors one n × n matrix in place. Charge
+        // label copies, the returned matrix, work vectors and permutations.
+        let label_bytes = self
+            .states
+            .iter()
+            .chain(&self.actions)
+            .map(String::len)
+            .fold(0usize, usize::saturating_add);
+        check_workspace(
+            n.saturating_mul(n)
+                .saturating_mul(2)
+                .saturating_add(n.saturating_mul(20))
+                .saturating_add(k.saturating_mul(8))
+                .saturating_add(label_bytes.div_ceil(size_of::<f64>())),
+        )?;
+        check_names(&self.states, false)?;
+        check_names(&self.actions, false)?;
+        if self.rewards.iter().any(|reward| !reward.is_finite()) {
+            return Err(Error::Validation("Bellman rewards must be finite".into()));
+        }
+        for (s, mask) in self.feasible.chunks_exact(k).enumerate() {
+            if !mask.iter().any(|&available| available) {
+                return Err(Error::Validation(format!(
+                    "Bellman state {:?} has no feasible action",
+                    self.states[s]
+                )));
+            }
+        }
+        for (index, row) in self.transitions.chunks_exact(n).enumerate() {
+            let valid = if self.feasible[index] {
+                if row.iter().all(|p| (0.0..=1.0).contains(p)) {
+                    let mass = neumaier_sum(row.iter().copied())?;
+                    (mass - 1.0).abs() <= 1e-12 && self.discount * mass < 1.0
+                } else {
+                    false
+                }
+            } else {
+                row.iter().all(|&p| p == 0.0)
+            };
+            if !valid {
+                return Err(Error::Validation(format!(
+                    "Invalid transition probabilities for state {:?}, action {:?}",
+                    self.states[index / k],
+                    self.actions[index % k]
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn row(&self, index: usize) -> &[f64] {
+        let n = self.states.len();
+        &self.transitions[index * n..(index + 1) * n]
+    }
+
+    // For each action, subtract the starting value before discarding the
+    // compensation. A rounded update can equal its input while the true
+    // Bellman residual still exceeds the caller's tolerance.
+    fn improve(
+        &self,
+        values: &[f64],
+        next: &mut [f64],
+        policy: &mut [usize],
+    ) -> Result<(f64, bool)> {
+        let k = self.actions.len();
+        let mut residual = 0.0_f64;
+        let mut changed = false;
+        for (s, mask) in self.feasible.chunks_exact(k).enumerate() {
+            let mut best_gain = f64::NEG_INFINITY;
+            let mut choice = 0;
+            for (a, &available) in mask.iter().enumerate() {
+                if !available {
+                    continue;
+                }
+                let index = s * k + a;
+                let mut score = NeumaierAccumulator::new();
+                score.add(self.rewards[index])?;
+                for (&p, &v) in self.row(index).iter().zip(values) {
+                    score.add((p * v) * self.discount)?;
+                }
+                let candidate = score.get_total()?;
+                score.add(-values[s])?;
+                let gain = score.get_total()?;
+                // When the prior value dwarfs both candidates, subtraction
+                // can round distinct gains to the same number.
+                if gain > best_gain || (gain == best_gain && candidate > next[s]) {
+                    best_gain = gain;
+                    next[s] = candidate;
+                    choice = a;
+                }
+            }
+            changed |= choice != policy[s];
+            policy[s] = choice;
+            residual = residual.max(best_gain.abs());
+        }
+        Ok((residual, changed))
+    }
+
+    fn evaluate(&self, policy: &[usize], values: &mut [f64]) -> Result<()> {
+        let n = self.states.len();
+        let k = self.actions.len();
+        // (I - discount P_policy) v = reward_policy. The discounted row
+        // sums are strictly below one, so this system is diagonally dominant.
+        let matrix = DMatrix::from_fn(n, n, |i, j| {
+            let p = self.row(i * k + policy[i])[j];
+            (-self.discount).mul_add(p, f64::from(i == j))
+        });
+        for (s, &a) in policy.iter().enumerate() {
+            values[s] = self.rewards[s * k + a];
+        }
+        if !matrix
+            .lu()
+            .solve_mut(&mut DVectorViewMut::from_slice(values, n))
+            || values.iter().any(|v| !v.is_finite())
+        {
+            return Err(Error::Internal("Bellman policy evaluation failed".into()));
+        }
+        Ok(())
+    }
+}
+
+/// Maximize expected discounted rewards over a finite set of stationary decisions.
+///
+/// For each state, maximize the sum of current reward and discounted expected
+/// continuation value over available actions. Return only after checking the
+/// Bellman residual at the reported values. Policy iteration also requires
+/// a fixed greedy policy. The tolerance concerns the one-step equation error,
+/// which can be smaller than the error in the lifetime value. In exact
+/// arithmetic the latter is at most `residual / (1 - rho)` in maximum norm,
+/// where `rho` is the largest discounted transition row sum.
+///
+/// # Arguments
+///
+/// * `spec` - State and action labels, row-major rewards, feasibility mask,
+///   conditional transition probabilities, discount factor in [0, 1), solver,
+///   positive absolute tolerance in reward units and positive iteration limit.
+///
+/// # Errors
+///
+/// Returns a validation error for invalid dimensions, labels, probabilities,
+/// rewards, solver controls, oversized workspaces or states without a choice.
+/// Returns a computation error on overflow, failed policy evaluation, stalled
+/// iteration above tolerance or exhaustion of the iteration limit.
+///
+/// # Examples
+///
+/// A store restocks empty inventory after one period. Selling a stocked unit
+/// earns two now and leaves the store empty next period.
+///
+/// ```
+/// use finstack_quant_econ::{BellmanMethod, BellmanSpec, bellman};
+/// let fit = bellman(&BellmanSpec {
+///     states: vec!["empty".into(), "stocked".into()],
+///     actions: vec!["hold".into(), "sell".into()],
+///     rewards: vec![0., 0., 0., 2.],
+///     feasible: vec![true, false, true, true],
+///     transitions: vec![0., 1., 0., 0., 0., 1., 1., 0.],
+///     discount: 0.5,
+///     method: BellmanMethod::PolicyIteration,
+///     tolerance: 1e-10,
+///     max_iterations: 100,
+/// })?;
+/// assert_eq!(fit.policy, [0, 1]);
+/// assert!((fit.values[1] - 8.0 / 3.0).abs() < 1e-10);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
+    spec.validate()?;
+    let n = spec.states.len();
+    let mut values = vec![0.0; n];
+    let mut next = vec![0.0; n];
+    let mut policy = vec![0; n];
+    // At zero continuation value, the first value update and the initial
+    // greedy policy both follow directly from immediate rewards.
+    spec.improve(&values, &mut next, &mut policy)?;
+    for iterations in 1..=spec.max_iterations {
+        match spec.method {
+            BellmanMethod::ValueIteration => std::mem::swap(&mut values, &mut next),
+            BellmanMethod::PolicyIteration => spec.evaluate(&policy, &mut values)?,
+        }
+        let (residual, changed) = spec.improve(&values, &mut next, &mut policy)?;
+        let fixed = spec.method == BellmanMethod::ValueIteration || !changed;
+        if fixed && residual <= spec.tolerance {
+            let mut transition = Vec::with_capacity(n * n);
+            for (s, &a) in policy.iter().enumerate() {
+                transition.extend_from_slice(spec.row(s * spec.actions.len() + a));
+            }
+            return Ok(BellmanFit {
+                states: spec.states.clone(),
+                actions: spec.actions.clone(),
+                values,
+                policy,
+                transition,
+                method: spec.method,
+                iterations,
+                residual,
+            });
+        }
+        let stalled = match spec.method {
+            BellmanMethod::ValueIteration => values == next,
+            BellmanMethod::PolicyIteration => !changed,
+        };
+        if stalled {
+            return Err(Error::Internal(format!(
+                "Bellman iteration stalled at absolute residual {residual}"
+            )));
+        }
+    }
+    Err(Error::Internal(format!(
+        "Bellman iteration did not converge within {} iterations",
+        spec.max_iterations
+    )))
+}

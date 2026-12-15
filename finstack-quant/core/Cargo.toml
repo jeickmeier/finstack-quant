@@ -58,7 +58,7 @@ criterion = { workspace = true }
 proptest = "1.11.0"
 # Reference implementation the inlined `Pcg64Rng` generator is pinned against.
 rand_pcg = "0.9"
-finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 
 [[bench]]
 name = "calendar_lookup"

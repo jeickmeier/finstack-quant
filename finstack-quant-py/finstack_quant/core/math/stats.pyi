@@ -942,7 +942,10 @@ def ols(
     ValueError
         If the dimensions mismatch, inputs are non-finite, the design is rank
         deficient or lacks residual degrees of freedom, the response variation
-        is zero on the selected basis, or the fit cannot be represented.
+        is zero on the selected basis.
+    RuntimeError
+        If decomposition fails or the fitted coefficients, residuals or
+        diagnostics cannot be represented consistently in the original units.
 
     Examples
     --------

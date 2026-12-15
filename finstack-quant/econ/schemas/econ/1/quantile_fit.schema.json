@@ -1,0 +1,313 @@
+{
+  "$defs": {
+    "BootstrapFit": {
+      "additionalProperties": false,
+      "description": "Bootstrap inference for every coefficient, flattened in quantile then coefficient order.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
+      "properties": {
+        "cluster_count": {
+          "description": "Distinct resampling groups, absent for independent rows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failed": {
+          "description": "Number of failed fits omitted from every coefficient's distribution.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Requested central coverage probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "replications": {
+          "description": "Number of attempted draws, including failures.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Initial seed used for all requested terms.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "std_errors": {
+          "description": "Sample deviations of successful estimates, in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Upper interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "warnings": {
+          "description": "Limitations from small group counts, failed draws or suppressed inference.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "level",
+        "failed",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conditional quantile coefficients, fitted values and solver diagnostics.",
+  "examples": [
+    {
+      "coefficients": [
+        [
+          1.0
+        ],
+        [
+          3.0
+        ],
+        [
+          5.0
+        ]
+      ],
+      "crossings": 0,
+      "duality_gaps": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "feasibility": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fitted": [
+        [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        [
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0
+        ],
+        [
+          5.0,
+          5.0,
+          5.0,
+          5.0,
+          5.0
+        ]
+      ],
+      "intercept": true,
+      "iterations": [
+        0,
+        0,
+        0
+      ],
+      "n_obs": 5,
+      "names": [
+        "intercept"
+      ],
+      "objectives": [
+        27.0,
+        52.0,
+        74.0
+      ],
+      "quantiles": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "residuals": [
+        [
+          -1.0,
+          0.0,
+          2.0,
+          4.0,
+          99.0
+        ],
+        [
+          -3.0,
+          -2.0,
+          0.0,
+          2.0,
+          97.0
+        ],
+        [
+          -5.0,
+          -4.0,
+          -2.0,
+          0.0,
+          95.0
+        ]
+      ],
+      "uncertainty": null
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Coefficients in original units, by quantile then term.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "crossings": {
+      "description": "Total adjacent quantile inversions over the fitted observations, excluding numerical ties.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "duality_gaps": {
+      "description": "Absolute difference between the realized loss and its dual bound, in response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "feasibility": {
+      "description": "Largest normalized constraint violation per quantile, including the residual decomposition.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Conditional quantiles in response units, by quantile then training observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Whether each coefficient vector includes a leading constant.",
+      "type": "boolean"
+    },
+    "iterations": {
+      "description": "Interior point iterations in quantile order, zero for exact intercept-only fits.",
+      "items": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number of observations used for every fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Coefficient labels, starting with \"intercept\" when a constant was fitted.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "objectives": {
+      "description": "Summed asymmetric absolute losses in original response units, one per quantile.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "quantiles": {
+      "description": "Probability associated with each row of coefficients and fitted values.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Observed minus fitted responses, by quantile then training observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "uncertainty": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BootstrapFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional bootstrap summaries flattened in quantile-major, then coefficient order."
+    }
+  },
+  "required": [
+    "names",
+    "intercept",
+    "quantiles",
+    "coefficients",
+    "fitted",
+    "residuals",
+    "n_obs",
+    "crossings",
+    "objectives",
+    "iterations",
+    "duality_gaps",
+    "feasibility"
+  ],
+  "title": "QuantileFit",
+  "type": "object"
+}

@@ -1,0 +1,779 @@
+//! National input-output accounts in supplier-by-purchaser orientation.
+//!
+//! References: [UN handbook on supply, use and input-output tables](https://digitallibrary.un.org/record/3899713)
+//! and Miller & Blair, *Input-Output Analysis*, 3rd edition, chapters 2, 6 and 7.
+//! All monetary quantities share the table's unit and valuation basis.
+
+use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
+use nalgebra::{DMatrix, DVector};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Descriptive information about one national table.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IoMetadata {
+    /// Economy or geographical area covered.
+    pub region: String,
+    /// Reference calendar year.
+    pub year: i32,
+    /// Unit of all monetary flows, for example "million CAD".
+    pub unit: String,
+    /// Valuation convention, for example "basic prices".
+    pub valuation: String,
+    /// Provider and vintage identifier.
+    pub source: String,
+    /// Name of the final-use aggregate.
+    pub final_demand_label: String,
+    /// Name of the value-added aggregate.
+    pub primary_input_label: String,
+}
+
+/// Which links to attenuate when measuring hypothetical extraction losses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExtractionMode {
+    /// Remove both sales and purchases and all selected final demand.
+    Complete,
+    /// Reduce selected sectors' intermediate purchases only.
+    Backward,
+    /// Reduce selected sectors' sales to both industries and final users.
+    Forward,
+    /// Reduce both sales and purchases, including selected final demand.
+    Partial,
+}
+
+/// Counterfactual applied to the baseline, independently of demand and price shocks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Extraction {
+    /// Unique labels of one or more sectors in the table.
+    pub sectors: Vec<String>,
+    /// Directed links and final sales affected.
+    pub mode: ExtractionMode,
+    /// Fraction removed in (0, 1]. Complete extraction requires one.
+    pub share: f64,
+}
+
+/// National table, exogenous changes and optional household and extraction scenarios.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IoSpec {
+    /// Unique, nonempty labels in the order of every sector vector and both matrix axes.
+    pub sectors: Vec<String>,
+    /// Square nonnegative intermediate flows. Row i supplies column j, in table units.
+    pub transactions: Vec<Vec<f64>>,
+    /// Nonnegative final sales by supplier in the same units as intermediate flows.
+    pub final_demand: Vec<f64>,
+    /// Provenance and units when available.
+    pub metadata: Option<IoMetadata>,
+    /// Reported gross output by sector. Defaults to intermediate plus final sales.
+    pub output: Option<Vec<f64>>,
+    /// Reported primary inputs. Defaults to output less intermediate purchases.
+    pub value_added: Option<Vec<f64>>,
+    /// Final sale changes in table units. Omit for zero or when using named changes.
+    pub demand_shock: Option<Vec<f64>>,
+    /// Final sale changes keyed by sector, with omitted sectors unchanged.
+    pub named_demand_shock: Option<BTreeMap<String, f64>>,
+    /// Fixed gross output changes by sector in table units. These replace the
+    /// corresponding demand equations. Supply no demand shock for fixed sectors.
+    pub fixed_output_change: Option<BTreeMap<String, f64>>,
+    /// Change in primary cost per unit output, in decimals relative to unit prices.
+    pub cost_shock: Option<Vec<f64>>,
+    /// Additive tax wedge per unit output, in decimals. Omission means zero.
+    pub tax_shock: Option<Vec<f64>>,
+    /// Labor payments by sector in table units. Required for income multipliers.
+    pub income: Option<Vec<f64>>,
+    /// Job counts by sector. Required for jobs per unit of final demand.
+    pub employment: Option<Vec<f64>>,
+    /// Household purchases out of labor income by supplier, included in final demand.
+    /// Supply together with income to request household-closed multipliers.
+    pub household_consumption: Option<Vec<f64>>,
+    /// Optional experiment on baseline industry connections.
+    pub extraction: Option<Extraction>,
+}
+
+/// Effects of one additional table unit of exogenous final demand by sector.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IoMultipliers {
+    /// Economy-wide gross output per unit of demand.
+    pub output: Vec<f64>,
+    /// Economy-wide labor payments per unit of demand when income is available.
+    pub income: Option<Vec<f64>>,
+    /// Jobs per unit of demand when employment is available.
+    pub employment: Option<Vec<f64>>,
+}
+
+/// Position relative to the mean backward and forward linkage among active sectors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Linkage {
+    /// Both linkages exceed their respective averages.
+    Key,
+    /// Only the intermediate purchasing linkage exceeds its average.
+    Backward,
+    /// Only the supplying linkage exceeds its average.
+    Forward,
+    /// Neither linkage exceeds its average.
+    Independent,
+    /// No gross output in the baseline.
+    Inactive,
+}
+
+/// Interindustry linkage statistics with zero scores for inactive sectors.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IoNetwork {
+    /// Mean-normalized column sums of the Leontief inverse.
+    pub backward: Vec<f64>,
+    /// Mean-normalized row sums of the Ghosh inverse.
+    pub forward: Vec<f64>,
+    /// Mean-normalized row sums of the Leontief inverse.
+    pub leontief_forward: Vec<f64>,
+    /// Rasmussen quadrants with Ghosh forward linkages.
+    pub classification: Vec<Linkage>,
+    /// Rasmussen quadrants with Leontief forward linkages.
+    pub leontief_classification: Vec<Linkage>,
+    /// Herfindahl concentration of shares in aggregate gross output.
+    pub concentration: f64,
+    /// Population standard deviation of open output multipliers across active sectors.
+    pub multiplier_dispersion: f64,
+    /// Number of distinct other suppliers to each sector.
+    pub in_degree: Vec<usize>,
+    /// Number of distinct other customers of each sector.
+    pub out_degree: Vec<usize>,
+    /// Ghosh row sums measuring distance from final demand.
+    pub upstreamness: Vec<f64>,
+    /// Average steps along intermediate paths, excluding the zero-step identity.
+    /// A missing cell denotes no path from the row to the column.
+    pub propagation_lengths: Vec<Vec<Option<f64>>>,
+}
+
+/// Losses from extraction, measured against the original table.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExtractionLoss {
+    /// Gross output displaced in each sector, in table units.
+    pub sector_loss: Vec<f64>,
+    /// Sum of displaced gross output.
+    pub total_loss: f64,
+    /// Gross loss divided by baseline aggregate gross output, as a fraction.
+    pub output_share: f64,
+    /// Gross loss divided by baseline value added, as a fraction.
+    pub gdp_share: f64,
+}
+
+/// Balanced accounts, production requirements and independent demand and price results.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IoFit {
+    /// Labels shared by all vectors and both matrix axes.
+    pub sectors: Vec<String>,
+    /// Source and valuation units copied from the table.
+    pub metadata: Option<IoMetadata>,
+    /// Baseline output in table units. Zero indicates an inactive industry.
+    pub output: Vec<f64>,
+    /// Baseline value added by sector in table units.
+    pub value_added: Vec<f64>,
+    /// Inputs per unit of purchasing-sector output, by supplier and purchaser.
+    pub technical: Vec<Vec<f64>>,
+    /// Fraction of supplier sales allocated to each intermediate purchaser.
+    pub allocation: Vec<Vec<f64>>,
+    /// Total requirements per unit of exogenous demand, including direct output.
+    pub leontief_inverse: Vec<Vec<f64>>,
+    /// Supply allocation inverse, related by output scaling on the active sectors.
+    pub ghosh_inverse: Vec<Vec<f64>>,
+    /// Open multipliers. Output multipliers also measure downstreamness.
+    pub open: IoMultipliers,
+    /// Multipliers with endogenous household demand if requested.
+    pub closed: Option<IoMultipliers>,
+    /// Output responses to the demand experiment in table units.
+    pub output_change: Vec<f64>,
+    /// Final demand changes including implied sales of fixed-output industries.
+    pub demand_change: Vec<f64>,
+    /// Sector value-added responses at unchanged primary-input coefficients.
+    pub value_added_change: Vec<f64>,
+    /// Leontief cost pass-through, expressed as changes from unit prices.
+    pub leontief_price_change: Vec<f64>,
+    /// Descriptive Ghosh pass-through, expressed as changes from unit prices.
+    pub ghosh_price_change: Vec<f64>,
+    /// Sector linkages and distances based on the open table.
+    pub network: IoNetwork,
+    /// Counterfactual extraction losses if requested.
+    pub extraction: Option<ExtractionLoss>,
+}
+
+/// Compute demand effects, price pass-through and network statistics.
+///
+/// Supplier rows and purchaser columns must balance to a relative tolerance
+/// of 1e-10. Sector units are never converted. A zero-output sector must
+/// have no flows or shocks. Its diagonal remains one in both inverses, but
+/// its multipliers are zero and it is excluded from network averages.
+/// Demand, price and extraction scenarios are independent. The optional
+/// household closure applies only to the reported closed multipliers.
+///
+/// # Arguments
+///
+/// * `spec` - Balanced national table and optional sector shocks. All monetary
+///   flows use one common unit and price basis. Use decimal per-unit changes
+///   for cost and tax. Omitted shocks are zero.
+///
+/// # Errors
+///
+/// Returns a validation error for invalid labels, dimensions, nonfinite
+/// data, negative baseline flows, contradictory shocks, unbalanced margins,
+/// an unproductive system or an excessive workspace. Numerical overflow or
+/// inaccurate solves return a computation error.
+pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
+    let n = spec.sectors.len();
+    // Dense factors, solves, matrix products, row-major exports, optional
+    // propagation lengths, and all linear scratch/metadata containers.
+    crate::check_workspace(n.saturating_mul(n.saturating_mul(16).saturating_add(128)))?;
+    let Baseline {
+        output,
+        value_added,
+        technical,
+        system,
+        lu,
+        inverse,
+    } = baseline(spec)?;
+    let (demand, fixed, costs) = shocks(spec, &output)?;
+    let allocation = DMatrix::from_fn(n, n, |i, j| rate(spec.transactions[i][j], output[i]));
+    // A and B are similar on the active block. This recovers the second
+    // inverse without a second factorization. Keep the isolated identity.
+    let ghosh = DMatrix::from_fn(n, n, |i, j| {
+        if i == j || inverse[(i, j)] == 0.0 {
+            inverse[(i, j)]
+        } else {
+            let ratio = output[j] / output[i];
+            if ratio.is_finite() && ratio >= f64::MIN_POSITIVE {
+                inverse[(i, j)] * ratio
+            } else {
+                // A subnormal requirement can still represent a material
+                // allocation, even if the output ratio alone overflows.
+                (inverse[(i, j)] * output[j]) / output[i]
+            }
+        }
+    });
+    check_inverse(&(DMatrix::identity(n, n) - &allocation), &ghosh)?;
+    let (output_change, demand_change) = demand_response(&system, &lu, demand, &fixed)?;
+    let value_added_change = output_change
+        .iter()
+        .enumerate()
+        .map(|(i, dx)| finite(dx * rate(value_added[i], output[i])))
+        .collect::<Result<_>>()?;
+    let leontief_price_change = checked_values(inverse.tr_mul(&costs))?;
+    let ghosh_price_change = checked_values(&ghosh * costs)?;
+    let open = multipliers(spec, &output, &inverse)?;
+    let closed = closure(spec, &output, &technical)?;
+    let network = network(&output, &technical, &inverse, &ghosh, &open.output)?;
+    let extraction = spec
+        .extraction
+        .as_ref()
+        .map(|request| extract(spec, request, &technical, &output, &value_added))
+        .transpose()?;
+
+    Ok(IoFit {
+        sectors: spec.sectors.clone(),
+        metadata: spec.metadata.clone(),
+        output,
+        value_added,
+        technical: rows(&technical),
+        allocation: rows(&allocation),
+        leontief_inverse: rows(&inverse),
+        ghosh_inverse: rows(&ghosh),
+        open,
+        closed,
+        output_change,
+        demand_change,
+        value_added_change,
+        leontief_price_change,
+        ghosh_price_change,
+        network,
+        extraction,
+    })
+}
+
+type Factors = nalgebra::linalg::LU<f64, nalgebra::Dyn, nalgebra::Dyn>;
+
+// Structural decomposition only needs the baseline. Keep the scenario
+// solves, Ghosh inverse and network statistics out of both period fits.
+pub(crate) struct Baseline {
+    pub(crate) output: Vec<f64>,
+    pub(crate) inverse: DMatrix<f64>,
+    value_added: Vec<f64>,
+    technical: DMatrix<f64>,
+    system: DMatrix<f64>,
+    lu: Factors,
+}
+
+pub(crate) fn baseline(spec: &IoSpec) -> Result<Baseline> {
+    let (output, value_added) = accounts(spec)?;
+    let n = output.len();
+    let technical = DMatrix::from_fn(n, n, |i, j| rate(spec.transactions[i][j], output[j]));
+    let system = DMatrix::identity(n, n) - &technical;
+    let lu = system.clone().lu();
+    let inverse = productive_inverse(&system, &lu)?;
+    Ok(Baseline {
+        output,
+        value_added,
+        technical,
+        system,
+        lu,
+        inverse,
+    })
+}
+
+fn finite(x: f64) -> Result<f64> {
+    if x.is_finite() {
+        Ok(x)
+    } else {
+        Err(Error::Internal(
+            "Input-output calculation overflowed".into(),
+        ))
+    }
+}
+
+fn checked_values(values: DVector<f64>) -> Result<Vec<f64>> {
+    values.iter().copied().map(finite).collect()
+}
+
+fn rows(matrix: &DMatrix<f64>) -> Vec<Vec<f64>> {
+    matrix
+        .row_iter()
+        .map(|row| row.iter().copied().collect())
+        .collect()
+}
+
+fn rate(amount: f64, output: f64) -> f64 {
+    if output > 0.0 { amount / output } else { 0.0 }
+}
+
+pub(crate) fn check_row(v: &[f64], n: usize, name: &str, signed: bool) -> Result<()> {
+    if v.len() != n || v.iter().any(|x| !x.is_finite() || (!signed && *x < 0.0)) {
+        return Err(Error::Validation(format!(
+            "{name} requires {n} finite {}values in sector order",
+            if signed { "" } else { "nonnegative " }
+        )));
+    }
+    Ok(())
+}
+
+fn margin(observed: f64, expected: f64, name: &str) -> Result<()> {
+    if !expected.is_finite() || (observed - expected).abs() > 1e-10 * observed.max(expected) {
+        return Err(Error::Validation(format!(
+            "Unbalanced sector {name}: reported output {observed} versus flows {expected}"
+        )));
+    }
+    Ok(())
+}
+
+fn accounts(spec: &IoSpec) -> Result<(Vec<f64>, Vec<f64>)> {
+    let n = spec.sectors.len();
+    if n == 0 || spec.transactions.len() != n {
+        return Err(Error::Validation(
+            "One transaction row is required per sector in a nonempty table".into(),
+        ));
+    }
+    crate::check_names(&spec.sectors, false)?;
+    for row in &spec.transactions {
+        check_row(row, n, "Transaction row", false)?;
+    }
+    check_row(&spec.final_demand, n, "Final demand", false)?;
+    for (column, label, signed) in [
+        (&spec.output, "Output", false),
+        (&spec.value_added, "Value added", false),
+        (&spec.income, "Labor income", false),
+        (&spec.employment, "Employment", false),
+        (&spec.household_consumption, "Household consumption", false),
+        (&spec.demand_shock, "Demand change", true),
+        (&spec.cost_shock, "Primary cost change", true),
+        (&spec.tax_shock, "Tax change", true),
+    ] {
+        if let Some(v) = column {
+            check_row(v, n, label, signed)?;
+        }
+    }
+    let mut output = Vec::with_capacity(n);
+    let mut value_added = Vec::with_capacity(n);
+    for (i, name) in spec.sectors.iter().enumerate() {
+        let sales = neumaier_sum(
+            spec.transactions[i]
+                .iter()
+                .copied()
+                .chain([spec.final_demand[i]]),
+        )?;
+        let purchases = neumaier_sum(spec.transactions.iter().map(|row| row[i]))?;
+        let gross = spec.output.as_ref().map_or(sales, |v| v[i]);
+        margin(gross, sales, name)?;
+        let primary = spec
+            .value_added
+            .as_ref()
+            .map_or((gross - purchases).max(0.0), |v| v[i]);
+        margin(gross, purchases + primary, name)?;
+        if spec.income.as_ref().is_some_and(|v| v[i] > primary)
+            || spec
+                .household_consumption
+                .as_ref()
+                .is_some_and(|v| v[i] > spec.final_demand[i])
+            || (gross == 0.0 && spec.employment.as_ref().is_some_and(|v| v[i] > 0.0))
+        {
+            return Err(Error::Validation(format!(
+                "Inconsistent labor or household totals in sector {name}"
+            )));
+        }
+        output.push(gross);
+        value_added.push(primary);
+    }
+    if output.iter().all(|&x| x == 0.0) {
+        return Err(Error::Validation(
+            "Input-output table has no active sectors".into(),
+        ));
+    }
+    Ok((output, value_added))
+}
+
+fn sector(spec: &IoSpec, name: &str) -> Result<usize> {
+    spec.sectors
+        .iter()
+        .position(|x| x == name)
+        .ok_or_else(|| Error::Validation(format!("Unknown sector {name}")))
+}
+
+type ShockVectors = (DVector<f64>, Vec<Option<f64>>, DVector<f64>);
+
+fn shocks(spec: &IoSpec, output: &[f64]) -> Result<ShockVectors> {
+    let n = output.len();
+    let mut demand = DVector::zeros(n);
+    if let Some(values) = &spec.demand_shock {
+        if spec.named_demand_shock.is_some() {
+            return Err(Error::Validation(
+                "Specify either vector or named demand changes".into(),
+            ));
+        }
+        demand.copy_from_slice(values);
+    } else if let Some(named) = &spec.named_demand_shock {
+        for (name, &amount) in named {
+            demand[sector(spec, name)?] = amount;
+        }
+    }
+    let mut fixed = vec![None; n];
+    if let Some(changes) = &spec.fixed_output_change {
+        for (name, &dx) in changes {
+            let i = sector(spec, name)?;
+            if !dx.is_finite() || output[i] == 0.0 || dx < -output[i] || demand[i] != 0.0 {
+                return Err(Error::Validation(format!(
+                    "Invalid or conflicting fixed output change in sector {name}"
+                )));
+            }
+            fixed[i] = Some(dx);
+        }
+    }
+    let mut costs = DVector::zeros(n);
+    for i in 0..n {
+        let cost = spec.cost_shock.as_ref().map_or(0.0, |v| v[i]);
+        let tax = spec.tax_shock.as_ref().map_or(0.0, |v| v[i]);
+        if !demand[i].is_finite()
+            || (output[i] == 0.0 && (demand[i] != 0.0 || cost != 0.0 || tax != 0.0))
+        {
+            return Err(Error::Validation(format!(
+                "Invalid shock for sector {}",
+                spec.sectors[i]
+            )));
+        }
+        costs[i] = finite(cost + tax)?;
+    }
+    Ok((demand, fixed, costs))
+}
+
+fn productive_inverse(system: &DMatrix<f64>, lu: &Factors) -> Result<DMatrix<f64>> {
+    // For nonnegative technical coefficients, a nonnegative inverse of
+    // I - A is equivalent to a spectral radius strictly below one.
+    let inverse = lu
+        .try_inverse()
+        .ok_or_else(|| Error::Validation("Singular input-output system".into()))?;
+    if inverse.iter().any(|&entry| entry < 0.0) {
+        return Err(Error::Validation(
+            "Nonproductive input-output system".into(),
+        ));
+    }
+    // A unit perturbation at coefficient precision can erase a leakage
+    // smaller than machine epsilon. A household closure with no leakage
+    // can otherwise appear invertible after rounding the cost shares.
+    if inverse.amax() * f64::EPSILON >= 1.0 {
+        return Err(Error::Internal(
+            "Numerically singular input-output system".into(),
+        ));
+    }
+    check_inverse(system, &inverse)?;
+    Ok(inverse)
+}
+
+fn check_inverse(system: &DMatrix<f64>, inverse: &DMatrix<f64>) -> Result<()> {
+    let identity = system * inverse;
+    for (i, row) in identity.row_iter().enumerate() {
+        for (j, &value) in row.iter().enumerate() {
+            if !value.is_finite() || (value - f64::from(i == j)).abs() > 1e-9 {
+                return Err(Error::Internal(
+                    "Unreliable input-output inverse residual".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn solve(system: &DMatrix<f64>, lu: &Factors, rhs: &DVector<f64>) -> Result<DVector<f64>> {
+    let result = lu
+        .solve(rhs)
+        .ok_or_else(|| Error::Validation("Singular input-output scenario".into()))?;
+    let residual = system * &result - rhs;
+    for (i, &error) in residual.iter().enumerate() {
+        let scale = neumaier_sum(
+            system
+                .row(i)
+                .iter()
+                .zip(result.iter())
+                .map(|(a, x)| (a * x).abs())
+                .chain([rhs[i].abs()]),
+        )?;
+        if !error.is_finite() || error.abs() > 1e-10 * scale {
+            return Err(Error::Internal(
+                "Unreliable input-output shock residual".into(),
+            ));
+        }
+    }
+    Ok(result)
+}
+
+fn demand_response(
+    system: &DMatrix<f64>,
+    lu: &Factors,
+    mut demand: DVector<f64>,
+    fixed: &[Option<f64>],
+) -> Result<(Vec<f64>, Vec<f64>)> {
+    let response = if fixed.iter().any(Option::is_some) {
+        let mut mixed = system.clone();
+        for (i, constraint) in fixed.iter().enumerate() {
+            if let Some(value) = constraint {
+                mixed.row_mut(i).fill(0.0);
+                mixed[(i, i)] = 1.0;
+                demand[i] = *value;
+            }
+        }
+        let dx = solve(&mixed, &mixed.clone().lu(), &demand)?;
+        let implied = system * &dx;
+        for (i, constraint) in fixed.iter().enumerate() {
+            if constraint.is_some() {
+                demand[i] = implied[i];
+            }
+        }
+        dx
+    } else {
+        solve(system, lu, &demand)?
+    };
+    Ok((checked_values(response)?, checked_values(demand)?))
+}
+
+fn multipliers(spec: &IoSpec, output: &[f64], inverse: &DMatrix<f64>) -> Result<IoMultipliers> {
+    let impact = |totals: &[f64]| -> Result<Vec<f64>> {
+        let weights = DVector::from_iterator(
+            output.len(),
+            totals.iter().zip(output).map(|(&v, &x)| rate(v, x)),
+        );
+        checked_values(inverse.tr_mul(&weights))
+    };
+    Ok(IoMultipliers {
+        output: inverse
+            .column_iter()
+            .enumerate()
+            .map(|(i, c)| {
+                if output[i] == 0.0 {
+                    Ok(0.0)
+                } else {
+                    neumaier_sum(c.iter().copied())
+                }
+            })
+            .collect::<Result<_>>()?,
+        income: spec.income.as_deref().map(impact).transpose()?,
+        employment: spec.employment.as_deref().map(impact).transpose()?,
+    })
+}
+
+fn closure(
+    spec: &IoSpec,
+    output: &[f64],
+    technical: &DMatrix<f64>,
+) -> Result<Option<IoMultipliers>> {
+    let Some(purchases) = &spec.household_consumption else {
+        return Ok(None);
+    };
+    let income = spec.income.as_ref().ok_or_else(|| {
+        Error::Validation("Household closure requires sector labor income".into())
+    })?;
+    let total = neumaier_sum(income.iter().copied())?;
+    if total <= 0.0 || neumaier_sum(purchases.iter().copied())? > total {
+        return Err(Error::Validation(
+            "Household closure requires positive income covering consumption".into(),
+        ));
+    }
+    let n = output.len();
+    // Eliminate the household row analytically. Consumption per income unit
+    // times wages per output unit adds one rank to intermediate demand.
+    let system = DMatrix::from_fn(n, n, |i, j| {
+        f64::from(i == j) - technical[(i, j)] - (purchases[i] / total) * rate(income[j], output[j])
+    });
+    let inverse = productive_inverse(&system, &system.clone().lu())?;
+    Ok(Some(multipliers(spec, output, &inverse)?))
+}
+
+fn normalize(values: &[f64], active: usize) -> Result<Vec<f64>> {
+    let mean = neumaier_sum(values.iter().copied())? / active as f64;
+    values.iter().map(|v| finite(v / mean)).collect()
+}
+
+fn classify(backward: &[f64], forward: &[f64]) -> Vec<Linkage> {
+    backward
+        .iter()
+        .zip(forward)
+        .map(|(&b, &f)| {
+            if b == 0.0 {
+                Linkage::Inactive
+            } else {
+                match (b > 1.0, f > 1.0) {
+                    (true, true) => Linkage::Key,
+                    (true, false) => Linkage::Backward,
+                    (false, true) => Linkage::Forward,
+                    (false, false) => Linkage::Independent,
+                }
+            }
+        })
+        .collect()
+}
+
+fn network(
+    output: &[f64],
+    technical: &DMatrix<f64>,
+    inverse: &DMatrix<f64>,
+    ghosh: &DMatrix<f64>,
+    downstreamness: &[f64],
+) -> Result<IoNetwork> {
+    let n = output.len();
+    let total = neumaier_sum(output.iter().copied())?;
+    let active: Vec<_> = downstreamness
+        .iter()
+        .copied()
+        .filter(|v| *v > 0.0)
+        .collect();
+    let row_sums = |matrix: &DMatrix<f64>| {
+        matrix
+            .row_iter()
+            .enumerate()
+            .map(|(i, row)| {
+                if output[i] == 0.0 {
+                    Ok(0.0)
+                } else {
+                    neumaier_sum(row.iter().copied())
+                }
+            })
+            .collect::<Result<Vec<_>>>()
+    };
+    let upstreamness = row_sums(ghosh)?;
+    let backward = normalize(downstreamness, active.len())?;
+    let forward = normalize(&upstreamness, active.len())?;
+    let leontief_forward = normalize(&row_sums(inverse)?, active.len())?;
+    // A L = L - I, computed without diagonal cancellation. L A L
+    // weights each nonzero path by the number of intermediate steps.
+    let paths = technical * inverse;
+    let weighted = inverse * &paths;
+    let mut propagation_lengths = vec![vec![None; n]; n];
+    for (i, row) in propagation_lengths.iter_mut().enumerate() {
+        for (j, cell) in row.iter_mut().enumerate() {
+            if paths[(i, j)] > 0.0 {
+                *cell = Some(finite(weighted[(i, j)] / paths[(i, j)])?);
+            }
+        }
+    }
+    Ok(IoNetwork {
+        classification: classify(&backward, &forward),
+        leontief_classification: classify(&backward, &leontief_forward),
+        backward,
+        forward,
+        leontief_forward,
+        concentration: neumaier_sum(output.iter().map(|x| (x / total).powi(2)))?,
+        multiplier_dispersion: finstack_quant_core::math::stats::population_std(&active)?
+            .unwrap_or_default(),
+        in_degree: (0..n)
+            .map(|j| {
+                (0..n)
+                    .filter(|&i| i != j && technical[(i, j)] > 0.0)
+                    .count()
+            })
+            .collect(),
+        out_degree: (0..n)
+            .map(|i| {
+                (0..n)
+                    .filter(|&j| i != j && technical[(i, j)] > 0.0)
+                    .count()
+            })
+            .collect(),
+        upstreamness,
+        propagation_lengths,
+    })
+}
+
+fn extract(
+    spec: &IoSpec,
+    request: &Extraction,
+    technical: &DMatrix<f64>,
+    output: &[f64],
+    value_added: &[f64],
+) -> Result<ExtractionLoss> {
+    let n = output.len();
+    if request.sectors.is_empty()
+        || !(request.share > 0.0 && request.share <= 1.0)
+        || (request.mode == ExtractionMode::Complete && request.share < 1.0)
+    {
+        return Err(Error::Validation(
+            "Extraction requires selected sectors and a valid removal share".into(),
+        ));
+    }
+    let mut selected = vec![false; n];
+    for name in &request.sectors {
+        let i = sector(spec, name)?;
+        if selected[i] || output[i] == 0.0 {
+            return Err(Error::Validation(format!(
+                "Duplicate or inactive sector in extraction: {name}"
+            )));
+        }
+        selected[i] = true;
+    }
+    let mut demand = DVector::from_column_slice(&spec.final_demand);
+    let mut system = DMatrix::identity(n, n) - technical;
+    for i in 0..n {
+        let sales = selected[i] && request.mode != ExtractionMode::Backward;
+        if sales {
+            demand[i] *= 1.0 - request.share;
+        }
+        for j in 0..n {
+            if sales || (selected[j] && request.mode != ExtractionMode::Forward) {
+                system[(i, j)] += request.share * technical[(i, j)];
+            }
+        }
+    }
+    let remaining = solve(&system, &system.clone().lu(), &demand)?;
+    let sector_loss: Vec<_> = output
+        .iter()
+        .zip(remaining.iter())
+        .map(|(x, r)| x - r)
+        .collect();
+    let total_loss = neumaier_sum(sector_loss.iter().copied())?;
+    Ok(ExtractionLoss {
+        sector_loss,
+        total_loss,
+        output_share: finite(total_loss / neumaier_sum(output.iter().copied())?)?,
+        gdp_share: finite(total_loss / neumaier_sum(value_added.iter().copied())?)?,
+    })
+}

@@ -10,13 +10,13 @@ description = "Structured credit of Finstack Quant valuations: ABS, RMBS, CMBS a
 autobenches = false
 
 [dependencies]
-finstack-quant-cashflows = { path = "../../cashflows", version = "0.11.0-dev.202610210600" }
-finstack-quant-core = { path = "../../core", version = "0.11.0-dev.202610210600" }
-finstack-quant-models = { path = "../../models", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-macros = { path = "../macros", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-core = { path = "../core", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-fixed-income = { path = "../fixed-income", version = "0.11.0-dev.202610210600" }
-finstack-quant-valuations-rates = { path = "../rates", version = "0.11.0-dev.202610210600" }
+finstack-quant-cashflows = { path = "../../cashflows", version = "0.11.0" }
+finstack-quant-core = { path = "../../core", version = "0.11.0" }
+finstack-quant-models = { path = "../../models", version = "0.11.0" }
+finstack-quant-valuations-macros = { path = "../macros", version = "0.11.0" }
+finstack-quant-valuations-core = { path = "../core", version = "0.11.0" }
+finstack-quant-valuations-fixed-income = { path = "../fixed-income", version = "0.11.0" }
+finstack-quant-valuations-rates = { path = "../rates", version = "0.11.0" }
 indexmap = { workspace = true, features = ["serde"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -26,7 +26,7 @@ tracing = { version = "0.1", default-features = false, features = ["attributes"]
 schemars = { workspace = true }
 
 [dev-dependencies]
-finstack-quant-valuations-test-support = { path = "../test-support", version = "0.11.0-dev.202610210600" }
+finstack-quant-valuations-test-support = { path = "../test-support", version = "0.11.0" }
 time = { workspace = true, features = ["macros"] }
 rust_decimal_macros = { workspace = true }
 rayon = "1.11"

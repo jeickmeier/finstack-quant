@@ -1,0 +1,50 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/var_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Vector autoregression lag, deterministic terms and sample specification.",
+  "examples": [
+    {
+      "horizon": 2,
+      "intercept": true,
+      "lags": 2,
+      "names": [
+        "output",
+        "prices"
+      ]
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "intercept": {
+      "description": "Include a separate unrestricted constant in each equation when true.",
+      "type": "boolean"
+    },
+    "lags": {
+      "description": "Positive number of consecutive past periods used by every equation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "lags",
+    "intercept",
+    "horizon"
+  ],
+  "title": "VarSpec",
+  "type": "object"
+}

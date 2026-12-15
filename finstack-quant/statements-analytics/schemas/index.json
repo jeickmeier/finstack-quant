@@ -136,6 +136,24 @@
       "type_name": "CreditContextSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
+      "bytes": 36741,
+      "kind": "output",
+      "path": "schemas/statements_analytics/1/credit_downside.schema.json",
+      "summary": "Funding gaps, leverage boundaries, physical losses and priority recoveries by scenario.",
+      "title": "CreditDownside",
+      "type_name": "CreditDownside"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside_spec.schema.json",
+      "bytes": 28557,
+      "kind": "input",
+      "path": "schemas/statements_analytics/1/credit_downside_spec.schema.json",
+      "summary": "One borrower, disjoint facility exposures and three dated statement paths.",
+      "title": "CreditDownsideSpec",
+      "type_name": "CreditDownsideSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_scoring_model.schema.json",
       "bytes": 24010,
       "kind": "input",
@@ -269,6 +287,24 @@
       "summary": "A single credit exposure for ECL computation.",
       "title": "Exposure",
       "type_name": "Exposure"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/financial_review.schema.json",
+      "bytes": 46611,
+      "kind": "output",
+      "path": "schemas/statements_analytics/1/financial_review.schema.json",
+      "summary": "Dated borrower financial spread, normalized earnings and variance evidence.",
+      "title": "FinancialReview",
+      "type_name": "FinancialReview"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/financial_review_spec.schema.json",
+      "bytes": 35259,
+      "kind": "input",
+      "path": "schemas/statements_analytics/1/financial_review_spec.schema.json",
+      "summary": "Borrower quarterly revisions, budgets, forecasts and peer comparisons.",
+      "title": "FinancialReviewSpec",
+      "type_name": "FinancialReviewSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/forecast_metrics.schema.json",

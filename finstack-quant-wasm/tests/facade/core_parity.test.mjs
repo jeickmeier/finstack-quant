@@ -1058,6 +1058,14 @@ test('OLS fits a non-square predictor panel in observation order', () => {
   assert.throws(() => core.ols([[1], [2, 3], [4]], [1, 2, 3]), /rectangular/);
 });
 
+test('OLS rejects unrepresentable perfect fits in both scaling directions', () => {
+  for (const exponent of [600, -600]) {
+    const x = 2 ** exponent;
+    const y = 2 ** -exponent;
+    assert.throws(() => core.ols([[x], [-x]], [y, -y], false), kind('computation', /represent/));
+  }
+});
+
 test('dated hazard and inflation curves preserve distinct origins and quote units', () => {
   const origin = '2024-01-01';
   const pillar = '2025-01-01';

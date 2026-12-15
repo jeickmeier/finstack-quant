@@ -1,0 +1,169 @@
+{
+  "$defs": {
+    "SampleRow": {
+      "additionalProperties": false,
+      "description": "One complete release of all columns for a single entity and period.\nA null in a revision explicitly replaces the previous value.",
+      "properties": {
+        "available": {
+          "description": "First day on which this release is observable, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Entity identifier matched exactly against the frozen peer list.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable source identifier unique across the supplied releases.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Signed period ordinal. Adjacent periods differ by one, including across years.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Last day covered by this period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "revision": {
+          "description": "Revision number, strictly increasing by release day for this entity-period.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "values": {
+          "description": "One finite observation or explicit null per named column, in declared units.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "entity",
+        "period",
+        "period_end",
+        "available",
+        "revision",
+        "values"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sample_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated panel releases, membership, cutoffs and exact-period offsets.",
+  "examples": [
+    {
+      "as_of": 32,
+      "data_cutoff": 30,
+      "lag": 1,
+      "lead": 1,
+      "names": [
+        "sales"
+      ],
+      "peers": [
+        "A"
+      ],
+      "rows": [
+        {
+          "available": 32,
+          "entity": "A",
+          "id": "r2",
+          "period": 2,
+          "period_end": 30,
+          "revision": 1,
+          "values": [
+            12.0
+          ]
+        },
+        {
+          "available": 16,
+          "entity": "A",
+          "id": "r1",
+          "period": 1,
+          "period_end": 15,
+          "revision": 1,
+          "values": [
+            10.0
+          ]
+        }
+      ],
+      "units": [
+        "USD"
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Latest admissible release date in whole days since 1970-01-01, inclusive.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "data_cutoff": {
+      "description": "Latest admissible period end in whole days since 1970-01-01, inclusive.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "lag": {
+      "description": "Positive number of periods back for both lags and differences.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lead": {
+      "description": "Positive number of periods ahead for leads within the frozen sample.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Unique, nonblank names in input and output column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "peers": {
+      "description": "Explicit nonempty, duplicate-free membership, including any focal entity.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Unsorted releases. At least one is required. Every row is validated.",
+      "items": {
+        "$ref": "#/$defs/SampleRow"
+      },
+      "type": "array"
+    },
+    "units": {
+      "description": "One nonblank unit label per column, such as USD, shares or decimal.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "units",
+    "peers",
+    "data_cutoff",
+    "as_of",
+    "lag",
+    "lead",
+    "rows"
+  ],
+  "title": "SampleSpec",
+  "type": "object"
+}

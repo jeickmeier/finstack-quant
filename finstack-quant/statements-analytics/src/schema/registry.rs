@@ -4,6 +4,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::schema::{
     ExternalSchemaDefinition, SchemaArtifact, externalize_schema_definitions,
 };
+use finstack_quant_models::credit::recovery_waterfall::RecoveryWaterfallResult;
 use finstack_quant_statements::adjustments::NormalizationConfig;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::types::FinancialModelSpec;
@@ -25,6 +26,10 @@ const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
         "NormalizationConfig",
         finstack_quant_statements::statements_schema_id!("normalization_config.schema.json"),
     ),
+    ExternalSchemaDefinition::new::<RecoveryWaterfallResult>(
+        "RecoveryWaterfallResult",
+        "https://finstack_quant.dev/schemas/models/1/recovery_waterfall_result.schema.json",
+    ),
     ExternalSchemaDefinition::new::<StatementResult>(
         "StatementResult",
         finstack_quant_statements::statements_schema_id!("statement_result.schema.json"),
@@ -35,8 +40,8 @@ const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
     ),
 ];
 
-/// Replace embedded statement-model, statement-result, instrument and
-/// valuation-result definitions with references to their published artifacts.
+/// Replace embedded statements, recoveries, instruments and valuation
+/// results with references to their published artifacts.
 ///
 /// # Arguments
 ///
@@ -50,6 +55,7 @@ pub fn package_schema(schema: &mut Value) -> Result<()> {
     externalize_schema_definitions(schema, EXTERNAL_DEFINITIONS)
 }
 
+use crate::analysis::{CreditDownside, CreditDownsideSpec};
 use crate::{
     analysis::BridgeChart, analysis::CapitalStructureSummary,
     analysis::CapitalStructureSummaryConfig, analysis::CeclConfig, analysis::CeclResult,
@@ -60,7 +66,8 @@ use crate::{
     analysis::DcfProjection, analysis::DcfSensitivityGridResult, analysis::DcfSensitivityGridSpec,
     analysis::DcfSensitivityShocks, analysis::DcfShockReport, analysis::DependencyTree,
     analysis::EclConfig, analysis::EclScenario, analysis::EclScenarioOutcome,
-    analysis::Explanation, analysis::Exposure, analysis::ForecastMetrics, analysis::GoalSeekResult,
+    analysis::Explanation, analysis::Exposure, analysis::FinancialReview,
+    analysis::FinancialReviewSpec, analysis::ForecastMetrics, analysis::GoalSeekResult,
     analysis::GoalSeekSpec, analysis::ImpairedEclResult, analysis::ImpairedEclScenario,
     analysis::ImpairedExposure, analysis::LboDebtFunding, analysis::LboEarnings,
     analysis::LboExitBridge, analysis::LboFunding, analysis::LboFundingResult,
@@ -182,6 +189,24 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_schema)
     .with_examples(super::credit::credit_context_report_examples),
+    finstack_quant_core::schema_artifact!(
+        CreditDownsideSpec,
+        "statements_analytics",
+        "credit_downside_spec",
+        Input,
+        "One borrower, disjoint facility exposures and three dated statement paths."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::credit::credit_downside_spec_examples),
+    finstack_quant_core::schema_artifact!(
+        CreditDownside,
+        "statements_analytics",
+        "credit_downside",
+        Output,
+        "Funding gaps, leverage boundaries, physical losses and priority recoveries by scenario."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::credit::credit_downside_examples),
     finstack_quant_core::schema_artifact!(
         CreditScoringModel,
         "statements_analytics",
@@ -398,6 +423,24 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_schema)
     .with_examples(super::ecl::exposure_examples),
+    finstack_quant_core::schema_artifact!(
+        FinancialReview,
+        "statements_analytics",
+        "financial_review",
+        Output,
+        "Dated borrower financial spread, normalized earnings and variance evidence."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::review::financial_review_examples),
+    finstack_quant_core::schema_artifact!(
+        FinancialReviewSpec,
+        "statements_analytics",
+        "financial_review_spec",
+        Input,
+        "Borrower quarterly revisions, budgets, forecasts and peer comparisons."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::review::financial_review_spec_examples),
     finstack_quant_core::schema_artifact!(
         ForecastMetrics,
         "statements_analytics",

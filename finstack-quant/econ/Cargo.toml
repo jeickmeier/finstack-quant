@@ -1,0 +1,42 @@
+[package]
+name = "finstack-quant-econ"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Econometric models and inference for Finstack Quant"
+# Reference generators run in isolated environments. Tests ship the numeric fixtures.
+exclude = ["tests/golden/*.R", "tests/golden/*.py", "tests/golden/julia/"]
+autobenches = false
+autotests = false
+
+[dependencies]
+clarabel = "0.11"
+finstack-quant-core = { path = "../core", version = "0.11.0" }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
+criterion = { workspace = true }
+
+[[bin]]
+name = "gen_econ_schemas"
+path = "src/bin/gen_schemas.rs"
+test = false
+
+[[bench]]
+name = "econ"
+path = "benches/econ.rs"
+harness = false
+
+[[test]]
+name = "econ"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

@@ -1,0 +1,291 @@
+//! Borrower-level downside decisions, expected loss and recovery reconciliation.
+
+use super::*;
+use crate::analysis::{GoalSeekDriver, GoalSeekSearch, GoalSeekSpec, GoalSeekTarget, goal_seek};
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{Date, PeriodId};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_statements::builder::ModelBuilder;
+use finstack_quant_statements::evaluator::Evaluator;
+use finstack_quant_statements::types::AmountOrScalar;
+use time::macros::date;
+
+const FIRST: Date = date!(2026 - 03 - 31);
+const SECOND: Date = date!(2026 - 06 - 30);
+
+fn spec() -> CreditDownsideSpec {
+    let scenario = |id: &str, earnings, cash, estate| DownsideScenario {
+        run_id: id.into(),
+        pd: Some(0.02),
+        estate,
+        periods: vec![DownsidePeriod {
+            date: FIRST,
+            debt: 400.0,
+            ebitda: Some(earnings),
+            cash_available: cash,
+            cash_due: 10.0,
+            principal_due: 30.0,
+            refinancing: 5.0,
+        }],
+    };
+    CreditDownsideSpec {
+        obligor_id: "Borrower".into(),
+        as_of: date!(2025 - 12 - 31),
+        currency: Currency::USD,
+        leverage_limit: 5.0,
+        facilities: vec![DownsideFacility {
+            facility_id: "RCF".into(),
+            tranche_id: "R1".into(),
+            rank: 0,
+            drawn: 80.0,
+            undrawn: 20.0,
+            ccf: 0.5,
+            lgd: Some(0.4),
+        }],
+        base: scenario("base", 100.0, 55.0, Some(180.0)),
+        downside: scenario("downside", 80.0, 35.0, Some(60.0)),
+        severe: scenario("severe", 79.0, 5.0, Some(0.0)),
+    }
+}
+
+#[test]
+fn inclusive_limit_and_cash_waterfall_do_not_double_count_the_gap() {
+    let result = credit_downside(&spec()).unwrap();
+    assert_eq!(
+        (result.funded, result.committed, result.ead),
+        (80.0, 100.0, 90.0)
+    );
+    assert!((result.base.expected_loss.unwrap() - 0.72).abs() < 1e-14);
+    assert_eq!(result.base.periods[0].ebitda_headroom, Some(20.0));
+    assert_eq!(result.downside.periods[0].leverage, Some(5.0));
+    assert_eq!(result.downside.periods[0].refinancing_need, 5.0);
+    assert_eq!(result.downside.first_cash_shortfall, None);
+    assert_eq!(result.downside.first_breach, None);
+    assert_eq!(result.severe.first_breach, Some(FIRST));
+    assert_eq!(result.severe.first_cash_shortfall, Some(FIRST));
+    let severe = &result.severe.periods[0];
+    assert_eq!(severe.refinancing_need, 30.0);
+    assert_eq!(severe.maturity_gap, 25.0);
+    assert_eq!(severe.cash_shortfall, 30.0);
+    assert_eq!(severe.ebitda_headroom, Some(-1.0));
+    assert_eq!(result.severe.recovery.unwrap().total_distributed, 0.0);
+    let base = result.base.recovery.unwrap();
+    assert_eq!(base.total_distributed, 90.0);
+    assert_eq!(base.undistributed_estate, 90.0);
+}
+
+#[test]
+fn inclusive_boundary_replays_decimal_and_recurring_quotients_without_masking_breaches() {
+    for (debt, limit, boundary) in [(316.35, 4.5, 70.3_f64), (49.0, 5.5, 49.0 / 5.5)] {
+        let mut input = spec();
+        input.leverage_limit = limit;
+        for (scenario, earnings) in [
+            (&mut input.base, boundary.next_up()),
+            (&mut input.downside, boundary),
+            (&mut input.severe, boundary.next_down()),
+        ] {
+            scenario.periods[0].debt = debt;
+            scenario.periods[0].ebitda = Some(earnings);
+        }
+        let report = credit_downside(&input).unwrap();
+        let above = &report.base.periods[0];
+        let at = &report.downside.periods[0];
+        let below = &report.severe.periods[0];
+        assert_eq!(at.ebitda_boundary, Some(boundary));
+        assert_eq!(at.ebitda_headroom, Some(0.0));
+        assert_eq!(at.leverage, Some(limit));
+        assert_eq!(at.breach, Some(false));
+        assert_eq!(report.downside.first_breach, None);
+        assert!(above.ebitda_headroom.unwrap() > 0.0);
+        assert!(above.leverage.unwrap() < limit);
+        assert_eq!(above.breach, Some(false));
+        assert!(below.ebitda_headroom.unwrap() < 0.0);
+        assert!(below.leverage.unwrap() > limit);
+        assert_eq!(below.breach, Some(true));
+        assert_eq!(report.severe.first_breach, Some(FIRST));
+    }
+}
+
+#[test]
+fn statement_goal_seek_and_independent_cash_replays_confirm_the_boundary() {
+    let mut input = spec();
+    let period = PeriodId::quarter(2026, 1).unwrap();
+    let statement = |earnings| {
+        let mut builder = ModelBuilder::new("reverse");
+        builder.source_snapshot("reverse-fixture");
+        builder.periods("2026Q1..Q1", None).unwrap();
+        builder.value("earnings", &[(period, AmountOrScalar::Scalar(earnings))]);
+        builder.compute("ratio", "400 / earnings").unwrap();
+        builder.compute("resources", "earnings - 45").unwrap();
+        builder.build().unwrap()
+    };
+    let solve = GoalSeekSpec {
+        driver: GoalSeekDriver::Cell {
+            node: "earnings".into(),
+            period,
+        },
+        target: GoalSeekTarget::Cell {
+            node: "ratio".into(),
+            period,
+        },
+        target_value: AmountOrScalar::Scalar(5.0),
+        target_tolerance: AmountOrScalar::Scalar(1e-8),
+        driver_tolerance: 1e-10,
+        max_iterations: 100,
+        search: GoalSeekSearch::Bracket {
+            lower: 60.0,
+            upper: 120.0,
+        },
+        as_of: input.as_of,
+        observed_through: input.as_of,
+        update_model: false,
+    };
+    let solved = goal_seek(&statement(100.0), &solve, &MarketContext::new()).unwrap();
+    let boundary = credit_downside(&input).unwrap().base.periods[0]
+        .ebitda_boundary
+        .unwrap();
+    assert!((boundary - solved.solved_value.value()).abs() < 1e-8);
+    for earnings in [boundary - 1.0, boundary, boundary + 1.0] {
+        let actual = Evaluator::new().evaluate(&statement(earnings)).unwrap();
+        let row = &mut input.base.periods[0];
+        row.ebitda = actual.get("earnings", &period);
+        row.cash_available = actual.get("resources", &period).unwrap();
+        let replay = credit_downside(&input).unwrap();
+        let row = &replay.base.periods[0];
+        assert_eq!(row.leverage, actual.get("ratio", &period));
+        assert_eq!(row.breach, Some(earnings < boundary));
+        assert_eq!(row.cash_shortfall, (80.0 - earnings).max(0.0));
+    }
+}
+
+#[test]
+fn two_ranks_share_a_single_default_and_equal_rank_shares_proceeds() {
+    let mut input = spec();
+    let junior = DownsideFacility {
+        facility_id: "Term".into(),
+        tranche_id: "Junior".into(),
+        rank: 1,
+        drawn: 40.0,
+        undrawn: 0.0,
+        ccf: 0.0,
+        lgd: Some(0.5),
+    };
+    input.facilities.insert(0, junior);
+    input.downside.estate = Some(100.0);
+    let result = credit_downside(&input).unwrap();
+    assert_eq!(result.ead, 130.0);
+    assert!((result.downside.expected_loss.unwrap() - 1.12).abs() < 1e-12);
+    let distribution = result.downside.recovery.unwrap();
+    assert_eq!(distribution.total_distributed, 100.0);
+    assert_eq!(distribution.allocations[0].id, "R1");
+    assert_eq!(distribution.allocations[0].total_recovery, 90.0);
+    assert_eq!(distribution.allocations[1].total_recovery, 10.0);
+    input.facilities[0].rank = 0;
+    input.downside.estate = Some(65.0);
+    let equal = credit_downside(&input).unwrap().downside.recovery.unwrap();
+    assert_eq!(equal.allocations[0].total_recovery, 20.0);
+    assert_eq!(equal.allocations[1].total_recovery, 45.0);
+}
+
+#[test]
+fn missing_risk_evidence_is_neither_zero_nor_compliance() {
+    let mut input = spec();
+    input.base.pd = None;
+    input.base.estate = None;
+    input.downside.periods[0].ebitda = None;
+    input.severe.periods[0].ebitda = Some(-2.0);
+    input.severe.periods[0].debt = 0.0;
+    let result = credit_downside(&input).unwrap();
+    assert_eq!(result.base.expected_loss, None);
+    assert!(result.base.recovery.is_none());
+    assert_eq!(result.downside.first_unavailable_leverage, Some(FIRST));
+    assert_eq!(result.downside.periods[0].breach, None);
+    assert_eq!(result.severe.periods[0].leverage, None);
+    assert_eq!(result.severe.periods[0].ebitda_boundary, None);
+    input.facilities[0].lgd = None;
+    let path = credit_downside(&input).unwrap().downside;
+    assert_eq!(path.expected_loss, None);
+    assert_eq!(path.recovery.unwrap().total_distributed, 60.0);
+    let mut json = serde_json::to_value(input).unwrap();
+    json["base"]["periods"][0]["principal_due"] = serde_json::Value::Null;
+    assert!(serde_json::from_value::<CreditDownsideSpec>(json).is_err());
+}
+
+#[test]
+fn first_events_are_independent_and_dates_must_align() {
+    let mut input = spec();
+    for path in [&mut input.base, &mut input.downside, &mut input.severe] {
+        path.periods.push(DownsidePeriod {
+            date: SECOND,
+            cash_available: 5.0,
+            ..path.periods[0].clone()
+        });
+    }
+    input.base.periods[0].principal_due = 0.0;
+    input.base.periods[0].refinancing = 0.0;
+    input.base.periods[0].cash_available = 8.0;
+    input.base.periods[1].ebitda = Some(75.0);
+    let path = credit_downside(&input).unwrap().base;
+    assert_eq!(path.first_cash_shortfall, Some(FIRST));
+    assert_eq!(path.first_maturity_gap, Some(SECOND));
+    assert_eq!(path.first_breach, Some(SECOND));
+    input.downside.periods.swap(0, 1);
+    assert!(credit_downside(&input).is_err());
+    input.base.periods.swap(0, 1);
+    input.severe.periods.swap(0, 1);
+    assert!(credit_downside(&input).is_err());
+}
+
+#[test]
+fn exact_decimal_funding_and_material_deficits_survive_subtraction() {
+    let mut input = spec();
+    let row = &mut input.base.periods[0];
+    row.cash_available = 0.30;
+    row.cash_due = 0.10;
+    row.principal_due = 0.20;
+    row.refinancing = 0.0;
+    let row = &mut input.downside.periods[0];
+    row.cash_available = 1e16;
+    row.cash_due = 1.0;
+    row.principal_due = 1e16;
+    row.refinancing = 0.0;
+    let result = credit_downside(&input).unwrap();
+    assert_eq!(result.base.first_cash_shortfall, None);
+    assert_eq!(result.downside.periods[0].maturity_gap, 1.0);
+    assert_eq!(result.downside.periods[0].cash_shortfall, 1.0);
+}
+
+#[test]
+fn reject_duplicates_nonfinite_bounds_and_overflows() {
+    let mut input = spec();
+    input.facilities.push(input.facilities[0].clone());
+    assert!(credit_downside(&input).is_err());
+    input = spec();
+    input.severe.run_id.clone_from(&input.base.run_id);
+    assert!(credit_downside(&input).is_err());
+    input = spec();
+    input.as_of = FIRST;
+    assert!(credit_downside(&input).is_err());
+    for invalid in [f64::NAN, f64::INFINITY, -0.01, 1.01] {
+        input = spec();
+        input.facilities[0].ccf = invalid;
+        assert!(credit_downside(&input).is_err());
+        input = spec();
+        input.base.pd = Some(invalid);
+        assert!(credit_downside(&input).is_err());
+        input = spec();
+        input.facilities[0].lgd = Some(invalid);
+        assert!(credit_downside(&input).is_err());
+    }
+    input = spec();
+    input.downside.periods[0].refinancing = 31.0;
+    assert!(credit_downside(&input).is_err());
+    input = spec();
+    input.downside.periods[0].cash_available = -f64::MAX;
+    input.downside.periods[0].cash_due = f64::MAX;
+    assert!(credit_downside(&input).is_err());
+    input = spec();
+    input.base.pd = Some(f64::from_bits(1));
+    input.facilities[0].lgd = Some(0.001);
+    assert!(credit_downside(&input).is_err());
+}

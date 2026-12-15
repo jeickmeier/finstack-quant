@@ -62,7 +62,9 @@ through its module path. See the rustdoc for detail
 | `factor_brinson` | `factor_brinson_attribution` |
 | `excess_return` | `excess_returns`, `cell_returns_from_curves`, `cell_returns_from_reference` |
 | `performance` | `twrr_modified_dietz`, `twrr_linked`, `mwr_xirr` |
-| `factor_model` | `FactorModel` (`assign_factors` / `compute_sensitivities` / `analyze`), `decompose_factors`, `allocate_weights` |
+| `factor_model` | `FactorModel` (`assign_factors` / `compute_sensitivities` / `analyze`), `build_credit_vol_report` |
+| `allocation` | `allocate_weights` for fixed, equal, inverse-volatility and risk-budget allocations |
+| Crate root | `credit_allocation` for a single cash-funded credit decision |
 | `sensitivity` | `DeltaBasedEngine`, `FullRepricingEngine` + `ScenarioGrid` |
 | `optimization` | `PortfolioOptimizationProblem`, `optimize`, `optimize_portfolio`, `PortfolioOptimizationResult` |
 | `margin` | `portfolio_margin`, `PortfolioMarginResult`, `NettingSetMargin` — see [`src/margin/README.md`](src/margin/README.md) |
@@ -147,6 +149,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 A larger end-to-end program lives in
 [`examples/portfolio_optimization.rs`](examples/portfolio_optimization.rs).
+
+## Sizing a credit opportunity
+
+Use [`credit_allocation`](src/credit_decision/sizing.rs) to compare one change
+at a time with leaving the book unchanged. Supply a common currency,
+decision date and forecast horizon. Identify each facility separately and
+tag every row with its ultimate parent, sector and rating. The opening
+book must satisfy all limits. Include a new candidate with zero funded
+balance. Lock an existing balance by setting both bounds to that balance.
+
+The [input example](schemas/portfolio/1/credit_allocation_spec.schema.json)
+has 100 million of capital and 8 million funded under a 10% parent cap.
+This leaves 2 million for the parent. The downside limit leaves only
+150,000 of loss capacity. At a 10% stress loss rate the
+[decision](schemas/portfolio/1/credit_allocation.schema.json) buys
+1.5 million. A 2 million minimum ticket would require passing.
+The 8% holding-period return less 1% expected loss, 2% cash return
+and 0.1% trading cost earns an incremental 73,500. Fees, funding and
+hedging must already be included in the 8%. Trading costs reduce horizon
+profit. The cash floor measures uninvested principal before that profit.
+
+All alternatives draw on the same capacity, so their amounts cannot be
+added. The loss contributions are linear scenario estimates. For a
+multi-position portfolio use `optimization::optimize` and
+`optimization::rebalance`. Reprice and check factor risk, correlated
+default losses and execution restrictions before trading.
 
 ## From an instrument measure to a portfolio total
 
@@ -251,11 +279,9 @@ Both are thin adapters over this crate; no portfolio logic lives in them.
 
 ## Schemas
 
-This crate owns two checked-in JSON Schemas in
-[`schemas/portfolio/1/`](schemas/portfolio/1):
-`portfolio_materialization.schema.json` and
-`portfolio_optimization_result.schema.json`, listed in
-[`schemas/index.json`](schemas/index.json). Regenerate and verify with:
+The [schema index](schemas/index.json) lists the checked-in
+[portfolio contracts](schemas/portfolio/1/), including credit allocation
+inputs and decisions. Regenerate and verify them with
 
 ```bash
 cargo run -p finstack-quant-portfolio --bin gen_portfolio_schemas -- --write

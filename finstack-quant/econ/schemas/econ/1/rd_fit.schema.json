@@ -1,0 +1,239 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/rd_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Regression-discontinuity estimates, uncertainty and local sample diagnostics.",
+  "examples": [
+    {
+      "bandwidth": 6.0,
+      "bias_bandwidth": 6.0,
+      "bias_corrected": 1.01666666667,
+      "ci_lower": 1.60819657953,
+      "ci_upper": 2.79180342047,
+      "cutoff": 0.0,
+      "distinct_left": 5,
+      "distinct_right": 5,
+      "estimate": 2.2,
+      "level": 0.95,
+      "n_left": 5,
+      "n_right": 5,
+      "outcome_jump": 2.2,
+      "pilot_distinct_left": 5,
+      "pilot_distinct_right": 5,
+      "pilot_n_left": 5,
+      "pilot_n_right": 5,
+      "pilot_rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "robust_ci_lower": 0.478701257783,
+      "robust_ci_upper": 1.55463207555,
+      "robust_std_error": 0.274477190973,
+      "rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "std_error": 0.301946068978,
+      "treatment_jump": null,
+      "treatment_std_error": null,
+      "weak_treatment": false
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Local-linear half-width in score units.",
+      "format": "double",
+      "type": "number"
+    },
+    "bias_bandwidth": {
+      "description": "Local-quadratic half-width in score units.",
+      "format": "double",
+      "type": "number"
+    },
+    "bias_corrected": {
+      "description": "Estimate with the leading local-linear bias removed.",
+      "format": "double",
+      "type": "number"
+    },
+    "ci_lower": {
+      "description": "Lower endpoint of the conventional interval.",
+      "format": "double",
+      "type": "number"
+    },
+    "ci_upper": {
+      "description": "Upper endpoint of the conventional interval.",
+      "format": "double",
+      "type": "number"
+    },
+    "cutoff": {
+      "description": "Score at the discontinuity.",
+      "format": "double",
+      "type": "number"
+    },
+    "distinct_left": {
+      "description": "Number of distinct scores on the left in the local-linear sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "distinct_right": {
+      "description": "Number of distinct scores on the right in the local-linear sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "estimate": {
+      "description": "Local-linear outcome jump, divided by the treatment jump for fuzzy designs.",
+      "format": "double",
+      "type": "number"
+    },
+    "level": {
+      "description": "Two-sided coverage probability for both intervals.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_left": {
+      "description": "Local-linear observations strictly below the cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_right": {
+      "description": "Local-linear observations at or above the cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "outcome_jump": {
+      "description": "Uncorrected outcome discontinuity in outcome units.",
+      "format": "double",
+      "type": "number"
+    },
+    "pilot_distinct_left": {
+      "description": "Number of distinct scores on the left in the pilot sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pilot_distinct_right": {
+      "description": "Number of distinct scores on the right in the pilot sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pilot_n_left": {
+      "description": "Quadratic pilot observations strictly below the cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pilot_n_right": {
+      "description": "Quadratic pilot observations at or above the cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pilot_rows": {
+      "description": "Zero-based original indices with positive pilot kernel weights.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "robust_ci_lower": {
+      "description": "Lower endpoint of the robust bias-corrected interval.",
+      "format": "double",
+      "type": "number"
+    },
+    "robust_ci_upper": {
+      "description": "Upper endpoint of the robust bias-corrected interval.",
+      "format": "double",
+      "type": "number"
+    },
+    "robust_std_error": {
+      "description": "HC0 standard error accounting for estimation of the bias.",
+      "format": "double",
+      "type": "number"
+    },
+    "rows": {
+      "description": "Zero-based original indices with positive local-linear kernel weights.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "std_error": {
+      "description": "Conventional HC0 standard error in effect units.",
+      "format": "double",
+      "type": "number"
+    },
+    "treatment_jump": {
+      "description": "Uncorrected first-stage discontinuity, absent for sharp designs.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "treatment_std_error": {
+      "description": "Conventional HC0 first-stage standard error, absent for sharp designs.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "weak_treatment": {
+      "description": "True when the fuzzy first-stage normal interval includes zero.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "estimate",
+    "std_error",
+    "ci_lower",
+    "ci_upper",
+    "bias_corrected",
+    "robust_std_error",
+    "robust_ci_lower",
+    "robust_ci_upper",
+    "outcome_jump",
+    "weak_treatment",
+    "cutoff",
+    "bandwidth",
+    "bias_bandwidth",
+    "level",
+    "n_left",
+    "n_right",
+    "distinct_left",
+    "distinct_right",
+    "pilot_n_left",
+    "pilot_n_right",
+    "pilot_distinct_left",
+    "pilot_distinct_right",
+    "rows",
+    "pilot_rows"
+  ],
+  "title": "RdFit",
+  "type": "object"
+}

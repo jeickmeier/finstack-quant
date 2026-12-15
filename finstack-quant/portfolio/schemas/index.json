@@ -28,6 +28,24 @@
       "type_name": "CellConfig"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_allocation.schema.json",
+      "bytes": 31902,
+      "kind": "output",
+      "path": "schemas/portfolio/1/credit_allocation.schema.json",
+      "summary": "Single credit ticket and independently checked post-trade balances.",
+      "title": "CreditAllocation",
+      "type_name": "CreditAllocation"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_allocation_spec.schema.json",
+      "bytes": 28414,
+      "kind": "input",
+      "path": "schemas/portfolio/1/credit_allocation_spec.schema.json",
+      "summary": "Dated funded credit book, eligible facilities and hard allocation limits.",
+      "title": "CreditAllocationSpec",
+      "type_name": "CreditAllocationSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_vol_report.schema.json",
       "bytes": 7774,
       "kind": "output",

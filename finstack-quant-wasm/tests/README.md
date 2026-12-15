@@ -17,6 +17,7 @@ tests/
   wasm/return_shapes.rs  host test: serializer and facade-parsing bans in the sources
   wasm/boundary_signatures.rs  host test: exports take host values as JsValue
   facade/*.test.mjs      Node tests against the built package and its declarations
+  browser/econ.html      Shared Econ facade checks in a browser
   typescript/            tsc compile checks of the declarations and the generated types
   scripts/               tests for the doc checker and the exports boundary lint
 ```
@@ -42,6 +43,7 @@ the bindings exercise the typed Rust helpers instead.
 | `wasm_core_market_data.rs`        | market-data and date bindings                                                |
 | `wasm_core_primitives.rs`         | `Currency`, `DayCount`/`DayCountContext`, `Money` and epoch-day helpers      |
 | `wasm_credit_factor_hierarchy.rs` | `CreditFactorModel` round-trip and calibrate → decompose                     |
+| `wasm_econ.rs`                    | numeric buffer transport, regression inference and typed failure checks      |
 | `wasm_features.rs`                | panel feature transforms                                                     |
 | `wasm_fixed_income.rs`            | the typed `Bond` / `TermLoan` classes                                        |
 | `wasm_implied_vol.rs`             | implied-volatility adapters                                                  |
@@ -166,6 +168,24 @@ reads on a `Map` yield `undefined` and `JSON.stringify` drops the contents — a
 silent, total data loss that no type check catches. Bindings must route through
 `crate::utils::to_js_value` instead; `scripts/check_wasm_boundary.py` scans for
 the ban, `return_shapes.rs` asserts it, and this file proves it at runtime.
+
+### Econ browser checks
+
+After `mise run wasm-build`, serve `finstack-quant-wasm/` over local HTTP and
+open `/tests/browser/econ.html`. The page runs the same numeric and failure
+cases as [the Node suite](facade/econ.test.mjs) through the public JS
+facade. A browser runner can wait for `#results` to change its `data-status`
+from `running` to `passed` or `failed`. The page identifies the failing case
+and prints its stack trace.
+
+Three studies read shared fixtures outside the WASM directory. Serve the
+repository root over loopback. All use the same status convention.
+
+| Path under `/finstack-quant-wasm/tests/browser/`           | Check                                                                          |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [credit-review.html](browser/credit-review.html)           | Reconcile the borrower and portfolio review.                                   |
+| [vintage-forecast.html](browser/vintage-forecast.html)     | Check the monthly forecast worker.                                             |
+| [quarterly-borrower.html](browser/quarterly-borrower.html) | Run Juniper's short forecast in a worker. Append `?full` for all 35 decisions. |
 
 ## Layer 4 — `typescript/` and `scripts/`
 

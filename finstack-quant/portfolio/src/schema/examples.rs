@@ -395,6 +395,41 @@ pub(super) fn dated_cashflow() -> Result<Vec<Value>> {
 }
 
 // ---------------------------------------------------------------------------
+// Cash-funded credit ticket
+// ---------------------------------------------------------------------------
+
+fn credit_example() -> Result<crate::CreditAllocationSpec> {
+    let facility = |id: &str, funded: f64, max: f64| {
+        json!({
+            "id":id, "parent":"P", "sector":"tech", "rating":"BB",
+            "as_of":"2026-12-14", "funded":funded, "min_funded":funded,
+            "max_funded":max, "minimum_ticket":0, "commitment_ratio":1,
+            "duration":2, "return_before_loss":0.08, "expected_loss":0.01,
+            "stress_loss":0.1, "trade_cost":0.001
+        })
+    };
+    serde_json::from_value(json!({
+        "as_of":"2026-12-14", "base_currency":"USD", "horizon_months":12,
+        "capital":100_000_000, "cash_return":0.02,
+        "limits":{
+            "cash_floor":0, "parent_cap":0.1, "sector_cap":1, "rating_cap":1,
+            "turnover_cap":1, "loss_limit":1_000_000, "stress_limit":950_000,
+            "committed_limit":100_000_000, "duration_limit":10
+        },
+        "positions":[facility("A",8_000_000.0,8_000_000.0),facility("B",0.0,5_000_000.0)]
+    }))
+    .map_err(|error| finstack_quant_core::Error::Internal(format!("parse credit example: {error}")))
+}
+
+pub(super) fn credit_allocation_spec() -> Result<Vec<Value>> {
+    example(&credit_example()?)
+}
+
+pub(super) fn credit_allocation() -> Result<Vec<Value>> {
+    example(&crate::credit_allocation(&credit_example()?)?)
+}
+
+// ---------------------------------------------------------------------------
 // Strategy weight allocation
 // ---------------------------------------------------------------------------
 

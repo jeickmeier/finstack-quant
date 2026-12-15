@@ -1,0 +1,1373 @@
+{
+  "$defs": {
+    "ClosedUnitIntervalF64Wire": {
+      "description": "Finite JSON number in the closed interval `[0, 1]`.",
+      "format": "double",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
+          "type": "string"
+        },
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "DownsideExposure": {
+      "additionalProperties": false,
+      "description": "One facility tranche and its decision-date physical exposure.",
+      "properties": {
+        "committed": {
+          "description": "Drawn plus undrawn in the reporting currency.",
+          "format": "double",
+          "type": "number"
+        },
+        "ead": {
+          "description": "Drawn plus the converted portion of undrawn, also the assumed default claim.",
+          "format": "double",
+          "type": "number"
+        },
+        "facility": {
+          "$ref": "#/$defs/DownsideFacility",
+          "description": "Original identifiers, priority and exposure inputs."
+        },
+        "loss_at_default": {
+          "description": "Exposure multiplied by approved LGD, unavailable for missing LGD on a positive exposure.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "facility",
+        "committed",
+        "ead"
+      ],
+      "type": "object"
+    },
+    "DownsideFacility": {
+      "additionalProperties": false,
+      "description": "One non-overlapping tranche of a facility at the decision date.\nSplit a shared commitment across tranches before submitting it.",
+      "properties": {
+        "ccf": {
+          "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+          "description": "Decimal fraction of undrawn commitment included in the default claim."
+        },
+        "drawn": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Nonnegative funded balance in reporting-currency units."
+        },
+        "facility_id": {
+          "description": "Parent facility identifier. Several distinct tranches may share it.",
+          "type": "string"
+        },
+        "lgd": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Approved decimal loss fraction at default. Omit when unavailable."
+        },
+        "rank": {
+          "description": "Absolute-priority class, lowest first. Ties share proceeds pro rata.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tranche_id": {
+          "description": "Unique claim identifier within the obligor, used to match recoveries.",
+          "type": "string"
+        },
+        "undrawn": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Nonnegative remaining commitment in reporting-currency units."
+        }
+      },
+      "required": [
+        "facility_id",
+        "tranche_id",
+        "rank",
+        "drawn",
+        "undrawn",
+        "ccf"
+      ],
+      "type": "object"
+    },
+    "DownsidePath": {
+      "additionalProperties": false,
+      "description": "One forecast path with the earliest observed constraints and default results.",
+      "properties": {
+        "estate": {
+          "description": "Net proceeds supplied for the assumed default case, if available.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "expected_loss": {
+          "description": "Simple undiscounted one-year expected loss summed across the obligor's exposures.\nAbsent when PD or a material LGD is unavailable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "first_breach": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Earliest observed breach. Check for untestable observations separately."
+        },
+        "first_cash_shortfall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Earliest positive cash shortfall, including unpaid maturities."
+        },
+        "first_maturity_gap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Earliest principal shortfall even after dedicated refinancing."
+        },
+        "first_unavailable_leverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Earliest missing or nonpositive EBITDA. Absence of a breach alone cannot certify compliance."
+        },
+        "pd": {
+          "description": "Physical one-year obligor PD, if supplied.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "periods": {
+          "description": "Reconciled results in ascending test-date order.",
+          "items": {
+            "$ref": "#/$defs/DownsidePeriodResult"
+          },
+          "type": "array"
+        },
+        "recovery": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/models/1/recovery_waterfall_result.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Allocation of those proceeds to assumed EAD claims by tranche identifier.\nIndependent of the LGD assumptions used in expected loss."
+        },
+        "run_id": {
+          "description": "Statement run identity for this path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "periods"
+      ],
+      "type": "object"
+    },
+    "DownsidePeriod": {
+      "additionalProperties": false,
+      "description": "A single forecast observation from an evaluated borrower scenario.\nAll monetary inputs are in the reporting currency, without scaling.",
+      "properties": {
+        "cash_available": {
+          "description": "Signed resources above any operating cash reserve before this period's debt service.\nInclude available operating cash and funded draws, excluding the refinancing below.",
+          "format": "double",
+          "type": "number"
+        },
+        "cash_due": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Nonnegative cash uses before principal, including cash interest and excluding PIK."
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Forecast observation date, strictly after the decision date."
+        },
+        "debt": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Nonnegative contractual debt numerator at the test date."
+        },
+        "ebitda": {
+          "description": "Contractual trailing EBITDA. Missing or nonpositive values make leverage unavailable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "principal_due": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Nonnegative principal payable in this interval, including maturities."
+        },
+        "refinancing": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Explicit funding dedicated to retiring this principal, from zero through principal due."
+        }
+      },
+      "required": [
+        "date",
+        "debt",
+        "cash_available",
+        "cash_due",
+        "principal_due",
+        "refinancing"
+      ],
+      "type": "object"
+    },
+    "DownsidePeriodResult": {
+      "additionalProperties": false,
+      "description": "Cash reconciliation and fixed-debt reverse leverage stress at a single test date.",
+      "properties": {
+        "breach": {
+          "description": "True only above the inclusive limit. Missing if the covenant cannot be tested.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cash_shortfall": {
+          "description": "Total cash deficit including the maturity gap, in reporting currency.",
+          "format": "double",
+          "type": "number"
+        },
+        "ebitda_boundary": {
+          "description": "Positive EBITDA at the fixed-debt leverage limit. Absent without a positive root.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ebitda_headroom": {
+          "description": "EBITDA minus the boundary in reporting currency. A negative value is a deficit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "leverage": {
+          "description": "Debt to positive EBITDA, in turns. Missing if the denominator is unusable.\nAt the precision limit, rounding preserves the side of the reported boundary.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "maturity_gap": {
+          "description": "Unfunded principal after applying committed refinancing.",
+          "format": "double",
+          "type": "number"
+        },
+        "observation": {
+          "$ref": "#/$defs/DownsidePeriod",
+          "description": "Original dated inputs, including explicit funding and contractual EBITDA."
+        },
+        "refinancing_need": {
+          "description": "Principal not covered by available cash after senior cash uses, before refinancing.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "observation",
+        "refinancing_need",
+        "maturity_gap",
+        "cash_shortfall"
+      ],
+      "type": "object"
+    },
+    "NonNegativeF64Wire": {
+      "description": "Finite JSON number greater than or equal to zero.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Funding gaps, leverage boundaries, physical losses and priority recoveries by scenario.",
+  "examples": [
+    {
+      "as_of": "2025-12-31",
+      "base": {
+        "estate": 90.0,
+        "expected_loss": 0.72,
+        "first_breach": null,
+        "first_cash_shortfall": null,
+        "first_maturity_gap": null,
+        "first_unavailable_leverage": null,
+        "pd": 0.02,
+        "periods": [
+          {
+            "breach": false,
+            "cash_shortfall": 0.0,
+            "ebitda_boundary": 80.0,
+            "ebitda_headroom": 20.0,
+            "leverage": 4.0,
+            "maturity_gap": 0.0,
+            "observation": {
+              "cash_available": 35.0,
+              "cash_due": 10.0,
+              "date": "2026-03-31",
+              "debt": 400.0,
+              "ebitda": 100.0,
+              "principal_due": 30.0,
+              "refinancing": 5.0
+            },
+            "refinancing_need": 5.0
+          }
+        ],
+        "recovery": {
+          "allocations": [
+            {
+              "collateral_recovery": 0.0,
+              "deficiency": 0.0,
+              "general_recovery": 90.0,
+              "id": "R1",
+              "priority": 0,
+              "recovery_rate": 1.0,
+              "seniority": "rank 0",
+              "total_claim": 90.0,
+              "total_recovery": 90.0
+            }
+          ],
+          "apr_satisfied": true,
+          "total_distributed": 90.0,
+          "undistributed_estate": 0.0
+        },
+        "run_id": "base"
+      },
+      "committed": 100.0,
+      "currency": "USD",
+      "downside": {
+        "estate": 60.0,
+        "expected_loss": 1.44,
+        "first_breach": null,
+        "first_cash_shortfall": "2026-03-31",
+        "first_maturity_gap": "2026-03-31",
+        "first_unavailable_leverage": null,
+        "pd": 0.04,
+        "periods": [
+          {
+            "breach": false,
+            "cash_shortfall": 5.0,
+            "ebitda_boundary": 80.0,
+            "ebitda_headroom": 0.0,
+            "leverage": 5.0,
+            "maturity_gap": 5.0,
+            "observation": {
+              "cash_available": 30.0,
+              "cash_due": 10.0,
+              "date": "2026-03-31",
+              "debt": 400.0,
+              "ebitda": 80.0,
+              "principal_due": 30.0,
+              "refinancing": 5.0
+            },
+            "refinancing_need": 10.0
+          }
+        ],
+        "recovery": {
+          "allocations": [
+            {
+              "collateral_recovery": 0.0,
+              "deficiency": 30.0,
+              "general_recovery": 60.0,
+              "id": "R1",
+              "priority": 0,
+              "recovery_rate": 0.666666666667,
+              "seniority": "rank 0",
+              "total_claim": 90.0,
+              "total_recovery": 60.0
+            }
+          ],
+          "apr_satisfied": true,
+          "total_distributed": 60.0,
+          "undistributed_estate": 0.0
+        },
+        "run_id": "downside"
+      },
+      "ead": 90.0,
+      "facilities": [
+        {
+          "committed": 100.0,
+          "ead": 90.0,
+          "facility": {
+            "ccf": 0.5,
+            "drawn": 80.0,
+            "facility_id": "RCF",
+            "lgd": 0.4,
+            "rank": 0,
+            "tranche_id": "R1",
+            "undrawn": 20.0
+          },
+          "loss_at_default": 36.0
+        }
+      ],
+      "funded": 80.0,
+      "leverage_limit": 5.0,
+      "obligor_id": "A",
+      "severe": {
+        "estate": 0.0,
+        "expected_loss": 3.6,
+        "first_breach": "2026-03-31",
+        "first_cash_shortfall": "2026-03-31",
+        "first_maturity_gap": "2026-03-31",
+        "first_unavailable_leverage": null,
+        "pd": 0.1,
+        "periods": [
+          {
+            "breach": true,
+            "cash_shortfall": 30.0,
+            "ebitda_boundary": 80.0,
+            "ebitda_headroom": -1.0,
+            "leverage": 5.06329113924,
+            "maturity_gap": 25.0,
+            "observation": {
+              "cash_available": 5.0,
+              "cash_due": 10.0,
+              "date": "2026-03-31",
+              "debt": 400.0,
+              "ebitda": 79.0,
+              "principal_due": 30.0,
+              "refinancing": 5.0
+            },
+            "refinancing_need": 30.0
+          }
+        ],
+        "recovery": {
+          "allocations": [
+            {
+              "collateral_recovery": 0.0,
+              "deficiency": 90.0,
+              "general_recovery": 0.0,
+              "id": "R1",
+              "priority": 0,
+              "recovery_rate": 0.0,
+              "seniority": "rank 0",
+              "total_claim": 90.0,
+              "total_recovery": 0.0
+            }
+          ],
+          "apr_satisfied": true,
+          "total_distributed": 0.0,
+          "undistributed_estate": 0.0
+        },
+        "run_id": "severe"
+      }
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Decision date of the common exposure snapshot."
+    },
+    "base": {
+      "$ref": "#/$defs/DownsidePath",
+      "description": "Reference path and default outcomes."
+    },
+    "committed": {
+      "description": "Total drawn and undrawn commitments.",
+      "format": "double",
+      "type": "number"
+    },
+    "currency": {
+      "$ref": "#/$defs/Currency",
+      "description": "Currency of all monetary inputs and results."
+    },
+    "downside": {
+      "$ref": "#/$defs/DownsidePath",
+      "description": "Downside path and default outcomes."
+    },
+    "ead": {
+      "description": "Exposure at default summed over disjoint tranches.",
+      "format": "double",
+      "type": "number"
+    },
+    "facilities": {
+      "description": "Original tranche order, with commitment and assumed default exposure.",
+      "items": {
+        "$ref": "#/$defs/DownsideExposure"
+      },
+      "type": "array"
+    },
+    "funded": {
+      "description": "Total drawn balance.",
+      "format": "double",
+      "type": "number"
+    },
+    "leverage_limit": {
+      "description": "Inclusive debt to EBITDA limit in turns.",
+      "format": "double",
+      "type": "number"
+    },
+    "obligor_id": {
+      "description": "Borrower key, shared by the three cases.",
+      "type": "string"
+    },
+    "severe": {
+      "$ref": "#/$defs/DownsidePath",
+      "description": "Severe path and default outcomes."
+    }
+  },
+  "required": [
+    "obligor_id",
+    "as_of",
+    "currency",
+    "leverage_limit",
+    "funded",
+    "committed",
+    "ead",
+    "facilities",
+    "base",
+    "downside",
+    "severe"
+  ],
+  "title": "CreditDownside",
+  "type": "object"
+}

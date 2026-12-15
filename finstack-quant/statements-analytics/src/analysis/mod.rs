@@ -47,6 +47,7 @@ pub(crate) mod ecl;
 pub(crate) mod comps;
 
 mod backtesting;
+mod financial_review;
 mod goal_seek;
 mod introspection;
 mod reports;
@@ -61,6 +62,10 @@ pub use credit::credit_context::{
     CreditContextReport, CreditContextSpec, CreditMeasure, CreditMeasureCoverage, CreditMeasureRow,
     CreditMeasureValue, CreditReferenceValue, evaluate_credit_context,
 };
+pub use credit::downside::{
+    CreditDownside, CreditDownsideSpec, DownsideExposure, DownsideFacility, DownsidePath,
+    DownsidePeriod, DownsidePeriodResult, DownsideScenario, credit_downside,
+};
 pub use credit::recovery_waterfall::{
     RecoveryCaseResult, RecoveryTrancheClaim, RecoveryValuationCase, RecoveryWaterfallReport,
     RecoveryWaterfallSpec, RevolverDefaultDrawPolicy, TrancheRecovery, ValuationInput,
@@ -71,6 +76,11 @@ pub use credit::verified_covenants::{
     CovenantCushionBinding, CovenantCushionRow, StatementCovenantAssessment,
     StatementCovenantForecast, StatementCovenantPeriod, StatementCovenantSpec,
     assess_statement_covenants, compute_covenant_cushions, forecast_statement_covenants,
+};
+pub use financial_review::{
+    FinancialObservation, FinancialPlan, FinancialQuarter, FinancialReview, FinancialReviewSpec,
+    ReviewAdjustment, ReviewPeer, ReviewPeerExclusion, ReviewPeerReport, ReviewPeerScreen,
+    ReviewPlanKind, ReviewTotals, ReviewVariance, SaleLine, SalesBridge, financial_review,
 };
 pub use goal_seek::{
     ExtremeKind, GoalSeekDriver, GoalSeekResult, GoalSeekSearch, GoalSeekSpec, GoalSeekTarget,

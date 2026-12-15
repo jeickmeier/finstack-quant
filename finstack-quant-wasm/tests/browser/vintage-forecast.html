@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Monthly Econ forecast vintages</title>
+  </head>
+  <body>
+    <h1>Monthly forecast vintages</h1>
+    <p>Open this page from a local HTTP server rooted at the repository.</p>
+    <pre id="results" data-status="running">Loading the synthetic vintage fixture…</pre>
+    <script type="module">
+      const results = document.querySelector('#results');
+      const worker = new Worker('./vintage-forecast.worker.mjs', { type: 'module' });
+      worker.addEventListener('message', ({ data }) => {
+        results.dataset.status = data.status;
+        results.textContent =
+          data.status === 'passed' ? JSON.stringify(data.result, null, 2) : data.error;
+        worker.terminate();
+      });
+      worker.addEventListener('error', (error) => {
+        results.dataset.status = 'failed';
+        results.textContent = error.message;
+        worker.terminate();
+      });
+      try {
+        const response = await fetch('../../../finstack-quant/econ/tests/golden/vintages.json');
+        if (!response.ok) throw new Error(`Fixture request failed: ${response.status}`);
+        worker.postMessage(await response.json());
+      } catch (error) {
+        results.dataset.status = 'failed';
+        results.textContent = error?.stack ?? String(error);
+        worker.terminate();
+      }
+    </script>
+  </body>
+</html>

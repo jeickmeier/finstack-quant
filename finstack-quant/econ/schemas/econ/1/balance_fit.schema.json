@@ -1,0 +1,200 @@
+{
+  "$defs": {
+    "BalanceMethod": {
+      "description": "Biproportional scaling rule.",
+      "oneOf": [
+        {
+          "const": "ras",
+          "description": "Conventional RAS for nonnegative priors and targets.",
+          "type": "string"
+        },
+        {
+          "const": "gras",
+          "description": "Generalized RAS. Every nonzero prior retains its sign.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/balance_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Balanced flows, scaling and convergence diagnostics.",
+  "examples": [
+    {
+      "adjustments": [
+        [
+          0.5,
+          -0.5
+        ],
+        [
+          3.5,
+          0.5
+        ]
+      ],
+      "column_factors": [
+        1.5,
+        0.5
+      ],
+      "column_residuals": [
+        0.0,
+        0.0
+      ],
+      "column_targets": [
+        6.0,
+        2.0
+      ],
+      "columns": [
+        "Energy",
+        "Industry"
+      ],
+      "iterations": 1,
+      "max_error": 0.0,
+      "method": "ras",
+      "row_factors": [
+        1.0,
+        3.0
+      ],
+      "row_residuals": [
+        0.0,
+        0.0
+      ],
+      "row_targets": [
+        2.0,
+        6.0
+      ],
+      "sectors": [
+        "Energy",
+        "Industry"
+      ],
+      "transactions": [
+        [
+          1.5,
+          0.5
+        ],
+        [
+          4.5,
+          1.5
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "adjustments": {
+      "description": "Difference between balanced and prior flow in each cell.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "column_factors": {
+      "description": "Cumulative column factors, inverted on negative flows under GRAS.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "column_residuals": {
+      "description": "Achieved purchases less targeted purchases in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "column_targets": {
+      "description": "Required purchases, including those derived from accounts.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "columns": {
+      "description": "Purchaser labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Completed sweeps. Zero indicates the prior already satisfied both margins.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_error": {
+      "description": "Largest absolute residual scaled by the larger of gross flows and absolute target.",
+      "format": "double",
+      "type": "number"
+    },
+    "method": {
+      "$ref": "#/$defs/BalanceMethod",
+      "description": "Scaling rule used."
+    },
+    "row_factors": {
+      "description": "Cumulative row factors, inverted on negative flows under GRAS.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "row_residuals": {
+      "description": "Achieved sales less targeted sales in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "row_targets": {
+      "description": "Required sales totals, including those derived from accounts.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sectors": {
+      "description": "Supplier labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "transactions": {
+      "description": "Balanced matrix with unchanged structural zeros.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sectors",
+    "columns",
+    "method",
+    "transactions",
+    "adjustments",
+    "row_targets",
+    "column_targets",
+    "row_factors",
+    "column_factors",
+    "row_residuals",
+    "column_residuals",
+    "max_error",
+    "iterations"
+  ],
+  "title": "BalanceFit",
+  "type": "object"
+}

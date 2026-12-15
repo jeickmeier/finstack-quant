@@ -586,3 +586,145 @@ fn pv_base_objective_with_candidate_in_scope_is_rejected() {
         "error should name PvBase and candidates: {message}"
     );
 }
+
+/// The notional-weighted LP reproduces the funded ticket. Reprice the actual
+/// rebalanced positions against a separate mark-to-market loss limit.
+#[test]
+fn credit_ticket_matches_rebalanced_linear_program() {
+    use finstack_quant_portfolio::optimization::{Inequality, MissingMetricPolicy, rebalance};
+    use finstack_quant_portfolio::scenarios::scenario_pnl;
+    use finstack_quant_portfolio::{CreditAllocationSpec, credit_allocation, schema::ARTIFACTS};
+    use finstack_quant_scenarios::{CurveKind, OperationSpec, ScenarioSpec};
+
+    let schema = ARTIFACTS
+        .iter()
+        .find(|s| s.type_name() == "CreditAllocationSpec")
+        .expect("registered credit allocation input")
+        .generate()
+        .unwrap();
+    let mut study: CreditAllocationSpec =
+        serde_json::from_value(schema["examples"][0].clone()).unwrap();
+    let market = crate::common::build_test_market_at(study.as_of);
+    let config = FinstackConfig::default();
+    let face = Money::from((1_000_i64, Currency::USD));
+    let bond = |id: &str, coupon: f64| {
+        Arc::new(
+            Bond::fixed(
+                id,
+                face,
+                finstack_quant_core::types::Rate::from_decimal(coupon).unwrap(),
+                study.as_of,
+                study.as_of + Duration::days(730),
+                finstack_quant_core::dates::StubKind::ShortFront,
+                "USD-OIS",
+            )
+            .unwrap(),
+        )
+    };
+    let held = Position::new(
+        "A",
+        "fund",
+        "A",
+        bond("A", 0.04),
+        8_000.0,
+        PositionUnit::Units,
+    )
+    .unwrap()
+    .with_attribute("parent", "P")
+    .with_attribute("net", 0.07)
+    .with_attribute("downside", 0.1);
+    let overnight = Deposit::builder()
+        .id("cash".into())
+        .notional(face)
+        .start_date(study.as_of)
+        .maturity(study.as_of + Duration::days(1))
+        .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .discount_curve_id("USD-OIS".into())
+        .fixed_rate_opt(Some(rust_decimal::Decimal::new(2, 2)))
+        .build()
+        .unwrap();
+    let cash = Position::new(
+        "cash",
+        "fund",
+        "cash",
+        Arc::new(overnight),
+        92_000.0,
+        PositionUnit::Units,
+    )
+    .unwrap()
+    .with_attribute("parent", "cash")
+    .with_attribute("net", 0.02)
+    .with_attribute("downside", 0.0);
+    let book = Portfolio::builder("credit")
+        .base_currency(Currency::USD)
+        .as_of(study.as_of)
+        .entity(finstack_quant_portfolio::types::Entity::new("fund"))
+        .position(held)
+        .position(cash)
+        .build()
+        .unwrap();
+    let new = CandidatePosition::new("B", "fund", bond("B", 0.06), PositionUnit::Units)
+        .with_attribute("parent", "P")
+        .with_attribute("net", 0.069)
+        .with_attribute("downside", 0.1)
+        .with_max_weight(0.05);
+    let weighted = |key: &str| MetricExpr::WeightedSum {
+        metric: PerPositionMetric::Attribute(key.into()),
+        filter: None,
+    };
+    let shocks = [ScenarioSpec {
+        id: "rates-up".into(),
+        operations: vec![OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD-OIS".into(),
+            discount_curve_id: None,
+            bp: 100.0,
+        }],
+        ..Default::default()
+    }];
+    let reprice = |portfolio: &Portfolio| {
+        scenario_pnl(portfolio, &shocks, &market, &config)
+            .unwrap()
+            .remove(0)
+            .pnl
+    };
+    let opening = reprice(&book);
+    let mtm_limit = 165_000.0;
+    assert!(opening.by_position["A"].amount() < 0.0);
+    assert!(-opening.total.amount() < mtm_limit);
+    for limit in [950_000.0, 2_000_000.0] {
+        study.limits.stress_limit = limit;
+        let ticket = credit_allocation(&study).unwrap();
+        let mut problem =
+            PortfolioOptimizationProblem::new(book.clone(), Objective::Maximize(weighted("net")))
+                .with_trade_universe(
+                    TradeUniverse::filtered(PositionFilter::ByPositionIds(vec!["cash".into()]))
+                        .with_candidate(new.clone()),
+                )
+                .with_constraint(Constraint::exposure_limit("parent", "P", 0.10).unwrap())
+                .with_constraint(Constraint::MetricBound {
+                    label: Some("stress".to_string()),
+                    metric: weighted("downside"),
+                    op: Inequality::Le,
+                    rhs: limit / study.capital,
+                });
+        problem.weighting = WeightingScheme::NotionalWeight;
+        problem.missing_metric_policy = MissingMetricPolicy::Strict;
+        let solved = optimize(&problem, &market, &config).unwrap();
+        assert!(solved.is_feasible());
+        let target = rebalance(book.clone(), &problem.trade_universe.candidates, &solved).unwrap();
+        let funded = |id: &str| target.get_position(id).unwrap().quantity * face.amount();
+        assert!((funded("B") - ticket.amount).abs() < 1e-6);
+        assert!((funded("A") + funded("B") - ticket.after.funded).abs() < 1e-6);
+        assert!((funded("cash") - ticket.after.cash).abs() < 1e-6);
+        assert!((solved.objective_value * study.capital - ticket.after.net_return).abs() < 1e-6);
+
+        // The supplied physical downside clears the mandate. A separate
+        // instantaneous rates shock breaches the desk's market loss limit.
+        assert!(ticket.after.stress_loss <= limit);
+        let closing = reprice(&target);
+        assert_eq!(closing.by_position["A"], opening.by_position["A"]);
+        assert!(closing.by_position["B"].amount() < 0.0);
+        assert!(-closing.total.amount() > mtm_limit);
+    }
+}

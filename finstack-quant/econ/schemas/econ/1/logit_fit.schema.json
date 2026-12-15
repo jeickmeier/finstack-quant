@@ -1,0 +1,111 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/logit_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Log odds coefficients, event probabilities, log likelihood and optional standard errors.",
+  "examples": [
+    {
+      "coefficients": [
+        -1.09861228867,
+        2.19722457734
+      ],
+      "intercept": true,
+      "iterations": 5,
+      "log_likelihood": -4.49868115695,
+      "n_obs": 8,
+      "names": [
+        "intercept",
+        "signal"
+      ],
+      "probabilities": [
+        0.25,
+        0.25,
+        0.25,
+        0.25,
+        0.75,
+        0.75,
+        0.75,
+        0.75
+      ],
+      "ridge": 0.0,
+      "std_errors": [
+        1.15470053838,
+        1.63299316186
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Changes in log odds per unit of the original predictors.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Whether the first coefficient is the constant.",
+      "type": "boolean"
+    },
+    "iterations": {
+      "description": "Number of damped Fisher scoring updates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Summed Bernoulli log likelihood at the reported coefficients, excluding any penalty.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of binary outcomes used in estimation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Coefficient order, with \"intercept\" first when estimated.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "probabilities": {
+      "description": "Fitted probabilities of outcome one in training row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "ridge": {
+      "description": "Applied ridge multiplier on the summed likelihood scale.",
+      "format": "double",
+      "type": "number"
+    },
+    "std_errors": {
+      "description": "Model-based standard errors from inverse Fisher information, absent for positive ridge.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "intercept",
+    "ridge",
+    "coefficients",
+    "n_obs",
+    "probabilities",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "LogitFit",
+  "type": "object"
+}

@@ -10,7 +10,7 @@ description = "Risk metrics and portfolio analytics for Finstack Quant: Sharpe, 
 autobenches = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-core = { path = "../core", version = "0.11.0" }
 num-rational = { version = "0.4", features = ["num-bigint"] }
 num-traits = "0.2"
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
@@ -21,7 +21,7 @@ time = { workspace = true }
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
 
 [dev-dependencies]
-finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 criterion = { workspace = true }
 jsonschema = { version = "0.28", default-features = false }
 

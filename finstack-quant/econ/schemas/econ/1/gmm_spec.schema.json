@@ -1,0 +1,73 @@
+{
+  "$defs": {
+    "GmmWeighting": {
+      "description": "Weight on the vector of sample mean moments.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Identity in original instrument units. Rescaling an instrument can change the fit.",
+          "type": "string"
+        },
+        {
+          "const": "two_stage",
+          "description": "Inverse mean instrument cross-product, yielding two-stage least squares.",
+          "type": "string"
+        },
+        {
+          "const": "two_step",
+          "description": "Inverse mean outer product of the moment contributions at the two-stage fit.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Regressor and instrument labels, intercept and moment weighting method.",
+  "examples": [
+    {
+      "instruments": [
+        "offer",
+        "distance"
+      ],
+      "intercept": true,
+      "names": [
+        "dose"
+      ],
+      "weighting": "two_step"
+    }
+  ],
+  "properties": {
+    "instruments": {
+      "description": "Unique instrument labels in column order. Include exogenous controls used as instruments.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Add a leading constant to both designs. Omit it from the supplied columns.",
+      "type": "boolean"
+    },
+    "names": {
+      "description": "Unique regressor labels in column order, including any exogenous controls.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "weighting": {
+      "$ref": "#/$defs/GmmWeighting",
+      "description": "Choice of moment weight. All three fits use a heteroskedasticity-robust sandwich."
+    }
+  },
+  "required": [
+    "names",
+    "instruments",
+    "intercept",
+    "weighting"
+  ],
+  "title": "GmmSpec",
+  "type": "object"
+}

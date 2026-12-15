@@ -1,0 +1,218 @@
+{
+  "$defs": {
+    "BootstrapFit": {
+      "additionalProperties": false,
+      "description": "Bootstrap inference for every coefficient, flattened in quantile then coefficient order.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
+      "properties": {
+        "cluster_count": {
+          "description": "Distinct resampling groups, absent for independent rows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failed": {
+          "description": "Number of failed fits omitted from every coefficient's distribution.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Requested central coverage probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "replications": {
+          "description": "Number of attempted draws, including failures.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Initial seed used for all requested terms.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "std_errors": {
+          "description": "Sample deviations of successful estimates, in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Upper interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "warnings": {
+          "description": "Limitations from small group counts, failed draws or suppressed inference.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "level",
+        "failed",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/robust_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Huber coefficients, final observation weights, residual scale and optional uncertainty.",
+  "examples": [
+    {
+      "coefficients": [
+        2.0,
+        3.0
+      ],
+      "fitted": [
+        -4.0,
+        -1.0,
+        2.0,
+        5.0,
+        8.0
+      ],
+      "intercept": true,
+      "iterations": 1,
+      "n_obs": 5,
+      "names": [
+        "intercept",
+        "x"
+      ],
+      "residuals": [
+        1.0,
+        -1.0,
+        0.0,
+        -1.0,
+        1.0
+      ],
+      "scale": 1.48260221851,
+      "uncertainty": null,
+      "weights": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Coefficients in the original predictor and response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Estimated responses in training row order and original response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Whether the first coefficient represents a constant.",
+      "type": "boolean"
+    },
+    "iterations": {
+      "description": "Number of weighted least-squares updates after the initial ordinary fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Number of observations used in the fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Coefficient labels, with \"intercept\" first when a constant was estimated.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Observed minus fitted responses in training row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "scale": {
+      "description": "Median absolute residual about zero divided by the standard normal 75th percentile.",
+      "format": "double",
+      "type": "number"
+    },
+    "uncertainty": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BootstrapFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional bootstrap standard errors and pointwise intervals in coefficient order."
+    },
+    "weights": {
+      "description": "Huber weights in (0, 1] evaluated at the reported residuals and scale.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "intercept",
+    "coefficients",
+    "scale",
+    "fitted",
+    "residuals",
+    "weights",
+    "n_obs",
+    "iterations"
+  ],
+  "title": "RobustFit",
+  "type": "object"
+}

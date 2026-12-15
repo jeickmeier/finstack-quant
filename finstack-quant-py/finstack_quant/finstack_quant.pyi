@@ -24,6 +24,7 @@ cashflows: Any
 core: Any
 covenants: Any
 curve_fit: Any
+econ: Any
 features: Any
 margin: Any
 models: Any

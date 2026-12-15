@@ -1,0 +1,61 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/did_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Staggered-adoption panel specification and support rules.",
+  "examples": [
+    {
+      "entities": [
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "level": 0.95,
+      "periods": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ]
+    }
+  ],
+  "properties": {
+    "entities": {
+      "description": "Entity codes in outcome row order. Each entity must have the same dates.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "level": {
+      "description": "Two-sided pointwise confidence level, strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Integer calendar periods. A difference of one denotes one time step.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "entities",
+    "periods",
+    "level"
+  ],
+  "title": "DidSpec",
+  "type": "object"
+}

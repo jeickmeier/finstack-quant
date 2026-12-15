@@ -1,0 +1,120 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/kalman_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Linear Gaussian state-space model specification.",
+  "examples": [
+    {
+      "horizon": 2,
+      "initial_covariance": [
+        1.0
+      ],
+      "initial_mean": [
+        10.0
+      ],
+      "measurement_covariance": [
+        1.0
+      ],
+      "observation": [
+        1.0
+      ],
+      "observation_offset": [
+        0.0
+      ],
+      "process_covariance": [
+        0.5
+      ],
+      "state_offset": [
+        0.0
+      ],
+      "transition": [
+        1.0
+      ]
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Number of future periods to predict. Zero returns empty forecast arrays.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "initial_covariance": {
+      "description": "Prior k × k covariance at the first observation date, before conditioning.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "initial_mean": {
+      "description": "Prior state mean at the first observation date. Its positive length defines k.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "measurement_covariance": {
+      "description": "m × m covariance of measurement error v, including same-date correlations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "observation": {
+      "description": "m × k matrix Z, one row of state loadings per observed series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "observation_offset": {
+      "description": "Intercepts d in observation units. The positive length defines m.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "process_covariance": {
+      "description": "k × k covariance of one period's state shock w.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "state_offset": {
+      "description": "k entries of the per-period drift c, in state units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "transition": {
+      "description": "k × k matrix T mapping today's state to the next period.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "initial_mean",
+    "initial_covariance",
+    "transition",
+    "state_offset",
+    "process_covariance",
+    "observation",
+    "observation_offset",
+    "measurement_covariance",
+    "horizon"
+  ],
+  "title": "KalmanSpec",
+  "type": "object"
+}

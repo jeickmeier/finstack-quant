@@ -1,0 +1,368 @@
+//! Exact-period lag products for correlograms, the Ljung–Box test and HAC.
+//!
+//! The common divisor and signed lag convention follow
+//! [R stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/acf.html).
+//! The portmanteau statistic follows [Ljung and Box (1978)](https://doi.org/10.1093/biomet/65.2.297).
+
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        special_functions::chi_squared_survival,
+        stats::mean,
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Weight at lag h, with u equal to h divided by one plus the bandwidth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HacKernel {
+    /// Newey–West triangular weights, 1 − u for u below one.
+    Bartlett,
+    /// Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.
+    Parzen,
+}
+
+impl HacKernel {
+    fn weight(self, u: f64) -> f64 {
+        match self {
+            Self::Bartlett => 1.0 - u,
+            Self::Parzen if u <= 0.5 => 1.0 - 6.0 * u * u * (1.0 - u),
+            Self::Parzen => 2.0 * (1.0 - u).powi(3),
+        }
+    }
+}
+
+/// Lag selection, sample timing and long-run covariance conventions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CorrelogramSpec {
+    /// Unique signed integer dates in input order. Omit for consecutive rows.
+    pub periods: Option<Vec<i32>>,
+    /// Optional finite second series aligned row for row with the primary one.
+    pub other: Option<Vec<f64>>,
+    /// Largest reported positive lag and Ljung–Box order, from one through N − 1.
+    pub max_lag: usize,
+    /// Number of fitted parameters subtracted from the Ljung–Box order.
+    /// Must be strictly smaller than `max_lag`.
+    pub fit_df: usize,
+    /// Largest included HAC lag, from zero through N − 1, independent of `max_lag`.
+    pub bandwidth: usize,
+    /// Symmetric lag window for the long-run covariance estimate.
+    pub kernel: HacKernel,
+    /// Subtract each series' full-sample mean. False assumes known zero means.
+    pub demean: bool,
+}
+
+/// Lag summaries for the primary series and optional joint long-run covariance.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CorrelogramFit {
+    /// Number N of observed dates, the common divisor of all lag moments.
+    pub n_obs: usize,
+    /// Exact calendar pairs at lags zero through the requested order.
+    pub pair_counts: Vec<usize>,
+    /// Primary series lag products divided by N, starting at lag zero.
+    pub autocovariance: Vec<f64>,
+    /// Primary autocovariances divided by the lag-zero value.
+    pub acf: Vec<f64>,
+    /// Yule–Walker partial correlations, starting with one at lag zero.
+    pub pacf: Vec<f64>,
+    /// Correlation of `y[t]` with `other[t − h]` for h from −max_lag to
+    /// +max_lag, absent when no second series was supplied.
+    pub cross_correlation: Option<Vec<f64>>,
+    /// Ljung–Box statistic for zero autocorrelation through the requested lag.
+    /// Unavailable for a series with calendar gaps.
+    pub ljung_box: Option<f64>,
+    /// Nominal chi-squared degrees of freedom, equal to max_lag minus fit_df.
+    pub df: usize,
+    /// Upper-tail chi-squared probability, absent when the test is unavailable.
+    pub p_value: Option<f64>,
+    /// Reason for an unavailable test, absent for consecutive observations.
+    pub unavailable: Option<String>,
+    /// Symmetric HAC matrix in series order (primary, then optional second).
+    /// Uses divisor N, no prewhitening and no small-sample correction.
+    pub long_run_covariance: Vec<Vec<f64>>,
+    /// Weight function used for the long-run covariance.
+    pub kernel: HacKernel,
+    /// Maximum included lag in the long-run covariance.
+    pub bandwidth: usize,
+    /// Whether sample means were removed before computing lag products.
+    pub demean: bool,
+}
+
+/// Compute a correlogram, Ljung–Box test and long-run covariance.
+///
+/// Dated rows are sorted together. Only exact integer lags contribute to
+/// the sample sums. A lag without any observed pairs contributes zero and
+/// has a zero pair count. The PACF uses this same sequence of moments.
+/// Calendar gaps disable Ljung–Box inference. Bandwidth zero gives the
+/// contemporaneous second moment of the optionally centered observations.
+///
+/// # Arguments
+///
+/// * `y` - At least two finite measurements of the primary series, in the
+///   same row order as any dates and second series in the specification.
+/// * `spec` - Observation dates, optional paired series, reporting order,
+///   fitted degrees of freedom, HAC window and centering policy.
+///
+/// # Errors
+///
+/// Returns a validation error for invalid lags, duplicate dates, misaligned
+/// or nonfinite series, zero lag-zero energy, excessive workspace or more
+/// than one billion observation-lag visits. Returns a computation error for
+/// unrepresentable moments or a singular partial-correlation recursion.
+pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> {
+    let n = y.len();
+    let m = spec.max_lag;
+    let last = m.max(spec.bandwidth);
+    if spec.fit_df >= m || last >= n {
+        return Err(Error::Validation(
+            "Require fit_df < max_lag < sample size and bandwidth < sample size".into(),
+        ));
+    }
+    if spec.periods.as_ref().is_some_and(|p| p.len() != n)
+        || spec.other.as_ref().is_some_and(|x| x.len() != n)
+    {
+        return Err(Error::Validation(
+            "Dates and paired series must have the same length as y".into(),
+        ));
+    }
+    if n.saturating_mul(last + 1) > 1_000_000_000 {
+        return Err(Error::Validation(
+            "Correlogram exceeds the lag work limit".into(),
+        ));
+    }
+    // Row permutation, dates, aligned series and temporary entity codes.
+    // Per lag, allow for five product fields, reports and recursion scratch.
+    crate::check_workspace(
+        n.saturating_mul(5)
+            .saturating_add((last + 1).saturating_mul(12)),
+    )?;
+    let order = match &spec.periods {
+        Some(dates) => crate::panel::sorted_rows(&vec![0; n], dates)?,
+        None => (0..n).collect(),
+    };
+    let dates: Vec<_> = order
+        .iter()
+        .map(|&i| spec.periods.as_ref().map_or(i as i64, |p| i64::from(p[i])))
+        .collect();
+    let y = Series::new(y, &order, spec.demean)?;
+    let other = spec
+        .other
+        .as_ref()
+        .map(|x| Series::new(x, &order, spec.demean))
+        .transpose()?;
+    let lags = (0..=last)
+        .map(|h| products(&dates, &y, other.as_ref(), h))
+        .collect::<Result<Vec<_>>>()?;
+    let reported = &lags[..=m];
+    let autocovariance = reported
+        .iter()
+        .map(|lag| rescale(lag.yy, n, &y, &y))
+        .collect::<Result<_>>()?;
+    let acf: Vec<_> = reported.iter().map(|lag| lag.yy / lags[0].yy).collect();
+    let pacf = partial_correlations(&acf)?;
+    let cross_correlation = other.as_ref().map(|_| {
+        let denominator = (lags[0].yy * lags[0].xx).sqrt();
+        let mut cross = vec![0.0; 2 * m + 1];
+        for (h, lag) in reported.iter().enumerate() {
+            cross[m + h] = lag.yx / denominator;
+            cross[m - h] = lag.xy / denominator;
+        }
+        cross
+    });
+    let df = m - spec.fit_df;
+    let (ljung_box, p_value, unavailable) = if dates.windows(2).any(|w| w[1] - w[0] != 1) {
+        (
+            None,
+            None,
+            Some("Ljung–Box requires consecutive periods".into()),
+        )
+    } else {
+        let sum = neumaier_sum((1..=m).map(|h| acf[h].powi(2) / (n - h) as f64))?;
+        let q = n as f64 * (n + 2) as f64 * sum;
+        (Some(q), Some(chi_squared_survival(q, df)?), None)
+    };
+    Ok(CorrelogramFit {
+        n_obs: n,
+        pair_counts: reported.iter().map(|lag| lag.count).collect(),
+        autocovariance,
+        acf,
+        pacf,
+        cross_correlation,
+        ljung_box,
+        df,
+        p_value,
+        unavailable,
+        long_run_covariance: hac(&lags[..=spec.bandwidth], &y, other.as_ref(), spec.kernel)?,
+        kernel: spec.kernel,
+        bandwidth: spec.bandwidth,
+        demean: spec.demean,
+    })
+}
+
+struct Series {
+    values: Vec<f64>,
+    scale: f64,
+}
+
+impl Series {
+    fn new(raw: &[f64], order: &[usize], demean: bool) -> Result<Self> {
+        if raw.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation("Correlogram requires finite data".into()));
+        }
+        let mut values: Vec<_> = order.iter().map(|&i| raw[i]).collect();
+        if demean {
+            // Subtract a nearby origin first to preserve small fluctuations
+            // around a large level without spanning opposite extreme signs.
+            let min = raw.iter().copied().fold(f64::INFINITY, f64::min);
+            let max = raw.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let origin = 0.0_f64.clamp(min, max);
+            for v in &mut values {
+                *v -= origin;
+            }
+            let center = mean(&values)?.ok_or_else(|| Error::Validation("Empty series".into()))?;
+            for v in &mut values {
+                *v -= center;
+            }
+        }
+        let scale = values.iter().map(|v| v.abs()).fold(0.0, f64::max);
+        if !scale.is_finite() {
+            return Err(Error::Internal(
+                "Centering overflowed the range of a series".into(),
+            ));
+        }
+        if scale == 0.0 {
+            return Err(Error::Validation(
+                "Correlation requires positive lag-zero energy".into(),
+            ));
+        }
+        for v in &mut values {
+            *v /= scale;
+        }
+        Ok(Self { values, scale })
+    }
+}
+
+fn rescale(sum: f64, n: usize, a: &Series, b: &Series) -> Result<f64> {
+    let value = sum / n as f64 * a.scale.max(b.scale) * a.scale.min(b.scale);
+    if !value.is_finite() || (value == 0.0 && sum != 0.0) {
+        return Err(Error::Internal(
+            "Lag moment outside floating-point range".into(),
+        ));
+    }
+    Ok(value)
+}
+
+// Entries of the product sum z[t] z[t-h]' with z = (y, x).
+struct Lag {
+    count: usize,
+    yy: f64,
+    yx: f64,
+    xy: f64,
+    xx: f64,
+}
+
+// Both correlograms and forecast tests use exact calendar lags. Missing
+// observations do not shorten a lag or change the common sample divisor.
+fn pairs(dates: &[i64], lag: usize) -> impl Iterator<Item = (usize, usize)> {
+    let mut j = 0;
+    (0..dates.len()).filter_map(move |i| {
+        while dates[i] - dates[j] > lag as i64 {
+            j += 1;
+        }
+        (dates[i] - dates[j] == lag as i64).then_some((i, j))
+    })
+}
+
+pub(crate) fn lag_counts(dates: &[i64], horizon: usize) -> Vec<usize> {
+    (0..horizon).map(|lag| pairs(dates, lag).count()).collect()
+}
+
+fn products(dates: &[i64], y: &Series, x: Option<&Series>, lag: usize) -> Result<Lag> {
+    let mut sums = [NeumaierAccumulator::new(); 4];
+    let mut count = 0;
+    for (i, j) in pairs(dates, lag) {
+        count += 1;
+        sums[0].add(y.values[i] * y.values[j])?;
+        if let Some(x) = x {
+            sums[1].add(y.values[i] * x.values[j])?;
+            sums[2].add(x.values[i] * y.values[j])?;
+            sums[3].add(x.values[i] * x.values[j])?;
+        }
+    }
+    Ok(Lag {
+        count,
+        yy: sums[0].get_total()?,
+        yx: sums[1].get_total()?,
+        xy: sums[2].get_total()?,
+        xx: sums[3].get_total()?,
+    })
+}
+
+// Forecast evaluation passes sorted origins and aligned data. Keep this
+// independent of the PACF recursion and Ljung–Box degrees of freedom.
+pub(crate) fn bartlett_hac(
+    dates: &[i64],
+    horizon: usize,
+    primary: &[f64],
+    other: Option<&[f64]>,
+    demean: bool,
+) -> Result<Vec<Vec<f64>>> {
+    let order: Vec<_> = (0..dates.len()).collect();
+    let y = Series::new(primary, &order, demean)?;
+    let x = other.map(|s| Series::new(s, &order, demean)).transpose()?;
+    let lags = (0..horizon)
+        .map(|h| products(dates, &y, x.as_ref(), h))
+        .collect::<Result<Vec<_>>>()?;
+    hac(&lags, &y, x.as_ref(), HacKernel::Bartlett)
+}
+
+fn hac(lags: &[Lag], y: &Series, x: Option<&Series>, kernel: HacKernel) -> Result<Vec<Vec<f64>>> {
+    let n = lags[0].count;
+    let window = |sum: fn(&Lag) -> f64| {
+        neumaier_sum(lags.iter().enumerate().map(|(h, lag)| {
+            let weight = if h == 0 {
+                0.5
+            } else {
+                kernel.weight(h as f64 / lags.len() as f64)
+            };
+            weight * sum(lag)
+        }))
+    };
+    // Add each lag and its transpose, counting the symmetric lag zero once.
+    let yy = rescale(window(|lag| 2.0 * lag.yy)?, n, y, y)?;
+    if let Some(x) = x {
+        let yx = rescale(window(|lag| lag.yx + lag.xy)?, n, y, x)?;
+        let xx = rescale(window(|lag| 2.0 * lag.xx)?, n, x, x)?;
+        Ok(vec![vec![yy, yx], vec![yx, xx]])
+    } else {
+        Ok(vec![vec![yy]])
+    }
+}
+
+// Durbin–Levinson recursion on the Toeplitz correlation matrix.
+fn partial_correlations(acf: &[f64]) -> Result<Vec<f64>> {
+    let mut coefficients = vec![0.0; acf.len()];
+    let mut pacf = vec![1.0; acf.len()];
+    let mut variance = 1.0;
+    for k in 1..acf.len() {
+        let prediction = neumaier_sum((1..k).map(|j| coefficients[j] * acf[k - j]))?;
+        let r = (acf[k] - prediction) / variance;
+        if !r.is_finite() || r.abs() >= 1.0 {
+            return Err(Error::Internal("Singular Yule–Walker recursion".into()));
+        }
+        for j in 1..=k / 2 {
+            let (left, right) = (coefficients[j], coefficients[k - j]);
+            coefficients[j] = left - r * right;
+            coefficients[k - j] = right - r * left;
+        }
+        coefficients[k] = r;
+        pacf[k] = r;
+        variance *= (1.0 - r) * (1.0 + r);
+    }
+    Ok(pacf)
+}

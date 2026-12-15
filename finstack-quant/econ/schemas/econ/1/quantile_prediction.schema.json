@@ -1,0 +1,47 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_prediction.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Predictions in quantile order with adjacent crossing count.",
+  "examples": [
+    {
+      "crossings": 0,
+      "predictions": [
+        [
+          1.0
+        ],
+        [
+          3.0
+        ],
+        [
+          5.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "crossings": {
+      "description": "Adjacent inversions summed over observations, excluding numerical ties.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "predictions": {
+      "description": "Responses in original units, by quantile then new observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "predictions",
+    "crossings"
+  ],
+  "title": "QuantilePrediction",
+  "type": "object"
+}

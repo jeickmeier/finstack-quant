@@ -20,6 +20,7 @@ domain crate as a module (`finstack_quant::core`, `finstack_quant::valuations`,
 | --- | --- | --- |
 | [`core`](finstack-quant/core/README.md) | `Money`, `Currency`, `Rate`; FX (`FxProvider`, `FxMatrix`); dates, calendars, day counts, schedules; market data (curves, surfaces, `MarketContext`); math (solvers, interpolation, statistics, linear algebra, RNG); expression engine; config and rounding; errors; `table` columnar envelope; persisted-contract and schema primitives | — |
 | [`analytics`](finstack-quant/analytics/README.md) | Performance and risk statistics (`Performance`, `beta`, regression) | core |
+| [`econ`](finstack-quant/econ/README.md) | Econometric estimators and statistical inference | core |
 | [`cashflows`](finstack-quant/cashflows/README.md) | Schedule construction, accrual, currency-safe dated flows | core |
 | [`covenants`](finstack-quant/covenants/README.md) | Covenant definitions, evaluation, breach forecasting | core |
 | [`curve_fit`](finstack-quant/curve_fit/README.md) | Penalized additive curve fits from a declarative model spec | core |

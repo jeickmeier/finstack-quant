@@ -10,6 +10,7 @@ mod attribution;
 mod brinson;
 pub(crate) mod cashflows;
 pub(crate) mod container;
+mod credit_allocation;
 mod excess_return;
 mod exposure;
 mod factor_brinson;
@@ -73,6 +74,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     attribution::register(py, &m)?;
     optimization::register(py, &m)?;
     allocation::register(py, &m)?;
+    m.add_function(wrap_pyfunction!(credit_allocation::credit_allocation, &m)?)?;
     replay::register(py, &m)?;
     factor_model::register(py, &m)?;
     primitive::register(py, &m)?;
@@ -142,6 +144,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "scenario_pnl",
         "attribute_portfolio_pnl",
         "allocate_weights",
+        "credit_allocation",
         "optimize_portfolio",
         "rebalance_from_spec",
         "replay_portfolio",

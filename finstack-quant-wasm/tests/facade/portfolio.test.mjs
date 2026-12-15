@@ -55,6 +55,7 @@ const EXPORTED_KEYS = [
   'constraintExposureLimit',
   'constraintExposureMinimum',
   'constraintLabel',
+  'creditAllocation',
   'csrQuoteDelta',
   'excessReturns',
   'factorBrinsonAttribution',
@@ -125,6 +126,53 @@ test('portfolio namespace exposes exactly the pinned contract surface', () => {
       `portfolio.${key} must be a ${expected} (got ${typeof portfolio[key]})`
     );
   }
+});
+
+function creditBook() {
+  return portfolio.schema.get('credit_allocation_spec.schema.json').examples[0];
+}
+
+test('creditAllocation prices one ticket against cash and exposes the binding limit', () => {
+  const spec = creditBook();
+  const result = assertStructured(portfolio.creditAllocation(spec), 'credit allocation');
+  assert.deepEqual(spec, creditBook());
+  assert.deepEqual(portfolio.schema.validate('credit_allocation_spec.schema.json', spec), []);
+  assert.deepEqual(portfolio.schema.validate('credit_allocation.schema.json', result), []);
+  assert.equal(result.action, 'buy');
+  assert.equal(result.position_id, 'B');
+  assert.ok(Math.abs(result.amount - 1_500_000) < 1e-6);
+  assert.ok(Math.abs(result.incremental_return - 73_500) < 1e-6);
+  assert.deepEqual(result.binding_limits, ['stress_limit']);
+  assert.ok(Math.abs(result.before.stress_loss - 800_000) < 1e-6);
+  assert.ok(Math.abs(result.after.stress_loss - 950_000) < 1e-6);
+  assert.ok(Math.abs(result.after.cash - 90_500_000) < 1e-6);
+  assert.ok(Math.abs(result.after.net_return - result.before.net_return - 73_500) < 1e-6);
+
+  spec.limits.stress_limit = 2_000_000;
+  const parentLimited = portfolio.creditAllocation(spec);
+  assert.deepEqual(parentLimited.binding_limits, ['parent_cap']);
+  assert.ok(Math.abs(parentLimited.amount - 2_000_000) < 1e-6);
+
+  spec.positions[1].minimum_ticket = 2_500_000;
+  const blocked = portfolio.creditAllocation(spec);
+  assert.equal(blocked.action, 'pass');
+  assert.equal(blocked.amount, 0);
+  assert.ok(blocked.binding_limits.includes('minimum_ticket'));
+  assert.deepEqual(blocked.before, blocked.after);
+});
+
+test('creditAllocation rejects stale facilities and malformed requests', () => {
+  const spec = creditBook();
+  spec.positions[1].as_of = '2026-12-13';
+  assert.throws(
+    () => portfolio.creditAllocation(spec),
+    (error) => error.kind === 'validation' && /as_of/.test(error.message)
+  );
+  assert.throws(
+    () => portfolio.creditAllocation({ ...creditBook(), unexpected: 1 }),
+    (error) => error.kind === 'validation' && /unknown field/.test(error.message)
+  );
+  assert.throws(() => portfolio.creditAllocation(JSON.stringify(spec)), TypeError);
 });
 
 test('models.factor.risk.decomposeFactors consumes the canonical Python monetary matrix wire', () => {

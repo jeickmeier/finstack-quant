@@ -1,0 +1,418 @@
+//! Conditional sum-of-squares ARIMA. The signs and initialization follow
+//! the [R CSS convention](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/arima.html).
+//! The deterministic term here is an equation intercept. See
+//! `docs/REFERENCES.md#econ-arima`.
+
+use crate::{check_workspace, inverse_transform, series::var::ar_radius, transform};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        solver_multi::{LevenbergMarquardtSolver, LmTerminationReason},
+        stats::LeastSquares,
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+const MAX_STEPS: usize = 200;
+const ROOT_LIMIT: f64 = 1.0 - 64.0 * f64::EPSILON;
+
+/// Non-seasonal model for x, the series after d ordinary differences.
+/// The equation is `x[t] = c + Σ φ[j] x[t−j] + e[t] + Σ θ[j] e[t−j]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArimaSpec {
+    /// AR order, or the largest candidate AR order when selecting by BIC.
+    pub p: usize,
+    /// Ordinary differencing order, zero, one or two.
+    pub d: usize,
+    /// Moving-average order. Zero uses linear least squares.
+    pub q: usize,
+    /// Estimate an additive constant c in the differenced equation. With
+    /// one difference the long-run drift per period is c divided by 1 − Σ φ.
+    pub intercept: bool,
+    /// Compare orders zero through p on identical response rows, choosing the
+    /// stationary AR fit with lowest BIC. Requires q equal to zero.
+    pub select_p: bool,
+    /// Positive number of future periods to forecast in original levels.
+    pub horizon: usize,
+}
+
+/// Conditional estimates for the differenced equation and forecasts in levels.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArimaFit {
+    /// Requested orders, deterministic term, selection policy and horizon.
+    pub spec: ArimaSpec,
+    /// Selected AR order. Equal to the requested order for a fixed fit.
+    pub p: usize,
+    /// Number of innovations scored, equal to input length minus d and requested p.
+    pub nobs: usize,
+    /// Optional constant in differenced units, followed by dimensionless AR
+    /// and positive-sign MA coefficients, each block in increasing lag order.
+    pub coefficients: Vec<f64>,
+    /// One-step residuals from zero-based input row d + requested p onward.
+    pub innovations: Vec<f64>,
+    /// Conditional innovation sum of squares divided by nobs, in squared units.
+    pub variance: f64,
+    /// Largest inverse root modulus of the stationary AR polynomial, zero for p = 0.
+    pub ar_radius: f64,
+    /// Largest inverse root modulus of the invertible MA polynomial, zero for q = 0.
+    pub ma_radius: f64,
+    /// Conditional Gaussian AIC, counting the variance as a fitted parameter.
+    pub aic: f64,
+    /// Conditional Gaussian BIC on the same sample and parameter count as AIC.
+    pub bic: f64,
+    /// Unrestricted BIC by candidate AR order, including unstable candidates.
+    /// Empty when selection is disabled. An unidentified candidate fails the search.
+    pub bic_by_order: Vec<f64>,
+    /// Attempted damped steps of the retained nonlinear fit, zero for linear fits.
+    pub iterations: usize,
+    /// Conditional means for steps one through horizon in original series units.
+    pub forecasts: Vec<f64>,
+    /// Forecast error variances in squared original units, conditional on fixed
+    /// coefficients and past innovations. Parameter uncertainty is excluded.
+    pub forecast_variance: Vec<f64>,
+}
+
+/// Fit a non-seasonal ARIMA by conditional sum of squares and forecast levels.
+///
+/// Condition on the first p differenced observations and set earlier shocks
+/// to zero. For order selection all candidates use that same starting row.
+/// For moving-average terms, try three deterministic starting points and
+/// retain the best admissible local fit. Require a full-rank residual
+/// Jacobian and a relative projected residual norm of at most 1e-6.
+/// The conditional information criteria are comparable only on a shared
+/// response sample and differencing order.
+///
+/// # Arguments
+///
+/// * `y` - Finite, equally spaced original levels, oldest first. Supply enough
+///   rows to leave positive residual degrees of freedom after differencing,
+///   conditioning and estimating all terms. Resolve missing dates before fitting.
+/// * `spec` - AR, differencing and MA orders, intercept choice, optional AR
+///   selection by BIC and positive forecast horizon.
+///
+/// # Errors
+///
+/// Rejects invalid orders, deficient designs, zero innovation variance,
+/// unresolved or inadmissible roots, and excessive work or memory. Returns
+/// a computation error for failed optimization or unrepresentable results.
+pub fn arima(y: &[f64], spec: &ArimaSpec) -> Result<ArimaFit> {
+    validate(y.len(), spec)?;
+    let x = transform(y, spec.d as u8 + 1)?;
+    let first = if spec.select_p { 0 } else { spec.p };
+    let mut best: Option<ArimaFit> = None;
+    let mut scores = Vec::new();
+    for p in first..=spec.p {
+        let candidate = if spec.q == 0 {
+            autoregression(&x, spec, p)?
+        } else {
+            moving_average(&x, spec)?
+        };
+        let fit = summarize(candidate, spec, p)?;
+        if spec.select_p {
+            scores.push(fit.bic);
+        }
+        if fit.ar_radius < ROOT_LIMIT
+            && fit.ma_radius < ROOT_LIMIT
+            && best.as_ref().is_none_or(|previous| fit.bic < previous.bic)
+        {
+            best = Some(fit);
+        }
+    }
+    let mut fit = best.ok_or_else(|| {
+        Error::Validation(
+            "ARIMA requires a stationary differenced equation and invertible MA terms".into(),
+        )
+    })?;
+    fit.bic_by_order = scores;
+    forecast(y, &x, &mut fit)?;
+    Ok(fit)
+}
+
+fn validate(len: usize, spec: &ArimaSpec) -> Result<()> {
+    let n = len.saturating_sub(spec.d).saturating_sub(spec.p);
+    let terms = spec
+        .p
+        .saturating_add(spec.q)
+        .saturating_add(usize::from(spec.intercept));
+    if spec.d > 2 || spec.horizon == 0 || (spec.select_p && spec.q != 0) || n <= terms {
+        return Err(Error::Validation(
+            "ARIMA requires d in 0..=2, a positive horizon, q=0 for lag selection and positive residual degrees of freedom".into(),
+        ));
+    }
+    // Dense least-squares workspaces, Jacobian, companion and paths.
+    check_workspace(
+        len.saturating_mul(terms.saturating_mul(12).saturating_add(24))
+            .saturating_add(spec.horizon.saturating_mul(5)),
+    )?;
+    let passes = if spec.select_p {
+        spec.p + 1
+    } else if spec.q > 0 {
+        3 * MAX_STEPS
+    } else {
+        1
+    };
+    let work = n as u128 * terms as u128 * terms as u128 * passes as u128
+        + spec.horizon as u128 * terms as u128;
+    if work > 1_000_000_000 {
+        return Err(Error::Validation(
+            "ARIMA order or horizon exceeds the work budget".into(),
+        ));
+    }
+    Ok(())
+}
+
+struct Candidate {
+    coefficients: Vec<f64>,
+    innovations: Vec<f64>,
+    iterations: usize,
+}
+
+fn autoregression(x: &[f64], spec: &ArimaSpec, p: usize) -> Result<Candidate> {
+    let target = &x[spec.p..];
+    if p == 0 && !spec.intercept {
+        return Ok(Candidate {
+            coefficients: vec![],
+            innovations: target.to_vec(),
+            iterations: 0,
+        });
+    }
+    let mut design = Vec::with_capacity(target.len() * p);
+    for t in spec.p..x.len() {
+        design.extend(x[t - p..t].iter().rev().copied());
+    }
+    let fit = LeastSquares::fit(&design, p, target, spec.intercept, None)?;
+    Ok(Candidate {
+        coefficients: fit.coefficients().to_vec(),
+        innovations: fit.residuals().to_vec(),
+        iterations: 0,
+    })
+}
+
+fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize) -> Result<ArimaFit> {
+    let nobs = fit.innovations.len();
+    let n = nobs as f64;
+    let scale = fit.innovations.iter().map(|e| e.abs()).fold(0.0, f64::max);
+    if scale == 0.0 {
+        return Err(Error::Validation(
+            "ARIMA innovation variance is zero".into(),
+        ));
+    }
+    let mean_square = neumaier_sum(fit.innovations.iter().map(|e| (e / scale).powi(2)))? / n;
+    let variance = (scale * mean_square) * scale;
+    if !variance.is_finite() || variance <= 0.0 {
+        return Err(Error::Internal(
+            "ARIMA innovation variance cannot be represented".into(),
+        ));
+    }
+    let slopes = &fit.coefficients[usize::from(spec.intercept)..];
+    let inverse: Vec<_> = slopes[p..].iter().map(|v| -v).collect();
+    let ma_radius = ar_radius(&inverse)?;
+    let ar_radius = ar_radius(&slopes[..p])?;
+    let deviance = n * (1.0 + std::f64::consts::TAU.ln() + variance.ln());
+    let count = (fit.coefficients.len() + 1) as f64;
+    Ok(ArimaFit {
+        spec: spec.clone(),
+        p,
+        nobs,
+        coefficients: fit.coefficients,
+        innovations: fit.innovations,
+        variance,
+        ar_radius,
+        ma_radius,
+        aic: deviance + 2.0 * count,
+        bic: deviance + n.ln() * count,
+        bic_by_order: vec![],
+        iterations: fit.iterations,
+        forecasts: vec![],
+        forecast_variance: vec![],
+    })
+}
+
+// Reflection coefficients for the polynomial 1 + theta(B). The positive
+// sign reverses the usual AR recursion. Check the actual rounded roots too.
+fn unpack(raw: &[f64], q: usize) -> Vec<f64> {
+    let start = raw.len() - q;
+    let mut beta = raw[..start].to_vec();
+    for &parameter in &raw[start..] {
+        let reflection = parameter.tanh();
+        let old = beta[start..].to_vec();
+        for (coefficient, other) in beta[start..].iter_mut().zip(old.iter().rev()) {
+            *coefficient += reflection * other;
+        }
+        beta.push(reflection);
+    }
+    beta
+}
+
+fn residuals(x: &[f64], spec: &ArimaSpec, beta: &[f64], errors: &mut [f64]) -> Result<()> {
+    let c = usize::from(spec.intercept);
+    let (ar, ma) = beta[c..].split_at(spec.p);
+    for i in 0..errors.len() {
+        let t = i + spec.p;
+        errors[i] = neumaier_sum(
+            std::iter::once(x[t])
+                .chain(beta[..c].iter().map(|v| -v))
+                .chain(ar.iter().zip(x[..t].iter().rev()).map(|(a, b)| -a * b))
+                .chain(ma.iter().zip(errors[..i].iter().rev()).map(|(a, b)| -a * b)),
+        )?;
+    }
+    Ok(())
+}
+
+// Check stationarity of the loss in the original coefficients, independently
+// of both the optimizer's finite differences and the reflection transform.
+fn score_check(x: &[f64], spec: &ArimaSpec, beta: &[f64], errors: &[f64]) -> Result<()> {
+    let width = beta.len();
+    let c = usize::from(spec.intercept);
+    let ma = &beta[c + spec.p..];
+    let mut jacobian: Vec<f64> = Vec::with_capacity(errors.len() * width);
+    for i in 0..errors.len() {
+        for j in 0..width {
+            let predictor = if j < c {
+                1.0
+            } else if j < c + spec.p {
+                x[i + spec.p - 1 - (j - c)]
+            } else {
+                let lag = j + 1 - c - spec.p;
+                if lag <= i { errors[i - lag] } else { 0.0 }
+            };
+            let derivative = neumaier_sum(
+                std::iter::once(-predictor).chain(
+                    ma.iter()
+                        .take(i)
+                        .enumerate()
+                        .map(|(lag, a)| -a * jacobian[(i - 1 - lag) * width + j]),
+                ),
+            )?;
+            jacobian.push(derivative);
+        }
+    }
+    let fit = LeastSquares::fit(&jacobian, width, errors, false, None)?;
+    let projected = neumaier_sum(
+        errors
+            .iter()
+            .zip(fit.residuals())
+            .map(|(e, r)| (e - r).powi(2)),
+    )?;
+    let total = neumaier_sum(errors.iter().map(|e| e * e))?;
+    if total <= 0.0 || projected > total * 1e-12 {
+        return Err(Error::Internal(
+            "ARIMA conditional score exceeds tolerance".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn moving_average(x: &[f64], spec: &ArimaSpec) -> Result<Candidate> {
+    let scale = x.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    if scale == 0.0 {
+        return Err(Error::Validation(
+            "ARIMA cannot identify MA terms on a zero series".into(),
+        ));
+    }
+    let scaled: Vec<_> = x.iter().map(|v| v / scale).collect();
+    let mut initial = autoregression(&scaled, spec, spec.p)?.coefficients;
+    let first_ma = initial.len();
+    initial.resize(first_ma + spec.q, 0.0);
+    let n = x.len() - spec.p;
+    let solver = LevenbergMarquardtSolver::new(1e-14, 1e-10, MAX_STEPS)?;
+    let mut best = None;
+    let mut best_norm = f64::INFINITY;
+    let mut failure = Error::Internal("Conditional ARIMA optimization failed to converge".into());
+    for start in [0.0, -0.35, 0.35] {
+        initial[first_ma] = start;
+        let result = solver.solve_least_squares(
+            |raw, output| residuals(&scaled, spec, &unpack(raw, spec.q), output),
+            &initial,
+            n,
+        );
+        let solution = match result {
+            Ok(solution) => solution,
+            Err(error) => {
+                failure = error;
+                continue;
+            }
+        };
+        if matches!(
+            solution.stats.termination_reason,
+            LmTerminationReason::MaxIterations | LmTerminationReason::DampingLimit
+        ) || solution.stats.final_residual_norm >= best_norm
+        {
+            continue;
+        }
+        let mut beta = unpack(&solution.params, spec.q);
+        let inverse: Vec<_> = beta[first_ma..].iter().map(|v| -v).collect();
+        if ar_radius(&beta[usize::from(spec.intercept)..first_ma])? >= ROOT_LIMIT
+            || ar_radius(&inverse)? >= ROOT_LIMIT
+        {
+            failure = Error::Validation(
+                "Estimated ARIMA requires stationary AR and invertible MA polynomials".into(),
+            );
+            continue;
+        }
+        let mut errors = vec![0.0; n];
+        residuals(&scaled, spec, &beta, &mut errors)?;
+        if let Err(error) = score_check(&scaled, spec, &beta, &errors) {
+            failure = error;
+            continue;
+        }
+        if spec.intercept {
+            beta[0] *= scale;
+        }
+        residuals(x, spec, &beta, &mut errors)?;
+        best_norm = solution.stats.final_residual_norm;
+        best = Some(Candidate {
+            coefficients: beta,
+            innovations: errors,
+            iterations: solution.stats.iterations,
+        });
+    }
+    best.ok_or(failure)
+}
+
+fn forecast(y: &[f64], x: &[f64], fit: &mut ArimaFit) -> Result<()> {
+    let spec = &fit.spec;
+    let c = usize::from(spec.intercept);
+    let (ar, ma) = fit.coefficients[c..].split_at(fit.p);
+    let mut path = Vec::with_capacity(fit.p + spec.horizon);
+    path.extend_from_slice(&x[x.len() - fit.p..]);
+    let mut impulse: Vec<f64> = Vec::with_capacity(spec.horizon);
+    for step in 0..spec.horizon {
+        let prediction = neumaier_sum(
+            fit.coefficients[..c]
+                .iter()
+                .copied()
+                .chain(ar.iter().zip(path.iter().rev()).map(|(a, b)| a * b))
+                .chain(
+                    ma.iter()
+                        .skip(step)
+                        .zip(fit.innovations.iter().rev())
+                        .map(|(a, b)| a * b),
+                ),
+        )?;
+        path.push(prediction);
+        let direct = if step == 0 {
+            1.0
+        } else {
+            ma.get(step - 1).copied().unwrap_or_default()
+        };
+        impulse.push(neumaier_sum(
+            std::iter::once(direct).chain(ar.iter().zip(impulse.iter().rev()).map(|(a, b)| a * b)),
+        )?);
+    }
+    let code = spec.d as u8 + 1;
+    fit.forecasts = inverse_transform(&path[fit.p..], code, &y[y.len() - spec.d..])?;
+    // Integrating the impulse response restores forecast uncertainty in levels.
+    let weights = inverse_transform(&impulse, code, &vec![0.0; spec.d])?;
+    let mut variance = NeumaierAccumulator::new();
+    fit.forecast_variance.reserve_exact(spec.horizon);
+    for weight in weights {
+        variance.add((fit.variance * weight) * weight)?;
+        fit.forecast_variance.push(variance.get_total()?);
+    }
+    Ok(())
+}

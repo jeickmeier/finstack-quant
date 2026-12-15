@@ -1,0 +1,11 @@
+sample,period,task_id,as_of,decision_date,team,decision,baseline_minutes,actual_minutes,current_accepted,result,independent_review,material_failure,funded,committed
+synthetic,holdout,T0001,2026-07-01,2026-07-02,statements,statements,100,70,yes,accepted,yes,none,100,120
+synthetic,holdout,T0002,2026-07-15,2026-07-20,credit,underwriting,80,60,yes,accepted,yes,none,120,180
+synthetic,holdout,T0003,2026-08-01,2026-08-01,credit,downside,60,50,no,accepted,yes,none,60,60
+synthetic,holdout,T0004,2026-09-01,2026-09-05,portfolio,allocation,100,80,yes,accepted,yes,none,60,120
+synthetic,holdout,T0005,2026-09-15,2026-09-15,specialist,unsupported,60,70,yes,unsupported,no,none,60,120
+synthetic,shadow,T0006,2026-10-01,2026-10-02,statements,statements,100,80,yes,accepted,yes,none,80,100
+synthetic,shadow,T0007,2026-10-15,2026-10-16,credit,surveillance,130,100,yes,accepted,yes,none,120,160
+synthetic,shadow,T0008,2026-10-20,2026-10-21,credit,escalation,30,20,no,escalated,yes,none,20,30
+synthetic,shadow,T0009,2026-11-01,2026-11-03,portfolio,allocation,100,110,yes,unavailable,no,mandate,60,80
+synthetic,shadow,T0010,2026-11-10,2026-11-12,specialist,unsupported,40,50,no,incomplete,no,none,20,30

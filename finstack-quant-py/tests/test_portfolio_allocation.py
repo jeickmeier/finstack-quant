@@ -4,11 +4,58 @@ import json
 import pickle
 import subprocess
 import sys
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 
+from finstack_quant import portfolio
 from finstack_quant.portfolio import StrategyAllocationInput, WeightAllocationSpec, allocate_weights
+
+if TYPE_CHECKING:
+    from finstack_quant._wire.portfolio import CreditAllocationSpec
+
+
+def _credit_book() -> CreditAllocationSpec:
+    return json.loads(portfolio.schema.get("credit_allocation_spec.schema.json"))["examples"][0]
+
+
+def test_credit_allocation_reports_the_binding_limit_and_cash_benchmark() -> None:
+    spec = _credit_book()
+    result = portfolio.credit_allocation(spec)
+    assert spec == _credit_book()
+    assert json.loads(portfolio.schema.validate("credit_allocation_spec.schema.json", json.dumps(spec))) == []
+    assert json.loads(portfolio.schema.validate("credit_allocation.schema.json", json.dumps(result))) == []
+    assert (result["action"], result["position_id"]) == ("buy", "B")
+    assert result["amount"] == pytest.approx(1_500_000)
+    assert result["incremental_return"] == pytest.approx(73_500)
+    assert result["binding_limits"] == ["stress_limit"]
+    assert result["before"]["stress_loss"] == pytest.approx(800_000)
+    assert result["after"]["stress_loss"] == pytest.approx(950_000)
+    assert result["after"]["cash"] == pytest.approx(90_500_000)
+    assert result["after"]["net_return"] - result["before"]["net_return"] == pytest.approx(73_500)
+
+    spec["limits"]["stress_limit"] = 2_000_000
+    parent_limited = portfolio.credit_allocation(spec)
+    assert parent_limited["binding_limits"] == ["parent_cap"]
+    assert parent_limited["amount"] == pytest.approx(2_000_000)
+
+    spec["positions"][1]["minimum_ticket"] = 2_500_000
+    blocked = portfolio.credit_allocation(spec)
+    assert (blocked["action"], blocked["amount"]) == ("pass", 0)
+    assert "minimum_ticket" in blocked["binding_limits"]
+    assert blocked["before"] == blocked["after"]
+
+
+def test_credit_allocation_rejects_stale_facilities_and_invalid_records() -> None:
+    spec = _credit_book()
+    spec["positions"][1]["as_of"] = "2026-12-13"
+    with pytest.raises(portfolio.PortfolioError, match="as_of"):
+        portfolio.credit_allocation(spec)
+    with pytest.raises(ValueError, match="unknown field"):
+        portfolio.credit_allocation({**_credit_book(), "unexpected": 1})
+    with pytest.raises(TypeError):
+        portfolio.credit_allocation(json.dumps(spec))
 
 
 def test_empty_numpy_covariance_matches_empty_rows_without_aborting_python() -> None:

@@ -1563,6 +1563,15 @@ def test_ols_rectangular_design_and_strided_numpy_predictors() -> None:
         ols([[0], [1], [2]], [5, float("nan"), 2])
 
 
+@pytest.mark.parametrize("exponent", [600, -600])
+def test_ols_rejects_unrepresentable_perfect_fit(exponent: int) -> None:
+    from finstack_quant.core.math.stats import ols
+
+    y, x = 2.0**exponent, 2.0**-exponent
+    with pytest.raises(RuntimeError, match="represent"):
+        ols([[x], [-x]], [y, -y], add_intercept=False)
+
+
 def test_ols_result_pickle_and_arrow_preserve_residual_order() -> None:
     from finstack_quant.core.math.stats import OlsResult, ols
 

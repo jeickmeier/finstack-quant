@@ -1,0 +1,614 @@
+//! Quarterly autoregressive distributed lags. All lags refer to calendar
+//! ordinals, including when an issuer skipped a filing or a driver is missing.
+
+use crate::{
+    ArimaSpec, Covariance, LinearSpec, arima, check_names, check_workspace, linear,
+    series::var::ar_radius,
+};
+use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// One autoregressive distributed lag candidate. Every equation has a constant.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlOrder {
+    /// Number of previous quarterly outcomes, zero for no autoregression.
+    pub p: usize,
+    /// Last lag of each driver, zero for contemporaneous inputs only.
+    pub q: usize,
+}
+
+/// A common set of drivers and a predeclared grid of lag orders.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlSpec {
+    /// Distinct driver names in column order at each lag. Include at least one.
+    pub names: Vec<String>,
+    /// Unique candidates in tie-breaking order. At least one stable fit is required.
+    pub orders: Vec<ArdlOrder>,
+    /// Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.
+    #[serde(default)]
+    pub seasonal: bool,
+}
+
+/// Common-sample fit diagnostics, including unstable candidates.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlScore {
+    /// Outcome and driver lag counts.
+    pub order: ArdlOrder,
+    /// Gaussian BIC, including the estimated innovation variance in the penalty.
+    pub bic: f64,
+    /// Largest inverse root modulus of the autoregressive polynomial.
+    pub spectral_radius: f64,
+    /// Whether the autoregressive terms permit a stationary recursion.
+    pub stable: bool,
+}
+
+/// A frozen quarterly equation selected by BIC on one common sample.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlFit {
+    /// Requested drivers, seasonality and candidate order grid.
+    pub spec: ArdlSpec,
+    /// First stable candidate attaining the lowest BIC.
+    pub order: ArdlOrder,
+    /// Intercept, outcome lags, drivers by lag then column and optional season indicators.
+    pub terms: Vec<String>,
+    /// Slopes in original outcome units per unit of each term.
+    pub coefficients: Vec<f64>,
+    /// Full design rank including intercept and season indicators.
+    pub rank: usize,
+    /// Chronological fiscal ordinals and one-step observed-minus-fitted innovations.
+    pub residuals: Vec<(i32, f64)>,
+    /// Quarters in the training window missing an outcome, driver or required lag.
+    pub excluded: Vec<i32>,
+    /// Diagnostics in the requested order on the same retained quarters.
+    pub scores: Vec<ArdlScore>,
+    /// Companion spectral radius of the selected outcome dynamics.
+    pub spectral_radius: f64,
+}
+
+// Match the numerical stationarity margin in ARIMA.
+const ROOT_LIMIT: f64 = 1.0 - 64.0 * f64::EPSILON;
+
+impl ArdlSpec {
+    pub(crate) fn validate(&self) -> Result<()> {
+        check_workspace(
+            self.orders
+                .len()
+                .saturating_add(self.names.len())
+                .saturating_mul(8),
+        )?;
+        check_names(&self.names, true)?;
+        let mut seen = BTreeSet::new();
+        if self.names.is_empty()
+            || self.orders.is_empty()
+            || self.orders.iter().any(|order| !seen.insert(*order))
+        {
+            return Err(Error::Validation(
+                "ARDL needs drivers and a nonempty grid of distinct orders".into(),
+            ));
+        }
+        let bytes = self.names.iter().map(String::len).sum::<usize>();
+        for &order in &self.orders {
+            // Charge generated labels as well as the numerical design. This
+            // bounds lag counts before any conversion to a calendar offset.
+            check_workspace(
+                self.width(order)
+                    .saturating_mul(12)
+                    .saturating_add(bytes.saturating_mul(order.q.saturating_add(1))),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn width(&self, order: ArdlOrder) -> usize {
+        self.names
+            .len()
+            .saturating_mul(order.q.saturating_add(1))
+            .saturating_add(order.p)
+            .saturating_add(if self.seasonal { 4 } else { 1 })
+    }
+
+    fn terms(&self, order: ArdlOrder) -> Vec<String> {
+        let mut terms = vec!["intercept".to_owned()];
+        terms.extend((1..=order.p).map(|lag| format!("outcome[{lag}]")));
+        for lag in 0..=order.q {
+            terms.extend(self.names.iter().map(|name| format!("{name}[t-{lag}]")));
+        }
+        if self.seasonal {
+            terms.extend((2..=4).map(|quarter| format!("Q{quarter}")));
+        }
+        terms
+    }
+
+    // The identical calendar lookup and column order apply to estimation,
+    // scenario projection and recursive simulation.
+    fn append_row(
+        &self,
+        order: ArdlOrder,
+        period: i32,
+        outcome: impl Fn(i32) -> Option<f64>,
+        drivers: &BTreeMap<i32, Vec<f64>>,
+        row: &mut Vec<f64>,
+    ) -> Result<()> {
+        for lag in 1..=order.p {
+            row.push(
+                period
+                    .checked_sub(lag as i32)
+                    .and_then(&outcome)
+                    .ok_or_else(|| {
+                        Error::Validation(format!("missing outcome lag {lag} at quarter {period}"))
+                    })?,
+            );
+        }
+        for lag in 0..=order.q {
+            let values = period
+                .checked_sub(lag as i32)
+                .and_then(|t| drivers.get(&t))
+                .filter(|v| v.len() == self.names.len() && v.iter().all(|value| value.is_finite()))
+                .ok_or_else(|| {
+                    Error::Validation(format!(
+                        "missing or invalid driver lag {lag} at quarter {period}"
+                    ))
+                })?;
+            row.extend_from_slice(values);
+        }
+        if self.seasonal {
+            row.extend((1..=3).map(|slot| f64::from(period.rem_euclid(4) == slot)));
+        }
+        Ok(())
+    }
+}
+
+fn steps(from: i32, to: i32) -> Result<usize> {
+    usize::try_from(i64::from(to) - i64::from(from))
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| Error::Validation("projection must end after the last observation".into()))
+}
+
+/// Estimate on visible quarters only. No lag may precede the window start.
+/// Every order uses the same complete rows, even when a shorter lag would
+/// recover an extra observation. Any unidentified candidate fails the grid.
+///
+/// # Arguments
+///
+/// * `spec` - Driver labels, candidate orders and quarterly indicators.
+/// * `y` - Released outcomes by fiscal quarter, in target units.
+/// * `x` - Driver vectors by quarter in the order of `spec.names`. Only
+///   quarters through the latest outcome are used.
+/// * `start` - Inclusive earliest quarter for both the outcome and its inputs.
+pub(crate) fn fit(
+    spec: &ArdlSpec,
+    y: &BTreeMap<i32, f64>,
+    x: &BTreeMap<i32, Vec<f64>>,
+    start: i32,
+) -> Result<ArdlFit> {
+    spec.validate()?;
+    let mut window = y.range(start..);
+    let (&first, _) = window
+        .next()
+        .ok_or_else(|| Error::Validation("no ARDL outcomes in the training window".into()))?;
+    let last = window.next_back().map_or(first, |(&t, _)| t);
+    let max_width = spec
+        .orders
+        .iter()
+        .map(|&o| spec.width(o))
+        .max()
+        .unwrap_or_default();
+    let rows = usize::try_from(i64::from(last) - i64::from(first) + 1)
+        .map_err(|_| Error::Validation("ARDL calendar too large".into()))?;
+    check_workspace(
+        rows.saturating_mul(max_width.saturating_mul(13).saturating_add(32))
+            .saturating_add(spec.orders.len().saturating_mul(8)),
+    )?;
+    if rows
+        .saturating_mul(max_width)
+        .saturating_mul(max_width)
+        .saturating_mul(spec.orders.len())
+        > 1_000_000_000
+    {
+        return Err(Error::Validation(
+            "ARDL grid exceeds the work budget".into(),
+        ));
+    }
+    let p = spec
+        .orders
+        .iter()
+        .map(|o| o.p as i32)
+        .max()
+        .unwrap_or_default();
+    let q = spec
+        .orders
+        .iter()
+        .map(|o| o.q as i32)
+        .max()
+        .unwrap_or_default();
+    let (periods, excluded): (Vec<_>, Vec<_>) = (first..=last).partition(|&t| {
+        t.checked_sub(p.max(q)).is_some_and(|s| s >= start)
+            && (t - p..=t).all(|k| y.contains_key(&k))
+            && (t - q..=t).all(|k| x.contains_key(&k))
+    });
+    let target: Vec<_> = periods.iter().map(|t| y[t]).collect();
+    let mut scores = Vec::with_capacity(spec.orders.len());
+    let mut best = None;
+    let mut best_bic = f64::INFINITY;
+    for &order in &spec.orders {
+        let mut design = Vec::with_capacity(target.len() * (spec.width(order) - 1));
+        for &period in &periods {
+            spec.append_row(order, period, |t| y.get(&t).copied(), x, &mut design)?;
+        }
+        let equation = linear(
+            &design,
+            &target,
+            &LinearSpec {
+                names: spec.terms(order).into_iter().skip(1).collect(),
+                intercept: true,
+                covariance: Covariance::Classical,
+                level: 0.95,
+                weights: None,
+                clusters: None,
+                other_clusters: None,
+            },
+        )?;
+        let n = equation.n_obs as f64;
+        if equation.negligible_residuals || equation.rss == 0.0 {
+            return Err(Error::Validation(
+                "ARDL BIC requires positive innovation variance".into(),
+            ));
+        }
+        let bic = n * (1.0 + std::f64::consts::TAU.ln() + equation.rss.ln() - n.ln())
+            + (equation.rank + 1) as f64 * n.ln();
+        let spectral_radius = ar_radius(&equation.coefficients[1..1 + order.p])?;
+        let stable = spectral_radius < ROOT_LIMIT;
+        scores.push(ArdlScore {
+            order,
+            bic,
+            spectral_radius,
+            stable,
+        });
+        if stable && bic < best_bic {
+            best_bic = bic;
+            best = Some((order, equation, spectral_radius));
+        }
+    }
+    let (order, equation, spectral_radius) = best.ok_or_else(|| {
+        Error::Validation("all ARDL candidates have unstable outcome dynamics".into())
+    })?;
+    Ok(ArdlFit {
+        spec: spec.clone(),
+        order,
+        terms: equation.names,
+        coefficients: equation.coefficients,
+        rank: equation.rank,
+        residuals: periods.into_iter().zip(equation.residuals).collect(),
+        excluded,
+        scores,
+        spectral_radius,
+    })
+}
+
+/// Return every intervening quarter, with optional additive innovations in
+/// response units from the first unreported quarter through the target.
+///
+/// # Arguments
+///
+/// * `fit` - Frozen equation including the selected order and ordered coefficients.
+/// * `y` - Released outcome history by quarter. Its last key anchors the recursion.
+/// * `x` - Historical and projected driver vectors by quarter in fitted name order.
+/// * `end` - Inclusive final fiscal quarter after the last released outcome.
+/// * `shocks` - One additive innovation per step, or none for conditional means.
+pub(crate) fn project(
+    fit: &ArdlFit,
+    y: &BTreeMap<i32, f64>,
+    x: &BTreeMap<i32, Vec<f64>>,
+    end: i32,
+    shocks: Option<&[f64]>,
+) -> Result<BTreeMap<i32, f64>> {
+    fit.spec.validate()?;
+    let (&last, _) = y
+        .last_key_value()
+        .ok_or_else(|| Error::Validation("missing outcome history".into()))?;
+    let n = steps(last, end)?;
+    let width = fit.spec.width(fit.order);
+    check_workspace(n.saturating_mul(8).saturating_add(width))?;
+    if n.saturating_mul(width)
+        .saturating_add(fit.order.p.saturating_pow(3))
+        > 1_000_000_000
+        || !fit.spec.orders.contains(&fit.order)
+        || fit.rank != width
+        || fit.coefficients.len() != width
+        || fit.coefficients.iter().any(|v| !v.is_finite())
+        || fit.terms != fit.spec.terms(fit.order)
+        || ar_radius(&fit.coefficients[1..1 + fit.order.p])? >= ROOT_LIMIT
+        || shocks.is_some_and(|s| s.len() != n || s.iter().any(|v| !v.is_finite()))
+    {
+        return Err(Error::Validation(
+            "invalid or unstable ARDL equation, path size or shocks".into(),
+        ));
+    }
+    let mut path = BTreeMap::new();
+    let mut row = Vec::with_capacity(width);
+    for (index, period) in (last + 1..=end).enumerate() {
+        row.clear();
+        row.push(1.0);
+        fit.spec.append_row(
+            fit.order,
+            period,
+            |t| path.get(&t).or_else(|| y.get(&t)).copied(),
+            x,
+            &mut row,
+        )?;
+        let shock = shocks.map_or(0.0, |s| s[index]);
+        let value = neumaier_sum(
+            row.iter()
+                .zip(&fit.coefficients)
+                .map(|(v, b)| v * b)
+                .chain(std::iter::once(shock)),
+        )?;
+        path.insert(period, value);
+    }
+    Ok(path)
+}
+
+/// Extrapolate each complete quarterly driver using its own AR(1) with
+/// intercept. Returned rows start immediately after the final input vector.
+///
+/// # Arguments
+///
+/// * `x` - Complete contiguous driver history in fixed column order by quarter.
+/// * `start` - Earliest allowed training quarter, inclusive.
+/// * `end` - Last desired quarter. Return no new rows if already observed.
+pub(crate) fn arima_path(
+    x: &BTreeMap<i32, Vec<f64>>,
+    start: i32,
+    end: i32,
+) -> Result<BTreeMap<i32, Vec<f64>>> {
+    let mut window = x.range(start..);
+    let (&first, row) = window
+        .next()
+        .ok_or_else(|| Error::Validation("no driver history for ARIMA".into()))?;
+    let last = window.next_back().map_or(first, |(&t, _)| t);
+    if last >= end {
+        return Ok(BTreeMap::new());
+    }
+    let width = row.len();
+    let horizon = steps(last, end)?;
+    check_workspace(
+        horizon
+            .saturating_mul(width.saturating_add(12))
+            .saturating_add(x.len().saturating_mul(40)),
+    )?;
+    if width == 0
+        || x.range(first..)
+            .enumerate()
+            .any(|(i, (&t, v))| i64::from(t) != i64::from(first) + i as i64 || v.len() != width)
+    {
+        return Err(Error::Validation(
+            "ARIMA drivers require a complete quarterly history".into(),
+        ));
+    }
+    let spec = ArimaSpec {
+        p: 1,
+        d: 0,
+        q: 0,
+        intercept: true,
+        select_p: false,
+        horizon,
+    };
+    let mut path: BTreeMap<_, _> = (last + 1..=end)
+        .map(|t| (t, Vec::with_capacity(width)))
+        .collect();
+    for col in 0..width {
+        let series: Vec<_> = x.range(first..).map(|(_, v)| v[col]).collect();
+        let model = arima(&series, &spec)?;
+        for (v, value) in path.values_mut().zip(model.forecasts) {
+            v.push(value);
+        }
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_test_utils::golden::load_suite_from_str;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Case {
+        y: Vec<Option<f64>>,
+        x: Vec<[Option<f64>; 2]>,
+        kept: Vec<i32>,
+        bic: Vec<f64>,
+        coefficients: Vec<f64>,
+        residuals: Vec<f64>,
+        forecasts: Vec<f64>,
+    }
+
+    fn close(values: &[f64], expected: &[f64]) {
+        assert_eq!(values.len(), expected.len());
+        for (&v, &target) in values.iter().zip(expected) {
+            assert!(
+                (v - target).abs() < 1e-10 * (1.0 + target.abs()),
+                "{v} vs {target}"
+            );
+        }
+    }
+
+    #[test]
+    fn gapped_quarters_match_independent_r_lagged_regressions() {
+        let suite =
+            load_suite_from_str::<Case>(include_str!("../../tests/golden/ardl.json")).unwrap();
+        let case = &suite.cases[0];
+        let y = (0..)
+            .zip(&case.y)
+            .filter_map(|(t, &v)| v.map(|v| (t, v)))
+            .collect();
+        let x = (0..)
+            .zip(&case.x)
+            .filter_map(|(t, &[a, b])| Some((t, vec![a?, b?])))
+            .collect();
+        let spec = ArdlSpec {
+            names: vec!["sales".into(), "cost".into()],
+            seasonal: true,
+            orders: [(0, 0), (1, 0), (1, 1), (2, 1)]
+                .into_iter()
+                .map(|(p, q)| ArdlOrder { p, q })
+                .collect(),
+        };
+        let fit = fit(&spec, &y, &x, 0).unwrap();
+        assert_eq!(fit.order, spec.orders[2]);
+        assert_eq!(fit.rank, 9);
+        assert_eq!(fit.excluded, [0, 1, 9, 10, 22, 23, 24]);
+        assert_eq!(
+            fit.terms,
+            [
+                "intercept",
+                "outcome[1]",
+                "sales[t-0]",
+                "cost[t-0]",
+                "sales[t-1]",
+                "cost[t-1]",
+                "Q2",
+                "Q3",
+                "Q4"
+            ]
+        );
+        assert_eq!(
+            fit.residuals.iter().map(|r| r.0).collect::<Vec<_>>(),
+            case.kept
+        );
+        close(
+            &fit.residuals.iter().map(|r| r.1).collect::<Vec<_>>(),
+            &case.residuals,
+        );
+        close(
+            &fit.scores.iter().map(|r| r.bic).collect::<Vec<_>>(),
+            &case.bic,
+        );
+        close(&fit.coefficients, &case.coefficients);
+        close(
+            &project(&fit, &y, &x, 47, None)
+                .unwrap()
+                .into_values()
+                .collect::<Vec<_>>(),
+            &case.forecasts,
+        );
+    }
+
+    fn equation() -> ArdlFit {
+        let order = ArdlOrder { p: 1, q: 1 };
+        let spec = ArdlSpec {
+            names: vec!["orders".into()],
+            orders: vec![order],
+            seasonal: false,
+        };
+        ArdlFit {
+            terms: spec.terms(order),
+            spec,
+            order,
+            coefficients: vec![0.0, 0.5, 0.3, 0.1],
+            rank: 4,
+            spectral_radius: 0.5,
+            residuals: vec![],
+            excluded: vec![],
+            scores: vec![],
+        }
+    }
+
+    #[test]
+    fn all_steps_use_driver_history_and_propagate_innovations() {
+        let fit = equation();
+        let y = BTreeMap::from([(0, 0.0)]);
+        let mut x: BTreeMap<_, _> = (0..=40).map(|t| (t, vec![f64::from(t > 0)])).collect();
+        let base = project(&fit, &y, &x, 40, None).unwrap();
+        close(
+            &[base[&1], base[&2], base[&3], base[&4], base[&40]],
+            &[0.3, 0.55, 0.675, 0.7375, 0.8],
+        );
+        let shocked = project(&fit, &y, &x, 4, Some(&[2.0, 0.0, 0.0, 0.0])).unwrap();
+        close(&[shocked[&1], shocked[&4]], &[2.3, 0.9875]);
+        assert!(project(&fit, &y, &x, 4, Some(&[2.0])).is_err());
+        x.remove(&3);
+        assert!(project(&fit, &y, &x, 4, None).is_err());
+    }
+
+    #[test]
+    fn fixed_window_excludes_earlier_lags_and_future_drivers() {
+        let spec = equation().spec;
+        let mut y: BTreeMap<_, _> = (0..30).map(|t| (t, f64::from((13 * t + 1) % 5))).collect();
+        let mut x: BTreeMap<_, _> = (0..40).map(|t| (t, vec![f64::from((3 * t) % 7)])).collect();
+        let original = fit(&spec, &y, &x, 8).unwrap();
+        assert_eq!(original.excluded, [8]);
+        assert_eq!(original.residuals[0].0, 9);
+        y.insert(7, 500.0);
+        x.insert(7, vec![12.0]);
+        x.insert(30, vec![85.0]);
+        assert_eq!(fit(&spec, &y, &x, 8).unwrap(), original);
+        let constant = (0..30).map(|t| (t, vec![1.0])).collect();
+        assert!(fit(&spec, &y, &constant, 0).is_err());
+    }
+
+    #[test]
+    fn unstable_lower_bic_is_reported_but_never_projected() {
+        let y = (0..25)
+            .map(|t| (t, 1.3_f64.powi(t) + f64::from((3 * t) % 4)))
+            .collect();
+        let x = (0..25).map(|t| (t, vec![f64::from((7 * t) % 5)])).collect();
+        let mut spec = ArdlSpec {
+            names: vec!["driver".into()],
+            orders: vec![ArdlOrder { p: 1, q: 0 }],
+            seasonal: false,
+        };
+        assert!(fit(&spec, &y, &x, 0).is_err());
+        spec.orders.push(ArdlOrder { p: 0, q: 0 });
+        let selected = fit(&spec, &y, &x, 0).unwrap();
+        assert!(!selected.scores[0].stable);
+        assert!(selected.scores[0].bic < selected.scores[1].bic);
+        assert_eq!(selected.order, spec.orders[1]);
+    }
+
+    #[test]
+    fn bad_equations_and_unbounded_calendars_are_rejected() {
+        let x = BTreeMap::from([(0, vec![0.0]), (1, vec![1.0])]);
+        let y = BTreeMap::from([(0, 0.0)]);
+        let mut model = equation();
+        assert!(project(&model, &y, &x, i32::MAX, None).is_err());
+        model.coefficients[1] = 1.01;
+        assert!(project(&model, &y, &x, 1, None).is_err());
+        model.coefficients[1] = f64::NAN;
+        assert!(project(&model, &y, &x, 1, None).is_err());
+        model.coefficients.clear();
+        assert!(project(&model, &y, &x, 1, None).is_err());
+        model.spec.orders.push(model.order);
+        assert!(model.spec.validate().is_err());
+        model.spec.orders = vec![ArdlOrder {
+            p: usize::MAX,
+            q: usize::MAX,
+        }];
+        assert!(model.spec.validate().is_err());
+    }
+
+    #[test]
+    fn driver_arima_forecasts_each_column_after_the_last_release() {
+        let mut x: BTreeMap<_, _> = (0..)
+            .zip([0.0, 1.0, 2.0, 3.0, 2.0])
+            .map(|(t, v)| (t, vec![v, 10.0 + 2.0 * v]))
+            .collect();
+        // First series regression is 1.4 + 0.4 * lag, second is an affine transform.
+        let path = arima_path(&x, 0, 6).unwrap();
+        assert_eq!(path.len(), 2);
+        close(&path[&5], &[2.2, 14.4]);
+        close(&path[&6], &[2.28, 14.56]);
+        assert!(arima_path(&x, 0, 4).unwrap().is_empty());
+        x.remove(&2);
+        assert!(arima_path(&x, 0, 6).is_err());
+    }
+}

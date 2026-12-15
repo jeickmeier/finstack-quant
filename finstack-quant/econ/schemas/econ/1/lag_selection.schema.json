@@ -1,0 +1,106 @@
+{
+  "$defs": {
+    "LagScore": {
+      "additionalProperties": false,
+      "description": "Gaussian system information criteria on a fixed estimation window.",
+      "properties": {
+        "aic": {
+          "description": "Akaike criterion per observation, with smaller values preferred.",
+          "format": "double",
+          "type": "number"
+        },
+        "bic": {
+          "description": "Schwarz Bayesian criterion per observation, with smaller values preferred.",
+          "format": "double",
+          "type": "number"
+        },
+        "hq": {
+          "description": "Hannan–Quinn criterion per observation, with smaller values preferred.",
+          "format": "double",
+          "type": "number"
+        },
+        "lags": {
+          "description": "Number of lags in each equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lags",
+        "aic",
+        "hq",
+        "bic"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/lag_selection.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "VAR lag scores and selected orders on a common estimation window.",
+  "examples": [
+    {
+      "aic": 2,
+      "bic": 2,
+      "hq": 2,
+      "nobs": 10,
+      "scores": [
+        {
+          "aic": 2.57307033466,
+          "bic": 2.75462139045,
+          "hq": 2.37390926895,
+          "lags": 1
+        },
+        {
+          "aic": 2.26430701428,
+          "bic": 2.56689210727,
+          "hq": 1.93237190478,
+          "lags": 2
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "aic": {
+      "description": "Order with minimum Akaike criterion.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "bic": {
+      "description": "Order with minimum Schwarz Bayesian criterion.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "hq": {
+      "description": "Order with minimum Hannan–Quinn criterion.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "nobs": {
+      "description": "Number of observations used by every candidate after maximum lag trimming.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "scores": {
+      "description": "Scores in increasing lag order starting at one.",
+      "items": {
+        "$ref": "#/$defs/LagScore"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "nobs",
+    "aic",
+    "hq",
+    "bic",
+    "scores"
+  ],
+  "title": "LagSelection",
+  "type": "object"
+}

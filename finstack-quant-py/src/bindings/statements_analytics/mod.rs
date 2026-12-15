@@ -18,6 +18,7 @@ mod lbo;
 mod recovery_waterfall;
 mod relative_value;
 mod reports;
+mod review;
 mod scorecards;
 mod scoring;
 mod templates;
@@ -45,6 +46,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     covenants::register(py, &m)?;
     credit_context::register(&m)?;
     reports::register(py, &m)?;
+    review::register(&m)?;
     ecl::register(py, &m)?;
     comps::register(py, &m)?;
     scorecards::register(py, &m)?;
@@ -168,6 +170,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "compute_ecl_weighted",
             "compute_multiple",
             "credit_assessment",
+            "credit_downside",
             "StatementCovenantSpec",
             "StatementCovenantAssessment",
             "StatementCovenantForecast",
@@ -200,6 +203,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "evaluate_lbo",
             "evaluate_scenario_set",
             "explain_formula",
+            "financial_review",
             "generate_tornado_entries",
             "goal_seek",
             "peer_stats",

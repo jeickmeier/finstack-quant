@@ -57,7 +57,7 @@ pub mod exact;
 mod moments;
 mod numerics;
 mod ols;
-pub use ols::{OlsResult, ols};
+pub use ols::{LeastSquares, OlsResult, ols};
 mod online;
 mod quantile;
 mod realized;

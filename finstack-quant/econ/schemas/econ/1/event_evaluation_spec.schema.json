@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "EventObservation": {
+      "additionalProperties": false,
+      "description": "A dated binary forecast, policy information and subsequent observation.\nEach decision is a separate trial, even for a previously evaluated entity.",
+      "properties": {
+        "censored": {
+          "default": false,
+          "description": "True if observation ended before the event window was resolved.",
+          "type": "boolean"
+        },
+        "decision": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date when the probability, flags, grade and group labels were frozen."
+        },
+        "entity": {
+          "description": "Stable entity identifier. This breaks ranking ties in ascending lexical order.",
+          "type": "string"
+        },
+        "event_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "First event in (decision, maturity]. An absent event means no event\nonly once a complete, uncensored outcome window is available."
+        },
+        "grade": {
+          "description": "Optional incumbent risk grade known at the decision.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maturity": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Inclusive last date in the forecast window, strictly after the decision."
+        },
+        "outcome_available": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Outcome release date. Defaults to maturity. A late release delays evaluation."
+        },
+        "override_flag": {
+          "description": "Optional replacement policy signal, evaluated in a separate queue.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "override_reason": {
+          "description": "Nonblank contemporaneous rationale required exactly when an override is supplied.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy_flag": {
+          "description": "Original policy signal before any override.",
+          "type": "boolean"
+        },
+        "probability": {
+          "description": "Forecast event probability as a fraction in the closed interval [0, 1].",
+          "format": "double",
+          "type": "number"
+        },
+        "segment": {
+          "description": "Segment membership known at the decision.",
+          "type": "string"
+        },
+        "trained_through": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Last training observation date, when applicable. Must precede the decision."
+        },
+        "vintage": {
+          "description": "Vintage identifier known at the decision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity",
+        "decision",
+        "maturity",
+        "segment",
+        "vintage",
+        "probability",
+        "policy_flag"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/event_evaluation_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated probability forecasts, observed events, policy flags and review capacity.",
+  "examples": [
+    {
+      "as_of": "2025-01-31",
+      "capacity": 1,
+      "outcome": "deterioration",
+      "rows": [
+        {
+          "censored": false,
+          "decision": "2025-01-01",
+          "entity": "A",
+          "event_date": "2025-01-11",
+          "maturity": "2025-01-31",
+          "policy_flag": false,
+          "probability": 0.8,
+          "segment": "trade",
+          "vintage": "2025Q1"
+        },
+        {
+          "censored": false,
+          "decision": "2025-01-01",
+          "entity": "B",
+          "maturity": "2025-01-31",
+          "policy_flag": true,
+          "probability": 0.2,
+          "segment": "trade",
+          "vintage": "2025Q1"
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Inclusive date when outcomes must be mature and available."
+    },
+    "capacity": {
+      "description": "Maximum number of reviews available on each decision date, across segments.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "outcome": {
+      "description": "Shared, nonempty name of the event being predicted, such as default.",
+      "type": "string"
+    },
+    "rows": {
+      "description": "One forecast per entity and decision date in original input order.",
+      "items": {
+        "$ref": "#/$defs/EventObservation"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "as_of",
+    "capacity",
+    "outcome",
+    "rows"
+  ],
+  "title": "EventEvaluationSpec",
+  "type": "object"
+}

@@ -1,0 +1,601 @@
+{
+  "$defs": {
+    "ArTest": {
+      "additionalProperties": false,
+      "description": "Joint test on the excluded instruments in a reduced-form regression.",
+      "properties": {
+        "denominator_df": {
+          "description": "Reduced-form residual degrees of freedom for a classical F test only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "Number of excluded instruments, also the F numerator or chi-square degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "law": {
+          "$ref": "#/$defs/TestLaw",
+          "description": "Reference law for the reported statistic."
+        },
+        "n_obs": {
+          "description": "Retained observations after any singleton pruning.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null": {
+          "description": "Hypothesized outcome change per treatment unit. Absent for first-stage relevance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Upper-tail probability under the stated law, absent when the test is unavailable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "F or Wald statistic, absent when its covariance cannot support the restrictions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason a valid design has no estimable test statistic or p-value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "law",
+        "df",
+        "n_obs"
+      ],
+      "type": "object"
+    },
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinearDesign": {
+      "description": "Design used to estimate a vector of coefficients.",
+      "oneOf": [
+        {
+          "const": "with_intercept",
+          "description": "Ordinary or weighted regression with a leading constant.",
+          "type": "string"
+        },
+        {
+          "const": "through_origin",
+          "description": "Ordinary or weighted regression without a constant.",
+          "type": "string"
+        },
+        {
+          "const": "absorbed",
+          "description": "Slopes after removal of entity or entity and period effects.",
+          "type": "string"
+        },
+        {
+          "const": "instrumented",
+          "description": "Regression using the instrument space, possibly after absorption.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinearFit": {
+      "additionalProperties": false,
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test and p-value are absent and a warning\nidentifies the coefficient. All interval endpoints are in coefficient units.",
+      "properties": {
+        "cluster_count": {
+          "description": "Number of distinct groups along the first clustering dimension.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "coefficients": {
+          "description": "Original-unit coefficients, with an estimated intercept first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cooks_distance": {
+          "description": "Cook's distances for linear fits, absent for a unit leverage or zero residual scale.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "covariance": {
+          "description": "Symmetric sampling covariance in the order of `names` on both axes.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "cutoff": {
+          "description": "Numerical singular-value threshold on the scaled non-absorbed design.",
+          "format": "double",
+          "type": "number"
+        },
+        "design": {
+          "$ref": "#/$defs/LinearDesign",
+          "description": "Model design governing which out-of-sample operations are defined."
+        },
+        "intersection_count": {
+          "description": "Number of occupied joint cells, for two-way clustering.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "level": {
+          "description": "Coverage probability for the reported intervals.",
+          "format": "double",
+          "type": "number"
+        },
+        "leverage": {
+          "description": "Full diagonal of the whitened projection, available for ordinary linear fits.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "lower": {
+          "description": "Lower endpoints of the pointwise intervals.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "method": {
+          "$ref": "#/$defs/Covariance",
+          "description": "Covariance estimator and small-sample correction used."
+        },
+        "n_obs": {
+          "description": "Number of retained observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Labels for coefficients, both covariance axes and all coefficient summaries.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "negligible_residuals": {
+          "description": "Whether all residuals are indistinguishable from zero at the fitted response scale.",
+          "type": "boolean"
+        },
+        "other_cluster_count": {
+          "description": "Number of distinct groups along the second dimension, for two-way clustering.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "p_values": {
+          "description": "Two-sided Student-t probabilities, absent for undefined tests.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Full design rank including the constant and any absorbed effects.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reference_df": {
+          "description": "Reference t degrees of freedom. For clustering, the smaller marginal count minus one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual_df": {
+          "description": "Retained sample size less full design rank.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "description": "Unwhitened residuals in the retained response order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Original zero-based row indices corresponding to the residuals.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rss": {
+          "description": "Raw sum of squared residuals in outcome units squared, before weighting.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistics": {
+          "description": "Signed t statistics for the null of a zero coefficient, when defined.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Nonnegative square roots of covariance diagonal entries.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper endpoints of the pointwise intervals.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Inference limitations, such as few clusters or undefined coefficient tests.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "weighted": {
+          "description": "Whether analytic weights were supplied.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "design",
+        "names",
+        "coefficients",
+        "covariance",
+        "std_errors",
+        "statistics",
+        "p_values",
+        "lower",
+        "upper",
+        "residuals",
+        "negligible_residuals",
+        "rows",
+        "n_obs",
+        "rank",
+        "residual_df",
+        "reference_df",
+        "level",
+        "cutoff",
+        "rss",
+        "weighted",
+        "method",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "PanelSummary": {
+      "additionalProperties": false,
+      "description": "Sample and convergence information for the common within transformation.",
+      "properties": {
+        "absorbed_rank": {
+          "description": "Rank of the retained dummy design, including the constant.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "components": {
+          "description": "Connected components of the retained two-way design, or one per entity\nwhen absorbing entities alone.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entities": {
+          "description": "Number of retained entities.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iterations": {
+          "description": "Largest number of full demeaning sweeps required by any input column.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_relative_mean": {
+          "description": "Largest absolute remaining group mean divided by the maximum absolute\ntransformed entry in its column. A zero column contributes zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "periods": {
+          "description": "Number of distinct retained dates, including when only entities are absorbed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "description": "Retained zero-based input indices in original order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "singleton_rows": {
+          "description": "Zero-based input indices removed by recursive singleton pruning, in input order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "time_effects": {
+          "description": "Whether date indicators were absorbed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rows",
+        "singleton_rows",
+        "absorbed_rank",
+        "entities",
+        "periods",
+        "time_effects",
+        "components",
+        "iterations",
+        "max_relative_mean"
+      ],
+      "type": "object"
+    },
+    "TestLaw": {
+      "description": "Reference distribution of a joint excluded-instrument test.",
+      "oneOf": [
+        {
+          "const": "f",
+          "description": "Classical finite-sample F statistic under homoskedastic normal errors.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Asymptotic Wald chi-square under robust or clustered covariance.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/iv_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Instrumental-variable estimates, covariance and first-stage diagnostics.",
+  "examples": [
+    {
+      "first_stage": {
+        "denominator_df": null,
+        "df": 1,
+        "law": "chi_squared",
+        "n_obs": 8,
+        "null": null,
+        "p_value": 3.50135831943e-23,
+        "statistic": 98.3526280345,
+        "unavailable": null
+      },
+      "fit": {
+        "cluster_count": null,
+        "coefficients": [
+          0.591780821918,
+          2.75068493151
+        ],
+        "cooks_distance": null,
+        "covariance": [
+          [
+            0.873829072329,
+            -0.139013521652
+          ],
+          [
+            -0.139013521652,
+            0.0438880776031
+          ]
+        ],
+        "cutoff": 1.22355789933e-14,
+        "design": "instrumented",
+        "intersection_count": null,
+        "level": 0.95,
+        "leverage": null,
+        "lower": [
+          -1.69556362531,
+          2.2380695854
+        ],
+        "method": "hc1",
+        "n_obs": 8,
+        "names": [
+          "intercept",
+          "dose"
+        ],
+        "negligible_residuals": false,
+        "other_cluster_count": null,
+        "p_values": [
+          0.550043506594,
+          0.0000120414912418
+        ],
+        "rank": 2,
+        "reference_df": 6,
+        "residual_df": 6,
+        "residuals": [
+          -1.09315068493,
+          0.156164383562,
+          2.65479452055,
+          -0.846575342466,
+          -1.0904109589,
+          2.65753424658,
+          -0.594520547945,
+          -1.84383561644
+        ],
+        "rows": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "rss": 20.9886582849,
+        "statistics": [
+          0.633064035541,
+          13.1300859577
+        ],
+        "std_errors": [
+          0.934788249995,
+          0.209494815218
+        ],
+        "upper": [
+          2.87912526914,
+          3.26330027762
+        ],
+        "warnings": [],
+        "weighted": false
+      },
+      "panel": null,
+      "partial_r_squared": 0.932575932576
+    }
+  ],
+  "properties": {
+    "first_stage": {
+      "$ref": "#/$defs/ArTest",
+      "description": "Joint test that the excluded instrument coefficients in the first stage are zero."
+    },
+    "fit": {
+      "$ref": "#/$defs/LinearFit",
+      "description": "Structural estimates in intercept, controls and treatment order, with structural errors."
+    },
+    "panel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PanelSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Absorption and original-row provenance for panel fits only."
+    },
+    "partial_r_squared": {
+      "description": "Fraction of treatment variation after controls explained by the excluded instruments.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "fit",
+    "partial_r_squared",
+    "first_stage"
+  ],
+  "title": "IvFit",
+  "type": "object"
+}

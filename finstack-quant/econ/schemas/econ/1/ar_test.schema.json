@@ -1,0 +1,100 @@
+{
+  "$defs": {
+    "TestLaw": {
+      "description": "Reference distribution of a joint excluded-instrument test.",
+      "oneOf": [
+        {
+          "const": "f",
+          "description": "Classical finite-sample F statistic under homoskedastic normal errors.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Asymptotic Wald chi-square under robust or clustered covariance.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ar_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Anderson-Rubin test result for a specified structural effect.",
+  "examples": [
+    {
+      "denominator_df": null,
+      "df": 1,
+      "law": "chi_squared",
+      "n_obs": 8,
+      "null": 3.0,
+      "p_value": 0.233118367432,
+      "statistic": 1.42173301744,
+      "unavailable": null
+    }
+  ],
+  "properties": {
+    "denominator_df": {
+      "description": "Reduced-form residual degrees of freedom for a classical F test only.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "df": {
+      "description": "Number of excluded instruments, also the F numerator or chi-square degrees of freedom.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "law": {
+      "$ref": "#/$defs/TestLaw",
+      "description": "Reference law for the reported statistic."
+    },
+    "n_obs": {
+      "description": "Retained observations after any singleton pruning.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "null": {
+      "description": "Hypothesized outcome change per treatment unit. Absent for first-stage relevance.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "p_value": {
+      "description": "Upper-tail probability under the stated law, absent when the test is unavailable.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "statistic": {
+      "description": "F or Wald statistic, absent when its covariance cannot support the restrictions.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "unavailable": {
+      "description": "Reason a valid design has no estimable test statistic or p-value.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "law",
+    "df",
+    "n_obs"
+  ],
+  "title": "ArTest",
+  "type": "object"
+}

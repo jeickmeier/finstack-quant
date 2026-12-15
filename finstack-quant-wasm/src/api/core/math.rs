@@ -342,7 +342,7 @@ pub fn quantile(
 /// @param y - Finite response with one value per observation.
 /// @param addIntercept - Include a constant term by default. False fits through the origin and uses uncentered R².
 /// @returns Fitted slopes, optional intercept, residuals and fit diagnostics.
-/// @throws TypeError for incompatible host types, or FinstackError for mismatched dimensions, non-finite or rank-deficient inputs, zero response variation or unrepresentable results.
+/// @throws TypeError for incompatible host types, FinstackError (kind `validation`) for mismatched dimensions, non-finite or rank-deficient inputs or zero total variation, or FinstackError (kind `computation`) for failure to converge or to represent the fit in the original units.
 #[wasm_bindgen(js_name = ols, unchecked_return_type = "generated.core.OlsResult")]
 pub fn ols(
     #[wasm_bindgen(unchecked_param_type = "readonly (readonly number[] | Float64Array)[]")]

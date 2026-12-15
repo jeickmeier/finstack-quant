@@ -1,0 +1,75 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/prediction.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conditional means with pointwise confidence intervals for new linear design rows.",
+  "examples": [
+    {
+      "level": 0.95,
+      "lower": [
+        1.33244443124,
+        3.66455565019
+      ],
+      "mean": [
+        2.0,
+        4.6
+      ],
+      "std_errors": [
+        0.209761769634,
+        0.293938769134
+      ],
+      "upper": [
+        2.66755556876,
+        5.53544434981
+      ]
+    }
+  ],
+  "properties": {
+    "level": {
+      "description": "Two-sided coverage probability inherited from the regression.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Pointwise lower bounds in response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "mean": {
+      "description": "Predicted means in the units of the fitted response.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Standard errors of the fitted means, excluding new observation noise.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "upper": {
+      "description": "Pointwise upper bounds in response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "mean",
+    "std_errors",
+    "lower",
+    "upper",
+    "level"
+  ],
+  "title": "Prediction",
+  "type": "object"
+}

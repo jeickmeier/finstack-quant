@@ -125,6 +125,10 @@ from finstack_quant.statements_analytics._credit_context import (
     CreditMeasureRow as CreditMeasureRow,
     evaluate_credit_context as evaluate_credit_context,
 )
+from finstack_quant.statements_analytics._review import (
+    credit_downside as credit_downside,
+    financial_review as financial_review,
+)
 from finstack_quant.statements_analytics._scoring import (
     CreditScoringModel as CreditScoringModel,
     score_statement as score_statement,
@@ -345,6 +349,7 @@ __all__ = [
     "compute_ecl_weighted",
     "compute_multiple",
     "credit_assessment",
+    "credit_downside",
     "StatementCovenantSpec",
     "StatementCovenantAssessment",
     "StatementCovenantForecast",
@@ -374,6 +379,7 @@ __all__ = [
     "evaluate_lbo",
     "evaluate_scenario_set",
     "explain_formula",
+    "financial_review",
     "generate_tornado_entries",
     "goal_seek",
     "peer_stats",

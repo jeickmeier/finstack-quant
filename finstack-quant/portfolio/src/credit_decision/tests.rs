@@ -1,0 +1,281 @@
+use super::*;
+use finstack_quant_core::currency::Currency;
+use time::macros::date;
+
+fn study() -> CreditAllocationSpec {
+    let as_of = date!(2026 - 12 - 14);
+    let facility = |id: &str, funded: f64, max_funded: f64| CreditOpportunity {
+        id: id.into(),
+        parent: "group".into(),
+        sector: "industrial".into(),
+        rating: "BB".into(),
+        as_of,
+        funded,
+        min_funded: funded,
+        max_funded,
+        minimum_ticket: 0.0,
+        commitment_ratio: 1.0,
+        duration: 2.0,
+        return_before_loss: 0.08,
+        expected_loss: 0.01,
+        stress_loss: 0.10,
+        trade_cost: 0.001,
+    };
+    CreditAllocationSpec {
+        as_of,
+        base_currency: Currency::USD,
+        horizon_months: 12,
+        capital: 100_000_000.0,
+        cash_return: 0.02,
+        limits: CreditMandate {
+            cash_floor: 0.0,
+            parent_cap: 0.1,
+            sector_cap: 1.0,
+            rating_cap: 1.0,
+            turnover_cap: 1.0,
+            loss_limit: 1_000_000.0,
+            stress_limit: 950_000.0,
+            committed_limit: 100_000_000.0,
+            duration_limit: 10.0,
+        },
+        positions: vec![
+            facility("A", 8_000_000.0, 8_000_000.0),
+            facility("B", 0.0, 5_000_000.0),
+        ],
+    }
+}
+
+fn close(actual: f64, expected: f64) {
+    assert!((actual - expected).abs() < 1e-8, "{actual} != {expected}");
+}
+
+#[test]
+fn incremental_stress_capacity_and_costs() {
+    let spec = study();
+    let result = credit_allocation(&spec).unwrap();
+    assert_eq!(result.action, CreditAction::Buy);
+    assert_eq!(result.position_id, "B");
+    assert_eq!(result.binding_limits, ["stress_limit"]);
+    close(result.amount, 1_500_000.0);
+    close(result.before.net_return, 2_400_000.0);
+    close(result.after.trade_cost, 1_500.0);
+    close(result.incremental_return, 73_500.0);
+    close(result.after.net_return, 2_473_500.0);
+    close(result.after.cash, 90_500_000.0);
+    close(result.after.expected_loss, 95_000.0);
+    close(result.after.stress_loss, 950_000.0);
+    close(result.after.positions[1].stress_loss, 150_000.0);
+    close(result.after.positions[1].weight, 0.015);
+    close(result.after.turnover, 0.015);
+    close(result.after.duration, 0.19);
+    close(result.after.positions[0].parent_room, 500_000.0);
+    close(result.after.positions[1].parent_room, 500_000.0);
+    let wire = serde_json::to_string(&result).unwrap();
+    let restored: CreditAllocation = serde_json::from_str(&wire).unwrap();
+    close(restored.amount, result.amount);
+}
+
+#[test]
+fn pass_below_minimum_and_buy_at_exact_minimum() {
+    let mut spec = study();
+    spec.positions[1].minimum_ticket = 2_000_000.0;
+    let pass = credit_allocation(&spec).unwrap();
+    assert_eq!(pass.action, CreditAction::Pass);
+    assert_eq!(pass.position_id, "B");
+    close(pass.capacity, 1_500_000.0);
+    close(pass.amount, 0.0);
+    close(pass.before.net_return, pass.after.net_return);
+    assert!(pass.binding_limits.contains(&"minimum_ticket".to_string()));
+    spec.positions[1].minimum_ticket = 1_500_000.0;
+    assert_eq!(credit_allocation(&spec).unwrap().action, CreditAction::Buy);
+}
+
+#[test]
+fn rounded_stress_capacity_preserves_an_affordable_minimum_ticket() {
+    let mut spec = study();
+    spec.positions[1].stress_loss = 0.07;
+    spec.positions[1].minimum_ticket = 1_000_000.0;
+    spec.limits.stress_limit = 870_000.0;
+    let buy = credit_allocation(&spec).unwrap();
+    assert_eq!(buy.action, CreditAction::Buy);
+    assert_eq!(buy.amount, spec.positions[1].minimum_ticket);
+    assert_eq!(buy.capacity, buy.amount);
+    assert_eq!(buy.binding_limits, ["stress_limit"]);
+    close(buy.after.stress_loss, spec.limits.stress_limit);
+    close(buy.after.cash, 91_000_000.0);
+
+    // A one-cent shortfall in the loss allowance is economically real.
+    spec.limits.stress_limit -= 0.01;
+    let pass = credit_allocation(&spec).unwrap();
+    assert_eq!(pass.action, CreditAction::Pass);
+    assert!(pass.capacity < spec.positions[1].minimum_ticket);
+    assert_eq!(pass.binding_limits, ["stress_limit", "minimum_ticket"]);
+    close(pass.amount, 0.0);
+    close(pass.after.stress_loss, pass.before.stress_loss);
+}
+
+#[test]
+fn group_limits_aggregate_sibling_facilities_and_reject_duplicate_ids() {
+    let mut spec = study();
+    let mut second = spec.positions[0].clone();
+    second.id = "C".into();
+    second.funded = 1_000_000.0;
+    second.min_funded = second.funded;
+    second.max_funded = second.funded;
+    spec.positions.push(second);
+    spec.limits.stress_limit = 10_000_000.0;
+    let buy = credit_allocation(&spec).unwrap();
+    assert_eq!(buy.binding_limits, ["parent_cap"]);
+    close(buy.amount, 1_000_000.0);
+    spec.positions[2].id = "A".into();
+    assert!(credit_allocation(&spec).is_err());
+}
+
+#[test]
+fn capacity_respects_each_binding_limit() {
+    let mut spec = study();
+    let mut check = |limits: CreditMandate, key: &str| {
+        spec.limits = limits;
+        let result = credit_allocation(&spec).unwrap();
+        assert_eq!(result.binding_limits, [key]);
+        close(result.amount, 1_000_000.0);
+    };
+    check(
+        CreditMandate {
+            cash_floor: 91_000_000.0,
+            ..study().limits
+        },
+        "cash_floor",
+    );
+    check(
+        CreditMandate {
+            sector_cap: 0.09,
+            ..study().limits
+        },
+        "sector_cap",
+    );
+    check(
+        CreditMandate {
+            rating_cap: 0.09,
+            ..study().limits
+        },
+        "rating_cap",
+    );
+    check(
+        CreditMandate {
+            turnover_cap: 0.01,
+            ..study().limits
+        },
+        "turnover_cap",
+    );
+    check(
+        CreditMandate {
+            duration_limit: 0.18,
+            ..study().limits
+        },
+        "duration_limit",
+    );
+    check(
+        CreditMandate {
+            loss_limit: 90_000.0,
+            ..study().limits
+        },
+        "loss_limit",
+    );
+    check(
+        CreditMandate {
+            committed_limit: 9_000_000.0,
+            ..study().limits
+        },
+        "committed_limit",
+    );
+}
+
+#[test]
+fn commitment_and_funded_economics_are_distinct() {
+    let mut spec = study();
+    spec.positions[1].commitment_ratio = 2.0;
+    spec.limits.committed_limit = 10_000_000.0;
+    let result = credit_allocation(&spec).unwrap();
+    close(result.amount, 1_000_000.0);
+    close(result.after.committed, 10_000_000.0);
+    close(result.after.funded_return.unwrap(), 629_000.0 / 9_000_000.0);
+    close(result.after.committed_return.unwrap(), 0.0629);
+}
+
+#[test]
+fn trim_and_hold_compare_against_cash_after_costs() {
+    let mut spec = study();
+    spec.positions.truncate(1);
+    let p = &mut spec.positions[0];
+    p.return_before_loss = 0.01;
+    p.min_funded = 0.0;
+    let trim = credit_allocation(&spec).unwrap();
+    assert_eq!(trim.action, CreditAction::Trim);
+    close(trim.amount, 8_000_000.0);
+    close(trim.after.cash, spec.capital);
+    close(trim.incremental_return, 152_000.0);
+    assert!(trim.after.funded_return.is_none());
+    spec.positions[0].trade_cost = 0.025;
+    assert_eq!(credit_allocation(&spec).unwrap().action, CreditAction::Hold);
+}
+
+#[test]
+fn rank_mutually_exclusive_opportunities_and_resolve_ties_by_id() {
+    let mut spec = study();
+    let mut candidate = spec.positions[1].clone();
+    candidate.id = "C".into();
+    spec.positions.push(candidate);
+    spec.positions.reverse();
+    let tied = credit_allocation(&spec).unwrap();
+    assert_eq!(tied.position_id, "B");
+    assert_eq!(tied.alternatives[0].position_id, "C");
+    close(tied.after.funded, 9_500_000.0);
+    spec.positions[0].trade_cost = 0.0;
+    let winner = credit_allocation(&spec).unwrap();
+    assert_eq!(winner.position_id, "C");
+    close(winner.alternatives[0].incremental_return, 73_500.0);
+}
+
+#[test]
+fn rounding_alone_cannot_create_room_or_expected_profit() {
+    let mut spec = study();
+    spec.positions[1].return_before_loss = 0.10;
+    spec.positions[1].expected_loss = 0.08;
+    spec.positions[1].trade_cost = 0.0;
+    assert_eq!(credit_allocation(&spec).unwrap().action, CreditAction::Pass);
+
+    let mut spec = study();
+    spec.capital = 100.0;
+    spec.positions[0].funded = 7.0;
+    spec.positions[0].min_funded = 7.0;
+    spec.positions[0].max_funded = 7.0;
+    spec.limits.parent_cap = 0.07;
+    let decision = credit_allocation(&spec).unwrap();
+    assert_eq!(decision.action, CreditAction::Pass);
+    close(decision.capacity, 0.0);
+}
+
+#[test]
+fn no_stale_or_unclassified_positions_and_no_infeasible_start() {
+    let mut spec = study();
+    spec.positions[1].parent.clear();
+    assert!(credit_allocation(&spec).is_err());
+    let mut spec = study();
+    spec.positions[1].as_of = date!(2026 - 12 - 13);
+    assert!(credit_allocation(&spec).is_err());
+    spec.positions[1].as_of = date!(2026 - 12 - 15);
+    assert!(credit_allocation(&spec).is_err());
+    let mut spec = study();
+    spec.limits.stress_limit = 799_999.0;
+    assert!(credit_allocation(&spec).is_err());
+    let mut spec = study();
+    spec.positions[0].stress_loss = f64::NAN;
+    assert!(credit_allocation(&spec).is_err());
+    let mut spec = study();
+    spec.positions[1].max_funded = -1.0;
+    assert!(credit_allocation(&spec).is_err());
+    let mut spec = study();
+    spec.positions.clear();
+    assert!(credit_allocation(&spec).is_err());
+}

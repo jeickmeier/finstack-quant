@@ -47,6 +47,7 @@ GENERATORS = (
     Generator(Path("finstack-quant/covenants"), "gen_covenants_schemas"),
     Generator(Path("finstack-quant/features"), "gen_features_schemas"),
     Generator(Path("finstack-quant/curve_fit"), "gen_curve_fit_schemas"),
+    Generator(Path("finstack-quant/econ"), "gen_econ_schemas"),
     Generator(Path("finstack-quant/attribution"), "gen_attribution_schemas"),
     Generator(Path("finstack-quant/calibration"), "gen_calibration_schemas"),
     Generator(Path("finstack-quant/cashflows"), "gen_cashflow_schemas"),

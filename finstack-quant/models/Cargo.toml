@@ -10,8 +10,8 @@ description = "Reusable analytical, numerical, credit, correlation, and stochast
 autobenches = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
-finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0-dev.202610210600" }
+finstack-quant-core = { path = "../core", version = "0.11.0" }
+finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0" }
 smallvec = { version = "1.15", default-features = false, features = ["serde"] }
 serde = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
@@ -33,7 +33,7 @@ rayon = "1.11"
 
 [dev-dependencies]
 criterion = { workspace = true }
-finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 jsonschema = { version = "0.28", default-features = false }
 time = { workspace = true, features = ["macros"] }
 

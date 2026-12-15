@@ -134,6 +134,7 @@ from finstack_quant._wire._common import (
     CheckSeverity as CheckSeverity,
     CheckSuiteSpec as CheckSuiteSpec,
     CheckSummary as CheckSummary,
+    ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
     Covenant as Covenant,
     CovenantConsequence as CovenantConsequence,
     CovenantObservationBinding as CovenantObservationBinding,
@@ -153,6 +154,7 @@ from finstack_quant._wire._common import (
     DownturnMethod as DownturnMethod,
     EquityBridge as EquityBridge,
     FadeToTargetParams as FadeToTargetParams,
+    FiscalConfig as FiscalConfig,
     ForecastBootstrapMode as ForecastBootstrapMode,
     ForecastFadeShape as ForecastFadeShape,
     ForecastSpec as ForecastSpec,
@@ -173,6 +175,7 @@ from finstack_quant._wire._common import (
     NonFiniteCheck as NonFiniteCheck,
     NonFiniteF64Wire as NonFiniteF64Wire,
     NonFiniteSentinel as NonFiniteSentinel,
+    NonNegativeF64Wire as NonNegativeF64Wire,
     ObservationCutoff as ObservationCutoff,
     OverrideParams as OverrideParams,
     PeriodId as PeriodId,
@@ -201,6 +204,7 @@ from finstack_quant._wire._common import (
 
 from typing import Any, Literal, NotRequired, TypedDict
 
+from finstack_quant._wire.models import RecoveryWaterfallResult
 from finstack_quant._wire.statements import FinancialModelSpec, StatementResult
 
 AccountType: TypeAlias = _host_AccountType | Literal["asset", "liability", "equity"]
@@ -1149,6 +1153,139 @@ class DimensionScoreDict(TypedDict):
     """
     Z-score of the subject's Y relative to the peer distribution
     (raw, before the direction convention is applied).
+    """
+
+class DownsideFacility(TypedDict):
+    """
+    One non-overlapping tranche of a facility at the decision date.
+    Split a shared commitment across tranches before submitting it.
+    """
+
+    ccf: ClosedUnitIntervalF64Wire
+    """
+    Decimal fraction of undrawn commitment included in the default claim.
+    """
+    drawn: NonNegativeF64Wire
+    """
+    Nonnegative funded balance in reporting-currency units.
+    """
+    facility_id: str
+    """
+    Parent facility identifier. Several distinct tranches may share it.
+    """
+    lgd: NotRequired[ClosedUnitIntervalF64Wire | None]
+    """
+    Approved decimal loss fraction at default. Omit when unavailable.
+    """
+    rank: int
+    """
+    Absolute-priority class, lowest first. Ties share proceeds pro rata.
+    """
+    tranche_id: str
+    """
+    Unique claim identifier within the obligor, used to match recoveries.
+    """
+    undrawn: NonNegativeF64Wire
+    """
+    Nonnegative remaining commitment in reporting-currency units.
+    """
+
+class DownsidePeriod(TypedDict):
+    """
+    A single forecast observation from an evaluated borrower scenario.
+    All monetary inputs are in the reporting currency, without scaling.
+    """
+
+    cash_available: float
+    """
+    Signed resources above any operating cash reserve before this period's debt service.
+    Include available operating cash and funded draws, excluding the refinancing below.
+    """
+    cash_due: NonNegativeF64Wire
+    """
+    Nonnegative cash uses before principal, including cash interest and excluding PIK.
+    """
+    date: DateWire
+    """
+    Forecast observation date, strictly after the decision date.
+    """
+    debt: NonNegativeF64Wire
+    """
+    Nonnegative contractual debt numerator at the test date.
+    """
+    ebitda: NotRequired[float | None]
+    """
+    Contractual trailing EBITDA. Missing or nonpositive values make leverage unavailable.
+    """
+    principal_due: NonNegativeF64Wire
+    """
+    Nonnegative principal payable in this interval, including maturities.
+    """
+    refinancing: NonNegativeF64Wire
+    """
+    Explicit funding dedicated to retiring this principal, from zero through principal due.
+    """
+
+class DownsidePeriodResult(TypedDict):
+    """
+    Cash reconciliation and fixed-debt reverse leverage stress at a single test date.
+    """
+
+    breach: NotRequired[bool | None]
+    """
+    True only above the inclusive limit. Missing if the covenant cannot be tested.
+    """
+    cash_shortfall: float
+    """
+    Total cash deficit including the maturity gap, in reporting currency.
+    """
+    ebitda_boundary: NotRequired[float | None]
+    """
+    Positive EBITDA at the fixed-debt leverage limit. Absent without a positive root.
+    """
+    ebitda_headroom: NotRequired[float | None]
+    """
+    EBITDA minus the boundary in reporting currency. A negative value is a deficit.
+    """
+    leverage: NotRequired[float | None]
+    """
+    Debt to positive EBITDA, in turns. Missing if the denominator is unusable.
+    At the precision limit, rounding preserves the side of the reported boundary.
+    """
+    maturity_gap: float
+    """
+    Unfunded principal after applying committed refinancing.
+    """
+    observation: DownsidePeriod
+    """
+    Original dated inputs, including explicit funding and contractual EBITDA.
+    """
+    refinancing_need: float
+    """
+    Principal not covered by available cash after senior cash uses, before refinancing.
+    """
+
+class DownsideScenario(TypedDict):
+    """
+    A single named statement run and the default assumptions at the decision date.
+    """
+
+    estate: NotRequired[NonNegativeF64Wire | None]
+    """
+    Net proceeds available to this claim perimeter after costs and outside claims.
+    Zero denotes no recovery. Omission means the estate is unavailable.
+    """
+    pd: NotRequired[ClosedUnitIntervalF64Wire | None]
+    """
+    One-year physical obligor default probability as a decimal, if approved.
+    """
+    periods: list[DownsidePeriod]
+    """
+    Nonempty, strictly increasing dates common to all three scenarios.
+    """
+    run_id: str
+    """
+    Unique statement run identity, retained for replay.
     """
 
 class EclBucketDict(TypedDict):
@@ -2483,10 +2620,228 @@ ReversionMethod: TypeAlias = Literal["immediate"] | ReversionMethodLinear
 How the PD curve reverts from forecast to historical after the R&S period.
 """
 
+class ReviewAdjustment(TypedDict):
+    """
+    Approved monetary adjustment in the statement's currency.
+    """
+
+    amount: float
+    """
+    Signed contribution to analyst-adjusted earnings.
+    """
+    id: str
+    """
+    Stable label identifying repeated adjustments across quarters.
+    """
+    source: str
+    """
+    Source row or approval reference.
+    """
+
+class ReviewPeer(TypedDict):
+    """
+    One dated peer comparison on the borrower's reporting basis.
+    """
+
+    available: DateWire
+    """
+    First date this peer record could be used.
+    """
+    ebitda: NotRequired[float | None]
+    """
+    Quarterly reported EBITDA.
+    """
+    issuer: str
+    """
+    Stable peer issuer identifier.
+    """
+    period: PeriodId
+    """
+    Matching fiscal period.
+    """
+    revenue: NotRequired[float | None]
+    """
+    Quarterly peer sales in the same currency.
+    """
+    sector: str
+    """
+    Sector membership as of this observation.
+    """
+    source: str
+    """
+    Source record, retained for review.
+    """
+
+class ReviewPeerExclusion(TypedDict):
+    """
+    Exclusion from the margin comparison.
+    """
+
+    issuer: str
+    """
+    Excluded issuer.
+    """
+    reason: str
+    """
+    Reason the observation did not enter the distribution.
+    """
+
+class ReviewPeerReport(TypedDict):
+    """
+    Peer evidence at the report cutoff.
+    """
+
+    excluded: list[ReviewPeerExclusion]
+    """
+    Peer issuer identifiers and explicit reasons for exclusion.
+    """
+    included: list[ReviewPeer]
+    """
+    Selected peer identifiers and source rows.
+    """
+    margins: NotRequired[PeerStats | None]
+    """
+    Peer margin statistics including count, median and quartiles.
+    """
+
+class ReviewPeerScreen(TypedDict):
+    """
+    Predeclared peer universe and inclusive size bounds in the reporting currency.
+    """
+
+    maximum_revenue: float
+    """
+    Maximum quarterly revenue.
+    """
+    minimum_revenue: float
+    """
+    Minimum quarterly revenue.
+    """
+    peers: list[ReviewPeer]
+    """
+    Dated membership and reported margin inputs, on the same fiscal calendar.
+    """
+    sector: str
+    """
+    Required sector code, case-sensitive.
+    """
+
+ReviewPlanKind: TypeAlias = Literal["budget", "forecast"]
+"""
+The two independently selected plan vintages.
+"""
+
+class ReviewTotals(TypedDict):
+    """
+    Four contiguous reported quarters. An unavailable flow stays null.
+    """
+
+    adjusted_ebitda: NotRequired[float | None]
+    """
+    Sum of four separate analyst bridges.
+    """
+    cash_conversion: NotRequired[float | None]
+    """
+    Trailing FCF over trailing positive reported EBITDA.
+    """
+    cash_conversion_cycle: NotRequired[float | None]
+    """
+    DSO plus DIO less DPO, in days.
+    """
+    cash_interest_coverage: NotRequired[float | None]
+    """
+    Trailing EBITDA over positive cash interest, in turns.
+    """
+    contractual_ebitda: NotRequired[float | None]
+    """
+    Four-quarter contractual earnings where supplied for every quarter.
+    """
+    dio: NotRequired[float | None]
+    """
+    Inventory days on a 365-day basis.
+    """
+    dpo: NotRequired[float | None]
+    """
+    Payable days on a 365-day basis.
+    """
+    dso: NotRequired[float | None]
+    """
+    Receivable days on a 365-day basis.
+    """
+    free_cash_flow: NotRequired[float | None]
+    """
+    Four-quarter levered free cash flow.
+    """
+    net_leverage: NotRequired[float | None]
+    """
+    Closing gross borrowings less cash over trailing EBITDA, in turns.
+    """
+    reported_ebitda: NotRequired[float | None]
+    """
+    Four-quarter earnings before analyst adjustments.
+    """
+    revenue: NotRequired[float | None]
+    """
+    Four-quarter sales.
+    """
+    through: PeriodId
+    """
+    Quarter ending the trailing window.
+    """
+
 RevolverDefaultDrawPolicy: TypeAlias = Literal["drawn_only", "full_draw_cash_retained", "full_draw_cash_burned"]
 """
 How undrawn revolving-credit availability is treated in default claim sizing.
 """
+
+class SaleLine(TypedDict):
+    """
+    Sales for a single product in a single reporting period.
+    """
+
+    price: float
+    """
+    Finite nonnegative reporting-currency amount per unit, before currency rounding.
+    """
+    product: str
+    """
+    Nonblank identifier, unique within the period and matched exactly across periods.
+    """
+    volume: float
+    """
+    Finite nonnegative quantity in units comparable across products and periods.
+    """
+
+class SalesBridge(TypedDict):
+    """
+    Signed revenue contributions in major reporting-currency units.
+    Positive amounts increase revenue relative to the baseline.
+    """
+
+    change: float
+    """
+    Actual reported revenue less baseline reported revenue, both at currency precision.
+    """
+    interaction: float
+    """
+    Sum of each product's change in price times its change in quantity.
+    """
+    mix: float
+    """
+    Quantity change at product-specific baseline prices less the volume contribution.
+    """
+    price: float
+    """
+    Change in unit prices applied to baseline quantities.
+    """
+    unexplained: float
+    """
+    Reported change remaining after all four rounded product contributions.
+    """
+    volume: float
+    """
+    Change in total units at the baseline volume-weighted average unit price.
+    """
 
 ScenarioResults: TypeAlias = _host_ScenarioResults | dict[str, StatementResult]
 """
@@ -3809,6 +4164,44 @@ class CreditContextSpecDict(TypedDict):
     Expected statement and capital run identity.
     """
 
+class CreditDownsideSpec(TypedDict):
+    """
+    One borrower, disjoint facility exposures and three dated statement paths.
+    """
+
+    as_of: DateWire
+    """
+    Decision date of the exposures and one-year default assumptions.
+    """
+    base: DownsideScenario
+    """
+    Reference statement path.
+    """
+    currency: Currency
+    """
+    Reporting currency of all monetary fields. No conversion is applied.
+    """
+    downside: DownsideScenario
+    """
+    Approved downside statement path.
+    """
+    facilities: list[DownsideFacility]
+    """
+    Nonempty disjoint tranche exposures under one obligor.
+    """
+    leverage_limit: PositiveF64Wire
+    """
+    Inclusive positive maximum debt to EBITDA in turns, for example 5.0 for 5×.
+    """
+    obligor_id: str
+    """
+    Stable borrower key shared by every tranche and forecast.
+    """
+    severe: DownsideScenario
+    """
+    Approved severe statement path.
+    """
+
 class CreditMeasureRowDict(TypedDict):
     """
     Per-period calculation evidence for one of the elected credit measures.
@@ -3906,6 +4299,76 @@ class DcfSensitivityShocks(TypedDict):
     wacc: DcfRateShocks
     """
     Positive low and high WACC distances in decimal rate units.
+    """
+
+class DownsideExposure(TypedDict):
+    """
+    One facility tranche and its decision-date physical exposure.
+    """
+
+    committed: float
+    """
+    Drawn plus undrawn in the reporting currency.
+    """
+    ead: float
+    """
+    Drawn plus the converted portion of undrawn, also the assumed default claim.
+    """
+    facility: DownsideFacility
+    """
+    Original identifiers, priority and exposure inputs.
+    """
+    loss_at_default: NotRequired[float | None]
+    """
+    Exposure multiplied by approved LGD, unavailable for missing LGD on a positive exposure.
+    """
+
+class DownsidePath(TypedDict):
+    """
+    One forecast path with the earliest observed constraints and default results.
+    """
+
+    estate: NotRequired[float | None]
+    """
+    Net proceeds supplied for the assumed default case, if available.
+    """
+    expected_loss: NotRequired[float | None]
+    """
+    Simple undiscounted one-year expected loss summed across the obligor's exposures.
+    Absent when PD or a material LGD is unavailable.
+    """
+    first_breach: NotRequired[DateWire | None]
+    """
+    Earliest observed breach. Check for untestable observations separately.
+    """
+    first_cash_shortfall: NotRequired[DateWire | None]
+    """
+    Earliest positive cash shortfall, including unpaid maturities.
+    """
+    first_maturity_gap: NotRequired[DateWire | None]
+    """
+    Earliest principal shortfall even after dedicated refinancing.
+    """
+    first_unavailable_leverage: NotRequired[DateWire | None]
+    """
+    Earliest missing or nonpositive EBITDA. Absence of a breach alone cannot certify compliance.
+    """
+    pd: NotRequired[float | None]
+    """
+    Physical one-year obligor PD, if supplied.
+    """
+    periods: list[DownsidePeriodResult]
+    """
+    Reconciled results in ascending test-date order.
+    """
+    recovery: NotRequired[RecoveryWaterfallResult | None]
+    """
+    Allocation of those proceeds to assumed EAD claims by tranche identifier.
+    Independent of the LGD assumptions used in expected loss.
+    """
+    run_id: str
+    """
+    Statement run identity for this path.
     """
 
 class EclConfigDict(TypedDict):
@@ -4154,6 +4617,197 @@ class ExposureDict(TypedDict):
     [`Self::ead`]. Constant across the horizon (no undrawn schedule).
     Default `0.0` (fully drawn term loan). EAD is
     `drawn + undrawn × ccf` via core `EadCalculator`.
+    """
+
+class FinancialObservation(TypedDict):
+    """
+    Discrete single-quarter flows and closing balances after source mapping.
+    A revised filing replaces the entire prior snapshot, including nulls.
+    """
+
+    accounts_payable: NotRequired[float | None]
+    """
+    Closing trade payables.
+    """
+    accounts_receivable: NotRequired[float | None]
+    """
+    Closing trade receivables.
+    """
+    adjustments: NotRequired[list[ReviewAdjustment]]
+    """
+    Signed analyst adjustments, positive for addbacks.
+    """
+    available: DateWire
+    """
+    First day the snapshot became known.
+    """
+    capex: NotRequired[float | None]
+    """
+    Positive capital expenditure outflow.
+    """
+    cash: NotRequired[float | None]
+    """
+    Unrestricted cash and equivalents at quarter end.
+    """
+    cash_change: NotRequired[float | None]
+    """
+    Net cash movement from all activities including FX.
+    """
+    cash_interest: NotRequired[float | None]
+    """
+    Cash interest excluding capitalized and payment-in-kind interest.
+    """
+    cogs: NotRequired[float | None]
+    """
+    Positive cost of goods sold.
+    """
+    contractual_ebitda: NotRequired[float | None]
+    """
+    Separately verified credit-agreement earnings. Never inferred from analyst adjustments.
+    """
+    ebitda: NotRequired[float | None]
+    """
+    Reported operating earnings before interest, taxes, depreciation and amortization.
+    """
+    free_cash_flow: NotRequired[float | None]
+    """
+    Levered free cash flow.
+    """
+    inventory: NotRequired[float | None]
+    """
+    Closing inventories.
+    """
+    net_income: NotRequired[float | None]
+    """
+    Net income for the same accounting period.
+    """
+    opening_cash: NotRequired[float | None]
+    """
+    Cash at the opening of the quarter, on the same perimeter as closing cash.
+    """
+    operating_cash_flow: NotRequired[float | None]
+    """
+    Operating cash flow after changes in working capital.
+    """
+    period: PeriodId
+    """
+    Quarter label such as 2025Q1 or FY2025Q1.
+    """
+    period_end: DateWire
+    """
+    Final inclusive calendar day of this quarter.
+    """
+    pik_interest: NotRequired[float | None]
+    """
+    Noncash interest paid in kind.
+    """
+    revenue: NotRequired[float | None]
+    """
+    Revenue for this quarter.
+    """
+    revision: NotRequired[int]
+    """
+    Increasing revision number within one quarter. The first revision defaults to zero.
+    """
+    sales: NotRequired[list[SaleLine]]
+    """
+    Product quantities and unit prices for a sales bridge.
+    """
+    source: str
+    """
+    Immutable source document and row-range reference.
+    """
+    total_assets: NotRequired[float | None]
+    """
+    Closing total assets.
+    """
+    total_debt: NotRequired[float | None]
+    """
+    Closing gross interest-bearing borrowings.
+    """
+    total_equity: NotRequired[float | None]
+    """
+    Closing equity, possibly negative.
+    """
+    total_liabilities: NotRequired[float | None]
+    """
+    Closing liabilities.
+    """
+
+class FinancialPlan(TypedDict):
+    """
+    A frozen plan dated before the target quarter's first earnings release.
+    """
+
+    available: DateWire
+    """
+    Publication date of this plan.
+    """
+    ebitda: NotRequired[float | None]
+    """
+    Planned reported earnings.
+    """
+    free_cash_flow: NotRequired[float | None]
+    """
+    Planned levered free cash flow.
+    """
+    kind: ReviewPlanKind
+    """
+    Original budget or subsequent management forecast.
+    """
+    period: PeriodId
+    """
+    Fiscal or calendar quarter to compare.
+    """
+    revenue: float
+    """
+    Planned sales.
+    """
+    sales: NotRequired[list[SaleLine]]
+    """
+    Planned quantity and price per product.
+    """
+    source: str
+    """
+    Source row or workbook version.
+    """
+
+class FinancialReviewSpec(TypedDict):
+    """
+    Borrower quarterly revisions, budgets, forecasts and peer comparisons.
+    """
+
+    as_of: DateWire
+    """
+    Inclusive publication cutoff by calendar day.
+    """
+    conversion_floor: NotRequired[float | None]
+    """
+    Optional minimum acceptable quarter FCF divided by reported EBITDA, as a decimal.
+    """
+    currency: Currency
+    """
+    Reporting currency. All monetary observations are in major units.
+    """
+    fiscal: NotRequired[FiscalConfig | None]
+    """
+    Opening month and day for FY labels. Omit for Gregorian quarters.
+    """
+    issuer: str
+    """
+    Borrower identifier, excluded from its own peer set.
+    """
+    observations: list[FinancialObservation]
+    """
+    Historical filings, including earlier revisions, in any order.
+    """
+    peer_screen: NotRequired[ReviewPeerScreen | None]
+    """
+    Optional sector and revenue screen for quarter-specific peer margins.
+    """
+    plans: NotRequired[list[FinancialPlan]]
+    """
+    Independently dated original budgets and subsequent forecasts.
     """
 
 class GoalSeekDriverForecastPath(TypedDict):
@@ -4856,6 +5510,48 @@ class RelativeValueReportDict(TypedDict):
     Subject company identifier.
     """
 
+class ReviewVariance(TypedDict):
+    """
+    Actual less comparator. Percentage changes are absent for nonpositive bases or sign reversals.
+    """
+
+    available: DateWire
+    """
+    Comparator release date.
+    """
+    ebitda_change: NotRequired[float | None]
+    """
+    Change in reported earnings.
+    """
+    ebitda_growth: NotRequired[float | None]
+    """
+    Decimal change relative to positive baseline earnings.
+    """
+    free_cash_flow_change: NotRequired[float | None]
+    """
+    Absolute change in free cash flow.
+    """
+    period: PeriodId
+    """
+    Comparator period.
+    """
+    revenue_change: NotRequired[float | None]
+    """
+    Sales change in currency units.
+    """
+    revenue_growth: NotRequired[float | None]
+    """
+    Decimal change relative to positive baseline sales.
+    """
+    sales_bridge: NotRequired[SalesBridge | None]
+    """
+    Exact sales bridge when product data are available on both sides.
+    """
+    source: str
+    """
+    Source version of the comparator.
+    """
+
 class ScenarioDefinition(TypedDict):
     """
     Definition for a single named scenario.
@@ -5328,6 +6024,176 @@ class CreditContextReportDict(TypedDict):
     Verified statement run that produced both cash flows and period metadata.
     """
 
+class CreditDownside(TypedDict):
+    """
+    Funding gaps, leverage boundaries, physical losses and priority recoveries by scenario.
+    """
+
+    as_of: DateWire
+    """
+    Decision date of the common exposure snapshot.
+    """
+    base: DownsidePath
+    """
+    Reference path and default outcomes.
+    """
+    committed: float
+    """
+    Total drawn and undrawn commitments.
+    """
+    currency: Currency
+    """
+    Currency of all monetary inputs and results.
+    """
+    downside: DownsidePath
+    """
+    Downside path and default outcomes.
+    """
+    ead: float
+    """
+    Exposure at default summed over disjoint tranches.
+    """
+    facilities: list[DownsideExposure]
+    """
+    Original tranche order, with commitment and assumed default exposure.
+    """
+    funded: float
+    """
+    Total drawn balance.
+    """
+    leverage_limit: float
+    """
+    Inclusive debt to EBITDA limit in turns.
+    """
+    obligor_id: str
+    """
+    Borrower key, shared by the three cases.
+    """
+    severe: DownsidePath
+    """
+    Severe path and default outcomes.
+    """
+
+class FinancialQuarter(TypedDict):
+    """
+    One dated borrower spread, with nulls when a measurement is unavailable.
+    """
+
+    accruals: NotRequired[float | None]
+    """
+    Net income less operating cash flow in the reporting currency.
+    """
+    adjusted_ebitda: NotRequired[float | None]
+    """
+    Reported EBITDA plus signed analyst adjustments.
+    """
+    balance_gap: NotRequired[float | None]
+    """
+    Assets less liabilities and equity. Nonzero amounts require reconciliation.
+    """
+    budget: NotRequired[ReviewVariance | None]
+    """
+    Variance against the original budget.
+    """
+    cash_conversion: NotRequired[float | None]
+    """
+    Quarter FCF divided by positive reported EBITDA.
+    """
+    cash_gap: NotRequired[float | None]
+    """
+    Closing cash less opening cash and net movement.
+    """
+    cash_share: NotRequired[float | None]
+    """
+    Unrestricted cash as a decimal share of positive assets.
+    """
+    cogs_share: NotRequired[float | None]
+    """
+    Cost of goods sold as a decimal share of positive revenue.
+    """
+    contractual_ebitda: NotRequired[float | None]
+    """
+    Separately supplied covenant earnings.
+    """
+    debt_share: NotRequired[float | None]
+    """
+    Gross debt as a decimal share of positive assets.
+    """
+    ebitda_margin: NotRequired[float | None]
+    """
+    Reported EBITDA divided by positive revenue, as a decimal.
+    """
+    flags: list[str]
+    """
+    Evidence for review, including unavailable denominators and reconciliation breaks.
+    """
+    forecast: NotRequired[ReviewVariance | None]
+    """
+    Variance against the most recent eligible management forecast.
+    """
+    free_cash_flow_gap: NotRequired[float | None]
+    """
+    Levered FCF less operating cash flow plus capex, exposing other cash items.
+    """
+    net_margin: NotRequired[float | None]
+    """
+    Net income as a decimal share of positive revenue.
+    """
+    observation: FinancialObservation
+    """
+    Selected input, including publication, source, revision and individual adjustments.
+    """
+    peers: NotRequired[ReviewPeerReport | None]
+    """
+    Selected and rejected peer observations and margin distribution.
+    """
+    period: PeriodId
+    """
+    Quarter label.
+    """
+    prior: NotRequired[ReviewVariance | None]
+    """
+    Variance against the immediately preceding quarter if present.
+    """
+    reported_ebitda: NotRequired[float | None]
+    """
+    Reported EBITDA in the statement currency.
+    """
+    ttm: NotRequired[ReviewTotals | None]
+    """
+    Four-quarter trailing results, absent across a data gap.
+    """
+    year_ago: NotRequired[ReviewVariance | None]
+    """
+    Variance against the same quarter one year earlier.
+    """
+
+class FinancialReview(TypedDict):
+    """
+    Dated borrower financial spread, normalized earnings and variance evidence.
+    """
+
+    annual: list[ReviewTotals]
+    """
+    Full fiscal years only, ending in the fourth quarter.
+    """
+    as_of: DateWire
+    """
+    Inclusive information cutoff.
+    """
+    currency: Currency
+    """
+    Reporting currency for every monetary output.
+    """
+    issuer: str
+    """
+    Issuer of the selected statements.
+    """
+    quarters: list[FinancialQuarter]
+    """
+    Selected filings, sorted from oldest to newest.
+    """
+
 class ImpairedEclOutcomeMeasured(TypedDict):
     """
     Positive probability with qualified recovery evidence.
@@ -5725,6 +6591,7 @@ __all__ = [
     "CheckSeverity",
     "CheckSuiteSpec",
     "CheckSummary",
+    "ClosedUnitIntervalF64Wire",
     "CompanyId",
     "CompanyMetrics",
     "CompositeExclusion",
@@ -5753,6 +6620,8 @@ __all__ = [
     "CreditAssessmentPoint",
     "CreditContextReport",
     "CreditContextSpec",
+    "CreditDownside",
+    "CreditDownsideSpec",
     "CreditMeasure",
     "CreditMeasureCoverage",
     "CreditMeasureRow",
@@ -5789,6 +6658,12 @@ __all__ = [
     "DimensionExclusion",
     "DimensionScore",
     "DistributionParams",
+    "DownsideExposure",
+    "DownsideFacility",
+    "DownsidePath",
+    "DownsidePeriod",
+    "DownsidePeriodResult",
+    "DownsideScenario",
     "DownturnLgd",
     "DownturnMethod",
     "EclBucket",
@@ -5803,6 +6678,12 @@ __all__ = [
     "Exposure",
     "ExtremeKind",
     "FadeToTargetParams",
+    "FinancialObservation",
+    "FinancialPlan",
+    "FinancialQuarter",
+    "FinancialReview",
+    "FinancialReviewSpec",
+    "FiscalConfig",
     "ForecastBootstrapMode",
     "ForecastFadeShape",
     "ForecastMetrics",
@@ -5857,6 +6738,7 @@ __all__ = [
     "NonFiniteCheck",
     "NonFiniteF64Wire",
     "NonFiniteSentinel",
+    "NonNegativeF64Wire",
     "ObservationCutoff",
     "OverrideParams",
     "ParameterSpec",
@@ -5891,10 +6773,20 @@ __all__ = [
     "ResultsMeta",
     "RetainedEarningsReconciliation",
     "ReversionMethod",
+    "ReviewAdjustment",
+    "ReviewPeer",
+    "ReviewPeerExclusion",
+    "ReviewPeerReport",
+    "ReviewPeerScreen",
+    "ReviewPlanKind",
+    "ReviewTotals",
+    "ReviewVariance",
     "RevolverDefaultDrawPolicy",
     "RoundingContext",
     "RoundingMode",
     "RunProvenance",
+    "SaleLine",
+    "SalesBridge",
     "ScenarioDefinition",
     "ScenarioDiff",
     "ScenarioResults",

@@ -13,6 +13,7 @@ mod covenants;
 mod ecl;
 mod handles;
 mod members;
+mod review;
 mod sensitivity;
 mod templates;
 mod valuation;
@@ -30,5 +31,6 @@ pub use covenants::{
     forecast_statement_covenants,
 };
 pub use handles::{JsCorkscrewExtension, JsCreditScorecardExtension, JsDependencyTracer};
+pub use review::{credit_downside, financial_review};
 pub use sensitivity::*;
 pub use valuation::*;

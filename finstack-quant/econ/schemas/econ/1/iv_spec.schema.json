@@ -1,0 +1,157 @@
+{
+  "$defs": {
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelIndex": {
+      "additionalProperties": false,
+      "description": "Aligned unit and date codes for an unweighted panel.",
+      "properties": {
+        "entities": {
+          "description": "Entity codes, one per input row. Codes may be nonconsecutive.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Ordered integer periods in the original row order. Gaps are allowed,\nand each entity-period pair must be unique.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "time_effects": {
+          "description": "Absorb date effects as well as entity effects when true.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entities",
+        "periods",
+        "time_effects"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/iv_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Instrumental-variable specification and inference choices.",
+  "examples": [
+    {
+      "controls": [],
+      "covariance": "hc1",
+      "instruments": [
+        "offer"
+      ],
+      "intercept": true,
+      "level": 0.95,
+      "panel": null,
+      "treatment": "dose"
+    }
+  ],
+  "properties": {
+    "controls": {
+      "description": "Exogenous columns included in both stages, in input order. May be empty.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "$ref": "#/$defs/Covariance",
+      "description": "Classical or HC1 for cross sections, entity-clustered CR0 or CR1 for panels."
+    },
+    "instruments": {
+      "description": "Excluded instrument names in input order, disjoint from controls and treatment.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Include a constant in both stages. Fixed effects require `false`.",
+      "type": "boolean"
+    },
+    "level": {
+      "description": "Two-sided coefficient interval coverage as a fraction strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "panel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PanelIndex"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Unit and period identifiers for fixed effects. Omit for cross sections."
+    },
+    "treatment": {
+      "description": "Name of the single endogenous regressor, reported last in the structural fit.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "controls",
+    "instruments",
+    "treatment",
+    "intercept",
+    "covariance",
+    "level"
+  ],
+  "title": "IvSpec",
+  "type": "object"
+}

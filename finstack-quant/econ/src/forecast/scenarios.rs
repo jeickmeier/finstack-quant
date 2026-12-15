@@ -1,0 +1,673 @@
+//! Joint quarterly driver paths and Gaussian scenario conditioning.
+//!
+//! The bridge supplies one joint distribution through the decision quarter.
+//! VAR innovations enter only after that quarter. The scenario update uses
+//! the same fitted coefficients, innovation covariance and unrestricted path.
+
+use crate::{KalmanSpec, VarSpec, check_workspace, kalman, select_lags, var};
+use finstack_quant_core::{
+    Error, Result,
+    math::{linalg::validate_covariance_matrix, summation::neumaier_sum},
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A named set of simultaneous restrictions on quarterly driver coordinates.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    /// Nonblank unique scenario key. The unrestricted path reserves "base".
+    pub name: String,
+    /// Nonempty restrictions with independent guidance errors.
+    pub restrictions: Vec<Restriction>,
+}
+
+/// Hard or noisy guidance for one driver and fiscal quarter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Restriction {
+    /// Exact driver label in the quarterly system.
+    pub driver: String,
+    /// Number of fiscal quarters from the decision quarter, zero for the current quarter.
+    pub horizon: u32,
+    /// Same unit as the underlying series, such as decimal annual rate.
+    pub unit: String,
+    /// Absolute level or additive change in driver units. For a decimal rate, 200 bp is 0.02.
+    pub value: f64,
+    /// If true, add the value to the unrestricted mean at this coordinate.
+    pub relative: bool,
+    /// Independent guidance noise variance in squared driver units. Zero fixes the coordinate.
+    pub variance: f64,
+}
+
+/// Realized restriction, including the absolute target and the remaining discrepancy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestrictionResult {
+    /// Input assumption with its unit, horizon, interpretation and uncertainty.
+    pub restriction: Restriction,
+    /// Restricted fiscal quarter ordinal.
+    pub period: i32,
+    /// Original unrestricted driver mean.
+    pub base: f64,
+    /// Absolute restricted value after resolving any additive change.
+    pub target: f64,
+    /// Conditional driver mean after applying all restrictions jointly.
+    pub conditioned: f64,
+    /// Conditional mean minus the absolute target in driver units.
+    pub residual: f64,
+}
+
+/// Joint quarterly moments at fixed fitted parameters for a base or scenario path.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MacroPath {
+    /// Scenario key, with "base" identifying the unrestricted moments.
+    pub name: String,
+    /// Driver labels in the same order within each quarter.
+    pub names: Vec<String>,
+    /// First fiscal quarter ordinal. Includes all pending quarters through the decision quarter.
+    pub first: i32,
+    /// Driver means in original units, by ascending quarter and then driver.
+    pub mean: Vec<f64>,
+    /// Joint row-major covariance on the two stacked mean axes, in products of driver units.
+    pub covariance: Vec<f64>,
+    /// Lag order selected by common-window Schwarz BIC.
+    pub lags: usize,
+    /// Largest absolute companion root, strictly less than one.
+    pub spectral_radius: f64,
+    /// Equation rows, each with an intercept then driver slopes from lag one onward.
+    pub coefficients: Vec<f64>,
+    /// Row-major covariance of one quarterly innovation, using the ML divisor.
+    pub innovation_covariance: Vec<f64>,
+    /// Fitted innovations, oldest quarter first then driver, through the last common release.
+    pub innovations: Vec<f64>,
+    /// Number of fitted innovation rows after losing the initial lags.
+    pub n_obs: usize,
+    /// Jointly applied restrictions in input order. Empty for the base case.
+    pub restrictions: Vec<RestrictionResult>,
+    /// True because forecast uncertainty excludes parameter estimation error.
+    pub fixed_parameters: bool,
+}
+
+/// Validate scenario definitions independently of model availability.
+///
+/// # Arguments
+///
+/// * `scenarios` - Joint guidance sets with unique names and no duplicate
+///   driver/horizon coordinates within a set. Empty selects the base path alone.
+/// * `names` - All permitted quarterly driver labels, matched exactly.
+pub(crate) fn validate_scenarios(scenarios: &[Scenario], names: &[String]) -> Result<()> {
+    let mut labels = BTreeSet::from(["base"]);
+    for scenario in scenarios {
+        if scenario.name.trim().is_empty()
+            || !labels.insert(&scenario.name)
+            || scenario.restrictions.is_empty()
+        {
+            return Err(Error::Validation(
+                "Scenarios need distinct names other than base and at least one restriction".into(),
+            ));
+        }
+        let mut coordinates = BTreeSet::new();
+        for r in &scenario.restrictions {
+            if !names.contains(&r.driver)
+                || r.unit.trim().is_empty()
+                || !r.value.is_finite()
+                || !(r.variance >= 0.0 && r.variance.is_finite())
+                || !coordinates.insert((r.horizon, &r.driver))
+            {
+                return Err(Error::Validation(format!(
+                    "Invalid or repeated restriction on {} at +{} in scenario {}",
+                    r.driver, r.horizon, scenario.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+// A lag equation uses the most recent quarter first, preserving driver order
+// within a quarter. Older known observations have zero covariance with all paths.
+fn lag_sum(
+    coefficients: &[f64],
+    width: usize,
+    prefix: &[f64],
+    history: &[f64],
+    offset: f64,
+) -> Result<f64> {
+    let lags = history
+        .chunks_exact(width)
+        .rev()
+        .chain(prefix.chunks_exact(width).rev())
+        .flatten();
+    neumaier_sum(std::iter::once(offset).chain(coefficients.iter().zip(lags).map(|(a, x)| a * x)))
+}
+
+fn propagate(
+    prefix: &[f64],
+    initial: (&[f64], &[f64]),
+    width: usize,
+    steps: usize,
+    coefficients: &[f64],
+    innovation: &[f64],
+) -> Result<(Vec<f64>, Vec<f64>)> {
+    let (seed, prior) = initial;
+    let start = seed.len();
+    validate_covariance_matrix(prior, start)?;
+    let d = start + steps * width;
+    let mut mean = Vec::with_capacity(d);
+    mean.extend_from_slice(seed);
+    let mut cov = vec![0.0; d * d];
+    for (row, source) in cov.chunks_exact_mut(d).zip(prior.chunks_exact(start)) {
+        row[..start].copy_from_slice(source);
+    }
+    let equations = coefficients.chunks_exact(coefficients.len() / width);
+    for t in (start..d).step_by(width) {
+        // Cov(x_t, x_s) = sum_l A_l Cov(x_{t-l}, x_s) for s < t.
+        for (i, equation) in equations.clone().enumerate() {
+            let next = lag_sum(&equation[1..], width, prefix, &mean[..t], equation[0])?;
+            mean.push(next);
+            for j in 0..t {
+                let c = lag_sum(&equation[1..], width, &[], &cov[j * d..j * d + t], 0.0)?;
+                cov[(t + i) * d + j] = c;
+                cov[j * d + t + i] = c;
+            }
+        }
+        // Use those cross-date blocks to form the new variance and add
+        // exactly one independent shock, never a second bridge innovation.
+        for (i, equation) in equations.clone().enumerate() {
+            for j in 0..=i {
+                let begin = (t + j) * d;
+                let c = lag_sum(
+                    &equation[1..],
+                    width,
+                    &[],
+                    &cov[begin..begin + t],
+                    innovation[i * width + j],
+                )?;
+                cov[(t + i) * d + t + j] = c;
+                cov[(t + j) * d + t + i] = c;
+            }
+        }
+    }
+    validate_covariance_matrix(&cov, d)?;
+    Ok((mean, cov))
+}
+
+fn condition(base: &MacroPath, current: i32, scenario: &Scenario) -> Result<MacroPath> {
+    let d = base.mean.len();
+    let count = scenario.restrictions.len();
+    if count > d {
+        return Err(Error::Validation(
+            "More restrictions than driver coordinates".into(),
+        ));
+    }
+    let mut observation = vec![0.0; count * d];
+    let mut noise = vec![0.0; count * count];
+    let mut values = Vec::with_capacity(count);
+    let mut selected = Vec::with_capacity(count);
+    for (i, r) in scenario.restrictions.iter().enumerate() {
+        let period = current
+            .checked_add_unsigned(r.horizon)
+            .ok_or_else(|| Error::Validation("Restricted fiscal quarter overflow".into()))?;
+        let driver = base
+            .names
+            .iter()
+            .position(|name| name == &r.driver)
+            .ok_or_else(|| Error::Validation("Unknown restricted driver".into()))?;
+        let row = (i64::from(period) - i64::from(base.first)) as usize;
+        if row >= d / base.names.len() {
+            return Err(Error::Validation(
+                "Restriction beyond the forecast horizon".into(),
+            ));
+        }
+        let index = row * base.names.len() + driver;
+        if base.covariance[index * d + index] == 0.0 {
+            return Err(Error::Validation(format!(
+                "Cannot restrict known {} in quarter {period}",
+                r.driver
+            )));
+        }
+        let target = if r.relative {
+            base.mean[index] + r.value
+        } else {
+            r.value
+        };
+        if !target.is_finite() {
+            return Err(Error::Validation(
+                "Nonfinite resolved scenario target".into(),
+            ));
+        }
+        values.push(Some(target));
+        selected.push((index, period, target));
+        observation[i * d + index] = 1.0;
+        noise[i * count + i] = r.variance;
+    }
+
+    // Treat the entire stacked path as one Gaussian state. A single batch
+    // update reuses the scaled, pivoted Core solve and Joseph covariance
+    // from the Kalman filter. No transition or additional shock is applied.
+    let updated = kalman(
+        &values,
+        &KalmanSpec {
+            initial_mean: base.mean.clone(),
+            initial_covariance: base.covariance.clone(),
+            transition: vec![0.0; d * d],
+            state_offset: vec![0.0; d],
+            process_covariance: vec![0.0; d * d],
+            observation,
+            observation_offset: vec![0.0; count],
+            measurement_covariance: noise,
+            horizon: 0,
+        },
+    )?;
+    let mut path = MacroPath {
+        name: scenario.name.clone(),
+        mean: updated.filtered_mean,
+        covariance: updated.filtered_covariance,
+        restrictions: Vec::with_capacity(count),
+        ..base.clone()
+    };
+    for (r, (index, period, target)) in scenario.restrictions.iter().zip(selected) {
+        if r.variance == 0.0 {
+            let sd = base.covariance[index * d + index].sqrt();
+            let scale = sd.max(target.abs()).max(base.mean[index].abs());
+            if (path.mean[index] - target).abs() > 1e-10 * scale
+                || path.covariance[index * d + index].sqrt() > 1e-10 * sd
+            {
+                return Err(Error::Internal(
+                    "Hard scenario restriction failed numerical verification".into(),
+                ));
+            }
+            // Publish deterministic cells exactly, including in subsequent draws.
+            path.mean[index] = target;
+            for j in 0..d {
+                path.covariance[index * d + j] = 0.0;
+                path.covariance[j * d + index] = 0.0;
+            }
+        }
+        let residual = path.mean[index] - target;
+        if !residual.is_finite() {
+            return Err(Error::Internal(
+                "Scenario residual is not representable".into(),
+            ));
+        }
+        path.restrictions.push(RestrictionResult {
+            restriction: r.clone(),
+            period,
+            base: base.mean[index],
+            target,
+            conditioned: path.mean[index],
+            residual,
+        });
+    }
+    validate_covariance_matrix(&path.covariance, d)?;
+    Ok(path)
+}
+
+/// Fit once on consecutive, released driver rows and apply all scenarios to that base.
+///
+/// # Arguments
+///
+/// * `history` - Complete released driver rows by consecutive fiscal quarter ordinal.
+/// * `names` - Unique driver labels in the same order as every observation row.
+/// * `initial` - Joint bridge mean and row-major covariance in quarter then driver
+///   order, from the first missing quarter through the current one. Omit if current
+///   is fully released. Known coordinates must have zero variance.
+/// * `current` - Fiscal quarter ordinal of the decision, including updates.
+/// * `end` - Inclusive last quarter ordinal, covering all guidance horizons.
+/// * `max_lags` - Positive upper bound for common-window BIC selection.
+/// * `scenarios` - Guidance sets to apply separately to the unrestricted fit.
+pub(crate) fn macro_paths(
+    history: &BTreeMap<i32, Vec<f64>>,
+    names: &[String],
+    initial: Option<(&[f64], &[f64])>,
+    current: i32,
+    end: i32,
+    max_lags: usize,
+    scenarios: &[Scenario],
+) -> Result<(Vec<MacroPath>, Vec<String>)> {
+    validate_scenarios(scenarios, names)?;
+    let k = names.len();
+    let (&last, last_row) = history
+        .last_key_value()
+        .ok_or_else(|| Error::Validation("No common quarterly macro history".into()))?;
+    if last > current
+        || end < current
+        || k == 0
+        || max_lags == 0
+        || history.values().any(|v| v.len() != k)
+        || history
+            .keys()
+            .zip(history.keys().skip(1))
+            .any(|(&a, &b)| a.checked_add(1) != Some(b))
+    {
+        return Err(Error::Validation("Macro paths require consecutive released rows, aligned drivers and valid quarterly horizons and lag limits".into()));
+    }
+    let first = last.saturating_add(1).min(current);
+    let quarters = usize::try_from(i64::from(end) - i64::from(first) + 1)
+        .map_err(|_| Error::Validation("Quarterly path is too long".into()))?;
+    let d = quarters.saturating_mul(k);
+    let copies = scenarios.len().saturating_add(1);
+    let retained = history.len().saturating_mul(k).saturating_add(
+        max_lags
+            .saturating_add(2)
+            .saturating_mul(k)
+            .saturating_mul(k),
+    );
+    check_workspace(
+        d.saturating_mul(d)
+            .saturating_mul(copies.saturating_add(40))
+            .saturating_add(retained.saturating_mul(copies.saturating_add(2))),
+    )?;
+    let steps = (i64::from(end) - i64::from(current)) as usize;
+    let pending = (i64::from(current) - i64::from(last)) as usize;
+    let known = vec![0.0; k * k];
+    let (seed, prior) = match initial {
+        None if pending == 0 => (last_row.as_slice(), known.as_slice()),
+        Some((m, c))
+            if pending > 0 && m.len() == pending * k && m.iter().all(|x| x.is_finite()) =>
+        {
+            (m, c)
+        }
+        _ => return Err(Error::Validation(
+            "Supply joint bridge moments exactly for missing quarters through the decision quarter"
+                .into(),
+        )),
+    };
+    let released: Vec<_> = history.values().flatten().copied().collect();
+    let mut spec = VarSpec {
+        names: names.to_vec(),
+        lags: max_lags,
+        intercept: true,
+        horizon: steps.max(1),
+    };
+    spec.lags = select_lags(&released, &spec)?.bic;
+    let fit = var(&released, &spec)?;
+    if !fit.stable {
+        return Err(Error::Validation(format!(
+            "Unstable macro VAR with spectral radius {}",
+            fit.spectral_radius
+        )));
+    }
+    let previous = released.len() - if pending == 0 { k } else { 0 };
+    let (mean, covariance) = propagate(
+        &released[..previous],
+        (seed, prior),
+        k,
+        steps,
+        &fit.coefficients,
+        &fit.covariance,
+    )?;
+    let base = MacroPath {
+        name: "base".into(),
+        names: names.to_vec(),
+        first,
+        mean,
+        covariance,
+        lags: spec.lags,
+        spectral_radius: fit.spectral_radius,
+        coefficients: fit.coefficients,
+        innovation_covariance: fit.covariance,
+        innovations: fit.innovations,
+        n_obs: fit.nobs,
+        restrictions: Vec::new(),
+        fixed_parameters: true,
+    };
+    let mut paths = Vec::with_capacity(copies);
+    paths.push(base);
+    let mut warnings = Vec::new();
+    for scenario in scenarios {
+        // A singular set of views can fail even with a sound baseline VAR.
+        // Never discard that baseline or other independent sets of views.
+        match condition(&paths[0], current, scenario) {
+            Ok(path) => paths.push(path),
+            Err(e) => warnings.push(format!("Scenario {}: {e}", scenario.name)),
+        }
+    }
+    Ok((paths, warnings))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_test_utils::golden::load_suite_from_str;
+
+    #[derive(Deserialize)]
+    struct Case {
+        known: bool,
+        current: i32,
+        end: i32,
+        first: i32,
+        history: Vec<f64>,
+        initial: Vec<f64>,
+        prior: Vec<f64>,
+        p: usize,
+        beta: Vec<f64>,
+        sigma: Vec<f64>,
+        innovations: Vec<f64>,
+        base_mean: Vec<f64>,
+        base_covariance: Vec<f64>,
+        scenario_mean: Vec<f64>,
+        scenario_covariance: Vec<f64>,
+    }
+
+    fn cases() -> Vec<Case> {
+        load_suite_from_str::<Case>(include_str!("../../tests/golden/conditional.json"))
+            .unwrap()
+            .cases
+    }
+
+    fn history(values: &[f64]) -> BTreeMap<i32, Vec<f64>> {
+        (1..)
+            .zip(values.chunks_exact(2).map(|r| r.to_vec()))
+            .collect()
+    }
+
+    fn scenario() -> Scenario {
+        Scenario {
+            name: "downside".into(),
+            restrictions: vec![
+                Restriction {
+                    driver: "activity".into(),
+                    horizon: 1,
+                    unit: "decimal".into(),
+                    relative: true,
+                    value: -0.02,
+                    variance: 0.0,
+                },
+                Restriction {
+                    driver: "rate".into(),
+                    horizon: 2,
+                    unit: "decimal".into(),
+                    relative: false,
+                    value: 0.028,
+                    variance: 0.000009,
+                },
+            ],
+        }
+    }
+
+    fn compare(got: &[f64], want: &[f64]) {
+        assert_eq!(got.len(), want.len());
+        for (i, (a, b)) in got.iter().zip(want).enumerate() {
+            assert!(
+                (a - b).abs() <= 1e-10 + 1e-8 * b.abs(),
+                "coordinate {i}: {a} vs {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn current_uncertainty_crosses_dates_without_a_second_shock() {
+        let (m, c) = propagate(&[], (&[3.], &[4.]), 1, 2, &[0., 0.5], &[1.]).unwrap();
+        compare(&m, &[3., 1.5, 0.75]);
+        compare(&c, &[4., 2., 1., 2., 2., 1., 1., 1., 1.5]);
+    }
+
+    #[test]
+    fn simultaneous_hard_and_noisy_guidance_match_independent_dense_r_solve() {
+        let names = ["activity".to_owned(), "rate".to_owned()];
+        let cases = cases();
+        assert_eq!(cases.len(), 2);
+        for case in cases {
+            let initial = (!case.known).then_some((case.initial.as_slice(), case.prior.as_slice()));
+            let (paths, warnings) = macro_paths(
+                &history(&case.history),
+                &names,
+                initial,
+                case.current,
+                case.end,
+                2,
+                &[scenario()],
+            )
+            .unwrap();
+            assert!(warnings.is_empty());
+            assert_eq!(paths.len(), 2);
+            let base = &paths[0];
+            let stress = &paths[1];
+            assert_eq!((base.first, base.lags), (case.first, case.p));
+            assert!(base.fixed_parameters && base.spectral_radius < 1.);
+            assert_eq!(base.name, "base");
+            assert_eq!(stress.name, "downside");
+            assert_eq!(base.coefficients, stress.coefficients);
+            compare(&base.coefficients, &case.beta);
+            compare(&base.innovation_covariance, &case.sigma);
+            compare(&base.innovations, &case.innovations);
+            compare(&base.mean, &case.base_mean);
+            compare(&base.covariance, &case.base_covariance);
+            compare(&stress.mean, &case.scenario_mean);
+            compare(&stress.covariance, &case.scenario_covariance);
+            let r = &stress.restrictions[0];
+            assert_eq!(r.period, case.current + 1);
+            assert_eq!(r.target, r.base - 0.02);
+            assert_eq!(r.residual, 0.0);
+            assert!(stress.restrictions[1].residual.abs() > 0.);
+            let d = base.mean.len();
+            let hard = case.initial.len();
+            for j in 0..d {
+                assert_eq!(stress.covariance[hard * d + j], 0.);
+                assert_eq!(stress.covariance[j * d + hard], 0.);
+            }
+            // Observed coordinates retain their released values even when
+            // other bridge slots are correlated with the restriction.
+            assert_eq!(base.mean[0], stress.mean[0]);
+            if case.known {
+                let fit = var(
+                    &case.history,
+                    &VarSpec {
+                        names: names.to_vec(),
+                        lags: case.p,
+                        intercept: true,
+                        horizon: 3,
+                    },
+                )
+                .unwrap();
+                compare(&base.mean[2..], &fit.forecasts);
+                for t in 1..=3 {
+                    for i in 0..2 {
+                        let pos = (t * 2 + i) * d + t * 2;
+                        let reference = (t - 1) * 4 + i * 2;
+                        compare(
+                            &base.covariance[pos..pos + 2],
+                            &fit.forecast_covariance[reference..reference + 2],
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn weak_guidance_limits_to_base_and_joint_hard_conditions_are_exact() {
+        let case = &cases()[0];
+        let names = ["activity".to_owned(), "rate".to_owned()];
+        let mut weak = scenario();
+        weak.name = "weak".into();
+        for r in &mut weak.restrictions {
+            r.variance = 1e12;
+        }
+        let mut hard = scenario();
+        hard.restrictions[1].variance = 0.;
+        let (paths, warnings) = macro_paths(
+            &history(&case.history),
+            &names,
+            None,
+            case.current,
+            case.end,
+            2,
+            &[weak, hard],
+        )
+        .unwrap();
+        assert!(warnings.is_empty());
+        compare(&paths[0].mean, &paths[1].mean);
+        compare(&paths[0].covariance, &paths[1].covariance);
+        assert!(
+            paths[2]
+                .restrictions
+                .iter()
+                .all(|r| r.target == r.conditioned)
+        );
+    }
+
+    #[test]
+    fn malformed_or_unidentified_scenarios_cannot_modify_released_data() {
+        let names = ["activity".to_owned(), "rate".to_owned()];
+        let case = &cases()[0];
+        let mut released = history(&case.history);
+        let fit = |scenario: Scenario| macro_paths(&released, &names, None, 60, 63, 1, &[scenario]);
+        let mut repeated = scenario();
+        repeated.restrictions.push(repeated.restrictions[0].clone());
+        assert!(fit(repeated).is_err());
+        for horizon in [0, 4, u32::MAX] {
+            let mut outside = scenario();
+            outside.restrictions[0].horizon = horizon;
+            let (paths, warnings) = fit(outside).unwrap();
+            assert_eq!(paths.len(), 1);
+            assert_eq!(warnings.len(), 1);
+        }
+        let mut duplicate = scenario();
+        duplicate.name = "base".into();
+        assert!(fit(duplicate).is_err());
+        let mut invalid = scenario();
+        invalid.restrictions[1].variance = -1.;
+        assert!(fit(invalid).is_err());
+        let mut dependent = scenario();
+        for r in &mut dependent.restrictions {
+            r.horizon = 0;
+            r.variance = 0.;
+        }
+        // The current bridge errors are identical. Two hard measurements
+        // have a rank-one innovation matrix and cannot be solved jointly.
+        let (paths, warnings) = macro_paths(
+            &released,
+            &names,
+            Some((&[1., 1.], &[1.; 4])),
+            61,
+            62,
+            1,
+            &[dependent],
+        )
+        .unwrap();
+        assert_eq!(paths[0].name, "base");
+        assert_eq!(paths.len(), 1);
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            macro_paths(
+                &released,
+                &names,
+                Some((&[1., 1.], &[1., 2., 2., 1.])),
+                61,
+                62,
+                1,
+                &[]
+            )
+            .is_err()
+        );
+        assert!(macro_paths(&released, &names, None, 61, 62, 1, &[]).is_err());
+        assert!(macro_paths(&released, &names, None, 60, i32::MAX, 1, &[]).is_err());
+        released.remove(&4);
+        assert!(macro_paths(&released, &names, None, 60, 62, 1, &[]).is_err());
+    }
+}

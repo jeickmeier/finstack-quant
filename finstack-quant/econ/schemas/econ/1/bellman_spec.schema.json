@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "BellmanMethod": {
+      "description": "Iteration used to maximize expected discounted rewards.",
+      "oneOf": [
+        {
+          "const": "value_iteration",
+          "description": "Apply the optimal Bellman operator to all states simultaneously, starting at zero.",
+          "type": "string"
+        },
+        {
+          "const": "policy_iteration",
+          "description": "Evaluate a fixed policy by linear solve and improve it, starting with immediate rewards.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bellman_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "State and action labels, transition probabilities, rewards and discount factor.",
+  "examples": [
+    {
+      "actions": [
+        "hold",
+        "sell"
+      ],
+      "discount": 0.5,
+      "feasible": [
+        true,
+        false,
+        true,
+        true
+      ],
+      "max_iterations": 100,
+      "method": "policy_iteration",
+      "rewards": [
+        0.0,
+        0.0,
+        0.0,
+        2.0
+      ],
+      "states": [
+        "empty",
+        "stocked"
+      ],
+      "tolerance": 1e-12,
+      "transitions": [
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "actions": {
+      "description": "Nonempty, unique labels for the k actions in tie-breaking order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "discount": {
+      "description": "One-period discount factor in [0, 1).",
+      "format": "double",
+      "type": "number"
+    },
+    "feasible": {
+      "description": "Boolean n × k mask, true when the action is available in the current state.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    },
+    "max_iterations": {
+      "description": "Positive limit on value updates or policy evaluations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/BellmanMethod",
+      "description": "Choose simultaneous value updates or Howard policy iteration."
+    },
+    "rewards": {
+      "description": "Finite n × k one-period rewards in common units. Infeasible entries are ignored.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "states": {
+      "description": "Nonempty, unique labels for the n states in current and next-state order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "Positive finite upper bound on the absolute Bellman residual in reward units.",
+      "format": "double",
+      "type": "number"
+    },
+    "transitions": {
+      "description": "Probabilities in n × k × n order by current state, action and next state.\nFeasible rows must sum to one within 1e−12 and remain contractive after\ndiscounting. Infeasible rows must contain only zeros.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "states",
+    "actions",
+    "rewards",
+    "feasible",
+    "transitions",
+    "discount",
+    "method",
+    "tolerance",
+    "max_iterations"
+  ],
+  "title": "BellmanSpec",
+  "type": "object"
+}

@@ -2880,7 +2880,327 @@ and implementation and validation evidence.
   *Journal of Physical Chemistry*, 81(25), 2340-2361. Exact continuous-time
   Markov-chain simulation used by rating-path sampling.
 
+## Econometrics
+
+The [Econ methodology inventory](decisions/financial/econ/README.md)
+identifies the estimand, sample rules, numerical choices and evidence for
+each implementation. The sources below describe the underlying methods.
+
+<a id="econ-linear"></a>
+
+### Linear regression, covariance and influence
+
+- Wooldridge, J. M. (2010). [*Econometric Analysis of Cross Section and
+  Panel Data*, 2nd ed.](https://mitpress.mit.edu/9780262232586/econometric-analysis-of-cross-section-and-panel-data/)
+  covers least squares, weighting, panel estimation and instrumental variables.
+- MacKinnon, J. G. and H. White (1985). [Some heteroskedasticity-consistent
+  covariance matrix estimators with improved finite sample properties](https://www.sciencedirect.com/science/article/pii/0304407685901587).
+  Finite-sample adjustments for regression covariance.
+- Cameron, A. C. and D. L. Miller (2015). [A Practitioner’s Guide to
+  Cluster-Robust Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf).
+  Cluster scores, degrees of freedom and limitations with few clusters.
+- Cook, R. D. (1977). [Detection of Influential Observation in Linear
+  Regression](https://doi.org/10.1080/00401706.1977.10489493).
+  Deletion influence measured in fitted-value space.
+
+<a id="econ-logit"></a>
+
+### Binary logit and ridge regularization
+
+- Friedman, J., T. Hastie and R. Tibshirani (2010).
+  [Regularization Paths for Generalized Linear Models via Coordinate Descent](https://www.jstatsoft.org/article/view/v033i01).
+  Penalized logistic likelihood and the weighted least squares approximation.
+  Econ uses a summed loss, unscaled predictors and a joint Fisher scoring step.
+- [Separation in binomial models](https://search.r-project.org/CRAN/refmans/detectseparation/html/detect_separation.html).
+  Conditions for finite maximum likelihood estimates and the distinction between
+  complete separation, quasi-complete separation and overlap.
+
+<a id="econ-panel"></a>
+
+### Fixed-effect absorption
+
+- Gaure, S. (2013). [OLS with multiple high dimensional category
+  variables](https://doi.org/10.1016/j.csda.2013.03.024).
+  Alternating projections for models with several sets of fixed effects.
+
+<a id="econ-forecast"></a>
+
+### Borrower forecasts and economic assumptions
+
+- Federal Reserve Bank of Philadelphia. [Real-Time Data Set for Macroeconomists](https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/real-time-data-set-for-macroeconomists).
+  A release vintage preserves the observations known at a given date.
+  The borrower example uses synthetic data.
+- Hyndman, R. J. and Athanasopoulos, G. [Rolling forecast origins](https://otexts.com/fpptr/tscv.html)
+  and [seasonal naïve forecasts](https://otexts.com/fpptr/simple-methods.html).
+  Econ distinguishes the day information becomes available from the fiscal
+  period it describes. This lets a post-close estimate precede publication.
+- [Lagged predictors](https://otexts.com/fpptr/lagged-predictors.html) and
+  [forecasting with regression](https://otexts.com/fpptr/forecasting-regression.html)
+  describe delayed effects and the need to supply future explanatory variables.
+  Econ fits a distributed lag equation with autoregressive terms by least squares.
+- Angelini, E. et al. (2008). [Short-term forecasts of euro area GDP growth](https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp949.pdf),
+  ECB Working Paper 949, §2. Bridge equations link monthly indicators to
+  quarterly outcomes. The release masks and support rules are Econ conventions.
+- Waggoner, D. F. and Zha, T. (1998). [Conditional forecasts in dynamic
+  multivariate models](https://fraser.stlouisfed.org/title/working-papers-federal-reserve-bank-atlanta-8586/conditional-forecasts-dynamic-multivariate-models-656664/fulltext).
+  Econ conditions a joint path at fixed parameters using the
+  [Gaussian measurement update](#econ-kalman). Noisy restrictions have
+  independent errors with supplied variances.
+- [Prediction with panel models](https://search.r-project.org/CRAN/refmans/plm/html/predict.plm.html).
+  Compare indexed fixed effects with `na.fill = FALSE`. An issuer absent
+  from the retained estimation sample has no estimated intercept.
+- [Time series resampling](https://stat.ethz.ch/R-manual/R-devel/library/boot/html/tsboot.html)
+  describes fixed-length blocks. Econ draws complete contiguous blocks
+  from aligned residual histories. [Sample quantiles](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/quantile.html)
+  describes type 7 interpolation for simulated outcomes.
+- [Distributional accuracy](https://otexts.com/fpptr/distaccuracy.html)
+  defines the quantile and Winkler interval scores. Econ uses the pinball
+  convention without the factor of two on quantile loss.
+
+<a id="econ-explain-forecast"></a>
+
+### Forecast combinations, revisions and misses
+
+- Hyndman, R. J. and Athanasopoulos, G. [Forecast combinations](https://otexts.com/fpptr/combinations.html).
+  Equal weights provide a benchmark. The matched history window, inverse
+  mean squared error weights and exact zero-loss rule are Econ conventions.
+- [Ex-ante and ex-post forecasts](https://otexts.com/fpptr/forecasting-regression.html)
+  distinguish a projection at the decision from a rerun using realized
+  predictors. Econ uses the latter only for attribution. The sequential
+  update and forecast-minus-actual reconciliation are accounting identities
+  in the [method record](decisions/financial/econ/29-forecast-attribution.md).
+
+<a id="econ-forecast-tests"></a>
+
+### Calibration and predictive accuracy
+
+- [ECB Working Paper 2291](https://www.ecb.europa.eu/pub/pdf/scpwps/ecb.wp2291~6b06275781.en.pdf)
+  discusses the Mincer–Zarnowitz joint test of forecast unbiasedness.
+- [Newey–West covariance](https://sandwich.r-forge.r-project.org/reference/NeweyWest.html)
+  documents the lag, prewhitening and finite-sample choices used for the reference calculation.
+- [Diebold–Mariano test](https://pkg.robjhyndman.com/forecast/reference/dm.test.html)
+  describes the Harvey–Leybourne–Newbold correction and Bartlett weighting.
+
+<a id="econ-two-way"></a>
+
+### Multiway clustered covariance
+
+- [Clustered sandwich estimators](https://sandwich.r-forge.r-project.org/reference/vcovCL.html)
+  describes the inclusion–exclusion formula, component adjustments and intersection convention.
+
+<a id="econ-panel-dependence"></a>
+
+### Cross-sectional dependence
+
+- [Panel cross-sectional dependence tests](https://rdrr.io/cran/plm/man/pcdtest.html)
+  covers Pesaran CD and pairwise residual correlation measures.
+- Juodis, A. and S. Reese. [The Incidental Parameters Problem in Testing for Remaining
+  Cross-section Correlation](https://arxiv.org/abs/1810.03715) explains the bias
+  associated with estimated time effects.
+
+<a id="econ-quantile"></a>
+
+### Conditional quantiles
+
+- [Quantile regression](https://rdrr.io/cran/quantreg/man/rq.html) describes
+  the independent R estimator used to compare minimizers of asymmetric absolute loss.
+- [Clarabel Rust interface](https://clarabel.org/stable/rust/getting_started_rs/)
+  describes the sparse conic problem format and solution status.
+
+<a id="econ-bootstrap"></a>
+
+### Pairs bootstrap
+
+- Cameron, A. C. and D. L. Miller (2015). [A Practitioner’s Guide to
+  Cluster-Robust Inference](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf).
+  Resampling complete clusters and the loss of support in individual draws.
+
+<a id="econ-robust"></a>
+
+### Robust regression
+
+- [MASS robust linear models](https://stat.ethz.ch/R-manual/R-devel/library/MASS/html/rlm.html)
+  describes iterated reweighting, Huber scores and robust scale estimation.
+
+<a id="econ-pca"></a>
+
+### Principal components
+
+- [Principal components analysis](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/prcomp.html)
+  describes SVD, sample variance, optional training standardization and projection.
+
+<a id="econ-iv"></a>
+
+### Instrumental variables and null testing
+
+- [Two-stage least squares and covariance estimators](https://bashtage.github.io/linearmodels/iv/mathematical-formula.html)
+  in the `linearmodels` mathematical reference. The distinction between
+  projected regressors and structural residuals matters for inference.
+- Anderson, T. W. and H. Rubin (1949). [Estimation of the Parameters of a
+  Single Equation in a Complete System of Stochastic Equations](https://www.jstor.org/stable/2236803).
+  The classical test of an imposed structural coefficient. The
+  [Econ record](decisions/financial/econ/03-instruments.md) also describes
+  the asymptotic Wald variants.
+
+<a id="econ-gmm"></a>
+
+### Generalized method of moments
+
+- Hansen, L. P. (1982). [Large Sample Properties of Generalized Method
+  of Moments Estimators](https://larspeterhansen.org/wp-content/uploads/2016/11/Hansen-econometrica-GMM.pdf).
+  Moment restrictions, weighting, asymptotic covariance and testing
+  overidentifying restrictions.
+
+<a id="econ-did"></a>
+
+### Staggered treatment adoption
+
+- Callaway, B. and P. H. C. Sant’Anna (2021). [Difference-in-Differences
+  with Multiple Time Periods](https://doi.org/10.1016/j.jeconom.2020.12.001).
+  Cohort-time effects, aggregation and influence functions. See also the
+  [group-time estimator options](https://bcallaway11.github.io/did/reference/att_gt.html)
+  for comparison groups and base periods.
+
+<a id="econ-rd"></a>
+
+### Regression discontinuity
+
+- Calonico, S., M. D. Cattaneo and R. Titiunik (2014). [Robust
+  Nonparametric Confidence Intervals for Regression-Discontinuity
+  Designs](https://rdpackages.github.io/references/Calonico-Cattaneo-Titiunik_2014_ECMA.pdf).
+  Local polynomial estimates and inference accounting for the estimated
+  bias in sharp and fuzzy designs.
+
+<a id="econ-var"></a>
+
+### Vector autoregressions
+
+- Lütkepohl, H. (2005). [*New Introduction to Multiple Time Series
+  Analysis*](https://doi.org/10.1007/978-3-540-27752-1).
+  Stable systems, unrestricted estimation, recursive forecasts,
+  orthogonalized impulse responses and forecast error variance shares.
+
+<a id="econ-lags"></a>
+
+### VAR lag-order selection
+
+- Pfaff, B. [`VARselect` in the R package `vars`](https://cran.r-project.org/web/packages/vars/refman/vars.html#VARselect).
+  Compare information criteria over candidate orders using common
+  estimation dates.
+
+<a id="econ-correlogram"></a>
+
+### Autocovariance and partial autocorrelation
+
+- R Core Team. [`acf` and `pacf`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/acf.html).
+  Sample lag statistics and partial correlations from successive
+  autoregressive orders.
+- Ljung, G. M. and G. E. P. Box (1978). [On a measure of lack of fit in
+  time series models](https://doi.org/10.1093/biomet/65.2.297).
+  Joint test for serial correlation through a given order.
+- Andrews, D. W. K. (1991). [Heteroskedasticity and Autocorrelation
+  Consistent Covariance Matrix Estimation](https://personal.utdallas.edu/~d.sul/Econo2/andrews91.pdf).
+  Long-run covariance estimators with a lag window.
+
+<a id="econ-arima"></a>
+
+### Conditional ARIMA estimation
+
+- R Core Team. [`arima`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/arima.html).
+  Lag signs, differencing and the conditional sum of squares with initial
+  observations held out of the objective.
+
+<a id="econ-kalman"></a>
+
+### State estimation with fixed parameters
+
+- Kalman, R. E. (1960). [A New Approach to Linear Filtering and Prediction
+  Problems](https://doi.org/10.1115/1.3662552).
+  Recursive prediction and conditioning on measurements.
+- Rauch, H. E., F. Tung and C. T. Striebel (1965). [Maximum likelihood
+  estimates of linear dynamic systems](https://doi.org/10.2514/3.3166).
+  Fixed-interval backward smoother.
+
+<a id="econ-io"></a>
+
+### Sector accounts and input–output analysis
+
+- United Nations (2018). [*Handbook on Supply, Use and Input-Output Tables
+  with Extensions and Applications*](https://unstats.un.org/unsd/nationalaccount/capdev/resources/details?resourceid=36&resourcetype=handbook).
+  Accounting identities, classifications and valuation bases.
+- Miller, R. E. and P. D. Blair (2022). [*Input–Output Analysis:
+  Foundations and Extensions*, 3rd ed.](https://doi.org/10.1017/9781108676212)
+  covers requirements, multipliers, price models and sector linkages.
+
+<a id="econ-balance"></a>
+
+### Biproportional balancing
+
+- Robinson, S., A. Cattaneo and M. El-Said (2001). [Updating and Estimating
+  a Social Accounting Matrix Using Cross Entropy Methods](https://doi.org/10.1080/09535310120026247).
+  The discussion of RAS describes alternating row and column adjustments
+  for given totals.
+- Lenzen, M., R. Wood and B. Gallego (2007). [Some Comments on the GRAS
+  Method](https://doi.org/10.1080/09535310701698613). Signed flows and zero
+  entries in the prior matrix.
+- Temurshoev, U., R. E. Miller and M. C. Bouwmeester (2013).
+  [A Note on the GRAS Method](https://doi.org/10.1080/09535314.2012.746645).
+  Generalized balancing with rows and columns of a single sign.
+
+<a id="econ-decompose"></a>
+
+### Structural decomposition of output changes
+
+- Dietzenbacher, E. and B. Los (1998). [Structural Decomposition Techniques:
+  Sense and Sensitivity](https://doi.org/10.1080/09535319800000023).
+  Order dependence and averaging of polar decompositions.
+
+<a id="econ-equilibrium"></a>
+
+### Backward-looking linear dynamics
+
+- Sargent, T. J. and J. Stachurski. [Linear State Space Models](https://python.quantecon.org/linear_models.html),
+  *Intermediate Quantitative Economics with Python*. State transitions,
+  initial conditions and propagation of innovations.
+
+<a id="econ-bellman"></a>
+
+### Discounted finite-state dynamic programming
+
+- QuantEcon. [Discrete Dynamic Programming](https://quanteconpy.readthedocs.io/en/stable/markov/ddp.html).
+  Bellman equations for discounted rewards in a finite system, solved
+  by value iteration or policy iteration.
+
+<a id="econ-transforms"></a>
+
+### Macroeconomic series transformations
+
+- McCracken, M. W. and S. Ng. [FRED-MD working paper and variable
+  appendix](https://www.stlouisfed.org/research/economists/mccracken/fred-databases).
+  The appendix defines the seven transformation codes for a series.
+
+<a id="econ-evaluation"></a>
+
+### Evaluation of dated forecasts and events
+
+- Hyndman, R. J. and Athanasopoulos, G. [Time series cross-validation](https://otexts.com/fpptr/tscv.html).
+  Use rolling forecast origins and compare forecasts on common horizons.
+- Basel Committee on Banking Supervision. [Studies on the Validation of
+  Internal Rating Systems](https://www.bis.org/publications/studies-validation-internal-rating-systems-revised).
+  Compare the ranking and calibration of predicted default probabilities
+  separately. The review-capacity rule and tie order are Quant conventions.
+
 ## Performance Analytics, Portfolio Construction, And Risk Reporting
+
+<a id="credit-allocation-review"></a>
+
+### Credit review and allocation
+
+- Basel Committee on Banking Supervision. [Principles for the Management of
+  Credit Risk](https://www.bis.org/publications/202504-guidelines-principles-management-credit-risk).
+  Credit approval, monitoring and limits inform the example workflow. The
+  specific loss assumptions, constraints and review thresholds are supplied
+  by the caller. The example uses a single cash-funded ticket at a time.
 
 <a id="grinoldKahn1999ActivePortfolio"></a>
 

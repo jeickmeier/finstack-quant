@@ -142,6 +142,7 @@ def test_rust_build_and_doc_match_test_build() -> None:
         "finstack-quant-valuations-exotics",
         "finstack-quant-portfolio",
         "finstack-quant-analytics",
+        "finstack-quant-econ",
         "finstack-quant-arrow",
         "finstack-quant",
         "finstack-quant-wasm",

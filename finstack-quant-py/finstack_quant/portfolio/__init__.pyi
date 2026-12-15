@@ -81,6 +81,7 @@ from finstack_quant.portfolio._allocation import (
     WeightAllocationSpec as WeightAllocationSpec,
     allocate_weights as allocate_weights,
 )
+from finstack_quant.portfolio._credit_allocation import credit_allocation as credit_allocation
 from finstack_quant.portfolio._replay import (
     ReplayConfig as ReplayConfig,
     ReplayResult as ReplayResult,
@@ -279,6 +280,7 @@ __all__ = [
     "aggregate_full_cashflows",
     "aggregate_metrics",
     "allocate_weights",
+    "credit_allocation",
     "apply_scenario_and_revalue",
     "attribute_portfolio_pnl",
     "attribute_scenario_pnl",

@@ -1,0 +1,132 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/equilibrium_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Solved equilibrium values and convergence diagnostics.",
+  "examples": [
+    {
+      "horizon": 3,
+      "impact": [
+        0.25
+      ],
+      "max_relative_residual": 0.0,
+      "periods": 3,
+      "responses": [
+        0.25,
+        0.125,
+        0.0625
+      ],
+      "shocks": [
+        "demand"
+      ],
+      "simulation": [
+        4.25,
+        4.125,
+        4.0625
+      ],
+      "spectral_radius": 0.5,
+      "steady_state": [
+        4.0
+      ],
+      "transition": [
+        0.5
+      ],
+      "variables": [
+        "output"
+      ]
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Number H of response periods including impact.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "impact": {
+      "description": "Reduced-form n × k effects of contemporaneous unit shocks.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "max_relative_residual": {
+      "description": "Largest equation error relative to the largest absolute term in that equation.\nAn equation with all terms equal to zero contributes zero.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Number T of simulated periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "responses": {
+      "description": "Deviations from baseline in H × n × k order, starting on impact.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Shock labels in impact and response column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "simulation": {
+      "description": "Simulated levels in chronological T × n order, excluding the initial state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "spectral_radius": {
+      "description": "Largest modulus among eigenvalues of the reduced-form transition matrix.",
+      "format": "double",
+      "type": "number"
+    },
+    "steady_state": {
+      "description": "Levels that reproduce themselves with zero innovation, in variable order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "transition": {
+      "description": "Reduced-form n × n transition matrix from lagged to current variables.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variables": {
+      "description": "Variable labels in level, transition, impact and path order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "shocks",
+    "steady_state",
+    "transition",
+    "impact",
+    "responses",
+    "simulation",
+    "horizon",
+    "periods",
+    "spectral_radius",
+    "max_relative_residual"
+  ],
+  "title": "EquilibriumFit",
+  "type": "object"
+}

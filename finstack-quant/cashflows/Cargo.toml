@@ -10,7 +10,7 @@ description = "Cashflow schedule construction, projection, and aggregation for s
 autobenches = false
 
 [dependencies]
-finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+finstack-quant-core = { path = "../core", version = "0.11.0" }
 indexmap = { workspace = true, features = ["serde"] }
 num-rational = "0.4"
 rust_decimal = { workspace = true }
@@ -27,7 +27,7 @@ path = "src/bin/gen_schemas.rs"
 test = false
 
 [dev-dependencies]
-finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0-dev.202610210600" }
+finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 criterion = { workspace = true }
 proptest = "1.11.0"
 rust_decimal_macros = { workspace = true }

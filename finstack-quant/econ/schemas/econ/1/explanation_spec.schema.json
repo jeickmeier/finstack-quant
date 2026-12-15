@@ -1,0 +1,550 @@
+{
+  "$defs": {
+    "ArdlFit": {
+      "additionalProperties": false,
+      "description": "A frozen quarterly equation selected by BIC on one common sample.",
+      "properties": {
+        "coefficients": {
+          "description": "Slopes in original outcome units per unit of each term.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "excluded": {
+          "description": "Quarters in the training window missing an outcome, driver or required lag.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "order": {
+          "$ref": "#/$defs/ArdlOrder",
+          "description": "First stable candidate attaining the lowest BIC."
+        },
+        "rank": {
+          "description": "Full design rank including intercept and season indicators.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "description": "Chronological fiscal ordinals and one-step observed-minus-fitted innovations.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "int32",
+                "type": "integer"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "scores": {
+          "description": "Diagnostics in the requested order on the same retained quarters.",
+          "items": {
+            "$ref": "#/$defs/ArdlScore"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/ArdlSpec",
+          "description": "Requested drivers, seasonality and candidate order grid."
+        },
+        "spectral_radius": {
+          "description": "Companion spectral radius of the selected outcome dynamics.",
+          "format": "double",
+          "type": "number"
+        },
+        "terms": {
+          "description": "Intercept, outcome lags, drivers by lag then column and optional season indicators.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec",
+        "order",
+        "terms",
+        "coefficients",
+        "rank",
+        "residuals",
+        "excluded",
+        "scores",
+        "spectral_radius"
+      ],
+      "type": "object"
+    },
+    "ArdlOrder": {
+      "additionalProperties": false,
+      "description": "One autoregressive distributed lag candidate. Every equation has a constant.",
+      "properties": {
+        "p": {
+          "description": "Number of previous quarterly outcomes, zero for no autoregression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last lag of each driver, zero for contemporaneous inputs only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "ArdlScore": {
+      "additionalProperties": false,
+      "description": "Common-sample fit diagnostics, including unstable candidates.",
+      "properties": {
+        "bic": {
+          "description": "Gaussian BIC, including the estimated innovation variance in the penalty.",
+          "format": "double",
+          "type": "number"
+        },
+        "order": {
+          "$ref": "#/$defs/ArdlOrder",
+          "description": "Outcome and driver lag counts."
+        },
+        "spectral_radius": {
+          "description": "Largest inverse root modulus of the autoregressive polynomial.",
+          "format": "double",
+          "type": "number"
+        },
+        "stable": {
+          "description": "Whether the autoregressive terms permit a stationary recursion.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "bic",
+        "spectral_radius",
+        "stable"
+      ],
+      "type": "object"
+    },
+    "ArdlSpec": {
+      "additionalProperties": false,
+      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "properties": {
+        "names": {
+          "description": "Distinct driver names in column order at each lag. Include at least one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "orders": {
+          "description": "Unique candidates in tie-breaking order. At least one stable fit is required.",
+          "items": {
+            "$ref": "#/$defs/ArdlOrder"
+          },
+          "type": "array"
+        },
+        "seasonal": {
+          "default": false,
+          "description": "Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "names",
+        "orders"
+      ],
+      "type": "object"
+    },
+    "ForecastComponent": {
+      "additionalProperties": false,
+      "description": "One frozen model in the original forecast.",
+      "properties": {
+        "forecast": {
+          "description": "Original forecast in target units, before observing any actual release.",
+          "format": "double",
+          "type": "number"
+        },
+        "model": {
+          "description": "Distinct model identifier matched exactly across both decisions.",
+          "type": "string"
+        },
+        "projection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrozenProjection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inputs for a Rust ARDL rerun. The original level must reconcile to forecast."
+        },
+        "realized": {
+          "description": "Externally rerun forecast with realized economic drivers and the original fit\nand borrower history. Omit for opaque forecasts or when supplying a projection.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "weight": {
+          "description": "Original nonnegative share. Shares sum to one over the decision.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "weight",
+        "forecast"
+      ],
+      "type": "object"
+    },
+    "ForecastOutcome": {
+      "additionalProperties": false,
+      "description": "Actual observations used solely to explain the original forecast error.",
+      "properties": {
+        "first": {
+          "description": "First reported amount in the forecast's units and reporting basis.",
+          "format": "double",
+          "type": "number"
+        },
+        "first_day": {
+          "description": "First publication in days since 1970-01-01, later than all decisions.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "latest": {
+          "description": "Optional revised amount. Supply together with latest_day.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "latest_day": {
+          "description": "Revision day since 1970-01-01, strictly later than first_day.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "first",
+        "first_day"
+      ],
+      "type": "object"
+    },
+    "ForecastUpdate": {
+      "additionalProperties": false,
+      "description": "Forecast for the same period and target on a later pre-publication day.",
+      "properties": {
+        "components": {
+          "description": "All new members including entrants. Omitted original members are exits.",
+          "items": {
+            "$ref": "#/$defs/UpdatedComponent"
+          },
+          "type": "array"
+        },
+        "decision": {
+          "description": "New decision day in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "decision",
+        "components"
+      ],
+      "type": "object"
+    },
+    "FrozenProjection": {
+      "additionalProperties": false,
+      "description": "Reproduce one original point and optionally substitute realized driver values.",
+      "properties": {
+        "fit": {
+          "$ref": "#/$defs/ArdlFit",
+          "description": "Original fitted equation. Hindsight calculations never re-estimate it."
+        },
+        "initial": {
+          "$ref": "#/$defs/ProjectionPath",
+          "description": "Original outcome history and full driver path at the decision."
+        },
+        "realized": {
+          "description": "Realized drivers from the first unreported quarter through the target,\nwith known values unchanged. No borrower outcomes enter this substitution.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "fit",
+        "initial"
+      ],
+      "type": "object"
+    },
+    "ProjectionPath": {
+      "additionalProperties": false,
+      "description": "Contiguous inputs for replaying an ARDL projection in its original units.",
+      "properties": {
+        "drivers": {
+          "description": "Consecutive driver rows ending at the target, including historical lags.\nColumn order follows the frozen fit's driver names.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "history": {
+          "description": "Consecutive observed responses through last_period, including all required lags.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "last_period": {
+          "description": "Last observed borrower quarter, strictly before the target fiscal ordinal.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "last_period",
+        "history",
+        "drivers"
+      ],
+      "type": "object"
+    },
+    "UpdatePaths": {
+      "additionalProperties": false,
+      "description": "Successive ARDL counterfactuals, omitting steps with no change.",
+      "properties": {
+        "assumptions": {
+          "description": "New assumed driver rows after the last observed quarter through the target.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "news": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionPath"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "New releases, including newly observed quarters, at the old coefficients."
+        },
+        "refit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArdlFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "New fit using the same driver columns. Omit to retain the original fit."
+        },
+        "revised": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionPath"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Revised data on the old borrower calendar, still using the old coefficients."
+        }
+      },
+      "type": "object"
+    },
+    "UpdatedComponent": {
+      "additionalProperties": false,
+      "description": "Component levels after each ordered change. Entrants supply only a final level.",
+      "properties": {
+        "assumptions": {
+          "description": "External rerun after changed assumptions or guidance, before refitting.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "forecast": {
+          "description": "Final forecast after refitting, in original target units.",
+          "format": "double",
+          "type": "number"
+        },
+        "model": {
+          "description": "Model identifier for the new decision.",
+          "type": "string"
+        },
+        "news": {
+          "description": "External rerun after new observations. Omission preserves the previous step.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "paths": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpdatePaths"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ARDL reruns in place of external levels. Requires the original projection."
+        },
+        "revised": {
+          "description": "External rerun after historical revisions. Omission preserves the original level.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "weight": {
+          "description": "Updated nonnegative share. Shares sum to one at the new decision.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "weight",
+        "forecast"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/explanation_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Frozen component forecasts, update contributions, weights and realized releases.",
+  "examples": [
+    {
+      "actual": {
+        "first": 4.0,
+        "first_day": 20,
+        "latest": 3.0,
+        "latest_day": 30
+      },
+      "components": [
+        {
+          "forecast": 10.0,
+          "model": "management",
+          "projection": null,
+          "realized": null,
+          "weight": 0.8
+        },
+        {
+          "forecast": 6.0,
+          "model": "challenger",
+          "projection": null,
+          "realized": 5.0,
+          "weight": 0.2
+        }
+      ],
+      "decision": 10,
+      "period": 4,
+      "target": "FCF",
+      "update": null
+    }
+  ],
+  "properties": {
+    "actual": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForecastOutcome"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "First publication and optional revision, required unless an update is supplied."
+    },
+    "components": {
+      "description": "Original models and frozen weights. Use one model of weight one for a single fit.",
+      "items": {
+        "$ref": "#/$defs/ForecastComponent"
+      },
+      "type": "array"
+    },
+    "decision": {
+      "description": "Original decision in whole days since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "period": {
+      "description": "Fiscal ordinal of the outcome, common to all components and decisions.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "target": {
+      "description": "Nonblank series identifier including issuer, measure, reporting basis and units.",
+      "type": "string"
+    },
+    "update": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForecastUpdate"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Later decision, required unless an actual is supplied."
+    }
+  },
+  "required": [
+    "target",
+    "period",
+    "decision",
+    "components"
+  ],
+  "title": "ExplanationSpec",
+  "type": "object"
+}

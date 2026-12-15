@@ -1,0 +1,40 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/logit_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Binary logit predictor labels, intercept and optional ridge penalty.",
+  "examples": [
+    {
+      "intercept": true,
+      "names": [
+        "signal"
+      ],
+      "ridge": 0.0
+    }
+  ],
+  "properties": {
+    "intercept": {
+      "description": "Estimate an unpenalized constant before the slopes.",
+      "type": "boolean"
+    },
+    "names": {
+      "description": "Unique nonblank predictor labels in column order, excluding any implicit intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ridge": {
+      "default": 0.0,
+      "description": "Nonnegative multiplier of half the squared slope norm added to summed negative\nlog likelihood. Defaults to zero. Predictors are not standardized.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "names",
+    "intercept"
+  ],
+  "title": "LogitSpec",
+  "type": "object"
+}

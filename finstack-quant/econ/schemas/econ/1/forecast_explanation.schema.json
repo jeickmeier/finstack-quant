@@ -1,0 +1,350 @@
+{
+  "$defs": {
+    "ForecastContribution": {
+      "additionalProperties": false,
+      "description": "Weighted contributions in target units. A component absent from a calculation\ncontributes zero. The aggregate identifies which calculations were requested.",
+      "properties": {
+        "assumptions": {
+          "description": "Effect of changed assumptions or management guidance.",
+          "format": "double",
+          "type": "number"
+        },
+        "borrower_error": {
+          "description": "Frozen weight times the realized-driver projection less the first outcome.",
+          "format": "double",
+          "type": "number"
+        },
+        "driver_error": {
+          "description": "Frozen weight times original forecast less the realized-driver projection.",
+          "format": "double",
+          "type": "number"
+        },
+        "forecast": {
+          "description": "Original forecast, absent for an entrant.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "membership": {
+          "description": "New weighted forecast on entry or negative original weighted forecast on exit.",
+          "format": "double",
+          "type": "number"
+        },
+        "model": {
+          "description": "Original or newly entered model identifier.",
+          "type": "string"
+        },
+        "news": {
+          "description": "Effect of new observations after revisions.",
+          "format": "double",
+          "type": "number"
+        },
+        "realized": {
+          "description": "Original projection with observed drivers only, absent for an opaque model.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "refit": {
+          "description": "Remaining change from applying the new fit.",
+          "format": "double",
+          "type": "number"
+        },
+        "revisions": {
+          "description": "Effect of revised historical data.",
+          "format": "double",
+          "type": "number"
+        },
+        "reweight": {
+          "description": "Weight change times the updated level, for continuing members only.",
+          "format": "double",
+          "type": "number"
+        },
+        "unattributed": {
+          "description": "Weighted first-release error for a forecast without a driver rerun.",
+          "format": "double",
+          "type": "number"
+        },
+        "updated": {
+          "description": "Updated forecast, absent for an exit or without an update.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "updated_weight": {
+          "description": "Updated weight, absent for an exit or without an update.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "weight": {
+          "description": "Original weight, absent for an entrant.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "model",
+        "revisions",
+        "news",
+        "assumptions",
+        "refit",
+        "reweight",
+        "membership",
+        "driver_error",
+        "borrower_error",
+        "unattributed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_explanation.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reconciliation of forecast changes and errors against first and revised outcomes.",
+  "examples": [
+    {
+      "assumptions": null,
+      "borrower_error": 0.2,
+      "change": null,
+      "contributions": [
+        {
+          "assumptions": 0.0,
+          "borrower_error": 0.2,
+          "driver_error": 0.2,
+          "forecast": 6.0,
+          "membership": 0.0,
+          "model": "challenger",
+          "news": 0.0,
+          "realized": 5.0,
+          "refit": 0.0,
+          "revisions": 0.0,
+          "reweight": 0.0,
+          "unattributed": 0.0,
+          "updated": null,
+          "updated_weight": null,
+          "weight": 0.2
+        },
+        {
+          "assumptions": 0.0,
+          "borrower_error": 0.0,
+          "driver_error": 0.0,
+          "forecast": 10.0,
+          "membership": 0.0,
+          "model": "management",
+          "news": 0.0,
+          "realized": null,
+          "refit": 0.0,
+          "revisions": 0.0,
+          "reweight": 0.0,
+          "unattributed": 4.8,
+          "updated": null,
+          "updated_weight": null,
+          "weight": 0.8
+        }
+      ],
+      "decision": 10,
+      "driver_error": 0.2,
+      "first_day": 20,
+      "first_error": 5.2,
+      "forecast": 9.2,
+      "latest_day": 30,
+      "latest_error": 6.2,
+      "membership": null,
+      "news": null,
+      "period": 4,
+      "refit": null,
+      "revision": 1.0,
+      "revisions": null,
+      "reweight": null,
+      "target": "FCF",
+      "unattributed": 4.8,
+      "updated": null,
+      "updated_day": null
+    }
+  ],
+  "properties": {
+    "assumptions": {
+      "description": "Old-weight effect of changed assumptions, absent without an update.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "borrower_error": {
+      "description": "Weighted remaining first-release error for rerunnable models only.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "change": {
+      "description": "Updated less original forecast, absent without a later decision.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "contributions": {
+      "description": "One row per model ordered by model name, including entrants and exits.",
+      "items": {
+        "$ref": "#/$defs/ForecastContribution"
+      },
+      "type": "array"
+    },
+    "decision": {
+      "description": "Original decision day since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "driver_error": {
+      "description": "Weighted error due to driver assumptions for rerunnable models only.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "first_day": {
+      "description": "First release day, absent until an actual is supplied.",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "first_error": {
+      "description": "Original forecast minus first publication, absent without an actual.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "forecast": {
+      "description": "Original weighted forecast in target units.",
+      "format": "double",
+      "type": "number"
+    },
+    "latest_day": {
+      "description": "Revision day, absent without a revision.",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "latest_error": {
+      "description": "Original forecast minus revised publication, absent without a revision.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "membership": {
+      "description": "Net effect of entry and exit, absent without an update.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "news": {
+      "description": "Old-weight effect of new information, absent without an update.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "period": {
+      "description": "Fiscal ordinal of the forecasted outcome.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "refit": {
+      "description": "Old-weight effect of refitting, absent without an update.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "revision": {
+      "description": "First minus revised publication, absent without a revision.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "revisions": {
+      "description": "Old-weight effect of historical revisions, absent without an update.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "reweight": {
+      "description": "Weight changes at final levels, absent without an update.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "target": {
+      "description": "Original target identifier including reporting basis and units.",
+      "type": "string"
+    },
+    "unattributed": {
+      "description": "Weighted first-release error without an available rerun.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "updated": {
+      "description": "Updated weighted level, absent without a later decision.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "updated_day": {
+      "description": "Later decision day, absent without an update.",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "target",
+    "period",
+    "decision",
+    "forecast",
+    "contributions"
+  ],
+  "title": "ForecastExplanation",
+  "type": "object"
+}

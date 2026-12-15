@@ -1,0 +1,565 @@
+{
+  "financial_review": {
+    "issuer": "Juniper Packaging",
+    "currency": "USD",
+    "as_of": "2026-02-15",
+    "observations": [
+      {
+        "period": "2025Q1",
+        "period_end": "2025-03-31",
+        "available": "2025-05-01",
+        "revision": 1,
+        "source": "Juniper management accounts / 2025-05-01 / p.4",
+        "revenue": 90000000,
+        "ebitda": 20000000,
+        "contractual_ebitda": 20000000,
+        "free_cash_flow": 12000000,
+        "operating_cash_flow": 17000000,
+        "capex": 5000000,
+        "net_income": 11000000,
+        "cash_interest": 5000000,
+        "pik_interest": 1000000,
+        "cogs": 54000000,
+        "total_assets": 650000000,
+        "total_liabilities": 480000000,
+        "total_equity": 170000000,
+        "total_debt": 400000000,
+        "cash": 17000000,
+        "opening_cash": 16000000,
+        "cash_change": 1000000,
+        "accounts_receivable": 12000000,
+        "inventory": 12000000,
+        "accounts_payable": 10000000
+      },
+      {
+        "period": "2025Q2",
+        "period_end": "2025-06-30",
+        "available": "2025-08-07",
+        "revision": 1,
+        "source": "Juniper management accounts / 2025-08-07 / p.4",
+        "revenue": 105000000,
+        "ebitda": 24000000,
+        "contractual_ebitda": 24000000,
+        "free_cash_flow": 14000000,
+        "operating_cash_flow": 19000000,
+        "capex": 5000000,
+        "net_income": 15000000,
+        "cash_interest": 5000000,
+        "pik_interest": 1000000,
+        "cogs": 63000000,
+        "total_assets": 650000000,
+        "total_liabilities": 480000000,
+        "total_equity": 170000000,
+        "total_debt": 400000000,
+        "cash": 18000000,
+        "opening_cash": 17000000,
+        "cash_change": 1000000,
+        "accounts_receivable": 13000000,
+        "inventory": 12000000,
+        "accounts_payable": 10000000
+      },
+      {
+        "period": "2025Q3",
+        "period_end": "2025-09-30",
+        "available": "2025-11-03",
+        "revision": 1,
+        "source": "Juniper management accounts / 2025-11-03 / p.4",
+        "revenue": 115000000,
+        "ebitda": 26000000,
+        "contractual_ebitda": 26000000,
+        "free_cash_flow": 14000000,
+        "operating_cash_flow": 19000000,
+        "capex": 5000000,
+        "net_income": 17000000,
+        "cash_interest": 5000000,
+        "pik_interest": 1000000,
+        "cogs": 69000000,
+        "total_assets": 650000000,
+        "total_liabilities": 480000000,
+        "total_equity": 170000000,
+        "total_debt": 400000000,
+        "cash": 19000000,
+        "opening_cash": 18000000,
+        "cash_change": 1000000,
+        "accounts_receivable": 16000000,
+        "inventory": 12000000,
+        "accounts_payable": 10000000
+      },
+      {
+        "period": "2025Q4",
+        "period_end": "2025-12-31",
+        "available": "2026-02-10",
+        "revision": 1,
+        "source": "Juniper management accounts / 2026-02-10 / p.4",
+        "revenue": 132000000,
+        "ebitda": 30000000,
+        "contractual_ebitda": 30000000,
+        "free_cash_flow": 4000000,
+        "operating_cash_flow": 9000000,
+        "capex": 5000000,
+        "net_income": 21000000,
+        "cash_interest": 5000000,
+        "pik_interest": 1000000,
+        "cogs": 79200000,
+        "total_assets": 650000000,
+        "total_liabilities": 480000000,
+        "total_equity": 170000000,
+        "total_debt": 400000000,
+        "cash": 20000000,
+        "opening_cash": 19000000,
+        "cash_change": 1000000,
+        "accounts_receivable": 33000000,
+        "inventory": 12000000,
+        "accounts_payable": 10000000,
+        "adjustments": [
+          {
+            "id": "plant-move",
+            "source": "Analyst adjustment / 2",
+            "amount": 2000000
+          }
+        ],
+        "sales": [
+          {
+            "product": "cartons",
+            "volume": 11000000,
+            "price": 12
+          }
+        ]
+      },
+      {
+        "period": "2025Q4",
+        "period_end": "2025-12-31",
+        "available": "2026-03-06",
+        "revision": 2,
+        "source": "Juniper management accounts / 2026-03-06 / p.4",
+        "revenue": 132000000,
+        "ebitda": 28000000,
+        "contractual_ebitda": 28000000,
+        "free_cash_flow": 3000000,
+        "operating_cash_flow": 8000000,
+        "capex": 5000000,
+        "net_income": 19000000,
+        "cash_interest": 5000000,
+        "pik_interest": 1000000,
+        "cogs": 79200000,
+        "total_assets": 650000000,
+        "total_liabilities": 480000000,
+        "total_equity": 170000000,
+        "total_debt": 400000000,
+        "cash": 20000000,
+        "opening_cash": 19000000,
+        "cash_change": 1000000,
+        "accounts_receivable": 34000000,
+        "inventory": 12000000,
+        "accounts_payable": 10000000,
+        "adjustments": [
+          {
+            "id": "plant-move",
+            "source": "Analyst adjustment / 2",
+            "amount": 2000000
+          }
+        ],
+        "sales": [
+          {
+            "product": "cartons",
+            "volume": 11000000,
+            "price": 12
+          }
+        ]
+      }
+    ],
+    "conversion_floor": 0.5,
+    "plans": [
+      {
+        "period": "2025Q4",
+        "available": "2025-01-10",
+        "source": "FY25 plan",
+        "kind": "budget",
+        "revenue": 100000000,
+        "ebitda": 28000000,
+        "free_cash_flow": 10000000,
+        "sales": [
+          {
+            "product": "cartons",
+            "volume": 10000000,
+            "price": 10
+          }
+        ]
+      },
+      {
+        "period": "2025Q4",
+        "available": "2025-10-02",
+        "source": "October plan",
+        "kind": "forecast",
+        "revenue": 125000000,
+        "ebitda": 29000000,
+        "free_cash_flow": 8000000
+      }
+    ],
+    "peer_screen": {
+      "sector": "Packaging",
+      "minimum_revenue": 50000000,
+      "maximum_revenue": 200000000,
+      "peers": [
+        {
+          "issuer": "Alder",
+          "sector": "Packaging",
+          "period": "2025Q4",
+          "available": "2026-02-05",
+          "source": "Alder filing",
+          "revenue": 100000000,
+          "ebitda": 18000000
+        },
+        {
+          "issuer": "BoxCo",
+          "sector": "Packaging",
+          "period": "2025Q4",
+          "available": "2026-02-05",
+          "source": "BoxCo filing",
+          "revenue": 100000000,
+          "ebitda": 21000000
+        },
+        {
+          "issuer": "Spruce",
+          "sector": "Packaging",
+          "period": "2025Q4",
+          "available": "2026-02-05",
+          "source": "Spruce filing",
+          "revenue": 100000000,
+          "ebitda": 24000000
+        },
+        {
+          "issuer": "Late",
+          "sector": "Packaging",
+          "period": "2025Q4",
+          "available": "2026-02-25",
+          "source": "Late filing",
+          "revenue": 100000000,
+          "ebitda": 27000000
+        }
+      ]
+    }
+  },
+  "sample": {
+    "names": [
+      "revenue",
+      "ebitda",
+      "fcf"
+    ],
+    "units": [
+      "USD",
+      "USD",
+      "USD"
+    ],
+    "peers": [
+      "Juniper Packaging"
+    ],
+    "data_cutoff": 20453,
+    "as_of": 20499,
+    "lag": 1,
+    "lead": 1,
+    "rows": [
+      {
+        "id": "Juniper management accounts / 2025-05-01 / p.4",
+        "entity": "Juniper Packaging",
+        "period": 1,
+        "period_end": 20178,
+        "available": 20209,
+        "revision": 1,
+        "values": [
+          90000000,
+          20000000,
+          12000000
+        ]
+      },
+      {
+        "id": "Juniper management accounts / 2025-08-07 / p.4",
+        "entity": "Juniper Packaging",
+        "period": 2,
+        "period_end": 20269,
+        "available": 20307,
+        "revision": 1,
+        "values": [
+          105000000,
+          24000000,
+          14000000
+        ]
+      },
+      {
+        "id": "Juniper management accounts / 2025-11-03 / p.4",
+        "entity": "Juniper Packaging",
+        "period": 3,
+        "period_end": 20361,
+        "available": 20395,
+        "revision": 1,
+        "values": [
+          115000000,
+          26000000,
+          14000000
+        ]
+      },
+      {
+        "id": "Juniper management accounts / 2026-02-10 / p.4",
+        "entity": "Juniper Packaging",
+        "period": 4,
+        "period_end": 20453,
+        "available": 20494,
+        "revision": 1,
+        "values": [
+          132000000,
+          30000000,
+          4000000
+        ]
+      },
+      {
+        "id": "Juniper management accounts / 2026-03-06 / p.4",
+        "entity": "Juniper Packaging",
+        "period": 4,
+        "period_end": 20453,
+        "available": 20518,
+        "revision": 2,
+        "values": [
+          132000000,
+          28000000,
+          3000000
+        ]
+      }
+    ]
+  },
+  "evaluate_forecasts": {
+    "as_of": 20499,
+    "frequency": "quarterly",
+    "policy": "first",
+    "models": ["challenger", "management", "seasonal"],
+    "schedule": [
+      {
+        "id": "juniper-fcf-sep",
+        "issuer": "Juniper Packaging",
+        "target": "fcf",
+        "unit": "USD",
+        "origin": 3,
+        "period": 4,
+        "period_end": 20453,
+        "decision": 20361,
+        "cutoff": 20360,
+        "slot": "close",
+        "scenario": "base",
+        "cohort": "Packaging"
+      }
+    ],
+    "forecasts": [
+      {
+        "schedule_id": "juniper-fcf-sep",
+        "issued": 20098,
+        "model": "management",
+        "value": 10000000
+      },
+      {
+        "schedule_id": "juniper-fcf-sep",
+        "issued": 20360,
+        "model": "seasonal",
+        "value": 12000000
+      },
+      {
+        "schedule_id": "juniper-fcf-sep",
+        "issued": 20357,
+        "model": "challenger",
+        "value": 6000000,
+        "lower": 2000000,
+        "upper": 9000000
+      }
+    ],
+    "actuals": [
+      {
+        "id": "Juniper management accounts / 2026-02-10 / p.4",
+        "issuer": "Juniper Packaging",
+        "target": "fcf",
+        "period": 4,
+        "available": 20494,
+        "value": 4000000
+      },
+      {
+        "id": "Juniper management accounts / 2026-03-06 / p.4",
+        "issuer": "Juniper Packaging",
+        "target": "fcf",
+        "period": 4,
+        "available": 20518,
+        "value": 3000000
+      }
+    ]
+  },
+  "evaluate_events": {
+    "as_of": "2026-02-15",
+    "capacity": 1,
+    "outcome": "cash_conversion_below_50pct",
+    "rows": [
+      {
+        "entity": "Juniper Packaging",
+        "decision": "2025-09-30",
+        "maturity": "2026-02-10",
+        "segment": "Packaging",
+        "vintage": "2025Q3",
+        "probability": 0.7,
+        "policy_flag": false,
+        "event_date": "2025-12-31",
+        "outcome_available": "2026-02-10"
+      },
+      {
+        "entity": "Alder",
+        "decision": "2025-09-30",
+        "maturity": "2026-02-10",
+        "segment": "Packaging",
+        "vintage": "2025Q3",
+        "probability": 0.4,
+        "policy_flag": true,
+        "outcome_available": "2026-02-10"
+      },
+      {
+        "entity": "Spruce",
+        "decision": "2025-09-30",
+        "maturity": "2026-02-10",
+        "segment": "Packaging",
+        "vintage": "2025Q3",
+        "probability": 0.1,
+        "policy_flag": false,
+        "outcome_available": "2026-02-10"
+      }
+    ]
+  },
+  "credit_downside": {
+    "obligor_id": "Juniper Packaging",
+    "as_of": "2026-02-15",
+    "currency": "USD",
+    "leverage_limit": 5,
+    "facilities": [
+      {
+        "facility_id": "A",
+        "tranche_id": "senior",
+        "rank": 0,
+        "drawn": 8000000,
+        "undrawn": 0,
+        "ccf": 0.5,
+        "lgd": 0.4
+      }
+    ],
+    "base": {
+      "run_id": "base",
+      "pd": 0.025,
+      "estate": 8000000,
+      "periods": [
+        {
+          "date": "2026-03-31",
+          "debt": 400000000,
+          "ebitda": 100000000,
+          "cash_available": 35000000,
+          "cash_due": 10000000,
+          "principal_due": 30000000,
+          "refinancing": 5000000
+        }
+      ]
+    },
+    "downside": {
+      "run_id": "downside",
+      "pd": 0.05,
+      "estate": 7600000,
+      "periods": [
+        {
+          "date": "2026-03-31",
+          "debt": 400000000,
+          "ebitda": 80000000,
+          "cash_available": 30000000,
+          "cash_due": 10000000,
+          "principal_due": 30000000,
+          "refinancing": 5000000
+        }
+      ]
+    },
+    "severe": {
+      "run_id": "severe",
+      "pd": 0.1,
+      "estate": 7200000,
+      "periods": [
+        {
+          "date": "2026-03-31",
+          "debt": 400000000,
+          "ebitda": 79000000,
+          "cash_available": 5000000,
+          "cash_due": 10000000,
+          "principal_due": 30000000,
+          "refinancing": 5000000
+        }
+      ]
+    }
+  },
+  "credit_allocation": {
+    "as_of": "2026-02-15",
+    "base_currency": "USD",
+    "horizon_months": 12,
+    "capital": 100000000,
+    "cash_return": 0.02,
+    "limits": {
+      "cash_floor": 0,
+      "parent_cap": 0.1,
+      "sector_cap": 1,
+      "rating_cap": 1,
+      "turnover_cap": 1,
+      "loss_limit": 1000000,
+      "stress_limit": 950000,
+      "committed_limit": 100000000,
+      "duration_limit": 10
+    },
+    "positions": [
+      {
+        "id": "A",
+        "parent": "Juniper Packaging",
+        "sector": "Packaging",
+        "rating": "BB",
+        "as_of": "2026-02-15",
+        "funded": 8000000,
+        "min_funded": 8000000,
+        "max_funded": 8000000,
+        "minimum_ticket": 0,
+        "commitment_ratio": 1,
+        "duration": 2,
+        "return_before_loss": 0.08,
+        "expected_loss": 0.01,
+        "stress_loss": 0.1,
+        "trade_cost": 0.001
+      },
+      {
+        "id": "B",
+        "parent": "Juniper Packaging",
+        "sector": "Packaging",
+        "rating": "BB",
+        "as_of": "2026-02-15",
+        "funded": 0,
+        "min_funded": 0,
+        "max_funded": 5000000,
+        "minimum_ticket": 1000000,
+        "commitment_ratio": 1,
+        "duration": 2,
+        "return_before_loss": 0.08,
+        "expected_loss": 0.01,
+        "stress_loss": 0.1,
+        "trade_cost": 0.001
+      },
+      {
+        "id": "C",
+        "parent": "Alder",
+        "sector": "Packaging",
+        "rating": "BB",
+        "as_of": "2026-02-15",
+        "funded": 0,
+        "min_funded": 0,
+        "max_funded": 5000000,
+        "minimum_ticket": 1000000,
+        "commitment_ratio": 1,
+        "duration": 2,
+        "return_before_loss": 0.055,
+        "expected_loss": 0.01,
+        "stress_loss": 0.1,
+        "trade_cost": 0.001
+      }
+    ]
+  }
+}

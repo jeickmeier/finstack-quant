@@ -6,11 +6,12 @@ use super::fixtures::{
     cushion_bindings, date, first, quarterly_usd, quarters,
 };
 use crate::analysis::{
-    CapitalStructureSummaryConfig, CreditContextSpec, CreditMeasure, CreditScoringModel,
-    RecoveryValuationCase, RecoveryWaterfallSpec, RevolverDefaultDrawPolicy,
-    StatementCovenantAssessment, ValuationInput, assess_statement_covenants,
-    capital_structure_summary, compute_covenant_cushions, credit_assessment,
-    evaluate_credit_context, forecast_statement_covenants, recovery_waterfall,
+    CapitalStructureSummaryConfig, CreditContextSpec, CreditDownsideSpec, CreditMeasure,
+    CreditScoringModel, DownsideFacility, DownsidePeriod, DownsideScenario, RecoveryValuationCase,
+    RecoveryWaterfallSpec, RevolverDefaultDrawPolicy, StatementCovenantAssessment, ValuationInput,
+    assess_statement_covenants, capital_structure_summary, compute_covenant_cushions,
+    credit_assessment, credit_downside, evaluate_credit_context, forecast_statement_covenants,
+    recovery_waterfall,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
@@ -115,6 +116,54 @@ pub(super) fn recovery_waterfall_spec_examples() -> Result<Vec<Value>> {
 pub(super) fn recovery_waterfall_report_examples() -> Result<Vec<Value>> {
     let (model, results) = corporate_run()?;
     example(&recovery_waterfall(&results, &model, &recovery_spec()?)?)
+}
+
+// --- Credit downside -----------------------------------------------------
+
+fn downside_spec() -> Result<CreditDownsideSpec> {
+    let test_date = date(2026, 3, 31)?;
+    let scenario = |name: &str, ebitda, cash_available, pd, estate| DownsideScenario {
+        run_id: name.into(),
+        pd: Some(pd),
+        estate: Some(estate),
+        periods: vec![DownsidePeriod {
+            date: test_date,
+            debt: 400.0,
+            ebitda: Some(ebitda),
+            cash_available,
+            cash_due: 10.0,
+            principal_due: 30.0,
+            refinancing: 5.0,
+        }],
+    };
+    Ok(CreditDownsideSpec {
+        obligor_id: "A".into(),
+        as_of: date(2025, 12, 31)?,
+        currency: Currency::USD,
+        leverage_limit: 5.0,
+        facilities: vec![DownsideFacility {
+            facility_id: "RCF".into(),
+            tranche_id: "R1".into(),
+            rank: 0,
+            drawn: 80.0,
+            undrawn: 20.0,
+            ccf: 0.5,
+            lgd: Some(0.4),
+        }],
+        base: scenario("base", 100.0, 35.0, 0.02, 90.0),
+        downside: scenario("downside", 80.0, 30.0, 0.04, 60.0),
+        severe: scenario("severe", 79.0, 5.0, 0.10, 0.0),
+    })
+}
+
+/// A revolver claim exposed to three conditional quarterly forecasts.
+pub(super) fn credit_downside_spec_examples() -> Result<Vec<Value>> {
+    example(&downside_spec()?)
+}
+
+/// Downside reaches the 5× limit, severe breaches it and has zero recovery.
+pub(super) fn credit_downside_examples() -> Result<Vec<Value>> {
+    example(&credit_downside(&downside_spec()?)?)
 }
 
 // --- Statistical credit scores -------------------------------------------

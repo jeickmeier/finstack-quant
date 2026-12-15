@@ -1,5 +1,6 @@
 // Generated from the finstack-quant-statements-analytics JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
 import type * as _common from '../_common.js';
+import type * as models from '../models/index.js';
 import type * as statements from '../statements/index.js';
 
 export type {
@@ -22,6 +23,7 @@ export type {
   CheckSeverity,
   CheckSuiteSpec,
   CheckSummary,
+  ClosedUnitIntervalF64Wire,
   Covenant,
   CovenantConsequence,
   CovenantObservationBinding,
@@ -41,6 +43,7 @@ export type {
   DownturnMethod,
   EquityBridge,
   FadeToTargetParams,
+  FiscalConfig,
   ForecastBootstrapMode,
   ForecastFadeShape,
   ForecastSpec,
@@ -61,6 +64,7 @@ export type {
   NonFiniteCheck,
   NonFiniteF64Wire,
   NonFiniteSentinel,
+  NonNegativeF64Wire,
   ObservationCutoff,
   OverrideParams,
   PeriodId,
@@ -395,6 +399,10 @@ export type EclScenarioMeasurement =
  * Direction of an extreme over a multi-period horizon target.
  */
 export type ExtremeKind = "min" | "max";
+/**
+ * The two independently selected plan vintages.
+ */
+export type ReviewPlanKind = "budget" | "forecast";
 /**
  * Editable driver solved by [`goal_seek`].
  */
@@ -2216,6 +2224,289 @@ export interface CreditContextSpec {
   run_id: string;
 }
 /**
+ * Funding gaps, leverage boundaries, physical losses and priority recoveries by scenario.
+ */
+export interface CreditDownside {
+  /**
+   * Decision date of the common exposure snapshot.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Reference path and default outcomes.
+   */
+  base: DownsidePath;
+  /**
+   * Total drawn and undrawn commitments.
+   */
+  committed: number;
+  /**
+   * Currency of all monetary inputs and results.
+   */
+  currency: _common.Currency;
+  /**
+   * Downside path and default outcomes.
+   */
+  downside: DownsidePath;
+  /**
+   * Exposure at default summed over disjoint tranches.
+   */
+  ead: number;
+  /**
+   * Original tranche order, with commitment and assumed default exposure.
+   */
+  facilities: DownsideExposure[];
+  /**
+   * Total drawn balance.
+   */
+  funded: number;
+  /**
+   * Inclusive debt to EBITDA limit in turns.
+   */
+  leverage_limit: number;
+  /**
+   * Borrower key, shared by the three cases.
+   */
+  obligor_id: string;
+  /**
+   * Severe path and default outcomes.
+   */
+  severe: DownsidePath;
+}
+/**
+ * One forecast path with the earliest observed constraints and default results.
+ */
+export interface DownsidePath {
+  /**
+   * Net proceeds supplied for the assumed default case, if available.
+   */
+  estate?: number | null;
+  /**
+   * Simple undiscounted one-year expected loss summed across the obligor's exposures.
+   * Absent when PD or a material LGD is unavailable.
+   */
+  expected_loss?: number | null;
+  /**
+   * Earliest observed breach. Check for untestable observations separately.
+   */
+  first_breach?: _common.DateWire | null;
+  /**
+   * Earliest positive cash shortfall, including unpaid maturities.
+   */
+  first_cash_shortfall?: _common.DateWire | null;
+  /**
+   * Earliest principal shortfall even after dedicated refinancing.
+   */
+  first_maturity_gap?: _common.DateWire | null;
+  /**
+   * Earliest missing or nonpositive EBITDA. Absence of a breach alone cannot certify compliance.
+   */
+  first_unavailable_leverage?: _common.DateWire | null;
+  /**
+   * Physical one-year obligor PD, if supplied.
+   */
+  pd?: number | null;
+  /**
+   * Reconciled results in ascending test-date order.
+   */
+  periods: DownsidePeriodResult[];
+  /**
+   * Allocation of those proceeds to assumed EAD claims by tranche identifier.
+   * Independent of the LGD assumptions used in expected loss.
+   */
+  recovery?: models.RecoveryWaterfallResult | null;
+  /**
+   * Statement run identity for this path.
+   */
+  run_id: string;
+}
+/**
+ * Cash reconciliation and fixed-debt reverse leverage stress at a single test date.
+ */
+export interface DownsidePeriodResult {
+  /**
+   * True only above the inclusive limit. Missing if the covenant cannot be tested.
+   */
+  breach?: boolean | null;
+  /**
+   * Total cash deficit including the maturity gap, in reporting currency.
+   */
+  cash_shortfall: number;
+  /**
+   * Positive EBITDA at the fixed-debt leverage limit. Absent without a positive root.
+   */
+  ebitda_boundary?: number | null;
+  /**
+   * EBITDA minus the boundary in reporting currency. A negative value is a deficit.
+   */
+  ebitda_headroom?: number | null;
+  /**
+   * Debt to positive EBITDA, in turns. Missing if the denominator is unusable.
+   * At the precision limit, rounding preserves the side of the reported boundary.
+   */
+  leverage?: number | null;
+  /**
+   * Unfunded principal after applying committed refinancing.
+   */
+  maturity_gap: number;
+  /**
+   * Original dated inputs, including explicit funding and contractual EBITDA.
+   */
+  observation: DownsidePeriod;
+  /**
+   * Principal not covered by available cash after senior cash uses, before refinancing.
+   */
+  refinancing_need: number;
+}
+/**
+ * A single forecast observation from an evaluated borrower scenario.
+ * All monetary inputs are in the reporting currency, without scaling.
+ */
+export interface DownsidePeriod {
+  /**
+   * Signed resources above any operating cash reserve before this period's debt service.
+   * Include available operating cash and funded draws, excluding the refinancing below.
+   */
+  cash_available: number;
+  /**
+   * Nonnegative cash uses before principal, including cash interest and excluding PIK.
+   */
+  cash_due: _common.NonNegativeF64Wire;
+  /**
+   * Forecast observation date, strictly after the decision date.
+   */
+  date: _common.DateWire;
+  /**
+   * Nonnegative contractual debt numerator at the test date.
+   */
+  debt: _common.NonNegativeF64Wire;
+  /**
+   * Contractual trailing EBITDA. Missing or nonpositive values make leverage unavailable.
+   */
+  ebitda?: number | null;
+  /**
+   * Nonnegative principal payable in this interval, including maturities.
+   */
+  principal_due: _common.NonNegativeF64Wire;
+  /**
+   * Explicit funding dedicated to retiring this principal, from zero through principal due.
+   */
+  refinancing: _common.NonNegativeF64Wire;
+}
+/**
+ * One facility tranche and its decision-date physical exposure.
+ */
+export interface DownsideExposure {
+  /**
+   * Drawn plus undrawn in the reporting currency.
+   */
+  committed: number;
+  /**
+   * Drawn plus the converted portion of undrawn, also the assumed default claim.
+   */
+  ead: number;
+  /**
+   * Original identifiers, priority and exposure inputs.
+   */
+  facility: DownsideFacility;
+  /**
+   * Exposure multiplied by approved LGD, unavailable for missing LGD on a positive exposure.
+   */
+  loss_at_default?: number | null;
+}
+/**
+ * One non-overlapping tranche of a facility at the decision date.
+ * Split a shared commitment across tranches before submitting it.
+ */
+export interface DownsideFacility {
+  /**
+   * Decimal fraction of undrawn commitment included in the default claim.
+   */
+  ccf: _common.ClosedUnitIntervalF64Wire;
+  /**
+   * Nonnegative funded balance in reporting-currency units.
+   */
+  drawn: _common.NonNegativeF64Wire;
+  /**
+   * Parent facility identifier. Several distinct tranches may share it.
+   */
+  facility_id: string;
+  /**
+   * Approved decimal loss fraction at default. Omit when unavailable.
+   */
+  lgd?: _common.ClosedUnitIntervalF64Wire | null;
+  /**
+   * Absolute-priority class, lowest first. Ties share proceeds pro rata.
+   */
+  rank: number;
+  /**
+   * Unique claim identifier within the obligor, used to match recoveries.
+   */
+  tranche_id: string;
+  /**
+   * Nonnegative remaining commitment in reporting-currency units.
+   */
+  undrawn: _common.NonNegativeF64Wire;
+}
+/**
+ * One borrower, disjoint facility exposures and three dated statement paths.
+ */
+export interface CreditDownsideSpec {
+  /**
+   * Decision date of the exposures and one-year default assumptions.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Reference statement path.
+   */
+  base: DownsideScenario;
+  /**
+   * Reporting currency of all monetary fields. No conversion is applied.
+   */
+  currency: _common.Currency;
+  /**
+   * Approved downside statement path.
+   */
+  downside: DownsideScenario;
+  /**
+   * Nonempty disjoint tranche exposures under one obligor.
+   */
+  facilities: DownsideFacility[];
+  /**
+   * Inclusive positive maximum debt to EBITDA in turns, for example 5.0 for 5×.
+   */
+  leverage_limit: _common.PositiveF64Wire;
+  /**
+   * Stable borrower key shared by every tranche and forecast.
+   */
+  obligor_id: string;
+  /**
+   * Approved severe statement path.
+   */
+  severe: DownsideScenario;
+}
+/**
+ * A single named statement run and the default assumptions at the decision date.
+ */
+export interface DownsideScenario {
+  /**
+   * Net proceeds available to this claim perimeter after costs and outside claims.
+   * Zero denotes no recovery. Omission means the estate is unavailable.
+   */
+  estate?: _common.NonNegativeF64Wire | null;
+  /**
+   * One-year physical obligor default probability as a decimal, if approved.
+   */
+  pd?: _common.ClosedUnitIntervalF64Wire | null;
+  /**
+   * Nonempty, strictly increasing dates common to all three scenarios.
+   */
+  periods: DownsidePeriod[];
+  /**
+   * Unique statement run identity, retained for replay.
+   */
+  run_id: string;
+}
+/**
  * Policy of
  * [`credit_underwriting_checks`](super::suites::credit_underwriting_checks).
  *
@@ -2792,6 +3083,600 @@ export interface QualitativeFlags {
    * On internal watchlist.
    */
   watchlist?: boolean;
+}
+/**
+ * Discrete single-quarter flows and closing balances after source mapping.
+ * A revised filing replaces the entire prior snapshot, including nulls.
+ */
+export interface FinancialObservation {
+  /**
+   * Closing trade payables.
+   */
+  accounts_payable?: number | null;
+  /**
+   * Closing trade receivables.
+   */
+  accounts_receivable?: number | null;
+  /**
+   * Signed analyst adjustments, positive for addbacks.
+   */
+  adjustments?: ReviewAdjustment[];
+  /**
+   * First day the snapshot became known.
+   */
+  available: _common.DateWire;
+  /**
+   * Positive capital expenditure outflow.
+   */
+  capex?: number | null;
+  /**
+   * Unrestricted cash and equivalents at quarter end.
+   */
+  cash?: number | null;
+  /**
+   * Net cash movement from all activities including FX.
+   */
+  cash_change?: number | null;
+  /**
+   * Cash interest excluding capitalized and payment-in-kind interest.
+   */
+  cash_interest?: number | null;
+  /**
+   * Positive cost of goods sold.
+   */
+  cogs?: number | null;
+  /**
+   * Separately verified credit-agreement earnings. Never inferred from analyst adjustments.
+   */
+  contractual_ebitda?: number | null;
+  /**
+   * Reported operating earnings before interest, taxes, depreciation and amortization.
+   */
+  ebitda?: number | null;
+  /**
+   * Levered free cash flow.
+   */
+  free_cash_flow?: number | null;
+  /**
+   * Closing inventories.
+   */
+  inventory?: number | null;
+  /**
+   * Net income for the same accounting period.
+   */
+  net_income?: number | null;
+  /**
+   * Cash at the opening of the quarter, on the same perimeter as closing cash.
+   */
+  opening_cash?: number | null;
+  /**
+   * Operating cash flow after changes in working capital.
+   */
+  operating_cash_flow?: number | null;
+  /**
+   * Quarter label such as 2025Q1 or FY2025Q1.
+   */
+  period: _common.PeriodId;
+  /**
+   * Final inclusive calendar day of this quarter.
+   */
+  period_end: _common.DateWire;
+  /**
+   * Noncash interest paid in kind.
+   */
+  pik_interest?: number | null;
+  /**
+   * Revenue for this quarter.
+   */
+  revenue?: number | null;
+  /**
+   * Increasing revision number within one quarter. The first revision defaults to zero.
+   */
+  revision?: number;
+  /**
+   * Product quantities and unit prices for a sales bridge.
+   */
+  sales?: SaleLine[];
+  /**
+   * Immutable source document and row-range reference.
+   */
+  source: string;
+  /**
+   * Closing total assets.
+   */
+  total_assets?: number | null;
+  /**
+   * Closing gross interest-bearing borrowings.
+   */
+  total_debt?: number | null;
+  /**
+   * Closing equity, possibly negative.
+   */
+  total_equity?: number | null;
+  /**
+   * Closing liabilities.
+   */
+  total_liabilities?: number | null;
+}
+/**
+ * Approved monetary adjustment in the statement's currency.
+ */
+export interface ReviewAdjustment {
+  /**
+   * Signed contribution to analyst-adjusted earnings.
+   */
+  amount: number;
+  /**
+   * Stable label identifying repeated adjustments across quarters.
+   */
+  id: string;
+  /**
+   * Source row or approval reference.
+   */
+  source: string;
+}
+/**
+ * Sales for a single product in a single reporting period.
+ */
+export interface SaleLine {
+  /**
+   * Finite nonnegative reporting-currency amount per unit, before currency rounding.
+   */
+  price: number;
+  /**
+   * Nonblank identifier, unique within the period and matched exactly across periods.
+   */
+  product: string;
+  /**
+   * Finite nonnegative quantity in units comparable across products and periods.
+   */
+  volume: number;
+}
+/**
+ * A frozen plan dated before the target quarter's first earnings release.
+ */
+export interface FinancialPlan {
+  /**
+   * Publication date of this plan.
+   */
+  available: _common.DateWire;
+  /**
+   * Planned reported earnings.
+   */
+  ebitda?: number | null;
+  /**
+   * Planned levered free cash flow.
+   */
+  free_cash_flow?: number | null;
+  /**
+   * Original budget or subsequent management forecast.
+   */
+  kind: ReviewPlanKind;
+  /**
+   * Fiscal or calendar quarter to compare.
+   */
+  period: _common.PeriodId;
+  /**
+   * Planned sales.
+   */
+  revenue: number;
+  /**
+   * Planned quantity and price per product.
+   */
+  sales?: SaleLine[];
+  /**
+   * Source row or workbook version.
+   */
+  source: string;
+}
+/**
+ * One dated borrower spread, with nulls when a measurement is unavailable.
+ */
+export interface FinancialQuarter {
+  /**
+   * Net income less operating cash flow in the reporting currency.
+   */
+  accruals?: number | null;
+  /**
+   * Reported EBITDA plus signed analyst adjustments.
+   */
+  adjusted_ebitda?: number | null;
+  /**
+   * Assets less liabilities and equity. Nonzero amounts require reconciliation.
+   */
+  balance_gap?: number | null;
+  /**
+   * Variance against the original budget.
+   */
+  budget?: ReviewVariance | null;
+  /**
+   * Quarter FCF divided by positive reported EBITDA.
+   */
+  cash_conversion?: number | null;
+  /**
+   * Closing cash less opening cash and net movement.
+   */
+  cash_gap?: number | null;
+  /**
+   * Unrestricted cash as a decimal share of positive assets.
+   */
+  cash_share?: number | null;
+  /**
+   * Cost of goods sold as a decimal share of positive revenue.
+   */
+  cogs_share?: number | null;
+  /**
+   * Separately supplied covenant earnings.
+   */
+  contractual_ebitda?: number | null;
+  /**
+   * Gross debt as a decimal share of positive assets.
+   */
+  debt_share?: number | null;
+  /**
+   * Reported EBITDA divided by positive revenue, as a decimal.
+   */
+  ebitda_margin?: number | null;
+  /**
+   * Evidence for review, including unavailable denominators and reconciliation breaks.
+   */
+  flags: string[];
+  /**
+   * Variance against the most recent eligible management forecast.
+   */
+  forecast?: ReviewVariance | null;
+  /**
+   * Levered FCF less operating cash flow plus capex, exposing other cash items.
+   */
+  free_cash_flow_gap?: number | null;
+  /**
+   * Net income as a decimal share of positive revenue.
+   */
+  net_margin?: number | null;
+  /**
+   * Selected input, including publication, source, revision and individual adjustments.
+   */
+  observation: FinancialObservation;
+  /**
+   * Selected and rejected peer observations and margin distribution.
+   */
+  peers?: ReviewPeerReport | null;
+  /**
+   * Quarter label.
+   */
+  period: _common.PeriodId;
+  /**
+   * Variance against the immediately preceding quarter if present.
+   */
+  prior?: ReviewVariance | null;
+  /**
+   * Reported EBITDA in the statement currency.
+   */
+  reported_ebitda?: number | null;
+  /**
+   * Four-quarter trailing results, absent across a data gap.
+   */
+  ttm?: ReviewTotals | null;
+  /**
+   * Variance against the same quarter one year earlier.
+   */
+  year_ago?: ReviewVariance | null;
+}
+/**
+ * Actual less comparator. Percentage changes are absent for nonpositive bases or sign reversals.
+ */
+export interface ReviewVariance {
+  /**
+   * Comparator release date.
+   */
+  available: _common.DateWire;
+  /**
+   * Change in reported earnings.
+   */
+  ebitda_change?: number | null;
+  /**
+   * Decimal change relative to positive baseline earnings.
+   */
+  ebitda_growth?: number | null;
+  /**
+   * Absolute change in free cash flow.
+   */
+  free_cash_flow_change?: number | null;
+  /**
+   * Comparator period.
+   */
+  period: _common.PeriodId;
+  /**
+   * Sales change in currency units.
+   */
+  revenue_change?: number | null;
+  /**
+   * Decimal change relative to positive baseline sales.
+   */
+  revenue_growth?: number | null;
+  /**
+   * Exact sales bridge when product data are available on both sides.
+   */
+  sales_bridge?: SalesBridge | null;
+  /**
+   * Source version of the comparator.
+   */
+  source: string;
+}
+/**
+ * Signed revenue contributions in major reporting-currency units.
+ * Positive amounts increase revenue relative to the baseline.
+ */
+export interface SalesBridge {
+  /**
+   * Actual reported revenue less baseline reported revenue, both at currency precision.
+   */
+  change: number;
+  /**
+   * Sum of each product's change in price times its change in quantity.
+   */
+  interaction: number;
+  /**
+   * Quantity change at product-specific baseline prices less the volume contribution.
+   */
+  mix: number;
+  /**
+   * Change in unit prices applied to baseline quantities.
+   */
+  price: number;
+  /**
+   * Reported change remaining after all four rounded product contributions.
+   */
+  unexplained: number;
+  /**
+   * Change in total units at the baseline volume-weighted average unit price.
+   */
+  volume: number;
+}
+/**
+ * Peer evidence at the report cutoff.
+ */
+export interface ReviewPeerReport {
+  /**
+   * Peer issuer identifiers and explicit reasons for exclusion.
+   */
+  excluded: ReviewPeerExclusion[];
+  /**
+   * Selected peer identifiers and source rows.
+   */
+  included: ReviewPeer[];
+  /**
+   * Peer margin statistics including count, median and quartiles.
+   */
+  margins?: PeerStats | null;
+}
+/**
+ * Exclusion from the margin comparison.
+ */
+export interface ReviewPeerExclusion {
+  /**
+   * Excluded issuer.
+   */
+  issuer: string;
+  /**
+   * Reason the observation did not enter the distribution.
+   */
+  reason: string;
+}
+/**
+ * One dated peer comparison on the borrower's reporting basis.
+ */
+export interface ReviewPeer {
+  /**
+   * First date this peer record could be used.
+   */
+  available: _common.DateWire;
+  /**
+   * Quarterly reported EBITDA.
+   */
+  ebitda?: number | null;
+  /**
+   * Stable peer issuer identifier.
+   */
+  issuer: string;
+  /**
+   * Matching fiscal period.
+   */
+  period: _common.PeriodId;
+  /**
+   * Quarterly peer sales in the same currency.
+   */
+  revenue?: number | null;
+  /**
+   * Sector membership as of this observation.
+   */
+  sector: string;
+  /**
+   * Source record, retained for review.
+   */
+  source: string;
+}
+/**
+ * Descriptive statistics for a peer set metric.
+ */
+export interface PeerStats {
+  /**
+   * Number of observations.
+   */
+  count: number;
+  /**
+   * Interquartile range (`q3 - q1`).
+   */
+  iqr: number;
+  /**
+   * Maximum value.
+   */
+  max: number;
+  /**
+   * Arithmetic mean.
+   */
+  mean: number;
+  /**
+   * Median (50th percentile).
+   */
+  median: number;
+  /**
+   * Minimum value.
+   */
+  min: number;
+  /**
+   * 25th percentile.
+   */
+  q1: number;
+  /**
+   * 75th percentile.
+   */
+  q3: number;
+  /**
+   * Sample standard deviation.
+   */
+  std_dev: number;
+  [k: string]: unknown;
+}
+/**
+ * Four contiguous reported quarters. An unavailable flow stays null.
+ */
+export interface ReviewTotals {
+  /**
+   * Sum of four separate analyst bridges.
+   */
+  adjusted_ebitda?: number | null;
+  /**
+   * Trailing FCF over trailing positive reported EBITDA.
+   */
+  cash_conversion?: number | null;
+  /**
+   * DSO plus DIO less DPO, in days.
+   */
+  cash_conversion_cycle?: number | null;
+  /**
+   * Trailing EBITDA over positive cash interest, in turns.
+   */
+  cash_interest_coverage?: number | null;
+  /**
+   * Four-quarter contractual earnings where supplied for every quarter.
+   */
+  contractual_ebitda?: number | null;
+  /**
+   * Inventory days on a 365-day basis.
+   */
+  dio?: number | null;
+  /**
+   * Payable days on a 365-day basis.
+   */
+  dpo?: number | null;
+  /**
+   * Receivable days on a 365-day basis.
+   */
+  dso?: number | null;
+  /**
+   * Four-quarter levered free cash flow.
+   */
+  free_cash_flow?: number | null;
+  /**
+   * Closing gross borrowings less cash over trailing EBITDA, in turns.
+   */
+  net_leverage?: number | null;
+  /**
+   * Four-quarter earnings before analyst adjustments.
+   */
+  reported_ebitda?: number | null;
+  /**
+   * Four-quarter sales.
+   */
+  revenue?: number | null;
+  /**
+   * Quarter ending the trailing window.
+   */
+  through: _common.PeriodId;
+}
+/**
+ * Dated borrower financial spread, normalized earnings and variance evidence.
+ */
+export interface FinancialReview {
+  /**
+   * Full fiscal years only, ending in the fourth quarter.
+   */
+  annual: ReviewTotals[];
+  /**
+   * Inclusive information cutoff.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Reporting currency for every monetary output.
+   */
+  currency: _common.Currency;
+  /**
+   * Issuer of the selected statements.
+   */
+  issuer: string;
+  /**
+   * Selected filings, sorted from oldest to newest.
+   */
+  quarters: FinancialQuarter[];
+}
+/**
+ * Borrower quarterly revisions, budgets, forecasts and peer comparisons.
+ */
+export interface FinancialReviewSpec {
+  /**
+   * Inclusive publication cutoff by calendar day.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Optional minimum acceptable quarter FCF divided by reported EBITDA, as a decimal.
+   */
+  conversion_floor?: number | null;
+  /**
+   * Reporting currency. All monetary observations are in major units.
+   */
+  currency: _common.Currency;
+  /**
+   * Opening month and day for FY labels. Omit for Gregorian quarters.
+   */
+  fiscal?: _common.FiscalConfig | null;
+  /**
+   * Borrower identifier, excluded from its own peer set.
+   */
+  issuer: string;
+  /**
+   * Historical filings, including earlier revisions, in any order.
+   */
+  observations: FinancialObservation[];
+  /**
+   * Optional sector and revenue screen for quarter-specific peer margins.
+   */
+  peer_screen?: ReviewPeerScreen | null;
+  /**
+   * Independently dated original budgets and subsequent forecasts.
+   */
+  plans?: FinancialPlan[];
+}
+/**
+ * Predeclared peer universe and inclusive size bounds in the reporting currency.
+ */
+export interface ReviewPeerScreen {
+  /**
+   * Maximum quarterly revenue.
+   */
+  maximum_revenue: number;
+  /**
+   * Minimum quarterly revenue.
+   */
+  minimum_revenue: number;
+  /**
+   * Dated membership and reported margin inputs, on the same fiscal calendar.
+   */
+  peers: ReviewPeer[];
+  /**
+   * Required sector code, case-sensitive.
+   */
+  sector: string;
 }
 /**
  * Forecast accuracy metrics.
@@ -3680,48 +4565,6 @@ export interface PeerSet {
    * The subject company being evaluated.
    */
   subject: CompanyMetrics;
-  [k: string]: unknown;
-}
-/**
- * Descriptive statistics for a peer set metric.
- */
-export interface PeerStats {
-  /**
-   * Number of observations.
-   */
-  count: number;
-  /**
-   * Interquartile range (`q3 - q1`).
-   */
-  iqr: number;
-  /**
-   * Maximum value.
-   */
-  max: number;
-  /**
-   * Arithmetic mean.
-   */
-  mean: number;
-  /**
-   * Median (50th percentile).
-   */
-  median: number;
-  /**
-   * Minimum value.
-   */
-  min: number;
-  /**
-   * 25th percentile.
-   */
-  q1: number;
-  /**
-   * 75th percentile.
-   */
-  q3: number;
-  /**
-   * Sample standard deviation.
-   */
-  std_dev: number;
   [k: string]: unknown;
 }
 /**
