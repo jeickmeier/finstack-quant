@@ -75,7 +75,7 @@ When in doubt, keep the old behavior and flag the invariant in the audit. **Neve
 ## 5. Rounding context metadata
 
 **How this is broken by refactoring:**
-- Collapsing `RoundingContext` and `RoundingConfig` into one type (tempting, since they look similar — but one is output metadata, the other is input).
+- Collapsing `RoundingContext` and `RoundingPolicy` into one type (tempting, since they look similar — but one is output metadata, the other is input).
 - Dropping the stamp because "no one looks at it."
 
 **What to do:**
