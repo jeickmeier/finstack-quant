@@ -161,7 +161,7 @@ mise run python-test, mise run wasm-lint, mise run wasm-test. All green.
 
 ## When to rebuild the bindings
 
-Per `.cursor/rules/project-rules.md`: **if you change the Rust library, you will need to rebuild the Python and WASM bindings before using in python/wasm.**
+Per `.agents/rules/project-rules.md`: **if you change the Rust library, you will need to rebuild the Python and WASM bindings before using in python/wasm.**
 
 - Rebuild Python: `mise run python-build` (release).
 - Rebuild WASM: `mise run wasm-build`.
