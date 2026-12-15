@@ -150,11 +150,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.setattr("__doc__", "Currency types and utilities")?;
 
     // Attach and register in `sys.modules` (no Python file owns this path).
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )
+    crate::bindings::module_utils::attach_submodule(parent, &m)
 }
 ```
 
