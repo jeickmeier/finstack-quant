@@ -130,6 +130,44 @@ fn prediction_keeps_crossings_and_original_units() {
 }
 
 #[test]
+fn one_design_predicts_all_deciles_and_rejects_late_invalid_coefficients() {
+    let names = vec!["first".to_owned(), "second".to_owned()];
+    // Each column selects one of two groups with different empirical deciles.
+    // Negating the second indicator reverses all eight adjacent comparisons.
+    let mut x = Vec::new();
+    let mut y = Vec::new();
+    for i in 0..11 {
+        x.extend([1., 0., 0., 1.]);
+        y.extend([f64::from(i), f64::from(i + 11)]);
+    }
+    for count in [1, 3, 9] {
+        let spec = QuantileSpec {
+            names: names.clone(),
+            intercept: false,
+            quantiles: (1..=count).map(|i| f64::from(i) / 10.).collect(),
+            bootstrap: None,
+        };
+        let mut fit = quantile(&x, &y, &spec).unwrap();
+        let holdout = [1., 0., 0., -1.];
+        let out = predict_quantile(&fit, &holdout, &names).unwrap();
+        assert_eq!(out.crossings, fit.quantiles.len() - 1);
+        for (idx, row) in out.predictions.iter().enumerate() {
+            close(row[0], idx as f64 + 1.);
+            close(row[1], -(idx as f64 + 12.));
+        }
+        let reversed = [names[1].clone(), names[0].clone()];
+        assert!(predict_quantile(&fit, &holdout, &reversed).is_err());
+        assert!(predict_quantile(&fit, &holdout[..3], &names).is_err());
+        assert!(predict_quantile(&fit, &[], &names).is_err());
+        assert!(predict_quantile(&fit, &[1., f64::NAN], &names).is_err());
+        fit.coefficients.last_mut().unwrap()[1] = f64::NAN;
+        assert!(predict_quantile(&fit, &holdout, &names).is_err());
+        fit.coefficients.last_mut().unwrap().pop();
+        assert!(predict_quantile(&fit, &holdout, &names).is_err());
+    }
+}
+
+#[test]
 fn bootstrap_resamples_all_quantiles_together_and_reports_rank_failures() {
     let mut spec = constant(&[0.25, 0.75]);
     let y = [0., 1., 2., 3., 4., 5., 6., 7., 8.];

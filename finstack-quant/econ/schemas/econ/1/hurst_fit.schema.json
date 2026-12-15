@@ -1,0 +1,54 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/hurst_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Hurst exponent and dispersion of changes by lag.",
+  "examples": [
+    {
+      "exponent": 0.277801298368,
+      "lag_std_dev": [
+        2.99183766469,
+        3.76769897359,
+        3.9877935036,
+        4.46685640271
+      ],
+      "max_lag": 4,
+      "n_obs": 32
+    }
+  ],
+  "properties": {
+    "exponent": {
+      "description": "Slope of log standard deviation on log lag, without clipping.",
+      "format": "double",
+      "type": "number"
+    },
+    "lag_std_dev": {
+      "description": "Population standard deviations in level units for lags one through\n`max_lag`. Lag h uses all n_obs − h overlapping differences.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "max_lag": {
+      "description": "Largest lag in observation periods, included in the fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Number of levels in the input series.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "n_obs",
+    "max_lag",
+    "exponent",
+    "lag_std_dev"
+  ],
+  "title": "HurstFit",
+  "type": "object"
+}

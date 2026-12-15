@@ -15,6 +15,19 @@ are exactly zero, split all mass evenly across those components.
 The resulting weights reflect marginal past performance and omit
 cross-model error covariance.
 
+The [replay](../../../../finstack-quant/econ/src/forecast/replay.rs) groups
+archived and newly issued forecasts by issuer, target, unit, scenario,
+update slot, fiscal horizon and whether the decision followed period close.
+Within that group, retain all attempts for a target period until selecting
+the blend's history. A decision after the current cutoff is ineligible.
+Prefer the latest complete attempt for the blend's own components, breaking
+same-day ties by later cutoff. An incomplete update cannot displace a
+complete earlier forecast. If every attempt is incomplete, record the
+latest eligible attempt as excluded. Resolve each outcome again at the
+current cutoff, including only revisions permitted by the release policy.
+Order these period representatives by decision day before applying the
+window. Keep immature and older decisions in the exclusion record.
+
 Combine points as `F = Σⱼ wⱼ fⱼ`. A distributional combination requires
 the simulated `dynamic` and `pooled` samples. Assign each of component j's nⱼ
 draws mass `wⱼ/nⱼ`. Take the smallest outcome whose cumulative mass

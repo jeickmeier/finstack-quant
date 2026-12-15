@@ -5,12 +5,13 @@ use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_econ as econ;
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "sample")]
 #[pyfunction]
 pub(super) fn sample<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::SampleSpec = py_to_serde(py, spec, "SampleSpec")?;
     let sample = py.detach(|| econ::sample(&spec)).map_err(core_to_py)?;
@@ -21,7 +22,7 @@ pub(super) fn sample<'py>(
 #[pyfunction]
 pub(super) fn forecast<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::QuarterlyForecastSpec = py_to_serde(py, spec, "QuarterlyForecastSpec")?;
     let run = py.detach(|| econ::forecast(&spec)).map_err(core_to_py)?;
@@ -32,7 +33,7 @@ pub(super) fn forecast<'py>(
 #[pyfunction]
 pub(super) fn explain_forecast<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::ExplanationSpec = py_to_serde(py, spec, "ExplanationSpec")?;
     let result = py
@@ -45,7 +46,7 @@ pub(super) fn explain_forecast<'py>(
 #[pyfunction]
 pub(super) fn evaluate_forecasts<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::ForecastEvaluationSpec = py_to_serde(py, spec, "ForecastEvaluationSpec")?;
     let result = py
@@ -58,7 +59,7 @@ pub(super) fn evaluate_forecasts<'py>(
 #[pyfunction]
 pub(super) fn evaluate_events<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::EventEvaluationSpec = py_to_serde(py, spec, "EventEvaluationSpec")?;
     let result = py

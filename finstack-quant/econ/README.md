@@ -49,7 +49,85 @@ fn main() -> finstack_quant_core::Result<()> {
 
 The confidence interval here describes uncertainty in the conditional mean.
 It excludes future observation noise. The coefficient table preserves the
-fitted confidence level, full precision and nulls for undefined tests.
+fitted confidence level, full precision and nulls for the statistic, p-value and both
+confidence bounds of each unsupported term.
+
+## Test a performance metric
+
+Use `metric_test` for a scalar statistic you can recompute on each sample.
+Compare two strategies on matched dates or supply one series and a target.
+For example, these synthetic monthly decimal returns compare annualized
+volatilities and test the first strategy against 10% volatility.
+
+```python
+from finstack_quant import analytics, econ
+
+a = [0.04, 0.03, 0.02, 0.08, -0.02, 0.01, 0.06, 0.05, 0.01, 0.07, -0.03, 0.04]
+b = [0.02, 0.01, 0.04, 0.00, -0.02, -0.03, 0.02, 0.03, -0.04, 0.06, 0.02, 0.00]
+
+def volatility(monthly):
+    return analytics.volatility(monthly, 12)
+
+settings = {"seed": 42, "block_length": 2}
+paired = econ.metric_test(a, b, volatility, settings)
+single = econ.metric_test(a, None, volatility, {**settings, "null_value": 0.10})
+print(paired["estimate"], paired["lower"], paired["upper"], paired["p_value"])
+print(single["estimate"], single["p_value"])
+```
+
+The volatility difference is **1.66 percentage points** (A minus B). Its
+95% interval runs from −3.65 to 6.96 percentage points and includes zero.
+The one-sample estimate is 11.72%. Twelve months illustrate the API and
+give little precision for inference.
+
+Replace `volatility` with any deterministic function returning one finite
+number. It receives each original series and each resampled series separately.
+The default is 999 draws, 95% coverage and a zero null value. A circular
+block bootstrap keeps consecutive observations together within each block
+and uses the same dates for both strategies. Choose the block length in
+periods to reflect dependence. Length one resamples individual dates.
+An undefined draw stops the test. Check that resampling is appropriate for
+the chosen statistic, particularly for extremes or path-dependent losses.
+
+For a dedicated test of equal Sharpe ratios, pass **excess returns** after
+subtracting the matching cash return each period. With zero cash returns
+the same example uses `econ.sharpe_test(a, b, {"periods_per_year": 12,
+"bandwidth": 2, "level": 0.95})`. This uses a paired normal approximation
+with a Bartlett HAC standard error. The bandwidth is the largest included
+lag. The [method note](../../docs/decisions/financial/econ/30-performance-tests.md)
+describes both tests and their assumptions.
+
+## Check mean reversion
+
+Supply equally spaced consecutive **levels** such as this observed spread in
+basis points. Choose the deterministic terms and lag order before interpreting
+the test. Setting `lags` to zero gives ordinary Dickey–Fuller.
+
+```python
+from finstack_quant import econ
+
+spread = [
+    10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16,
+    18, 14, 12, 16, 19, 17, 12, 13, 15, 14, 17, 15, 18, 21, 16, 14,
+]
+test = econ.adf(spread, {"lags": 1, "regression": "constant"})
+reject_unit_root = test["statistic"] < test["critical_5pct"]
+fit = econ.mean_reversion(spread)
+scaling = econ.hurst(spread, max_lag=5)
+print(reject_unit_root, fit["half_life"], scaling["exponent"])
+```
+
+Here the AR(1) fit estimates a **1.30-period half-life** and an equilibrium
+of 17.15 bp. The ADF statistic of −2.54 is above the 5% cutoff of −2.96,
+so this test does **not** establish reversion to a fixed mean. The Hurst
+estimate of 0.29 describes how the dispersion of changes grows over lags
+one through five. It is sensitive to that choice of lags.
+
+Half-life is in sampling periods. Negative AR coefficients imply alternating
+shocks, so the calculation uses their magnitude. Equilibrium and half-life
+are absent for absolute coefficients of one or more. See the
+[persistence diagnostics](../../docs/decisions/financial/econ/31-persistence.md)
+for the unit-root alternatives and interpretation limits.
 
 ## Estimate an event probability
 
@@ -93,7 +171,7 @@ node finstack-quant-wasm/examples/applied-research.mjs
 | Which model predicts downgrades better? | `logit`, `predict_logit`, `evaluate_events` | Brier score 0.0625 against 0.25 on three matured observations |
 | How uncertain is a spread exposure? | `fixed_effects` with entity and period clustering, `panel_dependence` | 30 basis points per leverage turn, two-way standard error 3.99 |
 | How low could cash flow be at −1% sales growth? | `quantile` and `predict_quantile` with issuer bootstrap | Conditional tenth percentile $6m and median $10m |
-| Does the challenger improve on the baseline? | `robust`, `predict_robust`, `linear` and `evaluate_forecasts` | Median forecast MAE $1.67m versus management $3.67m. Six origins give a paired test p-value of 0.136. |
+| Does the challenger improve on the baseline? | `robust`, `predict_robust`, `linear` and `evaluate_forecasts` | Median forecast MAE $1.67m versus management $3.67m. Six origins give a paired test p-value of 0.244. Each one-quarter forecast spans two steps because the origin quarter has yet to report. |
 | How much variation do spread changes share? | `pca`, `project_pca` and `reconstruct_pca` | PC1 explains 94.2% of training variance. Holdout return MAE is 1.17 bp versus 2.83 bp for the flat forecast. |
 
 The cash-flow study holds each fitted model fixed. Changing the supplied
@@ -103,8 +181,8 @@ actually available at each decision.
 
 Use `cr0_two_way` or `cr1_two_way` with `clusters` and `other_clusters`
 for a pooled regression. In fixed effects the retained entity and period
-keys supply the groups. Use the original panel index for
-[residual dependence](../../docs/decisions/financial/econ/20-dependence.md).
+keys supply the groups. Pass the fixed-effects fit directly to
+[`panel_dependence`](../../docs/decisions/financial/econ/20-dependence.md).
 
 For [quantile and Huber estimates](../../docs/decisions/financial/econ/21-resistant-regression.md)
 request `bootstrap: {"seed": 42}` for 999 independent-row draws at 95%
@@ -158,27 +236,37 @@ read its projected revenue from `level` when the forecast includes every
 intervening growth rate. A missing point has a reason. Keep zero-valued
 forecasts in the comparison.
 
+Bridge covariance uses past cutoffs with the same contributing equations,
+available months and target lags. Inspect `nowcast.error_periods`,
+`excluded_error_periods` and `reason`. Insufficient support keeps the
+bridge point visible and withholds paths that require its uncertainty.
+
 | Question | Where to look in the run |
 | --- | --- |
 | Which inputs were known? | Inspect `decisions` for sources, fitted terms, bridge estimates for pending quarters and economic paths. Check the cutoff on the corresponding `schedule` entry. |
-| What is the issuer forecast? | Filter `rows` by issuer, target, decision, period, scenario and model. Compare the forecast to guidance with `guidance_gap` and to its own base with `base_delta`. Both subtract the reference from the forecast. |
+| What is the issuer forecast? | Filter `rows` by issuer, target, decision, period, scenario and `point.model`. Read `point.value` or `point.reason`. Compare the forecast to guidance with `guidance_gap` and to its own base with `base_delta`. Both subtract the reference from the forecast. |
 | What changes under weaker demand? | Compare `dynamic` under `base` and `downside`. The downside case lowers output growth by two percentage points in quarters +1 and +2 and raises cost growth by one point and rates by 200 bp in +1. It has no assigned probability. |
 | How does the borrower compare? | Inspect `pooled` and `within` projections, eligible peer counts and the difference from the peer median. A borrower without a retained issuer effect can still qualify for a pooled projection. |
-| How far might FCF fall? | Read `distribution` for P10, median and P90. Simulated forecasts can also report the share strictly below zero. Check draw counts and unavailable-result reasons. |
+| How far might FCF fall? | Read `point.p10`, `point.p50` and `point.p90`. When a direct forecast has `point.crossed` set, only its median is retained. For simulated forecasts inspect `distribution` for draw counts and the share strictly below zero. |
 
 The `arima` and `dynamic` models share the fitted borrower equation.
 The first projects economic drivers separately. The second uses a joint
 path initialized from monthly releases for unfinished quarters. Only
 `dynamic`, `pooled` and `within` take conditional paths directly. Use
 `quantile` for direct percentile forecasts at a specified horizon. The
+decision's `source_ids` cover the latest visible releases. To
+[rebuild a direct fit](examples/README.md#rebuild-a-borrower-quantile-sample),
+use `fit.direct.release_ids` to recover the historical vintages and check
+`fit.direct.exclusions` against the original fiscal calendar. The
 [method inventory](../../docs/decisions/financial/econ/README.md#quarterly-borrower-forecasts)
 links each choice to its assumptions and checks.
 
 ### Score and explain the forecast
 
 Use `evaluate_forecasts` (`evaluateForecasts` in JavaScript). Select the
-desired `schedule` rows and matching `forecasts` by `schedule_id` and model,
-then pass the dated `actuals`. Supply two model names for a pair. With
+desired `schedule` rows and each matching `row.point` by `schedule_id` and
+model. Pass these points as `forecasts` with the dated `actuals` archive.
+Supply two model names for a pair. With
 three or more, every pair uses the same matched point sample. Keep
 baseline and scenario comparisons separate.
 Including a model that cannot forecast the requested scenario would
@@ -186,12 +274,25 @@ exclude the whole comparison. Issue dates can differ while sharing one
 information cutoff. Use `policy` of `first` or `latest` (default) to choose
 the actual visible through `as_of`. Errors are forecast minus actual.
 
+Keep each origin close (`origin_end`) and the historical releases in
+`actuals`. The point's `base_id` and `base_period` identify a target
+release known at issue. Its `steps` count runs from that period to the
+forecast period. Forward comparisons use the common verified depth
+(`tested_depth`) to account for overlapping forecasts. Samples with mixed
+or unverified depths receive descriptive scores and a reason.
+
 | Q4 2025 FCF, USD millions | Forecast | Error vs 10 Feb 2026 first release of 4 | Error vs 6 Mar 2026 revision to 3 |
 | --- | ---: | ---: | ---: |
 | September management guidance | 10 | +6 | +7 |
 | September seasonal benchmark | 12 | +8 | +9 |
 | September supplied challenger | 6 | +2 | +3 |
 | October management update | 8 | +4 | +5 |
+
+The September review illustrates why the issue day matters. The dynamic
+model starts from Q2 2025, two steps before Q4. Management issued its
+guidance when Q3 2024 was the latest filing, five steps before the same
+target. The rolling comparison therefore reports errors and withholds
+inference across these mixed depths.
 
 The supplied challenger is an external estimate. The 2 October guidance
 update enters the 3 October nowcast of the same quarter. Keep the January
@@ -268,7 +369,9 @@ within OLS (4) with IV (3), reports event effects of 6, 8 and 6 with a
 treated-cell mean of 6.8, and recovers sharp and fuzzy cutoff effects of
 5 and 4. Companion examples are the [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/policy_studies.ipynb)
 and the [TypeScript study](../../finstack-quant-wasm/examples/econ-policy-studies.ts).
-The notebook also plots event-time intervals and cohort support, creates
+The notebook plots event effects and cohort support. Each group in this example
+has one entity, so Econ withholds estimated intervals and reports the reason
+in `unavailable`. The normalized reference retains known zero bounds. The notebook creates
 SVG, PNG and PDF figures in memory, reloads a validated panel IV fit and
 exports its coefficient table as CSV. To run the TypeScript example against
 a built WASM package, use `node finstack-quant-wasm/examples/run-econ-policy-studies.mjs`.

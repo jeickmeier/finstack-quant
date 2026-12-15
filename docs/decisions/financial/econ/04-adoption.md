@@ -36,11 +36,22 @@ trends for each cohort and its controls.
    Sum entity score outer products jointly over cells, horizons and the
    simple effect. Intervals use pointwise normal critical values and
    assume independent entities with dependence allowed within each unit.
+5. Report uncertainty for an estimated cell only with at least two
+   never-treated controls and two entities in its adoption cohort. For
+   an event or the simple effect, require this support in every cell with
+   positive weight. Otherwise retain the point estimate, report null
+   standard error and bounds, and give the reason in `unavailable`.
+   The normalized reference at event time −1 always has zero effect,
+   standard error and bounds.
 
 ## Limits and evidence
 
 No covariate adjustment, simultaneous bands or comparison with future
-adopters is selected. Tiny cohorts can give zero empirical variance.
+adopters is selected. The labelled raw covariance remains available for
+diagnostics. A single entity contributes no within-group dispersion.
+Even with one unit per group, varying the empirical cohort shares can
+produce positive aggregate variance. Neither a zero nor a positive
+diagonal alone establishes that uncertainty is supported.
 Covariance work above one billion lower-triangle products is rejected
 in addition to the memory bound.
 

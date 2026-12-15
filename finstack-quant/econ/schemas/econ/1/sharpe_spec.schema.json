@@ -1,0 +1,38 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sharpe_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reporting frequency, Bartlett bandwidth and coverage for a paired Sharpe test.",
+  "examples": [
+    {
+      "bandwidth": 2,
+      "level": 0.95,
+      "periods_per_year": 12.0
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Largest included Bartlett HAC lag, from zero through N − 1.\nZero accounts only for contemporaneous dependence within a pair.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "description": "Two-sided confidence level strictly between zero and one, e.g. 0.95.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods_per_year": {
+      "description": "Positive finite observations per year. Use one to report per-period ratios.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "periods_per_year",
+    "bandwidth",
+    "level"
+  ],
+  "title": "SharpeSpec",
+  "type": "object"
+}

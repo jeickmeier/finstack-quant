@@ -3780,6 +3780,20 @@ export interface EconSchemaNamespace {
  * const forecast = econ.predict(fit, [[0], [1]], ["x"]);
  * const table = econ.coefficientTable(fit);
  * console.log(forecast.mean, table.columns.map((column) => column.name));
+ * const spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16];
+ * const test = econ.adf(spread, { lags: 1, regression: "constant" });
+ * console.log(test.p_value, econ.hurst(spread, 4).exponent, econ.meanReversion(spread).half_life);
+ * const average = econ.metricTest(spread, null,
+ *   sample => sample.reduce((sum, x) => sum + x, 0) / sample.length,
+ *   { seed: 42, block_length: 2, null_value: 18 }
+ * );
+ * console.log(average.estimate, average.p_value);
+ * const comparison = econ.sharpeTest(
+ *   [0.02, -0.01, 0.01, 0.03, -0.02, 0.01, 0.01, -0.01],
+ *   [-0.01, -0.02, 0.01, 0.01, 0.01, 0.02, 0.01, -0.02],
+ *   { periods_per_year: 12, bandwidth: 1, level: 0.95 }
+ * );
+ * console.log(comparison.difference, comparison.p_value);
  * ```
  */
 export interface EconNamespace {
@@ -3793,8 +3807,12 @@ export interface EconNamespace {
   readonly sample: typeof wasm.sample;
   /**
    * Generate quarterly borrower forecasts from the information available at each decision.
+   * A decision's source_ids cover its latest snapshot. Direct quantile fits retain their
+   * historical vintages separately. Resolve direct.features, labels and current as
+   * zero-based indices into direct.release_ids and join those IDs to the supplied releases.
+   * Historical exclusion reasons follow the input calendar order.
    * @param spec - Issuers, targets with units, model names, quarterly decisions and dated releases. Use fiscal quarter ordinals, nonnegative quarter horizons and signed days since 1970-01-01. Each cutoff precedes its decision. Supply a fiscal calendar for forward horizons. Select seasonal, arima, dynamic, pooled, within, quantile or a named external model. The training window expands by default. Optional driver scenarios, combinations and simulations use the same information cutoff.
-   * @returns A scheduled forecast run with model predictions, diagnostic rows, decision metadata and actual releases. Unavailable predictions have a null value and an explanatory reason.
+   * @returns Scheduled rows, decisions and actual releases. Each row.point holds the schedule ID, model, issue day, prediction in target units, quantiles and crossing flag. Unavailable points have a null value and an explanatory reason. The row records source_available separately from issue day and reserves distribution for simulation diagnostics. Pass selected points as forecasts to evaluateForecasts and keep base releases in actuals. Check nowcast.error_periods, excluded_error_periods and reason when matching months and lags support only a bridge point. Issuer names are own enumerable keys in intercept and excluded-peer objects.
    * @throws Error - Throws for malformed inputs, invalid timing, duplicate identifiers, unsupported model settings, nonfinite values or excessive workspace.
    */
   readonly forecast: typeof wasm.forecast;
@@ -3807,15 +3825,15 @@ export interface EconNamespace {
   readonly explainForecast: typeof wasm.explainForecast;
   /**
    * Compare scheduled forecasts from named models using the same decisions and realized outcomes.
-   * @param spec - Two or more ordered model names (unique, nonblank, excluding "__proto__"), a quarterly (default) or monthly schedule, predictions and actual releases. Use fiscal period ordinals and days since 1970-01-01 for dates including as_of. Each prediction must be issued by its slot cutoff, with a value in target units or a failure reason. Select first or latest (default) release and absolute (default) or squared loss. Optional moving-block bootstrap takes a seed, at least two replications and a positive block length in periods.
-   * @returns Scheduled coverage, exclusions, source rows, quantile scores, calibration tests, pairwise comparisons and equal-issuer cohort summaries. Errors are forecast minus actual. A negative Diebold–Mariano loss difference favours the first model. Nowcasts and post-close estimates receive descriptive scores only.
-   * @throws Error - Throws for invalid schedule keys, model names, dates, predictions, duplicate releases, malformed intervals, nonfinite values or arithmetic overflow.
+   * @param spec - Two or more ordered model names (unique, nonblank, excluding "__proto__"), a quarterly (default) or monthly schedule, predictions and actual releases. Use fiscal period ordinals and days since 1970-01-01 for dates including origin_end, period_end and as_of. Issue by the cutoff before the decision. Forward decisions must fall on or before origin_end. Supply a value in target units or a failure reason. Keep crossed true if retaining only the median of crossed forecasts. For inference supply base_period before origin, base_id of the matching release in actuals available by issue and steps equal to target period minus base_period. Select first or latest (default) release and absolute (default) or squared loss. Optional moving-block bootstrap takes a seed, at least two replications and a positive block length in periods.
+   * @returns Scheduled coverage, exclusions, source rows, quantile scores, calibration tests, pairwise comparisons and equal-issuer cohort summaries. Errors are forecast minus actual. A negative Diebold–Mariano loss difference favours the first model. Bartlett covariance includes calendar lags through tested_depth minus one. Nowcasts, post-close estimates and samples without a common verified depth receive descriptive scores only.
+   * @throws Error - Throws for invalid schedule keys, model names, dates, predictions, inconsistent depth or release references, duplicate releases, malformed intervals, nonfinite values or arithmetic overflow.
    */
   readonly evaluateForecasts: typeof wasm.evaluateForecasts;
   /**
    * Evaluate event probabilities and review decisions on outcomes known by the cutoff.
    * @param spec - Outcome label, positive capacity per decision date and entity decisions with probabilities in [0, 1], policy flags and documented overrides. Use YYYY-MM-DD dates. Outcome availability defaults to maturity and censored defaults to false.
-   * @returns Overall, segment, vintage and grade scores and decisions. Highest probabilities win, with ties and policy flags ordered by entity. Pending outcomes retain capacity but are excluded from scores. Lead times are in days. Unavailable metrics are null.
+   * @returns Overall, segment, vintage and grade scores and decisions. Group labels are own enumerable object keys. Highest probabilities win, with ties and policy flags ordered by entity. Pending outcomes retain capacity but are excluded from scores. Lead times are in days. Unavailable metrics are null.
    * @throws Error - Throws for invalid labels, dates, probability, capacity, duplicate decisions, undocumented overrides or arithmetic overflow.
    */
   readonly evaluateEvents: typeof wasm.evaluateEvents;
@@ -3824,7 +3842,7 @@ export interface EconNamespace {
    * @param x - Finite predictor rows or a flat row-major buffer. Supply one column per name and omit the intercept.
    * @param y - Finite outcomes in predictor row order, one per observation.
    * @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way.
-   * @returns Named estimates, covariance, tests, residuals and diagnostics for the retained sample, including both group counts and the number of intersections for two-way clustering.
+   * @returns Named estimates, covariance, tests, residuals and diagnostics, including marginal and intersection counts for two-way clustering. For each term with zero or numerically unresolved variance, statistics, p_values, lower and upper contain null and a warning identifies the term. The estimate and standard error remain available.
    * @throws Error - Throws for invalid types, mismatched or nonfinite inputs, rank loss, invalid inference options or numerical failure.
    */
   readonly linear: typeof wasm.linear;
@@ -3894,7 +3912,7 @@ export interface EconNamespace {
   /**
    * Export the fitted coefficient estimates and inference as a column-oriented table.
    * @param fit - Result of linear or the nested fit field from fixedEffects, iv or panelIv. Coefficient order and the stored confidence level are preserved.
-   * @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. Undefined tests have null cells.
+   * @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. A term without support for inference has null cells for its statistic, p-value and both endpoints.
    * @throws Error - Throws for a malformed fit, inconsistent coefficient columns or an invalid output table.
    */
   readonly coefficientTable: typeof wasm.coefficientTable;
@@ -3903,16 +3921,15 @@ export interface EconNamespace {
    * @param x - Finite predictor rows or a flat row-major buffer, without an intercept or absorbed columns.
    * @param y - Finite outcomes in the original panel row order.
    * @param spec - Predictor names, aligned entity and period codes, time-effects flag, covariance and interval probability. Choose classical errors, entity clustering (cr0 or cr1), or entity and period clustering (cr0_two_way or cr1_two_way) independently of the time-effects flag.
-   * @returns Within regression, retained and pruned row indices, absorbed rank and convergence diagnostics.
+   * @returns Within regression, retained keys and absolute residual tolerances in outcome units, retained and pruned row indices, absorbed rank and convergence diagnostics.
    * @throws Error - Throws for malformed inputs, repeated panel keys, unsupported inference, rank loss or failure to converge.
    */
   readonly fixedEffects: typeof wasm.fixedEffects;
   /**
    * Measure cross-sectional dependence in the retained fixed-effects residuals.
-   * @param fit - Result of fixedEffects with retained row indices and regression residuals.
-   * @param panel - Original entity codes, integer periods and time-effects flag from estimation, including pruned input rows.
+   * @param fit - Complete fixedEffects result, including retained entity and period keys and absolute roundoff tolerances in outcome units. Pairs with unresolved variation on shared dates are excluded.
    * @returns Pairwise overlaps on exact periods, correlations and the Pesaran CD statistic and two-sided probability. Time effects or undefined pairs suppress inference with a reason.
-   * @throws Error - Throws for malformed fits or panels, inconsistent row indices, duplicate entity-period keys or numerical failure.
+   * @throws Error - Throws for malformed fits, inconsistent row indices, duplicate entity-period keys or numerical failure.
    */
   readonly panelDependence: typeof wasm.panelDependence;
   /**
@@ -3964,7 +3981,7 @@ export interface EconNamespace {
    * @param y - Finite outcomes on a balanced panel, one per entity-period key.
    * @param treated - Boolean status per row. Adoption is absorbing and at least one unit must remain untreated.
    * @param spec - Entity and period codes aligned with outcomes and a confidence level strictly between zero and one.
-   * @returns Cohort-time effects, event-time aggregates, support and joint uncertainty against the pre-adoption baseline.
+   * @returns Cohort-time effects, event-time aggregates, support and raw joint influence covariance. With one control or any contributing single-entity cohort, standard errors and bounds are null and `unavailable` explains why. The normalized reference at event time −1 keeps known zero bounds.
    * @throws Error - Throws for invalid data types, incomplete panels, treatment reversals, missing controls or numerical failure.
    */
   readonly did: typeof wasm.did;
@@ -4011,6 +4028,48 @@ export interface EconNamespace {
    * @throws Error - Throws for invalid lag or bandwidth choices, incompatible series, degenerate variation or numerical failure.
    */
   readonly correlogram: typeof wasm.correlogram;
+  /**
+   * Test a scalar metric or paired difference with a circular block bootstrap.
+   * @param a - At least two finite consecutive observations in chronological order, in the units expected by the metric.
+   * @param b - A second series aligned with a, resampled using the same indices, or null for a one-sample test.
+   * @param metric - Deterministic synchronous function returning one finite number. Each call receives a fresh Float64Array containing the original series or one bootstrap sample.
+   * @param spec - Unsigned 32-bit seed and block_length from one through half the sample size. Optional settings are replications B (at least two, default 999), level in (0, B/(B+1)] (default 0.95) and null_value in metric units (default zero).
+   * @returns Original estimates, tested value (a or a minus b), bootstrap standard error, symmetric confidence interval and two-sided p-value from centered absolute deviations with a plus-one correction.
+   * @throws Error - Throws for invalid data, settings, an asynchronous or invalid callback result, or degenerate bootstrap variation. Exceptions from the metric propagate unchanged.
+   */
+  readonly metricTest: typeof wasm.metricTest;
+  /**
+   * Test equality of two Sharpe ratios using paired returns and a Bartlett HAC standard error.
+   * @param a - At least three finite decimal excess returns in consecutive periods, oldest first.
+   * @param b - Second strategy's finite decimal excess returns for exactly the same periods as a.
+   * @param spec - Positive periods_per_year for square-root annualization, bandwidth from zero through the sample size minus one, and confidence level strictly between zero and one.
+   * @returns Annualized sample Sharpe ratios, their difference (a minus b), standard error, normal statistic, two-sided p-value and confidence bounds.
+   * @throws Error - Throws for mismatched samples, invalid settings, zero volatility, a degenerate comparison or numerical failure.
+   */
+  readonly sharpeTest: typeof wasm.sharpeTest;
+  /**
+   * Test the unit-root null with a fixed-order augmented Dickey–Fuller regression.
+   * @param y - Finite, equally spaced levels in chronological order without gaps.
+   * @param spec - Number of lagged differences (zero for plain Dickey–Fuller) and a regression choice of "none", "constant" or "trend" (constant and linear trend).
+   * @returns Effective sample size, test statistic, asymptotic MacKinnon left-tail p-value and finite-sample critical values at 1%, 5% and 10%.
+   * @throws Error - Throws for invalid settings, insufficient observations, a degenerate regression or numerical failure.
+   */
+  readonly adf: typeof wasm.adf;
+  /**
+   * Estimate the Hurst exponent from the scaling of level differences across lags.
+   * @param y - Finite, equally spaced levels in chronological order without gaps.
+   * @param maxLag - Largest integer lag in periods, from two through the number of levels minus two.
+   * @returns Log-log slope and population standard deviations of differences at lags one through maxLag. The slope alone does not establish stationarity.
+   * @throws Error - Throws for invalid lags, insufficient observations, constant differences at any included lag or numerical failure.
+   */
+  readonly hurst: typeof wasm.hurst;
+  /**
+   * Estimate mean reversion by fitting an AR(1) with an intercept.
+   * @param y - At least three finite, equally spaced levels in chronological order without gaps.
+   * @returns Transition count, intercept, slope phi, equilibrium level and half-life of the deviation magnitude in observation periods. Half-life is zero for phi equal to zero. Both equilibrium and half-life are null when the magnitude of phi is at least one.
+   * @throws Error - Throws for insufficient observations, constant lagged levels or numerical failure.
+   */
+  readonly meanReversion: typeof wasm.meanReversion;
   /**
    * Fit an unrestricted vector autoregression and compute recursive shock responses.
    * @param x - Chronological finite rows or a flat row-major buffer with one column per series in the declared order.

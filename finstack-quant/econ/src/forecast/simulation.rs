@@ -44,24 +44,25 @@ impl SimulationSpec {
     }
 }
 
-/// Predictive quantiles in target units. P10 and P90 delimit a central 80% interval.
-/// Direct quantile fits and simulation use distinct sources of predictive uncertainty.
+/// Quantile summary before attaching the levels to a scoreable point.
+#[derive(Debug, PartialEq, Default)]
+pub(crate) struct Summary {
+    pub p10: Option<f64>,
+    pub p50: Option<f64>,
+    pub p90: Option<f64>,
+    pub crossed: bool,
+    pub diagnostics: PredictiveDistribution,
+}
+
+/// Draw diagnostics. Predictive levels live on the forecast point.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PredictiveDistribution {
-    /// Lower predictive decile, withheld for crossed quantiles or incomplete simulation.
-    pub p10: Option<f64>,
-    /// Predictive median, absent for incomplete simulation.
-    pub p50: Option<f64>,
-    /// Upper predictive decile, withheld for crossed quantiles or incomplete simulation.
-    pub p90: Option<f64>,
-    /// Fraction of simulated outcomes strictly below zero, absent for direct quantiles.
+    /// Fraction of simulated outcomes strictly below zero, absent on a failed draw.
     pub negative_frequency: Option<f64>,
-    /// Number of adjacent predicted quantile inversions at this forecast origin.
-    pub crossings: usize,
-    /// Seed of the joint simulation, absent for direct quantiles.
+    /// Seed of the joint simulation, absent for a weighted mixture.
     pub seed: Option<u32>,
-    /// Number of attempted simulation paths. Direct prediction uses zero.
+    /// Number of attempted simulation paths.
     pub replications: usize,
     /// Number of paths with finite target values.
     pub successful: usize,
@@ -322,17 +323,20 @@ pub(crate) fn summarize(
     values: &[Result<f64>],
     blocks: usize,
     spec: &SimulationSpec,
-) -> Result<PredictiveDistribution> {
+) -> Result<Summary> {
     spec.validate()?;
     if values.len() != spec.replications || blocks == 0 {
         return Err(Error::Validation(
             "simulation needs a supported residual history and one result per draw".into(),
         ));
     }
-    let mut result = PredictiveDistribution {
-        seed: Some(spec.seed),
-        replications: spec.replications,
-        blocks,
+    let mut result = Summary {
+        diagnostics: PredictiveDistribution {
+            seed: Some(spec.seed),
+            replications: spec.replications,
+            blocks,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut sample = Vec::with_capacity(spec.replications);
@@ -345,20 +349,20 @@ pub(crate) fn summarize(
             Ok(_) => "nonfinite simulated target".to_owned(),
             Err(e) => e.to_string(),
         };
-        *result.failures.entry(failure).or_default() += 1;
+        *result.diagnostics.failures.entry(failure).or_default() += 1;
     }
-    result.successful = sample.len();
-    if !result.failures.is_empty() {
+    result.diagnostics.successful = sample.len();
+    if !result.diagnostics.failures.is_empty() {
         return Ok(result);
     }
     if spec.retain_draws {
-        result.draws = Some(sample.clone());
+        result.diagnostics.draws = Some(sample.clone());
     }
     sample.sort_unstable_by(f64::total_cmp);
     result.p10 = quantile_sorted(&sample, 0.1)?;
     result.p50 = quantile_sorted(&sample, 0.5)?;
     result.p90 = quantile_sorted(&sample, 0.9)?;
-    result.negative_frequency =
+    result.diagnostics.negative_frequency =
         Some(sample.partition_point(|v| *v < 0.) as f64 / sample.len() as f64);
     Ok(result)
 }
@@ -371,7 +375,7 @@ pub(crate) fn direct_quantiles(
     names: &[String],
     current: &[f64],
     bootstrap: Option<BootstrapSpec>,
-) -> Result<(QuantileFit, PredictiveDistribution)> {
+) -> Result<(QuantileFit, Summary)> {
     if current.len() != names.len() {
         return Err(Error::Validation(
             "direct quantile prediction needs exactly one current design row".into(),
@@ -391,12 +395,14 @@ pub(crate) fn direct_quantiles(
     let lo = prediction.predictions[0][0];
     let mid = prediction.predictions[1][0];
     let hi = prediction.predictions[2][0];
-    let crossings = usize::from(lo > mid) + usize::from(mid > hi);
-    let distribution = PredictiveDistribution {
-        p10: (crossings == 0).then_some(lo),
+    let crossed = prediction.crossings != 0;
+    let distribution = Summary {
+        // When the fitter treats a last-bit inversion as a tie, publish that tie
+        // so a consumer without the fitted scale sees the same ordering.
+        p10: (!crossed).then_some(lo.min(mid)),
         p50: Some(mid),
-        p90: (crossings == 0).then_some(hi),
-        crossings,
+        p90: (!crossed).then_some(hi.max(mid)),
+        crossed,
         ..Default::default()
     };
     Ok((fit, distribution))
@@ -505,13 +511,13 @@ mod tests {
         assert_eq!(report.p10, Some(-1.6));
         assert_eq!(report.p50, Some(0.));
         assert_eq!(report.p90, Some(1.6));
-        assert_eq!(report.negative_frequency, Some(0.4));
-        assert_eq!(report.successful, 5);
-        assert_eq!(report.draws, Some(y.to_vec()));
+        assert_eq!(report.diagnostics.negative_frequency, Some(0.4));
+        assert_eq!(report.diagnostics.successful, 5);
+        assert_eq!(report.diagnostics.draws, Some(y.to_vec()));
         let point = summarize(&[0.; 5].map(Ok), paths.blocks, &spec(5)).unwrap();
         assert_eq!(point.p10, point.p90);
-        assert_eq!(point.negative_frequency, Some(0.));
-        assert!(point.draws.is_none());
+        assert_eq!(point.diagnostics.negative_frequency, Some(0.));
+        assert!(point.diagnostics.draws.is_none());
     }
 
     #[test]
@@ -519,11 +525,11 @@ mod tests {
         let failed = || Err(Error::Validation("unavailable projection".into()));
         let values = [Ok(2.), failed(), Ok(f64::INFINITY), Ok(-1.), failed()];
         let report = summarize(&values, 1, &spec(5)).unwrap();
-        assert_eq!(report.successful, 2);
-        assert_eq!(report.failures.len(), 2);
-        assert_eq!(report.failures.values().sum::<usize>(), 3);
+        assert_eq!(report.diagnostics.successful, 2);
+        assert_eq!(report.diagnostics.failures.len(), 2);
+        assert_eq!(report.diagnostics.failures.values().sum::<usize>(), 3);
         assert!(report.p10.is_none() && report.p50.is_none() && report.p90.is_none());
-        assert!(report.negative_frequency.is_none());
+        assert!(report.diagnostics.negative_frequency.is_none());
         assert!(summarize(&values, 1, &spec(4)).is_err());
     }
 
@@ -574,11 +580,13 @@ mod tests {
             (report.p10, report.p50, report.p90),
             (Some(-4.), Some(0.), Some(4.))
         );
-        assert!(report.negative_frequency.is_none() && report.seed.is_none());
+        assert!(
+            report.diagnostics.negative_frequency.is_none() && report.diagnostics.seed.is_none()
+        );
         let x = [0., 0., 0., 0., 0., 1., 1., 1., 1., 1.];
         let levels = [1., 2., 3., 4., 5., 2., 3., 6., 9., 10.];
         let (_, crossed) = direct_quantiles(&x, &levels, &["x".into()], &[-2.], None).unwrap();
-        assert_eq!(crossed.crossings, 2);
+        assert!(crossed.crossed);
         assert!(crossed.p10.is_none() && crossed.p90.is_none());
         assert!((crossed.p50.unwrap() + 3.).abs() < 1e-8);
         assert!(direct_quantiles(&x, &levels, &["x".into()], &[1., 2.], None).is_err());

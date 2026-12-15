@@ -41,12 +41,13 @@ def _scores(run, policy):
         and s["decision"] == SEPTEMBER
         and s["scenario"] == "base"
     ]
+    points = (row["point"] for row in run["rows"])
     result = econ.evaluate_forecasts({
         "as_of": 20518,  # 6 March 2026, after both publications
         "policy": policy,
         "models": MODELS,
         "schedule": [review],
-        "forecasts": [f for f in run["forecasts"] if f["schedule_id"] == review["id"] and f["model"] in MODELS],
+        "forecasts": [f for f in points if f["schedule_id"] == review["id"] and f["model"] in MODELS],
         "actuals": run["actuals"],
     })
     assert_equal(result["matched"], 1)
@@ -55,7 +56,7 @@ def _scores(run, policy):
 
 def _explain(spec, run, review):
     q4 = {
-        (r["decision"], r["model"]): r["value"]
+        (r["decision"], r["point"]["model"]): r["point"]["value"]
         for r in run["rows"]
         if r["issuer"] == ISSUER and r["target"] == "fcf" and r["period"] == Q4 and r["scenario"] == "base"
     }
@@ -108,7 +109,7 @@ def _explain(spec, run, review):
         and r["issuer"] == ISSUER
         and r["period"] == Q4
         and r["target"] == "fcf"
-        and r["model"] == "dynamic"
+        and r["point"]["model"] == "dynamic"
         and r["scenario"] == "base"
     )
     prints = {}
@@ -148,16 +149,18 @@ def _rolling_scores(run):
         and s["decision"] >= 19358
     ]  # 1 January 2023
     ids = {s["id"] for s in schedule}
+    points = (row["point"] for row in run["rows"])
     scores = econ.evaluate_forecasts({
         "as_of": 20908,
         "policy": "first",
         "models": models,
         "schedule": schedule,
-        "forecasts": [f for f in run["forecasts"] if f["schedule_id"] in ids and f["model"] in models],
+        "forecasts": [f for f in points if f["schedule_id"] in ids and f["model"] in models],
         "actuals": run["actuals"],
     })
     print(f"One-quarter FCF across {scores['matched']} matched decisions, {scores['excluded']} excluded.")
     for group in scores["summaries"]:
+        print(group["inference_unavailable"] or f"Verified forecast depth {group['tested_depth']} quarters")
         for model, score in group["scores"].items():
             print(f"  {model} MAE ${score['mae'] / 1e6:.2f}m")
             if score["interval"]:
@@ -184,36 +187,44 @@ def main():
     print("Dynamic borrower outlook, current and forward quarters")
     units = {t["name"]: t["unit"] for t in spec["targets"]}
     for r in run["rows"]:
-        if r["issuer"] != ISSUER or r["decision"] != SEPTEMBER or r["model"] != "dynamic" or r["target"] == "fcf":
+        if (
+            r["issuer"] != ISSUER
+            or r["decision"] != SEPTEMBER
+            or r["point"]["model"] != "dynamic"
+            or r["target"] == "fcf"
+        ):
             continue
-        target, v = r["target"], r["value"]
-        value = r["reason"] if v is None else f"${v / 1e6:.2f}m" if units[target] == "USD" else f"{v:.2%}"
+        target, v = r["target"], r["point"]["value"]
+        value = r["point"]["reason"] if v is None else f"${v / 1e6:.2f}m" if units[target] == "USD" else f"{v:.2%}"
         level = "" if r["level"] is None else f", revenue ${r['level'] / 1e6:.2f}m"
         print(f"+{r['horizon']} {r['scenario']:9} {target:24} {value}{level}")
     print("Free cash flow ($m), gap to guidance and change from base, P10 / P50 / P90")
     for row in run["rows"]:
         if row["issuer"] != ISSUER or row["decision"] != SEPTEMBER:
             continue
+        point = row["point"]
         if (
             row["target"] == "ebitda_margin"
             and row["scenario"] == "base"
             and row["period"] == Q4
-            and row["model"] == "pooled"
+            and point["model"] == "pooled"
         ):
             peers = row["comparison"]
             if peers and peers["difference"] is not None:
                 print(f"Q4 EBITDA margin vs {peers['count']} peers {peers['difference'] * 100:+.2f} pp")
         if row["target"] != "fcf":
             continue
-        label = f"+{row['horizon']} {row['scenario']:9} {row['model']:12}"
-        if row["value"] is None:
-            print(label, row["reason"])
+        label = f"+{row['horizon']} {row['scenario']:9} {point['model']:12}"
+        if point["value"] is None:
+            print(label, point["reason"])
             continue
         dist = row["distribution"] or {}
         print(
             label,
-            *(_amount(row[key]) for key in ("value", "guidance_gap", "base_delta")),
-            " / ".join(_amount(dist.get(key)) for key in ("p10", "p50", "p90")),
+            _amount(point["value"]),
+            _amount(row["guidance_gap"]),
+            _amount(row["base_delta"]),
+            " / ".join(_amount(point.get(key)) for key in ("p10", "p50", "p90")),
         )
         if dist.get("negative_frequency") is not None:
             print(f"  Negative cash flow in {dist['negative_frequency']:.1%} of simulated paths")
@@ -227,10 +238,10 @@ def main():
             and r["decision"] >= SEPTEMBER
             and r["period"] == Q4
             and r["target"] == "fcf"
-            and r["model"] == "dynamic"
+            and r["point"]["model"] == "dynamic"
             and r["scenario"] == "base"
         ):
-            print(dates[r["decision"]], r["reason"] or _amount(r["value"]))
+            print(dates[r["decision"]], r["point"]["reason"] or _amount(r["point"]["value"]))
     first, latest = _scores(run, "first"), _scores(run, "latest")
     assert_allclose(first, [6, 8, 2])
     assert_allclose(latest, [7, 9, 3])

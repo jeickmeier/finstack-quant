@@ -14,6 +14,63 @@ from finstack_quant._wire._common import (
 
 from typing import Any, Literal, NotRequired, TypedDict
 
+AdfRegression: TypeAlias = Literal["none", "constant", "trend"]
+"""
+Deterministic terms in the test regression and its matching null law.
+"""
+
+class AdfSpec(TypedDict):
+    """
+    Lagged differences and deterministic terms for a Dickey–Fuller test.
+    """
+
+    lags: int
+    """
+    Number of lagged first differences. Zero gives ordinary Dickey–Fuller.
+    """
+    regression: AdfRegression
+    """
+    Deterministic terms to include alongside the lagged level.
+    """
+
+class AdfTest(TypedDict):
+    """
+    Unit-root statistic, asymptotic probability and finite-sample critical values.
+    """
+
+    critical_10pct: float
+    """
+    MacKinnon finite-sample 10% critical value. Reject below this value.
+    """
+    critical_1pct: float
+    """
+    MacKinnon finite-sample 1% critical value. Reject below this value.
+    """
+    critical_5pct: float
+    """
+    MacKinnon finite-sample 5% critical value. Reject below this value.
+    """
+    lags: int
+    """
+    Number of lagged first differences fitted.
+    """
+    n_obs: int
+    """
+    Regression observations after losing one level and the requested lags.
+    """
+    p_value: float
+    """
+    Approximate MacKinnon asymptotic left-tail probability under the unit root.
+    """
+    regression: AdfRegression
+    """
+    Deterministic terms used in the fit and both distribution approximations.
+    """
+    statistic: float
+    """
+    Lagged-level coefficient divided by its classical OLS standard error.
+    """
+
 Aggregation: TypeAlias = Literal["sum", "last", "average"]
 """
 Conversion of monthly levels into the bridge predictor.
@@ -501,17 +558,21 @@ class DidEstimate(TypedDict):
     """
     Estimated contrast relative to the last period before adoption.
     """
-    lower: float
+    lower: NotRequired[float | None]
     """
-    Lower pointwise confidence limit.
+    Lower pointwise confidence limit, absent with the standard error.
     """
-    std_error: float
+    std_error: NotRequired[float | None]
     """
-    Standard error from independent entity influence contributions.
+    Standard error across independent entities, absent for unsupported contrasts.
     """
-    upper: float
+    unavailable: NotRequired[str | None]
     """
-    Upper pointwise confidence limit.
+    Reason uncertainty is withheld. The normalized reference has known zero bounds.
+    """
+    upper: NotRequired[float | None]
+    """
+    Upper pointwise confidence limit, absent with the standard error.
     """
 
 class DidEvent(TypedDict):
@@ -553,6 +614,18 @@ class DidSpec(TypedDict):
     """
     Integer calendar periods. A difference of one denotes one time step.
     """
+
+DirectExclusion: TypeAlias = Literal[
+    "out_of_range",
+    "missing_label",
+    "missing_filing",
+    "invalid_slot",
+    "published",
+    "missing_predictor",
+]
+"""
+Why a historical origin was left out of one direct forecast fit.
+"""
 
 class Driver(TypedDict):
     """
@@ -843,7 +916,7 @@ class ForecastBlockComparison(TypedDict):
     """
     dates: int
     """
-    Number of distinct fiscal decision periods contributing to this comparison.
+    Number of distinct physical origin closing dates contributing to this comparison.
     """
     first: str
     """
@@ -1266,6 +1339,10 @@ class ForecastMatch(TypedDict):
     """
     Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
     """
+    origin_end: int
+    """
+    Last day of the origin period, in whole days since 1970-01-01.
+    """
     period: int
     """
     Target fiscal ordinal on the calendar specified by frequency.
@@ -1334,13 +1411,26 @@ class ForecastPoint(TypedDict):
     One frozen point prediction or an explicit failed attempt.
     """
 
+    base_id: NotRequired[str | None]
+    """
+    ID of the issuer and target release already available at issue.
+    """
+    base_period: NotRequired[int | None]
+    """
+    Fiscal ordinal of that base. Supply together with `base_id` and `steps`.
+    """
+    crossed: NotRequired[bool]
+    """
+    True if the submitted quantiles crossed, including when the endpoints were
+    suppressed. Defaults to false. Raw inverted levels are also counted.
+    """
     issued: int
     """
     Issue day since 1970-01-01, at or before the common cutoff.
     """
     lower: NotRequired[float | None]
     """
-    Inclusive finite lower interval endpoint. Supply both endpoints or neither.
+    Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.
     """
     model: str
     """
@@ -1368,7 +1458,8 @@ class ForecastPoint(TypedDict):
     """
     steps: NotRequired[int | None]
     """
-    Steps from the latest observed base to target. Withheld if unknown.
+    Fiscal steps from the observable reporting base at issue to the target.
+    A count alone does not establish eligibility for inference.
     """
     upper: NotRequired[float | None]
     """
@@ -1438,6 +1529,10 @@ class ForecastSchedule(TypedDict):
     """
     Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
     """
+    origin_end: int
+    """
+    Last day of the origin period, in whole days since 1970-01-01.
+    """
     period: int
     """
     Target fiscal ordinal on the calendar specified by frequency.
@@ -1490,7 +1585,7 @@ class ForecastScore(TypedDict):
     """
     intervals: int
     """
-    Matched predictions for this model that also supplied interval bounds.
+    Matched predictions with explicit bounds or a valid central decile interval.
     """
     mae: float
     """
@@ -1579,6 +1674,29 @@ HacKernel: TypeAlias = Literal["bartlett", "parzen"]
 """
 Weight at lag h, with u equal to h divided by one plus the bandwidth.
 """
+
+class HurstFit(TypedDict):
+    """
+    Hurst exponent and dispersion of changes by lag.
+    """
+
+    exponent: float
+    """
+    Slope of log standard deviation on log lag, without clipping.
+    """
+    lag_std_dev: list[float]
+    """
+    Population standard deviations in level units for lags one through
+    `max_lag`. Lag h uses all n_obs − h overlapping differences.
+    """
+    max_lag: int
+    """
+    Largest lag in observation periods, included in the fit.
+    """
+    n_obs: int
+    """
+    Number of levels in the input series.
+    """
 
 class IoMetadata(TypedDict):
     """
@@ -1789,8 +1907,8 @@ class LinearFit(TypedDict):
     """
     Coefficients and two-sided Student-t inference, ordered by `names`.
 
-    For zero or numerically unresolved variance the test and p-value are absent and a warning
-    identifies the coefficient. All interval endpoints are in coefficient units.
+    For zero or numerically unresolved variance the test, p-value and interval
+    are absent and a warning identifies the coefficient.
     """
 
     cluster_count: NotRequired[int | None]
@@ -1829,9 +1947,9 @@ class LinearFit(TypedDict):
     """
     Full diagonal of the whitened projection, available for ordinary linear fits.
     """
-    lower: list[float]
+    lower: list[float | None]
     """
-    Lower endpoints of the pointwise intervals.
+    Lower pointwise bounds in coefficient units, absent for unsupported inference.
     """
     method: Covariance
     """
@@ -1889,9 +2007,9 @@ class LinearFit(TypedDict):
     """
     Nonnegative square roots of covariance diagonal entries.
     """
-    upper: list[float]
+    upper: list[float | None]
     """
-    Upper endpoints of the pointwise intervals.
+    Upper pointwise bounds in coefficient units, absent with the lower bound.
     """
     warnings: list[str]
     """
@@ -2002,6 +2120,33 @@ class LogitSpec(TypedDict):
     log likelihood. Defaults to zero. Predictors are not standardized.
     """
 
+class MeanReversion(TypedDict):
+    """
+    AR(1) parameters with equilibrium and shock half-life for stable fits.
+    """
+
+    equilibrium: NotRequired[float | None]
+    """
+    Long-run mean in level units, absent unless |phi| < 1.
+    """
+    half_life: NotRequired[float | None]
+    """
+    Periods for a shock's magnitude to halve, absent unless |phi| < 1.
+    Zero denotes no persistence beyond the current observation.
+    """
+    intercept: float
+    """
+    Fitted constant in the original level units.
+    """
+    n_obs: int
+    """
+    Number of adjacent transitions, one fewer than the number of levels.
+    """
+    phi: float
+    """
+    Dimensionless one-period persistence. Negative values imply oscillation.
+    """
+
 class Membership(TypedDict):
     """
     Point-in-time eligibility and classification of a peer.
@@ -2034,6 +2179,90 @@ class Membership(TypedDict):
     sector: str
     """
     Sector used for estimation and comparison.
+    """
+
+class MetricSpec(TypedDict):
+    """
+    Hypothesized value and circular block bootstrap settings for a scalar statistic.
+    """
+
+    block_length: int
+    """
+    Consecutive observations per block, from one (independent rows) to floor(N/2).
+    """
+    level: NotRequired[float]
+    """
+    Two-sided confidence level in (0, B/(B+1)]. Defaults to 0.95.
+    """
+    null_value: NotRequired[float]
+    """
+    Hypothesized value of the metric or of A minus B, in metric units. Defaults to zero.
+    """
+    replications: NotRequired[int]
+    """
+    Number B of bootstrap samples. Defaults to 999. At least two are required.
+    """
+    seed: int
+    """
+    Reproducible seed for the row-index stream shared by the input series.
+    """
+
+class MetricTest(TypedDict):
+    """
+    One-sample or paired metric estimate with bootstrap uncertainty and a two-sided test.
+    """
+
+    block_length: int
+    """
+    Number of consecutive periods per block, truncating the final block as needed.
+    """
+    estimate: float
+    """
+    Tested quantity, A alone or A minus B.
+    """
+    estimate_a: float
+    """
+    Metric computed on the first original sample.
+    """
+    estimate_b: NotRequired[float | None]
+    """
+    Metric on the paired sample, absent for a one-sample test.
+    """
+    level: float
+    """
+    Requested pointwise confidence level.
+    """
+    lower: float
+    """
+    Lower bound of the symmetric confidence interval for the tested quantity.
+    """
+    n_obs: int
+    """
+    Number of consecutive periods per series.
+    """
+    null_value: float
+    """
+    Hypothesized value of the tested quantity.
+    """
+    p_value: float
+    """
+    Two-sided probability from absolute centered bootstrap errors, with a plus-one correction.
+    """
+    replications: int
+    """
+    Number of bootstrap samples evaluated.
+    """
+    seed: int
+    """
+    Seed used for the row-index stream.
+    """
+    std_error: float
+    """
+    Sample standard deviation of the bootstrap estimates.
+    """
+    upper: float
+    """
+    Upper bound of the symmetric confidence interval for the tested quantity.
     """
 
 class MonthlyRelease(TypedDict):
@@ -2330,17 +2559,12 @@ class Prediction(TypedDict):
 
 class PredictiveDistribution(TypedDict):
     """
-    Predictive quantiles in target units. P10 and P90 delimit a central 80% interval.
-    Direct quantile fits and simulation use distinct sources of predictive uncertainty.
+    Draw diagnostics. Predictive levels live on the forecast point.
     """
 
     blocks: int
     """
     Count of available four-quarter aligned residual blocks before sampling.
-    """
-    crossings: int
-    """
-    Number of adjacent predicted quantile inversions at this forecast origin.
     """
     draws: NotRequired[list[float] | None]
     """
@@ -2352,27 +2576,15 @@ class PredictiveDistribution(TypedDict):
     """
     negative_frequency: NotRequired[float | None]
     """
-    Fraction of simulated outcomes strictly below zero, absent for direct quantiles.
-    """
-    p10: NotRequired[float | None]
-    """
-    Lower predictive decile, withheld for crossed quantiles or incomplete simulation.
-    """
-    p50: NotRequired[float | None]
-    """
-    Predictive median, absent for incomplete simulation.
-    """
-    p90: NotRequired[float | None]
-    """
-    Upper predictive decile, withheld for crossed quantiles or incomplete simulation.
+    Fraction of simulated outcomes strictly below zero, absent on a failed draw.
     """
     replications: int
     """
-    Number of attempted simulation paths. Direct prediction uses zero.
+    Number of attempted simulation paths.
     """
     seed: NotRequired[int | None]
     """
-    Seed of the joint simulation, absent for direct quantiles.
+    Seed of the joint simulation, absent for a weighted mixture.
     """
     successful: int
     """
@@ -2950,6 +3162,79 @@ class Scenario(TypedDict):
     restrictions: list[Restriction]
     """
     Nonempty restrictions with independent guidance errors.
+    """
+
+class SharpeSpec(TypedDict):
+    """
+    Reporting frequency, Bartlett bandwidth and coverage for a paired Sharpe test.
+    """
+
+    bandwidth: int
+    """
+    Largest included Bartlett HAC lag, from zero through N − 1.
+    Zero accounts only for contemporaneous dependence within a pair.
+    """
+    level: float
+    """
+    Two-sided confidence level strictly between zero and one, e.g. 0.95.
+    """
+    periods_per_year: float
+    """
+    Positive finite observations per year. Use one to report per-period ratios.
+    """
+
+class SharpeTest(TypedDict):
+    """
+    Paired Sharpe ratios, their difference, confidence interval and test of equality.
+    """
+
+    bandwidth: int
+    """
+    Maximum included Bartlett lag in observation periods.
+    """
+    difference: float
+    """
+    Annualized Sharpe of A minus that of B.
+    """
+    level: float
+    """
+    Two-sided confidence level for the difference.
+    """
+    lower: float
+    """
+    Lower confidence bound for the annualized difference.
+    """
+    n_obs: int
+    """
+    Number of matched return periods.
+    """
+    p_value: float
+    """
+    Two-sided asymptotic normal probability under equal population Sharpe ratios.
+    """
+    periods_per_year: float
+    """
+    Observations per year used for square-root annualization.
+    """
+    sharpe_a: float
+    """
+    Annualized arithmetic mean excess return divided by sample risk for A.
+    """
+    sharpe_b: float
+    """
+    Annualized arithmetic mean excess return divided by sample risk for B.
+    """
+    statistic: float
+    """
+    Signed difference divided by its standard error.
+    """
+    std_error: float
+    """
+    Paired HAC standard error in annualized Sharpe units.
+    """
+    upper: float
+    """
+    Upper confidence bound for the annualized difference.
     """
 
 class SimulationSpec(TypedDict):
@@ -3551,7 +3836,8 @@ class DidFit(TypedDict):
     """
     covariance: list[list[float]]
     """
-    Joint covariance in squared outcome units, indexed by `labels` on both axes.
+    Raw influence covariance in squared outcome units, indexed by `labels` on both axes.
+    Retained for diagnostics even when singleton groups preclude inference.
     """
     events: list[DidEvent]
     """
@@ -3577,6 +3863,60 @@ class DidFit(TypedDict):
     units: int
     """
     Number of distinct entities, including controls.
+    """
+
+class DirectEvidence(TypedDict):
+    """
+    Original release evidence for a direct quantile fit.
+
+    Training columns follow retained origins in chronological order. Source
+    positions are zero-based indices into this fit's `release_ids`, so moving
+    releases in the input archive does not change the evidence.
+    """
+
+    calendar_rows: list[int]
+    """
+    Original zero-based calendar indices retained for estimation and bootstrap groups.
+    """
+    current: list[int]
+    """
+    Current feature positions in fitted term order, excluding the intercept.
+    """
+    current_filing: NotRequired[int | None]
+    """
+    Filing setting the current cutoff, absent for calendar-offset alignment.
+    """
+    cutoffs: list[int]
+    """
+    Inclusive historical information cutoffs in days since 1970-01-01.
+    """
+    decisions: list[int]
+    """
+    Reconstructed decision days since 1970-01-01.
+    """
+    exclusions: list[DirectExclusion | None]
+    """
+    Reason by original calendar index, null for retained and current or future origins.
+    """
+    features: list[list[int]]
+    """
+    Historical feature positions by row, in term order excluding the intercept.
+    """
+    filings: NotRequired[list[int] | None]
+    """
+    Historical filing positions setting the cutoffs, absent for calendar-offset alignment.
+    """
+    labels: list[int]
+    """
+    Label positions selected at the current fitting cutoff, one per retained origin.
+    """
+    origins: list[int]
+    """
+    Fiscal ordinals of retained training origins.
+    """
+    release_ids: list[str]
+    """
+    Distinct stable quarterly release IDs in first-use order.
     """
 
 class EventEvaluationSpec(TypedDict):
@@ -3687,6 +4027,10 @@ class FeFit(TypedDict):
     Fixed-effects estimates, covariance and panel support diagnostics.
     """
 
+    entities: list[int]
+    """
+    Entity codes in retained residual order, excluding pruned singletons.
+    """
     fit: LinearFit
     """
     Regression on the transformed retained sample. Rank and residual
@@ -3695,6 +4039,14 @@ class FeFit(TypedDict):
     panel: PanelSummary
     """
     Retained rows, excluded singletons, effect counts and convergence.
+    """
+    periods: list[int]
+    """
+    Fiscal period codes in retained residual order. Calendar gaps are preserved.
+    """
+    residual_tolerances: list[float]
+    """
+    Absolute roundoff tolerance for each retained residual, in outcome units.
     """
 
 class FeSpec(TypedDict):
@@ -3738,7 +4090,7 @@ class ForecastCohort(TypedDict):
     """
     dates: int
     """
-    Distinct fiscal decision periods on the matched point sample.
+    Distinct physical origin closing dates on the matched point sample.
     """
     horizon: int
     """
@@ -3837,6 +4189,10 @@ class ForecastFit(TypedDict):
     """
     Point estimates, quantile-major for direct percentile forecasts.
     """
+    direct: NotRequired[DirectEvidence | None]
+    """
+    Historical feature vintages and labels, present only for direct quantile fits.
+    """
     excluded: list[int]
     """
     Training periods omitted due to unavailable lags or outcomes.
@@ -3918,7 +4274,7 @@ class ForecastRow(TypedDict):
     """
     distribution: NotRequired[PredictiveDistribution | None]
     """
-    Uncertainty for this prediction when available.
+    Draw diagnostics for simulated forecasts. Predictive levels live on the point.
     """
     guidance_gap: NotRequired[float | None]
     """
@@ -3940,41 +4296,33 @@ class ForecastRow(TypedDict):
     """
     Compounded forecast in the underlying level units, if requested.
     """
-    model: str
-    """
-    Forecast method or combination.
-    """
     period: int
     """
     Target fiscal quarter.
+    """
+    point: ForecastPoint
+    """
+    Canonical scoring and archive submission, including the schedule ID.
     """
     projection: NotRequired[ProjectionPath | None]
     """
     Frozen driver and outcome lags for a subsequent explanation with the saved fit.
     """
-    reason: NotRequired[str | None]
-    """
-    Unavailability reason for missing point estimates.
-    """
     scenario: str
     """
     Economic path name.
-    """
-    schedule_id: str
-    """
-    Corresponding fiscal schedule entry.
     """
     source: NotRequired[str | None]
     """
     Source ID for external or seasonal estimates.
     """
+    source_available: NotRequired[int | None]
+    """
+    Source publication day since 1970-01-01. It can precede issuance.
+    """
     target: str
     """
     Forecast target name.
-    """
-    value: NotRequired[float | None]
-    """
-    Forecast in the original target units.
     """
 
 class ForecastSummary(TypedDict):
@@ -4008,7 +4356,7 @@ class ForecastSummary(TypedDict):
     """
     lag_pairs: list[int]
     """
-    Exact pair counts from lag zero through horizon minus one, empty when matched count does not exceed horizon.
+    Exact pair counts from lag zero through tested depth minus one, empty without eligible tests.
     """
     matched: int
     """
@@ -4037,6 +4385,10 @@ class ForecastSummary(TypedDict):
     target: str
     """
     Series identifier. Scores never pool dissimilar targets or units.
+    """
+    tested_depth: NotRequired[int | None]
+    """
+    Verified common reporting depth used for testing, absent when unsupported.
     """
     unit: str
     """
@@ -4356,7 +4708,9 @@ class MacroPath(TypedDict):
     """
     mean: list[float]
     """
-    Driver means in original units, by ascending quarter and then driver.
+    Driver means in original units, by ascending quarter and then driver,
+    through the last requested forecast quarter. Later restrictions affect
+    the joint moments but only their diagnostics extend past this axis.
     """
     n_obs: int
     """
@@ -4386,8 +4740,9 @@ class NowcastFit(TypedDict):
 
     covariance: NotRequired[list[float] | None]
     """
-    Row-major joint sample covariance in products of series units. Known
-    components have zero variance. Absent for inadequate aligned history.
+    Row-major joint sample covariance in products of series units, conditional
+    on each current contributing equation's month positions and target lag.
+    Known components have zero variance. Absent for inadequate aligned history.
     """
     error_periods: list[int]
     """
@@ -4396,6 +4751,11 @@ class NowcastFit(TypedDict):
     errors: int
     """
     Number of prior complete, matured out-of-sample error vectors.
+    """
+    excluded_error_periods: list[int]
+    """
+    Last quarters excluded from error estimation because at least one pending
+    component lacked a comparable fit or an eligible matured first release.
     """
     means: list[float | None]
     """
@@ -4665,7 +5025,7 @@ class VarFit(TypedDict):
     """
     stable: bool
     """
-    True when the estimated spectral radius is strictly below one.
+    True when the estimated spectral radius is below 1 − 64 × machine epsilon.
     """
 
 class Blend(TypedDict):
@@ -4713,7 +5073,8 @@ class DecisionResult(TypedDict):
     """
     source_ids: list[str]
     """
-    Stable IDs corresponding to the selected input rows.
+    Stable IDs of the latest visible snapshot. Historical versions used by
+    direct fits are recorded separately in each fit's `direct.release_ids`.
     """
     source_rows: list[int]
     """
@@ -4881,15 +5242,12 @@ class ForecastRun(TypedDict):
 
     actuals: list[ForecastActual]
     """
-    Releases for scoring only, including those after the decisions.
+    All target vintages for scoring and the specific historical releases
+    named by forecast bases, even outside the scheduled target periods.
     """
     decisions: list[DecisionResult]
     """
     Ordered decision snapshots.
-    """
-    forecasts: list[ForecastPoint]
-    """
-    Corresponding model submissions for scoring.
     """
     rows: list[ForecastRow]
     """
@@ -5101,6 +5459,9 @@ class ExplanationSpec(TypedDict):
     """
 
 __all__ = [
+    "AdfRegression",
+    "AdfSpec",
+    "AdfTest",
     "Aggregation",
     "ArTest",
     "ArchivedForecast",
@@ -5141,6 +5502,8 @@ __all__ = [
     "DidEvent",
     "DidFit",
     "DidSpec",
+    "DirectEvidence",
+    "DirectExclusion",
     "Driver",
     "EconomySpec",
     "EquilibriumFit",
@@ -5191,6 +5554,7 @@ __all__ = [
     "GrangerTest",
     "Guidance",
     "HacKernel",
+    "HurstFit",
     "IoFit",
     "IoMetadata",
     "IoMultipliers",
@@ -5209,7 +5573,10 @@ __all__ = [
     "LogitFit",
     "LogitSpec",
     "MacroPath",
+    "MeanReversion",
     "Membership",
+    "MetricSpec",
+    "MetricTest",
     "MonthlyRelease",
     "NowcastFit",
     "NowcastSpec",
@@ -5244,6 +5611,8 @@ __all__ = [
     "SampleRow",
     "SampleSpec",
     "Scenario",
+    "SharpeSpec",
+    "SharpeTest",
     "SimulationSpec",
     "Target",
     "TestLaw",

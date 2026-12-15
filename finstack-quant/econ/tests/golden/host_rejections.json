@@ -1,0 +1,36 @@
+{
+  "iv": [
+    [[1], [1], [1], [1], [-1], [-1], [-1], [-1]],
+    [1, 1, -1, -1, 1, 1, -1, -1],
+    [1, -1, 1, -1, 1, -1, 1, -1],
+    [[1001], [1001], [999], [999], [-999], [-999], [-1001], [-1001]],
+    {"controls": ["x"], "instruments": ["z"], "treatment": "d", "intercept": true, "covariance": "hc1", "level": 0.95}
+  ],
+  "panel_iv": [
+    [[1], [-1], [-1], [1], [1], [-1], [-1], [1]],
+    [1, 1, -1, -1, 1, 1, -1, -1],
+    [1, -1, 1, -1, 1, -1, 1, -1],
+    [[1001], [-999], [-1001], [999], [1001], [-999], [-1001], [999]],
+    {"controls": ["x"], "instruments": ["z"], "treatment": "d", "intercept": false, "covariance": "cr1", "level": 0.95, "panel": {"entities": [0, 0, 0, 0, 1, 1, 1, 1], "periods": [0, 1, 2, 3, 0, 1, 2, 3], "time_effects": false}}
+  ],
+  "gmm": [
+    [[2, 1], [3, 0], [5, 0], [7, 0], [-2, 0], [1, 0], [4, 0], [3, 0]],
+    [10005, 10009, 10017, 10019, 9994, 10006, 10011, 10007],
+    [[1, 4, 1], [1, 0, 0], [3, -2, 0], [5, 3, 0], [-3, 2, 0], [0, 1, 0], [4, 3, 0], [2, 2, 0]],
+    {"names": ["x", "flag"], "instruments": ["z", "w", "flag"], "intercept": true, "weighting": "two_step"}
+  ],
+  "arima": [
+    [100, 150, 175, 187.5, 193.75, 196.875, 198.4375],
+    {"p": 1, "d": 0, "q": 0, "intercept": true, "select_p": false, "horizon": 3}
+  ],
+  "kalman": [
+    [1, 2],
+    {"initial_mean": [0], "initial_covariance": [3], "transition": [1], "state_offset": [0], "process_covariance": [0], "observation": [1], "observation_offset": [0], "measurement_covariance": [0], "horizon": 1}
+  ],
+  "leontief": [
+    {"sectors": ["A", "B"], "transactions": [[0.9999999999, 0], [0, 0]], "final_demand": [1e-10, 0.001], "output": [0.99999999992, 0.001], "extraction": {"sectors": ["B"], "mode": "complete", "share": 1.0}}
+  ],
+  "bellman": [
+    {"states": ["active"], "actions": ["hold"], "rewards": [100000000.0], "feasible": [true], "transitions": [1], "discount": 0.99, "method": "policy_iteration", "tolerance": 1e-12, "max_iterations": 5000}
+  ]
+}

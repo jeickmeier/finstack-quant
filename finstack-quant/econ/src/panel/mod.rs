@@ -5,4 +5,4 @@ mod fixed_effects;
 pub(crate) mod sample;
 
 pub use fixed_effects::{FeFit, FeSpec, PanelIndex, PanelSummary, fixed_effects};
-pub(crate) use fixed_effects::{absorb, columns_of, retained_rows, row_major, sorted_rows};
+pub(crate) use fixed_effects::{absorb, columns_of, row_major, sorted_rows};

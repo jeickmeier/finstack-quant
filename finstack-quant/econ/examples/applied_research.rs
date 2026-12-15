@@ -69,20 +69,31 @@ fn compare(
     assert_eq!(quarter_ends.len(), outcomes.len() + 1);
     let mut schedule = Vec::new();
     let mut forecasts = Vec::new();
+    let issuer = "Synthetic holdout";
     let mut actuals = Vec::new();
+    for period in [0, 1] {
+        actuals.push(ForecastActual {
+            id: format!("{target}-release-{period}"),
+            issuer: issuer.into(),
+            target: target.into(),
+            period,
+            available: quarter_ends[0] - (1 - period) * 90,
+            value: 0.,
+        });
+    }
     for (i, &value) in outcomes.iter().enumerate() {
         let origin = i32::try_from(i)? + 1;
         let period = origin + 1;
         let decision = quarter_ends[i];
         let period_end = quarter_ends[i + 1];
         let id = format!("{target}-{origin}");
-        let issuer = "Synthetic holdout";
         schedule.push(ForecastSchedule {
             id: id.clone(),
             issuer: issuer.into(),
             target: target.into(),
             unit: unit.into(),
             origin,
+            origin_end: decision,
             period,
             period_end,
             decision,
@@ -98,7 +109,9 @@ fn compare(
                 model: model.into(),
                 issued: decision - 1,
                 value: Some(path[i]),
-                steps: Some(1),
+                steps: Some(2),
+                base_period: Some(origin - 1),
+                base_id: Some(format!("{target}-release-{}", origin - 1)),
                 ..ForecastPoint::default()
             });
         }
@@ -149,7 +162,7 @@ fn credit(c: Credit) -> Result<()> {
 
     // Absorb issuer intercepts and cluster uncertainty by issuer and quarter.
     let within = econ::fixed_effects(c.leverage.as_flattened(), &c.spread_bp, &c.within)?;
-    let cd = econ::panel_dependence(&within, &c.within.panel)?;
+    let cd = econ::panel_dependence(&within)?;
     let slope = within.fit.coefficients[0];
     close(slope, 30.0);
     close(within.fit.covariance[0][0], 223.0 / 14.0);
@@ -222,7 +235,11 @@ fn cash(c: Cash, quarter_ends: &[i32]) -> Result<()> {
         scores.scores["management"].mae,
     );
     assert_eq!(scores.comparisons.len(), 6);
+    assert_eq!((scores.horizon, scores.tested_depth), (1, Some(2)));
     close(scores.comparisons[0].mean_difference, -2.0);
+    // Depth two gives Bartlett variance 23/3 and corrected t = -sqrt(40/23).
+    let dm_p = scores.comparisons[0].p_value.ok_or("missing paired test")?;
+    close(dm_p, 0.244419000965796);
     close(
         scores.scores["management"]
             .calibration
@@ -240,7 +257,7 @@ fn cash(c: Cash, quarter_ends: &[i32]) -> Result<()> {
             .calibration
             .p_value
             .ok_or("missing calibration")?,
-        scores.comparisons[0].p_value.ok_or("missing paired test")?
+        dm_p
     );
     println!(
         "With flat growth the median MAE is ${:.2}m. Both estimates condition on assumed growth.",

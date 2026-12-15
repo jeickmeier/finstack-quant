@@ -28,6 +28,20 @@ relative influence of overidentifying moments.
   residuals u to form `S = sum(z_i z_i′ u_i²)/N`. Refit once using
   `W = S⁻¹`. The products are uncentered.
 
+With an intercept, subtract the midpoint of the observed outcome range
+for both solves and restore it in the final intercept. This keeps level
+shifts out of the residual support test and the objective.
+
+Scale each instrument column by its original maximum absolute value to
+obtain Z*. For two-step weighting let s be the larger of the maximum
+absolute centered outcome and the sum of absolute first-stage coefficients
+on unit-maximum regressor columns. Check the singular values of
+`diag(u/s) Z*` against `8 ε N max(1, σ_max)`. The common scale includes the
+size of the terms that formed the residuals. Independently rescaling the
+weighted columns could turn rounding error on an exactly fitted singleton
+into an apparently supported moment. Undo the common factor in the
+weighting map so the objective and J use the original moment convention.
+
 Thin singular value decompositions check rank and solve the weighted
 moment equations. With the final weight held fixed, multiply each column
 of the coefficient map by its **final** structural residual. Sum the
@@ -45,7 +59,10 @@ A small J cannot establish instrument validity or strong identification.
 The tests use an exactly identified mean, compare two-stage estimates with
 [`iv`](03-instruments.md) after aligning HC0 and HC1, and record a separate
 R calculation for overidentified weights and J. The comparison tolerance
-is `1e-10 × (1 + |expected|)`.
+is `1e-10 × (1 + |expected|)`. A singleton indicator included on both
+sides makes one weighted moment singular. Tests also mix that indicator
+with another instrument, shift the outcome, and verify that a valid
+translated design retains its slopes, objective and J.
 
 Three [linearmodels 7.0 cases](../../../../finstack-quant/econ/tests/golden/gmm.json)
 cover identity, two-stage and robust two-step weighting with the same

@@ -10,12 +10,15 @@ use finstack_quant_core::schema::{SchemaArtifact, example};
 use super::{causal, forecast, macro_econ, regression, series};
 
 use crate::{
+    AdfSpec, AdfTest, HurstFit, MeanReversion, MetricSpec, MetricTest, SharpeSpec, SharpeTest,
+};
+use crate::{
     ArTest, ArimaFit, ArimaSpec, BalanceFit, BalanceSpec, BellmanFit, BellmanSpec, CorrelogramFit,
     CorrelogramSpec, Covariance, DecompositionFit, DecompositionSpec, DidFit, DidSpec, EconomySpec,
     EquilibriumFit, FeFit, FeSpec, GmmFit, GmmSpec, IoFit, IoSpec, IvFit, IvSpec, KalmanFit,
-    KalmanSpec, LagSelection, LinearFit, LinearSpec, LogitFit, LogitSpec, PanelDependence,
-    PanelIndex, PcaFit, PcaSpec, Prediction, QuantileFit, QuantilePrediction, QuantileSpec, RdFit,
-    RdSpec, RobustFit, RobustSpec, VarFit, VarSpec,
+    KalmanSpec, LagSelection, LinearFit, LinearSpec, LogitFit, LogitSpec, PanelDependence, PcaFit,
+    PcaSpec, Prediction, QuantileFit, QuantilePrediction, QuantileSpec, RdFit, RdSpec, RobustFit,
+    RobustSpec, VarFit, VarSpec,
 };
 use crate::{
     EventEvaluation, EventEvaluationSpec, ExplanationSpec, ForecastEvaluation,
@@ -162,6 +165,70 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Event calibration, ranking and decision outcomes on a frozen review sample."
     )
     .with_examples(|| example(&crate::evaluate_events(&event_example())?)),
+    finstack_quant_core::schema_artifact!(
+        AdfSpec,
+        "econ",
+        "adf_spec",
+        Input,
+        "Lagged differences and deterministic terms for a Dickey–Fuller test."
+    )
+    .with_examples(|| example(&series::adf_spec())),
+    finstack_quant_core::schema_artifact!(
+        AdfTest,
+        "econ",
+        "adf_test",
+        Output,
+        "Unit-root statistic, asymptotic probability and finite-sample critical values."
+    )
+    .with_examples(|| example(&crate::adf(&series::SPREAD, &series::adf_spec())?)),
+    finstack_quant_core::schema_artifact!(
+        HurstFit,
+        "econ",
+        "hurst_fit",
+        Output,
+        "Hurst exponent and dispersion of changes by lag."
+    )
+    .with_examples(|| example(&crate::hurst(&series::SPREAD, 4)?)),
+    finstack_quant_core::schema_artifact!(
+        MeanReversion,
+        "econ",
+        "mean_reversion",
+        Output,
+        "AR(1) parameters with equilibrium and shock half-life for stable fits."
+    )
+    .with_examples(|| example(&crate::mean_reversion(&series::SPREAD)?)),
+    finstack_quant_core::schema_artifact!(
+        MetricSpec,
+        "econ",
+        "metric_spec",
+        Input,
+        "Hypothesized value and circular block bootstrap settings for a scalar statistic."
+    )
+    .with_examples(|| example(&series::metric_spec())),
+    finstack_quant_core::schema_artifact!(
+        MetricTest,
+        "econ",
+        "metric_test",
+        Output,
+        "One-sample or paired metric estimate with bootstrap uncertainty and a two-sided test."
+    )
+    .with_examples(|| example(&series::metric_comparison()?)),
+    finstack_quant_core::schema_artifact!(
+        SharpeSpec,
+        "econ",
+        "sharpe_spec",
+        Input,
+        "Reporting frequency, Bartlett bandwidth and coverage for a paired Sharpe test."
+    )
+    .with_examples(|| example(&series::sharpe_spec())),
+    finstack_quant_core::schema_artifact!(
+        SharpeTest,
+        "econ",
+        "sharpe_test",
+        Output,
+        "Paired Sharpe ratios, their difference, confidence interval and test of equality."
+    )
+    .with_examples(|| example(&series::sharpe_comparison()?)),
     finstack_quant_core::schema_artifact!(
         ArimaSpec,
         "econ",
@@ -311,21 +378,13 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_examples(|| example(&crate::predict(&linear_fit()?, &[0., 2.], &linear_spec().names)?)),
     finstack_quant_core::schema_artifact!(
-        PanelIndex,
-        "econ",
-        "panel_index",
-        Input,
-        "Aligned entity and calendar keys with a choice of fixed effects."
-    )
-    .with_examples(|| example(&causal::fe_spec().panel)),
-    finstack_quant_core::schema_artifact!(
         PanelDependence,
         "econ",
         "panel_dependence",
         Output,
         "Cross-sectional residual dependence with pairwise overlap and Pesaran CD diagnostics."
     )
-    .with_examples(|| example(&crate::panel_dependence(&causal::fe_fit()?, &causal::fe_spec().panel)?)),
+    .with_examples(|| example(&crate::panel_dependence(&causal::fe_fit()?)?)),
     finstack_quant_core::schema_artifact!(
         QuantileSpec,
         "econ",

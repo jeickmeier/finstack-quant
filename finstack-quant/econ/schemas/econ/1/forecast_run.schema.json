@@ -490,7 +490,7 @@
           "type": "array"
         },
         "source_ids": {
-          "description": "Stable IDs corresponding to the selected input rows.",
+          "description": "Stable IDs of the latest visible snapshot. Historical versions used by\ndirect fits are recorded separately in each fit's `direct.release_ids`.",
           "items": {
             "type": "string"
           },
@@ -529,6 +529,164 @@
         "warnings"
       ],
       "type": "object"
+    },
+    "DirectEvidence": {
+      "additionalProperties": false,
+      "description": "Original release evidence for a direct quantile fit.\n\nTraining columns follow retained origins in chronological order. Source\npositions are zero-based indices into this fit's `release_ids`, so moving\nreleases in the input archive does not change the evidence.",
+      "properties": {
+        "calendar_rows": {
+          "description": "Original zero-based calendar indices retained for estimation and bootstrap groups.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "current": {
+          "description": "Current feature positions in fitted term order, excluding the intercept.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "current_filing": {
+          "description": "Filing setting the current cutoff, absent for calendar-offset alignment.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cutoffs": {
+          "description": "Inclusive historical information cutoffs in days since 1970-01-01.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "decisions": {
+          "description": "Reconstructed decision days since 1970-01-01.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "exclusions": {
+          "description": "Reason by original calendar index, null for retained and current or future origins.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DirectExclusion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "features": {
+          "description": "Historical feature positions by row, in term order excluding the intercept.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "filings": {
+          "description": "Historical filing positions setting the cutoffs, absent for calendar-offset alignment.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "labels": {
+          "description": "Label positions selected at the current fitting cutoff, one per retained origin.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "origins": {
+          "description": "Fiscal ordinals of retained training origins.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "release_ids": {
+          "description": "Distinct stable quarterly release IDs in first-use order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "release_ids",
+        "current",
+        "calendar_rows",
+        "origins",
+        "cutoffs",
+        "decisions",
+        "features",
+        "labels",
+        "exclusions"
+      ],
+      "type": "object"
+    },
+    "DirectExclusion": {
+      "description": "Why a historical origin was left out of one direct forecast fit.",
+      "oneOf": [
+        {
+          "const": "out_of_range",
+          "description": "The target period or a reconstructed day was outside the supported integer range.",
+          "type": "string"
+        },
+        {
+          "const": "missing_label",
+          "description": "No label was available by the fitting cutoff.",
+          "type": "string"
+        },
+        {
+          "const": "missing_filing",
+          "description": "A filing-aligned decision had no preceding filing to anchor its cutoff.",
+          "type": "string"
+        },
+        {
+          "const": "invalid_slot",
+          "description": "The reconstructed decision fell outside its fiscal slot or was not historical.",
+          "type": "string"
+        },
+        {
+          "const": "published",
+          "description": "The outcome had already been disclosed by the reconstructed decision.",
+          "type": "string"
+        },
+        {
+          "const": "missing_predictor",
+          "description": "A required lag was outside the window or unavailable at the historical cutoff.",
+          "type": "string"
+        }
+      ]
     },
     "ForecastActual": {
       "additionalProperties": false,
@@ -594,6 +752,17 @@
             "type": "number"
           },
           "type": "array"
+        },
+        "direct": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DirectEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Historical feature vintages and labels, present only for direct quantile fits."
         },
         "excluded": {
           "description": "Training periods omitted due to unavailable lags or outcomes.",
@@ -718,13 +887,33 @@
       "additionalProperties": false,
       "description": "One frozen point prediction or an explicit failed attempt.",
       "properties": {
+        "base_id": {
+          "description": "ID of the issuer and target release already available at issue.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_period": {
+          "description": "Fiscal ordinal of that base. Supply together with `base_id` and `steps`.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "crossed": {
+          "default": false,
+          "description": "True if the submitted quantiles crossed, including when the endpoints were\nsuppressed. Defaults to false. Raw inverted levels are also counted.",
+          "type": "boolean"
+        },
         "issued": {
           "description": "Issue day since 1970-01-01, at or before the common cutoff.",
           "format": "int32",
           "type": "integer"
         },
         "lower": {
-          "description": "Inclusive finite lower interval endpoint. Supply both endpoints or neither.",
+          "description": "Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.",
           "format": "double",
           "type": [
             "number",
@@ -771,7 +960,7 @@
           "type": "string"
         },
         "steps": {
-          "description": "Steps from the latest observed base to target. Withheld if unknown.",
+          "description": "Fiscal steps from the observable reporting base at issue to the target.\nA count alone does not establish eligibility for inference.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -851,7 +1040,7 @@
               "type": "null"
             }
           ],
-          "description": "Uncertainty for this prediction when available."
+          "description": "Draw diagnostics for simulated forecasts. Predictive levels live on the point."
         },
         "guidance_gap": {
           "description": "Forecast less latest management guidance, in target units.",
@@ -887,14 +1076,14 @@
             "null"
           ]
         },
-        "model": {
-          "description": "Forecast method or combination.",
-          "type": "string"
-        },
         "period": {
           "description": "Target fiscal quarter.",
           "format": "int32",
           "type": "integer"
+        },
+        "point": {
+          "$ref": "#/$defs/ForecastPoint",
+          "description": "Canonical scoring and archive submission, including the schedule ID."
         },
         "projection": {
           "anyOf": [
@@ -907,19 +1096,8 @@
           ],
           "description": "Frozen driver and outcome lags for a subsequent explanation with the saved fit."
         },
-        "reason": {
-          "description": "Unavailability reason for missing point estimates.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "scenario": {
           "description": "Economic path name.",
-          "type": "string"
-        },
-        "schedule_id": {
-          "description": "Corresponding fiscal schedule entry.",
           "type": "string"
         },
         "source": {
@@ -929,24 +1107,23 @@
             "null"
           ]
         },
+        "source_available": {
+          "description": "Source publication day since 1970-01-01. It can precede issuance.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "target": {
           "description": "Forecast target name.",
           "type": "string"
-        },
-        "value": {
-          "description": "Forecast in the original target units.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         }
       },
       "required": [
-        "schedule_id",
+        "point",
         "issuer",
         "target",
-        "model",
         "scenario",
         "decision",
         "period",
@@ -982,6 +1159,11 @@
         },
         "origin": {
           "description": "Fiscal decision ordinal. Use the original target ordinal for a post-close decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "origin_end": {
+          "description": "Last day of the origin period, in whole days since 1970-01-01.",
           "format": "int32",
           "type": "integer"
         },
@@ -1021,6 +1203,7 @@
         "scenario",
         "cohort",
         "origin",
+        "origin_end",
         "period",
         "period_end",
         "decision",
@@ -1080,7 +1263,7 @@
           "type": "integer"
         },
         "mean": {
-          "description": "Driver means in original units, by ascending quarter and then driver.",
+          "description": "Driver means in original units, by ascending quarter and then driver,\nthrough the last requested forecast quarter. Later restrictions affect\nthe joint moments but only their diagnostics extend past this axis.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1139,7 +1322,7 @@
       "description": "Ragged quarterly observations and estimates ordered by quarter then series.",
       "properties": {
         "covariance": {
-          "description": "Row-major joint sample covariance in products of series units. Known\ncomponents have zero variance. Absent for inadequate aligned history.",
+          "description": "Row-major joint sample covariance in products of series units, conditional\non each current contributing equation's month positions and target lag.\nKnown components have zero variance. Absent for inadequate aligned history.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1162,6 +1345,14 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "excluded_error_periods": {
+          "description": "Last quarters excluded from error estimation because at least one pending\ncomponent lacked a comparable fit or an eligible matured first release.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
         },
         "means": {
           "description": "Estimates or observations in original series units, null if unavailable.",
@@ -1193,7 +1384,8 @@
         "means",
         "rows",
         "errors",
-        "error_periods"
+        "error_periods",
+        "excluded_error_periods"
       ],
       "type": "object"
     },
@@ -1261,16 +1453,10 @@
     },
     "PredictiveDistribution": {
       "additionalProperties": false,
-      "description": "Predictive quantiles in target units. P10 and P90 delimit a central 80% interval.\nDirect quantile fits and simulation use distinct sources of predictive uncertainty.",
+      "description": "Draw diagnostics. Predictive levels live on the forecast point.",
       "properties": {
         "blocks": {
           "description": "Count of available four-quarter aligned residual blocks before sampling.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "crossings": {
-          "description": "Number of adjacent predicted quantile inversions at this forecast origin.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1296,31 +1482,7 @@
           "type": "object"
         },
         "negative_frequency": {
-          "description": "Fraction of simulated outcomes strictly below zero, absent for direct quantiles.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "p10": {
-          "description": "Lower predictive decile, withheld for crossed quantiles or incomplete simulation.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "p50": {
-          "description": "Predictive median, absent for incomplete simulation.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "p90": {
-          "description": "Upper predictive decile, withheld for crossed quantiles or incomplete simulation.",
+          "description": "Fraction of simulated outcomes strictly below zero, absent on a failed draw.",
           "format": "double",
           "type": [
             "number",
@@ -1328,13 +1490,13 @@
           ]
         },
         "replications": {
-          "description": "Number of attempted simulation paths. Direct prediction uses zero.",
+          "description": "Number of attempted simulation paths.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "seed": {
-          "description": "Seed of the joint simulation, absent for direct quantiles.",
+          "description": "Seed of the joint simulation, absent for a weighted mixture.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -1350,7 +1512,6 @@
         }
       },
       "required": [
-        "crossings",
         "replications",
         "successful",
         "blocks",
@@ -1519,7 +1680,16 @@
   "description": "Forecasts by issuer, decision and scenario with fit evidence and a scoring schedule.",
   "examples": [
     {
-      "actuals": [],
+      "actuals": [
+        {
+          "available": 2,
+          "id": "r",
+          "issuer": "A",
+          "period": 0,
+          "target": "fcf",
+          "value": 12.0
+        }
+      ],
       "decisions": [
         {
           "dependence": null,
@@ -1538,21 +1708,6 @@
           "warnings": []
         }
       ],
-      "forecasts": [
-        {
-          "issued": 2,
-          "lower": null,
-          "model": "seasonal",
-          "p10": null,
-          "p50": null,
-          "p90": null,
-          "reason": null,
-          "schedule_id": "2:q11:A3:fcf4:base/0",
-          "steps": 4,
-          "upper": null,
-          "value": 12.0
-        }
-      ],
       "rows": [
         {
           "base_delta": 0.0,
@@ -1565,15 +1720,28 @@
           "issuer": "A",
           "last_reported": 0,
           "level": null,
-          "model": "seasonal",
           "period": 4,
+          "point": {
+            "base_id": "r",
+            "base_period": 0,
+            "crossed": false,
+            "issued": 48,
+            "lower": null,
+            "model": "seasonal",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "2:q11:A3:fcf4:base/0",
+            "steps": 4,
+            "upper": null,
+            "value": 12.0
+          },
           "projection": null,
-          "reason": null,
           "scenario": "base",
-          "schedule_id": "2:q11:A3:fcf4:base/0",
           "source": "r",
-          "target": "fcf",
-          "value": 12.0
+          "source_available": 2,
+          "target": "fcf"
         }
       ],
       "schedule": [
@@ -1584,6 +1752,7 @@
           "id": "2:q11:A3:fcf4:base/0",
           "issuer": "A",
           "origin": 4,
+          "origin_end": 50,
           "period": 4,
           "period_end": 50,
           "scenario": "base",
@@ -1596,7 +1765,7 @@
   ],
   "properties": {
     "actuals": {
-      "description": "Releases for scoring only, including those after the decisions.",
+      "description": "All target vintages for scoring and the specific historical releases\nnamed by forecast bases, even outside the scheduled target periods.",
       "items": {
         "$ref": "#/$defs/ForecastActual"
       },
@@ -1606,13 +1775,6 @@
       "description": "Ordered decision snapshots.",
       "items": {
         "$ref": "#/$defs/DecisionResult"
-      },
-      "type": "array"
-    },
-    "forecasts": {
-      "description": "Corresponding model submissions for scoring.",
-      "items": {
-        "$ref": "#/$defs/ForecastPoint"
       },
       "type": "array"
     },
@@ -1635,7 +1797,6 @@
     "decisions",
     "rows",
     "schedule",
-    "forecasts",
     "actuals"
   ],
   "title": "ForecastRun",

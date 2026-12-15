@@ -145,7 +145,7 @@
     },
     "LinearFit": {
       "additionalProperties": false,
-      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test and p-value are absent and a warning\nidentifies the coefficient. All interval endpoints are in coefficient units.",
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.",
       "properties": {
         "cluster_count": {
           "description": "Number of distinct groups along the first clustering dimension.",
@@ -224,10 +224,13 @@
           ]
         },
         "lower": {
-          "description": "Lower endpoints of the pointwise intervals.",
+          "description": "Lower pointwise bounds in coefficient units, absent for unsupported inference.",
           "items": {
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "type": "array"
         },
@@ -332,10 +335,13 @@
           "type": "array"
         },
         "upper": {
-          "description": "Upper endpoints of the pointwise intervals.",
+          "description": "Upper pointwise bounds in coefficient units, absent with the lower bound.",
           "items": {
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "type": "array"
         },

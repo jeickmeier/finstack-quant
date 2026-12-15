@@ -49,6 +49,28 @@ support the selected path. A constraint on a published current-quarter
 driver is invalid. If a valid scenario cannot be solved, retain the
 unrestricted path and other successful scenarios and report the failure.
 
+## Direct quantile evidence
+
+For a [direct fit](../../../../finstack-quant/econ/src/forecast/direct.rs), fix the
+predictor lags visible at today's cutoff. When this cutoff equals the first
+filing day of the preceding target quarter, anchor each historical cutoff
+to the corresponding filing. Otherwise keep the same signed offset from
+the fiscal close. Carry the same cutoff-to-decision delay into each row.
+The historical decision must follow the prior close and precede first
+publication of the outcome. Forward decisions must also occur by the
+origin close. A July 10 filing review cannot train a June 30 forward
+forecast even if the outcome is still unpublished.
+
+`DecisionResult.source_ids` identifies the current snapshot. The
+`direct` evidence on each fitted horizon separately identifies the
+feature vintages available at each historical cutoff and the outcomes
+known by today's cutoff. Resolve the zero-based indices in `features`,
+`labels`, `current` and any filing anchors through `release_ids` and look
+up those IDs in the original release archive. An absent ID prevents
+reconstruction. Keep the original calendar positions in `calendar_rows`
+when aligning bootstrap clusters. Omitted historical origins have a
+reason at their original position in `exclusions`.
+
 ## Evaluation and checks
 
 For [evaluation](19-forecast-tests.md), join attempts to the expected

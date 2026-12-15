@@ -76,6 +76,8 @@ pub struct ForecastSchedule {
     pub cohort: String,
     /// Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
     pub origin: i32,
+    /// Last day of the origin period, in whole days since 1970-01-01.
+    pub origin_end: i32,
     /// Target fiscal ordinal on the calendar specified by frequency.
     pub period: i32,
     /// Last day of the target fiscal period, in whole days since 1970-01-01.
@@ -100,18 +102,45 @@ pub struct ForecastPoint {
     pub value: Option<f64>,
     /// Nonblank reason for a failed fit. Must be absent when a forecast was supplied.
     pub reason: Option<String>,
-    /// Steps from the latest observed base to target. Withheld if unknown.
+    /// Fiscal steps from the observable reporting base at issue to the target.
+    /// A count alone does not establish eligibility for inference.
     pub steps: Option<usize>,
-    /// Inclusive finite lower interval endpoint. Supply both endpoints or neither.
+    /// Fiscal ordinal of that base. Supply together with `base_id` and `steps`.
+    pub base_period: Option<i32>,
+    /// ID of the issuer and target release already available at issue.
+    pub base_id: Option<String>,
+    /// Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.
     pub lower: Option<f64>,
     /// Inclusive finite upper interval endpoint, at least as large as the lower endpoint.
     pub upper: Option<f64>,
+    /// True if the submitted quantiles crossed, including when the endpoints were
+    /// suppressed. Defaults to false. Raw inverted levels are also counted.
+    #[serde(default)]
+    pub crossed: bool,
     /// Optional predictive 10th percentile in target units.
     pub p10: Option<f64>,
     /// Optional predictive median in target units.
     pub p50: Option<f64>,
     /// Optional predictive 90th percentile in target units.
     pub p90: Option<f64>,
+}
+
+impl ForecastPoint {
+    fn inverted(&self) -> bool {
+        let levels = [self.p10, self.p50, self.p90].into_iter().flatten();
+        !levels.is_sorted()
+    }
+
+    pub(super) fn has_crossing(&self) -> bool {
+        self.crossed || self.inverted()
+    }
+
+    /// Explicit interval bounds take precedence over a supported central 80% interval.
+    pub(super) fn interval(&self) -> Option<(f64, f64)> {
+        self.lower
+            .zip(self.upper)
+            .or_else(|| self.p10.zip(self.p90).filter(|_| !self.has_crossing()))
+    }
 }
 
 /// A dated release or revision of one realized target.
@@ -210,6 +239,8 @@ pub struct ForecastMatch {
     pub cohort: String,
     /// Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
     pub origin: i32,
+    /// Last day of the origin period, in whole days since 1970-01-01.
+    pub origin_end: i32,
     /// Target fiscal ordinal on the calendar specified by frequency.
     pub period: i32,
     /// Last day of the target fiscal period, in whole days since 1970-01-01.
@@ -307,7 +338,7 @@ pub struct ForecastScore {
     pub mae: f64,
     /// Root mean squared error in the same units as the target.
     pub rmse: f64,
-    /// Matched predictions for this model that also supplied interval bounds.
+    /// Matched predictions with explicit bounds or a valid central decile interval.
     pub intervals: usize,
     /// Fraction of those intervals containing the actual, absent for zero intervals.
     pub coverage: Option<f64>,
@@ -381,6 +412,8 @@ pub struct ForecastSummary {
     pub policy: ReleasePolicy,
     /// Reason fiscal-grid inference is suppressed, when applicable.
     pub inference_unavailable: Option<String>,
+    /// Verified common reporting depth used for testing, absent when unsupported.
+    pub tested_depth: Option<usize>,
     /// Number of calendar periods ahead.
     pub horizon: u32,
     /// Origins with all named predictions and an available actual.
@@ -391,7 +424,7 @@ pub struct ForecastSummary {
     pub scores: BTreeMap<String, ForecastScore>,
     /// Every unordered pair in model-list order, empty without matched observations.
     pub comparisons: Vec<ForecastComparison>,
-    /// Exact pair counts from lag zero through horizon minus one, empty when matched count does not exceed horizon.
+    /// Exact pair counts from lag zero through tested depth minus one, empty without eligible tests.
     pub lag_pairs: Vec<usize>,
 }
 
@@ -564,12 +597,40 @@ fn series(row: &ForecastMatch) -> (&str, &str, u32, &str, &str, &str, bool) {
     )
 }
 
-pub(crate) fn validate_point(point: &ForecastPoint, window: &ForecastSchedule) -> Result<()> {
+pub(crate) fn validate_point(
+    point: &ForecastPoint,
+    window: &ForecastSchedule,
+    available: impl FnOnce(i32, Option<&str>) -> Option<i32>,
+) -> Result<()> {
     if point.issued > window.cutoff {
         return Err(Error::Validation(format!(
             "Forecast issued after schedule cutoff for {}",
             window.id
         )));
+    }
+    let inconsistent = || {
+        Error::Validation(format!(
+            "Inconsistent reporting depth or unavailable base release for {}",
+            window.id
+        ))
+    };
+    if point.base_period.is_some() != point.base_id.is_some()
+        || (point.base_period.is_some() && point.steps.is_none())
+    {
+        return Err(inconsistent());
+    }
+    if let Some(steps) = point.steps {
+        let base = u32::try_from(steps)
+            .ok()
+            .and_then(|n| window.period.checked_sub_unsigned(n))
+            .ok_or_else(inconsistent)?;
+        if steps == 0 || base >= window.origin || point.base_period.is_some_and(|p| p != base) {
+            return Err(inconsistent());
+        }
+        let day = available(base, point.base_id.as_deref());
+        if day.is_some_and(|d| d > point.issued) || (point.base_id.is_some() && day.is_none()) {
+            return Err(inconsistent());
+        }
     }
     let bounds = match (point.lower, point.upper) {
         (None, None) => true,
@@ -589,7 +650,11 @@ pub(crate) fn validate_point(point: &ForecastPoint, window: &ForecastSchedule) -
                 && quantiles.iter().all(Option::is_none)
         }
     };
-    if !bounds || !valid {
+    let crossing_evidence = !point.crossed
+        || (point.value.is_some()
+            && (point.inverted()
+                || (point.p50.is_some() && point.p10.is_none() && point.p90.is_none())));
+    if !bounds || !valid || !crossing_evidence {
         return Err(Error::Validation(format!(
             "Invalid forecast value, reason or interval for {}",
             window.id
@@ -636,8 +701,6 @@ fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>> {
                 s.cutoff,
             ))
             || s.period < s.origin
-            || s.cutoff >= s.decision
-            || (s.period > s.origin && s.decision >= s.period_end)
         {
             return Err(Error::Validation(format!(
                 "Invalid or duplicate forecast schedule at row {i}"
@@ -646,6 +709,9 @@ fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>> {
         if calendar
             .insert((s.issuer.as_str(), s.period), s.period_end)
             .is_some_and(|end| end != s.period_end)
+            || calendar
+                .insert((s.issuer.as_str(), s.origin), s.origin_end)
+                .is_some_and(|end| end != s.origin_end)
             || units
                 .insert((&s.issuer, &s.target), &s.unit)
                 .is_some_and(|unit| unit != &s.unit)
@@ -664,14 +730,33 @@ fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>> {
         }
         previous = Some((issuer, end));
     }
+    for s in &spec.schedule {
+        let issuer = s.issuer.as_str();
+        let previous = calendar
+            .range((issuer, i32::MIN)..(issuer, s.origin))
+            .next_back()
+            .map(|(_, &end)| end);
+        if !crate::forecast::validation::eligible_slot(
+            s.cutoff,
+            s.decision,
+            previous,
+            s.origin_end,
+            s.period > s.origin,
+        ) {
+            return Err(Error::Validation(format!(
+                "Decision outside the fiscal slot for {}",
+                s.id
+            )));
+        }
+    }
     let mut releases = BTreeMap::new();
-    let mut ids = BTreeSet::new();
+    let mut ids = BTreeMap::new();
     for (i, a) in spec.actuals.iter().enumerate() {
         let identity = (a.issuer.as_str(), a.target.as_str(), a.period, a.available);
         if a.id.trim().is_empty()
             || a.target.trim().is_empty()
             || a.issuer.trim().is_empty()
-            || !ids.insert(&a.id)
+            || ids.insert(a.id.as_str(), a).is_some()
             || !a.value.is_finite()
             || calendar
                 .get(&(a.issuer.as_str(), a.period))
@@ -691,7 +776,21 @@ fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>> {
         let &model = positions
             .get(p.model.as_str())
             .ok_or_else(|| Error::Validation(format!("Undeclared model at forecast row {i}")))?;
-        validate_point(p, &spec.schedule[entry])?;
+        let s = &spec.schedule[entry];
+        validate_point(p, s, |period, id| {
+            if let Some(id) = id {
+                return ids
+                    .get(id)
+                    .filter(|a| a.issuer == s.issuer && a.target == s.target && a.period == period)
+                    .map(|a| a.available);
+            }
+            let key = |day| (s.issuer.as_str(), s.target.as_str(), period, day);
+            releases
+                .range(key(i32::MIN)..=key(i32::MAX))
+                .next()
+                .map(|(_, &i)| spec.actuals[i].available)
+                .or_else(|| calendar.get(&(s.issuer.as_str(), period)).copied())
+        })?;
         if attempts[entry][model].replace(i).is_some() {
             return Err(Error::Validation(format!(
                 "Duplicate model attempt at forecast row {i}"
@@ -771,6 +870,7 @@ fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>> {
             scenario: s.scenario.clone(),
             cohort: s.cohort.clone(),
             origin: s.origin,
+            origin_end: s.origin_end,
             period: s.period,
             decision: s.decision,
             period_end: s.period_end,
@@ -827,6 +927,7 @@ pub(crate) fn evaluation_example() -> ForecastEvaluationSpec {
         scenario: "base".into(),
         cohort: "peers".into(),
         origin: 2,
+        origin_end: 20,
         period: 3,
         period_end: 30,
         decision: 20,
@@ -897,6 +998,7 @@ mod tests {
             spec.schedule.push(ForecastSchedule {
                 id: id.clone(),
                 origin,
+                origin_end: origin * 10,
                 period,
                 decision: origin * 10,
                 cutoff: origin * 10 - 1,
@@ -924,14 +1026,40 @@ mod tests {
         spec
     }
 
+    fn with_bases(horizon: u32) -> ForecastEvaluationSpec {
+        let mut spec = two_models(horizon);
+        for (s, forecasts) in spec.schedule.iter().zip(spec.forecasts.chunks_exact_mut(2)) {
+            let period = s.origin - 1;
+            let id = if let Some(release) = spec.actuals.iter().find(|r| r.period == period) {
+                release.id.clone()
+            } else {
+                let id = format!("base-{period}");
+                spec.actuals.push(ForecastActual {
+                    id: id.clone(),
+                    period,
+                    available: period * 10,
+                    ..spec.actuals[0].clone()
+                });
+                id
+            };
+            for point in forecasts {
+                point.steps = Some(horizon as usize + 1);
+                point.base_period = Some(period);
+                point.base_id = Some(id.clone());
+            }
+        }
+        spec
+    }
+
     #[test]
     fn test_direction_reverses_without_changing_support_or_p_value() {
-        let mut spec = two_models(2);
+        let mut spec = with_bases(2);
         for loss in [ForecastLoss::Absolute, ForecastLoss::Squared] {
             spec.loss = loss;
             let fit = evaluate_forecasts(&spec).unwrap();
             let group = &fit.summaries[0];
-            assert_eq!(group.lag_pairs, [5, 3]);
+            assert_eq!(group.lag_pairs, [5, 3, 2]);
+            assert_eq!(group.tested_depth, Some(3));
             let pair = &group.comparisons[0];
             assert_eq!(pair.first, "direct");
             assert_eq!(pair.second, "benchmark");
@@ -1010,7 +1138,7 @@ mod tests {
         assert_eq!(model.mae, 9.);
         assert!(model.calibration.intercept.is_none());
         assert!(model.calibration.unavailable.is_some());
-        let short = evaluate_forecasts(&two_models(5)).unwrap();
+        let short = evaluate_forecasts(&with_bases(4)).unwrap();
         let group = &short.summaries[0];
         assert_eq!(group.matched, 5);
         assert!(group.lag_pairs.is_empty());
@@ -1238,6 +1366,79 @@ mod tests {
     }
 
     #[test]
+    fn contradictory_evidence_is_rejected_and_unknown_or_mixed_depth_is_descriptive() {
+        let valid = with_bases(1);
+        for invalid in [0, 1, 3, usize::MAX] {
+            let mut s = valid.clone();
+            s.forecasts[0].steps = Some(invalid);
+            assert!(evaluate_forecasts(&s).is_err());
+        }
+        let mut s = valid.clone();
+        s.forecasts[0].base_id = Some("report-1".into());
+        assert!(evaluate_forecasts(&s).is_err());
+        let mut s = valid.clone();
+        // The previous close is day 0. Even an on-time release is future
+        // information for an issue one day before that close.
+        s.forecasts[0].issued = -1;
+        assert!(evaluate_forecasts(&s).is_err());
+        s.forecasts[0].issued = 0;
+        assert_eq!(
+            evaluate_forecasts(&s).unwrap().summaries[0].tested_depth,
+            Some(2)
+        );
+        let mut s = valid.clone();
+        s.forecasts[0].base_id = None;
+        s.forecasts[0].base_period = None;
+        let unverified = evaluate_forecasts(&s).unwrap();
+        assert_eq!(unverified.summaries[0].tested_depth, None);
+        assert!(unverified.summaries[0].comparisons[0].p_value.is_none());
+        let mut s = valid;
+        let mut older = s.forecasts[0].clone();
+        older.schedule_id.clone_from(&s.forecasts[2].schedule_id);
+        older.steps = Some(3);
+        s.forecasts[2] = older;
+        let mixed = evaluate_forecasts(&s).unwrap();
+        let summary = &mixed.summaries[0];
+        assert_eq!(summary.tested_depth, None);
+        assert!(
+            summary
+                .inference_unavailable
+                .as_ref()
+                .unwrap()
+                .contains("differ")
+        );
+        assert!(summary.scores["benchmark"].calibration.p_value.is_none());
+        assert_eq!(summary.matched, 5);
+    }
+
+    #[test]
+    fn decisions_must_match_origin_and_target_fiscal_ends() {
+        for frequency in [ForecastFrequency::Quarterly, ForecastFrequency::Monthly] {
+            let mut spec = two_models(1);
+            spec.frequency = frequency;
+            // Two days before target close but 88 days after the origin closed.
+            spec.schedule.truncate(1);
+            spec.schedule[0].period_end = 100;
+            spec.schedule[0].decision = 98;
+            spec.forecasts.truncate(2);
+            spec.actuals[0].available = 101;
+            assert!(evaluate_forecasts(&spec).is_err());
+            let mut spec = two_models(1);
+            spec.frequency = frequency;
+            spec.schedule[1].origin_end += 1;
+            assert!(evaluate_forecasts(&spec).is_err());
+            let mut spec = two_models(1);
+            spec.frequency = frequency;
+            spec.schedule[1].decision = spec.schedule[0].origin_end;
+            spec.schedule[1].cutoff = spec.schedule[1].decision - 1;
+            for p in &mut spec.forecasts[2..4] {
+                p.issued = spec.schedule[1].cutoff;
+            }
+            assert!(evaluate_forecasts(&spec).is_err());
+        }
+    }
+
+    #[test]
     fn malformed_forecasts_releases_and_duplicate_keys_fail_validation() {
         fn invalid(change: impl FnOnce(&mut ForecastEvaluationSpec)) {
             let mut spec = evaluation_example();
@@ -1307,5 +1508,46 @@ mod tests {
             evaluate_forecasts(&spec).unwrap_err().kind(),
             ErrorKind::Computation
         );
+    }
+}
+
+#[cfg(test)]
+mod crossing_tests {
+    use super::*;
+
+    #[test]
+    fn crossed_evidence_and_explicit_intervals_are_distinct() {
+        let mut spec = evaluation_example();
+        let p = &mut spec.forecasts[2];
+        p.p10 = Some(7.);
+        p.p50 = Some(6.);
+        p.p90 = Some(5.);
+        p.lower = Some(1.);
+        p.upper = Some(11.);
+        p.crossed = true;
+        let check = |spec: &ForecastEvaluationSpec| {
+            let fit = evaluate_forecasts(spec).unwrap();
+            let score = &fit.summaries[0].scores["challenger"];
+            assert_eq!(score.intervals, 1);
+            assert_eq!(score.crossings, 1);
+            assert!(score.interval.is_none());
+            assert_eq!(fit.cohorts[0].crossings["challenger"], 1);
+        };
+        check(&spec);
+        spec.forecasts[2].crossed = false;
+        check(&spec);
+        let p = &mut spec.forecasts[2];
+        p.crossed = true;
+        p.p10 = None;
+        p.p90 = None;
+        check(&spec);
+        spec.forecasts[2].p50 = None;
+        assert!(evaluate_forecasts(&spec).is_err());
+        let p = &mut spec.forecasts[2];
+        p.lower = None;
+        p.upper = None;
+        p.value = None;
+        p.reason = Some("missing".into());
+        assert!(evaluate_forecasts(&spec).is_err());
     }
 }

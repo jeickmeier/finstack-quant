@@ -117,10 +117,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         close(*actual, expected);
     }
     close(did_fit.simple.estimate, 6.8);
+    assert!(did_fit.simple.std_error.is_none());
     println!(
         "Staggered DiD: event effects={event_effects:?}, treated-cell average={:.3}",
         did_fit.simple.estimate
     );
+    if let Some(reason) = did_fit.simple.unavailable {
+        println!("DiD interval withheld. {reason}");
+    }
 
     // Stage 6: sharp/fuzzy RD under continuity; ties are assigned to the right.
     let mut score = Vec::new();

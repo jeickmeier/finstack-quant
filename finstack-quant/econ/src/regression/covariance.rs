@@ -15,17 +15,18 @@ pub(super) fn calculation_error() -> Error {
 
 pub(super) struct Estimate {
     pub(super) matrix: Vec<Vec<f64>>,
-    pub(super) unresolved: Vec<bool>,
+    pub(super) variance_bound: Vec<f64>,
     pub(super) cluster_count: Option<usize>,
     pub(super) other_cluster_count: Option<usize>,
     pub(super) intersection_count: Option<usize>,
 }
 
 // The coefficient-major Jacobian B = d(beta)/dy already contains the full
-// analytic weights. Use the same B diag(residual) for every cluster partition.
+// analytic weights. Each multiplier and its resolution share the same
+// leverage correction. Reuse the scores and bounds across partitions.
 pub(super) fn estimate(
     mut scores: Vec<f64>,
-    multipliers: &[f64],
+    multipliers: &[(f64, f64)],
     spec: &LinearSpec,
     residual_df: usize,
 ) -> Result<Estimate> {
@@ -48,8 +49,18 @@ pub(super) fn estimate(
             "expected one cluster code per observation in each dimension".into(),
         ));
     }
+    let relative = 8.0 * f64::EPSILON * n as f64;
+    let mut bounds = Vec::with_capacity(scores.len());
     for column in scores.chunks_exact_mut(n) {
-        for (b, m) in column.iter_mut().zip(multipliers) {
+        // Even a theoretically zero derivative may contain solve noise.
+        // Keep this scale specific to the coefficient and its original units.
+        let db = if spec.covariance == Covariance::Classical {
+            0.0
+        } else {
+            relative * column.iter().map(|b| b.abs()).fold(0.0, f64::max)
+        };
+        for (b, &(m, dm)) in column.iter_mut().zip(multipliers) {
+            bounds.push(b.abs() * dm + db * (m.abs() + dm));
             *b *= m;
         }
     }
@@ -62,7 +73,7 @@ pub(super) fn estimate(
         };
         return Ok(Estimate {
             matrix: cross_product(&scores, n, correction)?,
-            unresolved: vec![false; k],
+            variance_bound: variance_bounds(&scores, &bounds, n, correction),
             cluster_count: None,
             other_cluster_count: None,
             intersection_count: None,
@@ -70,10 +81,10 @@ pub(super) fn estimate(
     };
     let adjust = matches!(spec.covariance, Covariance::Cr1 | Covariance::Cr1TwoWay)
         .then_some((n - 1) as f64 / residual_df as f64);
-    let a = component(&scores, first.iter(), adjust)?;
+    let a = component(&scores, &bounds, first.iter(), adjust)?;
     let mut estimate = Estimate {
         matrix: a.matrix,
-        unresolved: a.unresolved,
+        variance_bound: a.variance_bound,
         cluster_count: Some(a.count),
         other_cluster_count: None,
         intersection_count: None,
@@ -81,8 +92,8 @@ pub(super) fn estimate(
     let Some(second) = &spec.other_clusters else {
         return Ok(estimate);
     };
-    let b = component(&scores, second.iter(), adjust)?;
-    let joint = component(&scores, first.iter().zip(second), adjust)?;
+    let b = component(&scores, &bounds, second.iter(), adjust)?;
+    let joint = component(&scores, &bounds, first.iter().zip(second), adjust)?;
     estimate.other_cluster_count = Some(b.count);
     estimate.intersection_count = Some(joint.count);
 
@@ -90,7 +101,7 @@ pub(super) fn estimate(
     // against the joint cells. Preserve even a tiny variance on the coarser axis.
     if joint.count == a.count {
         estimate.matrix = b.matrix;
-        estimate.unresolved = b.unresolved;
+        estimate.variance_bound = b.variance_bound;
         return Ok(estimate);
     }
     if joint.count == b.count {
@@ -102,9 +113,8 @@ pub(super) fn estimate(
             *value = neumaier_sum(components)?;
             if i == j {
                 let scale = components.into_iter().map(f64::abs).fold(0.0, f64::max);
-                let tol = 8.0 * f64::EPSILON * n as f64 * scale;
-                estimate.unresolved[i] =
-                    value.abs() <= tol || (estimate.unresolved[i] && b.unresolved[i]);
+                estimate.variance_bound[i] +=
+                    b.variance_bound[i] + joint.variance_bound[i] + relative * scale;
             }
         }
     }
@@ -128,11 +138,12 @@ pub(super) fn estimate(
 struct Component {
     count: usize,
     matrix: Vec<Vec<f64>>,
-    unresolved: Vec<bool>,
+    variance_bound: Vec<f64>,
 }
 
 fn component<K: Ord>(
     scores: &[f64],
+    bounds: &[f64],
     labels: impl ExactSizeIterator<Item = K>,
     adjust: Option<f64>,
 ) -> Result<Component> {
@@ -154,22 +165,22 @@ fn component<K: Ord>(
     }
 
     let mut grouped = Vec::with_capacity(k * count);
-    let mut unresolved = Vec::with_capacity(k);
-    for column in scores.chunks_exact(n) {
+    let mut grouped_bounds = vec![0.0; k * count];
+    let relative = 8.0 * f64::EPSILON * n as f64;
+    for ((column, errors), group_errors) in scores
+        .chunks_exact(n)
+        .zip(bounds.chunks_exact(n))
+        .zip(grouped_bounds.chunks_exact_mut(count))
+    {
         let mut sums = vec![NeumaierAccumulator::new(); count];
-        let mut magnitude = vec![0.0; count];
-        for (&score, &group) in column.iter().zip(&index) {
+        for ((&score, &error), &group) in column.iter().zip(errors).zip(&index) {
             sums[group].add(score).map_err(|_| calculation_error())?;
-            magnitude[group] += score.abs();
+            // Add absolute errors before cancellation inside a cluster.
+            group_errors[group] += error + relative * score.abs();
         }
-        let start = grouped.len();
         for sum in sums {
             grouped.push(sum.get_total()?);
         }
-        // Exact cancellation within groups can leave only solve noise.
-        let bound = magnitude.into_iter().fold(0.0, f64::max);
-        let tol = 8.0 * f64::EPSILON * n as f64 * bound;
-        unresolved.push(grouped[start..].iter().all(|s| s.abs() <= tol));
     }
     let correction = adjust.map_or(1.0, |df_factor| {
         count as f64 / (count - 1) as f64 * df_factor
@@ -177,8 +188,26 @@ fn component<K: Ord>(
     Ok(Component {
         count,
         matrix: cross_product(&grouped, count, correction)?,
-        unresolved,
+        variance_bound: variance_bounds(&grouped, &grouped_bounds, count, correction),
     })
+}
+
+// If a score differs by at most d, its square changes by at most
+// d (2 |score| + d). Compare this diagnostic to the raw variance without
+// adjusting the reported covariance matrix itself.
+fn variance_bounds(scores: &[f64], bounds: &[f64], width: usize, correction: f64) -> Vec<f64> {
+    scores
+        .chunks_exact(width)
+        .zip(bounds.chunks_exact(width))
+        .map(|(scores, bounds)| {
+            correction
+                * scores
+                    .iter()
+                    .zip(bounds)
+                    .map(|(s, d)| d * (2.0 * s.abs() + d))
+                    .sum::<f64>()
+        })
+        .collect()
 }
 
 fn cross_product(scores: &[f64], width: usize, correction: f64) -> Result<Vec<Vec<f64>>> {

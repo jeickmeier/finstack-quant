@@ -66,26 +66,39 @@
           "type": "number"
         },
         "lower": {
-          "description": "Lower pointwise confidence limit.",
+          "description": "Lower pointwise confidence limit, absent with the standard error.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "std_error": {
-          "description": "Standard error from independent entity influence contributions.",
+          "description": "Standard error across independent entities, absent for unsupported contrasts.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason uncertainty is withheld. The normalized reference has known zero bounds.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "upper": {
-          "description": "Upper pointwise confidence limit.",
+          "description": "Upper pointwise confidence limit, absent with the standard error.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
-        "estimate",
-        "std_error",
-        "lower",
-        "upper"
+        "estimate"
       ],
       "type": "object"
     },
@@ -137,6 +150,7 @@
             "estimate": 0.0,
             "lower": 0.0,
             "std_error": 0.0,
+            "unavailable": null,
             "upper": 0.0
           },
           "event_time": -1,
@@ -152,6 +166,7 @@
             "estimate": 2.0,
             "lower": 0.0400360154599,
             "std_error": 1.0,
+            "unavailable": null,
             "upper": 3.95996398454
           },
           "event_time": 0,
@@ -207,6 +222,7 @@
             "estimate": 0.0,
             "lower": 0.0,
             "std_error": 0.0,
+            "unavailable": null,
             "upper": 0.0
           },
           "event_time": -1,
@@ -218,6 +234,7 @@
             "estimate": 2.0,
             "lower": 0.0400360154599,
             "std_error": 1.0,
+            "unavailable": null,
             "upper": 3.95996398454
           },
           "event_time": 0,
@@ -237,6 +254,7 @@
         "estimate": 2.0,
         "lower": 0.0400360154599,
         "std_error": 1.0,
+        "unavailable": null,
         "upper": 3.95996398454
       },
       "units": 4
@@ -257,7 +275,7 @@
       "type": "integer"
     },
     "covariance": {
-      "description": "Joint covariance in squared outcome units, indexed by `labels` on both axes.",
+      "description": "Raw influence covariance in squared outcome units, indexed by `labels` on both axes.\nRetained for diagnostics even when singleton groups preclude inference.",
       "items": {
         "items": {
           "format": "double",

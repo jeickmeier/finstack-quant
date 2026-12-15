@@ -15,8 +15,11 @@ See [conditional forecasts](../../../REFERENCES.md#econ-forecast).
 The [path calculation](../../../../finstack-quant/econ/src/forecast/scenarios.rs)
 selects the lag order through `max_lags` (default one) by
 [common-window BIC](12-lag-selection.md) on consecutive released observations
-and fits a stable VAR with an intercept.
-Use the innovation covariance with divisor n. Hold parameters fixed.
+and refits the [reduced-form VAR](06-var.md) with an intercept on all
+available rows. Require a companion spectral radius below `1 − 64 ε`.
+Use the same coefficients, aligned innovations and covariance with
+divisor n as the full VAR. Skip the Granger tests and decomposition
+tables. Hold parameters fixed.
 
 Start with the observed current quarter at zero variance, or supply joint
 [bridge moments](25-bridge-nowcasts.md) for every pending quarter through
@@ -41,10 +44,18 @@ The numerical update uses the equivalent Joseph covariance form from
 the Kalman filter with no additional transition. A restriction at a later
 horizon can affect earlier uncertain quarters through cross-covariance.
 
+The returned moments cover the pending quarters through the last requested
+forecast quarter. When a scenario includes later guidance, extend only that
+scenario's calculation through its final restriction. Condition on all its
+guidance jointly, then retain the requested mean coordinates and both matching
+covariance axes. The restriction diagnostics retain the later targets and
+their conditional values. For a fixed forecast horizon, seed and historical
+sample, adding or reordering scenarios leaves the baseline draws unchanged.
+
 Positive variance allows a discrepancy `R m* − r`. Zero variance requires
 an exact restriction. Check numerical agreement before fixing the mean
 and zeroing the corresponding covariance row and column. Reject duplicate
-coordinates, restrictions on known cells, out-of-path targets and invalid
+coordinates, restrictions on known cells, horizons above 40 and invalid
 covariances. The [Gaussian update](07-kalman.md) treats the restrictions as
 observations with the stated uncertainty. Reusing the indicators already
 in the bridge as new independent guidance would double-count information.

@@ -84,9 +84,11 @@ pub struct KalmanFit {
 /// advances the clock and contributes zero to the likelihood. For a partially
 /// observed date the update uses the observed subvector and its marginal
 /// measurement covariance. A completely missing sample returns prior moments.
-/// On the unit-variance scale, pivots at or below the matrix dimension
-/// times machine epsilon count as numerically dependent. Measurement updates
-/// require full rank. Smoothing uses the independent state coordinates.
+/// Cancellation in a projected state is checked before adding independent
+/// noise and normalizing the innovation. On the unit-variance scale, pivots
+/// at or below the matrix dimension times machine epsilon count as dependent.
+/// Measurement updates require full rank, so even an identical repeat of
+/// a known exact reading fails. Smoothing uses independent state coordinates.
 ///
 /// # Arguments
 ///
@@ -218,7 +220,26 @@ impl Moments {
         if !mean.iter().chain(covariance.iter()).all(|v| v.is_finite()) {
             return Err(Error::Internal("Kalman moments overflowed".into()));
         }
-        // Preserve exact symmetry across the column-major and row-major boundary.
+        // In a rank-deficient projection, separate dot products can put
+        // |cov(i,j)| a few ulps past the Cauchy bound. Only reconcile
+        // roundoff in computed moments. Input matrices are checked unchanged.
+        let sd = covariance.diagonal().map(f64::sqrt);
+        for i in 0..mean.len() {
+            for j in 0..i {
+                let limit = if covariance[(i, i)] == covariance[(j, j)] {
+                    covariance[(i, i)]
+                } else {
+                    sd[i] * sd[j]
+                };
+                let entry = &mut covariance[(i, j)];
+                if limit > 0.
+                    && entry.abs() > limit
+                    && entry.abs() / limit <= 1. + 8. * f64::EPSILON
+                {
+                    *entry = limit.copysign(*entry);
+                }
+            }
+        }
         covariance.fill_upper_triangle_with_lower_triangle();
         validate_covariance_matrix(covariance.as_slice(), mean.len())
             .map_err(|error| Error::Internal(format!("Invalid Kalman covariance: {error}")))?;
@@ -229,6 +250,38 @@ impl Moments {
         means.extend_from_slice(self.mean.as_slice());
         covariances.extend_from_slice(self.covariance.as_slice());
     }
+}
+
+// P W' is shared by the covariance projection and its gain. Test for
+// cancellation in each W_i P W_i' before tiny diagonal entries can be
+// normalized to unit variance. The bound uses each loading's own units.
+// Independent noise is projected separately so a small, resolved variance
+// is never compared with a larger contribution from a different source.
+fn cross_covariance(weights: &DMatrix<f64>, covariance: &DMatrix<f64>) -> DMatrix<f64> {
+    let mut cross = covariance * weights.transpose();
+    let sd = covariance.diagonal().map(f64::sqrt);
+    let tolerance = (4. * weights.ncols() as f64 * f64::EPSILON).sqrt();
+    for (row, mut column) in weights.row_iter().zip(cross.column_iter_mut()) {
+        let scale = row.iter().zip(&sd).map(|(w, s)| w.abs() * s).sum::<f64>();
+        let variance = row.iter().zip(&column).map(|(w, c)| w * c).sum::<f64>();
+        if scale.is_finite() && variance.abs().sqrt() <= tolerance * scale {
+            column.fill(0.);
+        }
+    }
+    cross
+}
+
+fn project_covariance(weights: &DMatrix<f64>, covariance: &DMatrix<f64>) -> DMatrix<f64> {
+    let cross = cross_covariance(weights, covariance);
+    let mut result = weights * &cross;
+    // A deterministic output has zero covariance with all other coordinates,
+    // including those computed by a different dot product in the other triangle.
+    for (i, column) in cross.column_iter().enumerate() {
+        if column.iter().all(|&v| v == 0.) {
+            result.row_mut(i).fill(0.);
+        }
+    }
+    result
 }
 
 // Both the transition and observation are affine maps with independent noise.
@@ -269,7 +322,7 @@ impl Equation {
     fn project(&self, state: &Moments) -> Result<Moments> {
         Moments::checked(
             &self.loading * &state.mean + &self.offset,
-            &self.loading * &state.covariance * self.loading.transpose() + &self.noise,
+            project_covariance(&self.loading, &state.covariance) + &self.noise,
         )
     }
 
@@ -283,10 +336,20 @@ impl Equation {
         noise: &DMatrix<f64>,
     ) -> Result<Moments> {
         let k = state.mean.len();
-        let retained = DMatrix::identity(k, k) - gain * &self.loading;
+        // An exact measurement may cancel an identity row to roundoff.
+        // Leaving it in the Joseph form squares the error and creates a
+        // spurious positive variance even for a scalar constant state.
+        let mut retained = DMatrix::identity(k, k) - gain * &self.loading;
+        let magnitude = gain.abs() * self.loading.abs();
+        let tolerance = 4. * gain.ncols() as f64 * f64::EPSILON;
+        for (value, bound) in retained.iter_mut().zip(magnitude.iter()) {
+            if bound.is_finite() && value.abs() <= tolerance * bound {
+                *value = 0.;
+            }
+        }
         Moments::checked(
             &state.mean + gain * innovation,
-            &retained * &state.covariance * retained.transpose() + gain * noise * gain.transpose(),
+            project_covariance(&retained, &state.covariance) + project_covariance(gain, noise),
         )
     }
 
@@ -339,15 +402,39 @@ impl Equation {
             .copied()
             .collect();
         // Column-major k × r is already row-major r × k for the k right-hand sides.
-        let mut cross = &state.covariance * self.loading.select_rows(order).transpose();
-        for (j, &index) in order.iter().enumerate() {
-            cross.column_mut(j).unscale_mut(scale[index]);
-        }
-        let solved = cholesky_solve_many(&factor, r, cross.as_slice())?;
+        let mut cross = cross_covariance(&self.loading.select_rows(order), &state.covariance);
         let mut gain = DMatrix::zeros(k, n);
-        for (j, &index) in order.iter().enumerate() {
+        if let &[index] = order {
+            // A scalar solve divides by the variance directly. Dividing by
+            // its rounded square root twice can move an exact unit gain,
+            // making a repeat look surprising under tiny measurement noise.
             for i in 0..k {
-                gain[(i, index)] = solved[j * k + i] / scale[index];
+                gain[(i, index)] = cross[(i, 0)] / covariance[(index, index)];
+            }
+        } else {
+            for (j, &index) in order.iter().enumerate() {
+                cross.column_mut(j).unscale_mut(scale[index]);
+            }
+            let solved = cholesky_solve_many(&factor, r, cross.as_slice())?;
+            for (j, &index) in order.iter().enumerate() {
+                for i in 0..k {
+                    gain[(i, index)] = solved[j * k + i] / scale[index];
+                }
+            }
+            // In K F = P Z', a redundant noisy sensor can acquire a
+            // roundoff-sized gain when another sensor determines a state
+            // exactly. Check cancellation against the terms of that solve,
+            // preserving small gains on independently scaled measurements.
+            let magnitude = gain.abs() * covariance.abs();
+            for &j in order {
+                for i in 0..k {
+                    let bound = magnitude[(i, j)];
+                    if bound.is_finite()
+                        && gain[(i, j)].abs() * covariance[(j, j)] <= 4. * tolerance * bound
+                    {
+                        gain[(i, j)] = 0.;
+                    }
+                }
             }
         }
         let Some(residual) = innovation else {

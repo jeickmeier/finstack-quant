@@ -239,6 +239,48 @@ fn additive_polar_switches_and_fisher_growth_ratios() {
 }
 
 #[test]
+fn decomposition_checks_both_solved_baselines_before_switching() {
+    let mut bad = account(1. - 1e-10, 1e-10);
+    bad.output = Some(vec![1. - 8e-11]);
+    let mut other = bad.clone();
+    other.final_demand[0] = 2e-11;
+    for method in [
+        OutputDecomposition::Additive,
+        OutputDecomposition::Multiplicative,
+    ] {
+        for (base, current) in [
+            (bad.clone(), other.clone()),
+            (account(20., 80.), other.clone()),
+        ] {
+            let spec = DecompositionSpec {
+                base,
+                current,
+                method,
+                ..comparison()
+            };
+            let error = decompose(&spec).unwrap_err();
+            assert!(error.to_string().contains("baseline output"), "{error}");
+        }
+        let mut current = account(60., 140. + 1e-10);
+        current.output = Some(vec![200.]);
+        let spec = DecompositionSpec {
+            base: account(30., 70.),
+            current,
+            method,
+            ..comparison()
+        };
+        let fit = decompose(&spec).unwrap();
+        let neutral = if method == OutputDecomposition::Multiplicative {
+            1.
+        } else {
+            0.
+        };
+        assert_eq!(fit.technology, [neutral]);
+        assert_ne!(fit.residual, [0.]);
+    }
+}
+
+#[test]
 fn unchanged_technology_after_permuting_both_axes() {
     let spec = DecompositionSpec {
         base: IoSpec {

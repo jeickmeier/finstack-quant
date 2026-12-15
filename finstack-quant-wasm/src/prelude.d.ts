@@ -339,6 +339,8 @@ export type {
 };
 export type { CovenantReport };
 export type {
+  AdfSpec,
+  AdfTest,
   ArimaFit,
   ArimaSpec,
   ArTest,
@@ -366,6 +368,7 @@ export type {
   QuarterlyForecastSpec,
   GmmFit,
   GmmSpec,
+  HurstFit,
   IoFit,
   IoSpec,
   IvFit,
@@ -377,6 +380,9 @@ export type {
   LinearSpec,
   LogitFit,
   LogitSpec,
+  MeanReversion,
+  MetricSpec,
+  MetricTest,
   PanelDependence,
   PanelIndex,
   PcaFit,
@@ -389,6 +395,8 @@ export type {
   RdSpec,
   RobustFit,
   RobustSpec,
+  SharpeSpec,
+  SharpeTest,
   VarFit,
   VarSpec,
 } from '../types/generated/econ/index.js';

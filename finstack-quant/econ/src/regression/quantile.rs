@@ -464,12 +464,17 @@ pub fn predict_quantile(
             "expected one coefficient row per quantile".into(),
         ));
     }
-    let n = x.len().checked_div(names.len()).unwrap_or(1);
-    check_workspace(n.saturating_mul(fit.quantiles.len().saturating_add(2)))?;
+    let design = regression::design::PredictionDesign::new(
+        x,
+        names,
+        &fit.names,
+        fit.intercept,
+        fit.quantiles.len(),
+    )?;
     let predictions = fit
         .coefficients
         .iter()
-        .map(|beta| regression::predict(x, names, &fit.names, fit.intercept, beta))
+        .map(|beta| design.predict(beta))
         .collect::<Result<Vec<_>>>()?;
     Ok(QuantilePrediction {
         crossings: crossings(&predictions, fit)?,

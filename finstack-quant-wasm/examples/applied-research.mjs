@@ -27,18 +27,19 @@ function compare(target, unit, scenario, paths, outcomes) {
   assert.equal(ends.length, outcomes.length + 1);
   const schedule = [];
   const forecasts = [];
+  const issuer = 'Synthetic holdout';
   const actuals = outcomes.map((value, i) => {
     const decision = ends[i];
     const origin = i + 1;
     const period = i + 2;
     const id = `${target}-${origin}`;
-    const issuer = 'Synthetic holdout';
     schedule.push({
       id,
       issuer,
       target,
       unit,
       origin,
+      origin_end: decision,
       period,
       period_end: ends[i + 1],
       decision,
@@ -54,7 +55,9 @@ function compare(target, unit, scenario, paths, outcomes) {
         model,
         issued: decision - 1,
         value: path[i],
-        steps: 1,
+        base_period: origin - 1,
+        base_id: `${target}-release-${origin - 1}`,
+        steps: 2,
       });
     }
     return {
@@ -66,6 +69,15 @@ function compare(target, unit, scenario, paths, outcomes) {
       value,
     };
   });
+  // Two pre-holdout releases establish timing and never enter the scored outcomes.
+  const bases = [ends[0] - 90, ends[0]].map((available, period) => ({
+    id: `${target}-release-${period}`,
+    issuer,
+    target,
+    period,
+    available,
+    value: 0,
+  }));
   const result = econ.evaluateForecasts({
     as_of: ends.at(-1),
     frequency: 'quarterly',
@@ -73,9 +85,10 @@ function compare(target, unit, scenario, paths, outcomes) {
     models: Object.keys(paths),
     schedule,
     forecasts,
-    actuals,
+    actuals: [...bases, ...actuals],
   });
   assert.equal(result.matched, outcomes.length);
+  assert.equal(result.summaries[0].tested_depth, 2);
   return result.summaries[0];
 }
 
@@ -93,7 +106,7 @@ function credit(c) {
 
   // Absorb issuer intercepts and cluster by issuer and quarter.
   const within = econ.fixedEffects(c.leverage, c.spread_bp, c.within);
-  const cd = econ.panelDependence(within, c.within.panel);
+  const cd = econ.panelDependence(within);
   const slope = within.fit.coefficients[0];
   close(slope, 30);
   close(within.fit.covariance[0][0], 223 / 14);
@@ -142,6 +155,8 @@ function cash(c) {
   assert.equal(comparisons.length, 6);
   close(scores.median.mae, 10 / 6);
   close(comparisons[0].mean_difference, -2);
+  // For the two-step forecasts, the Bartlett variance is 23/3. R gives 2*pt(-sqrt(40/23), 5).
+  close(comparisons[0].p_value, 0.244419000965796);
   close(scores.management.calibration.slope, 17 / 12);
   const errors = Object.keys(paths).map((model) => `${model} ${scores[model].mae.toFixed(2)}`);
   process.stdout.write(

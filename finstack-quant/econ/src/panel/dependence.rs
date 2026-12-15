@@ -1,13 +1,13 @@
 //! Cross-sectional dependence in retained fixed-effect residuals.
 
-use crate::{FeFit, LinearDesign, PanelIndex, check_workspace, panel};
+use crate::{FeFit, LinearDesign, check_workspace, panel};
 use finstack_quant_core::{
     Error, Result,
     math::{special_functions::norm_cdf, stats::correlation, summation::NeumaierAccumulator},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::{cmp::Ordering, collections::BTreeMap};
 
 /// Residual correlation for two distinct entities over exactly shared periods.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -54,54 +54,81 @@ struct Observation {
     entity: i32,
     period: i32,
     residual: f64,
+    tolerance: f64,
 }
 
-fn observations(fit: &FeFit, index: &PanelIndex) -> Result<Vec<Observation>> {
+fn observations(fit: &FeFit) -> Result<Vec<Observation>> {
     let model = &fit.fit;
+    crate::regression::report::check_terms(model)?;
     let sample = &fit.panel;
-    let total = index.entities.len();
     let excluded = &sample.singleton_rows;
+    let total = model.n_obs.saturating_add(excluded.len());
+    let valid_effects = if sample.time_effects {
+        // Each surviving two-way component spans at least two units and two dates.
+        sample.components > 0
+            && sample.components <= sample.entities.min(sample.periods) / 2
+            && sample
+                .entities
+                .checked_add(sample.periods)
+                .and_then(|n| n.checked_sub(sample.components))
+                == Some(sample.absorbed_rank)
+    } else {
+        sample.components == sample.entities && sample.absorbed_rank == sample.entities
+    };
     if model.design != LinearDesign::Absorbed
-        || sample.time_effects != index.time_effects
+        || !valid_effects
+        || sample.absorbed_rank.checked_add(model.names.len()) != Some(model.rank)
         || model.rows != sample.rows
         || model.n_obs != sample.rows.len()
+        || fit.entities.len() != model.n_obs
+        || fit.periods.len() != model.n_obs
+        || fit.residual_tolerances.len() != model.n_obs
+        || fit
+            .residual_tolerances
+            .iter()
+            .any(|t| !t.is_finite() || *t < 0.0)
         || model.residuals.len() != model.n_obs
         || model.residuals.iter().any(|r| !r.is_finite())
-        || model.n_obs.checked_add(excluded.len()) != Some(total)
+        || sample.rows.windows(2).any(|w| w[0] >= w[1])
+        || sample.rows.last().is_none_or(|&i| i >= total)
         || excluded.windows(2).any(|w| w[0] >= w[1])
         || excluded
             .iter()
             .any(|&i| i >= total || sample.rows.binary_search(&i).is_ok())
-        || panel::retained_rows(index)? != sample.rows
     {
         return Err(Error::Validation(
-            "panel dependence requires the original panel and aligned finite fixed-effect residuals".into(),
+            "panel dependence requires aligned retained rows, entity and period keys, finite residuals and tolerances".into(),
         ));
     }
 
+    check_workspace(model.n_obs.saturating_mul(12))?;
+    let sorted = panel::sorted_rows(&fit.entities, &fit.periods)?;
     let mut rows = Vec::with_capacity(model.n_obs);
-    let mut periods = BTreeSet::new();
-    for (&i, &residual) in sample.rows.iter().zip(&model.residuals) {
-        periods.insert(index.periods[i]);
+    let mut periods = BTreeMap::new();
+    for i in sorted {
+        *periods.entry(fit.periods[i]).or_insert(0usize) += 1;
         rows.push(Observation {
-            entity: index.entities[i],
-            period: index.periods[i],
-            // The original estimator knows the scale of the transformed outcome.
-            // A correlation of its roundoff errors has no statistical meaning.
-            residual: if model.negligible_residuals {
-                0.0
-            } else {
-                residual
-            },
+            entity: fit.entities[i],
+            period: fit.periods[i],
+            residual: model.residuals[i],
+            tolerance: fit.residual_tolerances[i],
         });
     }
-    if periods.len() != sample.periods {
+    if periods.len() != sample.periods
+        || (sample.time_effects && periods.values().any(|&count| count < 2))
+    {
         return Err(Error::Validation(
-            "panel period count differs from the fitted sample".into(),
+            "panel period support differs from the fitted sample".into(),
         ));
     }
-    rows.sort_unstable_by_key(|row| (row.entity, row.period));
     Ok(rows)
+}
+
+// The shared residuals are indistinguishable from a constant if their
+// roundoff intervals have a common point, including a nonzero offset.
+fn intersect(range: &mut (f64, f64), row: &Observation) {
+    range.0 = range.0.max(row.residual - row.tolerance);
+    range.1 = range.1.min(row.residual + row.tolerance);
 }
 
 fn pair(
@@ -113,11 +140,15 @@ fn pair(
     x.clear();
     y.clear();
     let (mut i, mut j) = (0, 0);
+    let mut a = (f64::NEG_INFINITY, f64::INFINITY);
+    let mut b = a;
     while i < left.len() && j < right.len() {
         match left[i].period.cmp(&right[j].period) {
             Ordering::Less => i += 1,
             Ordering::Greater => j += 1,
             Ordering::Equal => {
+                intersect(&mut a, &left[i]);
+                intersect(&mut b, &right[j]);
                 x.push(left[i].residual);
                 y.push(right[j].residual);
                 i += 1;
@@ -125,7 +156,11 @@ fn pair(
             }
         }
     }
-    let rho = correlation(x, y)?;
+    let rho = if a.0 > a.1 && b.0 > b.1 {
+        correlation(x, y)?
+    } else {
+        None
+    };
     let reason = if x.len() < 2 {
         Some("insufficient_overlap".into())
     } else if rho.is_none() {
@@ -154,23 +189,20 @@ fn pair(
 ///
 /// # Arguments
 ///
-/// * `fit` - Result of [`crate::fixed_effects`]. Residuals correspond to its
-///   retained rows after recursive singleton removal.
-/// * `panel` - Original entity and period identifiers in the estimation input
-///   order, including excluded rows and the original date-effects choice.
-///   Always supply the original keys. Changes preserving row counts and
-///   singleton membership cannot in general be detected from the stored fit.
+/// * `fit` - Result of [`crate::fixed_effects`], including retained entity and period
+///   keys and the residual tolerances in outcome units. Each overlapping series
+///   must exhibit variation beyond its row-level roundoff tolerances.
 ///
 /// # Errors
 ///
-/// Rejects duplicate keys, inconsistent retained rows or panel dimensions,
-/// nonfinite residuals and pair tables exceeding the workspace limit.
+/// Rejects inconsistent coefficient tests, duplicate keys, misaligned retained rows
+/// or panel dimensions, nonfinite residuals and pair tables exceeding the workspace limit.
 /// Reports computation errors if a correlation cannot be represented.
-pub fn panel_dependence(fit: &FeFit, panel: &PanelIndex) -> Result<PanelDependence> {
-    let rows = observations(fit, panel)?;
+pub fn panel_dependence(fit: &FeFit) -> Result<PanelDependence> {
+    let rows = observations(fit)?;
     let groups: Vec<_> = rows.chunk_by(|a, b| a.entity == b.entity).collect();
     let entities = groups.len();
-    if entities == 0 || entities != fit.panel.entities {
+    if entities != fit.panel.entities || groups.iter().any(|group| group.len() < 2) {
         return Err(Error::Validation(
             "panel entity count differs from the fitted sample".into(),
         ));
@@ -205,7 +237,7 @@ pub fn panel_dependence(fit: &FeFit, panel: &PanelIndex) -> Result<PanelDependen
     let excluded_pairs = count - valid_pairs;
     let reason = if entities < 2 {
         Some("too_few_entities".into())
-    } else if panel.time_effects {
+    } else if fit.panel.time_effects {
         Some("time_effects".into())
     } else if excluded_pairs > 0 {
         Some("undefined_pairs".into())

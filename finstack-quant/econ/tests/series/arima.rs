@@ -93,6 +93,42 @@ fn autoregression_matches_exact_conditional_least_squares() {
 }
 
 #[test]
+fn arima_rejects_unresolved_innovations_on_the_common_scoring_sample() {
+    // x(t) = 100 + 0.5 x(t−1) exactly in binary arithmetic.
+    let x = [100., 150., 175., 187.5, 193.75, 196.875, 198.4375];
+    let model = ArimaSpec {
+        intercept: true,
+        ..spec(1, 0, 0)
+    };
+    for unit in [1., 1e-60, 1e60] {
+        let mut y = x.map(|value| value * unit);
+        for select_p in [false, true] {
+            let settings = ArimaSpec { select_p, ..model };
+            let error = arima(&y, &settings).unwrap_err();
+            assert!(error.to_string().contains("innovation variance"), "{error}");
+        }
+        y[5] += 1e-8 * unit;
+        let fit = arima(&y, &model).expect("resolved innovations");
+        assert!(fit.variance > 0. && fit.bic.is_finite());
+    }
+    let mut levels = vec![0.];
+    for change in x {
+        levels.push(levels.last().unwrap() + change);
+    }
+    assert!(arima(&levels, &ArimaSpec { d: 1, ..model }).is_err());
+    assert!(arima(&x, &ArimaSpec { q: 1, ..model }).is_err());
+
+    // The first value conditions the fit and is outside every scoring sample.
+    let grid = ArimaSpec {
+        select_p: true,
+        ..model
+    };
+    let fit = arima(&[1e20, 1., 3., 4., 2., 0., 5.], &grid).unwrap();
+    assert_eq!(fit.bic_by_order.len(), 2);
+    assert!(fit.bic_by_order.iter().all(|score| score.is_finite()));
+}
+
+#[test]
 fn integrated_paths_restore_levels_and_accumulate_shock_weights() {
     let mut model = spec(0, 1, 0);
     model.intercept = true;

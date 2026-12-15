@@ -1,0 +1,56 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/mean_reversion.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "AR(1) parameters with equilibrium and shock half-life for stable fits.",
+  "examples": [
+    {
+      "equilibrium": 17.1501324099,
+      "half_life": 1.29559880408,
+      "intercept": 7.10584064821,
+      "n_obs": 31,
+      "phi": 0.585668467252
+    }
+  ],
+  "properties": {
+    "equilibrium": {
+      "description": "Long-run mean in level units, absent unless |phi| < 1.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "half_life": {
+      "description": "Periods for a shock's magnitude to halve, absent unless |phi| < 1.\nZero denotes no persistence beyond the current observation.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "intercept": {
+      "description": "Fitted constant in the original level units.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of adjacent transitions, one fewer than the number of levels.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "phi": {
+      "description": "Dimensionless one-period persistence. Negative values imply oscillation.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "phi",
+    "intercept"
+  ],
+  "title": "MeanReversion",
+  "type": "object"
+}

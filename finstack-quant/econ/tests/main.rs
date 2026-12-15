@@ -1,4 +1,6 @@
 //! Cross-method integration checks for econometric workflows.
+#[path = "series/adf.rs"]
+mod adf;
 mod applied_coverage;
 #[path = "series/arima.rs"]
 mod arima;
@@ -6,6 +8,10 @@ mod arima;
 mod balance;
 #[path = "macro_econ/bellman.rs"]
 mod bellman;
+#[path = "forecast/blend.rs"]
+mod blend;
+#[path = "forecast/borrower_inputs.rs"]
+mod borrower_inputs;
 #[path = "series/correlogram.rs"]
 mod correlogram;
 mod coverage;
@@ -25,6 +31,8 @@ mod iv;
 mod linear;
 #[path = "regression/logit.rs"]
 mod logit;
+#[path = "series/metric.rs"]
+mod metric;
 #[path = "panel/panel.rs"]
 mod panel;
 #[path = "series/pca.rs"]
@@ -35,8 +43,14 @@ mod quantile;
 mod quarterly_borrower;
 #[path = "causal/rd.rs"]
 mod rd;
+#[path = "series/reversion.rs"]
+mod reversion;
 #[path = "regression/robust.rs"]
 mod robust;
+#[path = "forecast/scenario_draws.rs"]
+mod scenario_draws;
+#[path = "series/sharpe.rs"]
+mod sharpe;
 #[path = "series/state_space.rs"]
 mod state_space;
 #[path = "macro_econ/structural.rs"]

@@ -77,7 +77,7 @@
     },
     "LinearFit": {
       "additionalProperties": false,
-      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test and p-value are absent and a warning\nidentifies the coefficient. All interval endpoints are in coefficient units.",
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.",
       "properties": {
         "cluster_count": {
           "description": "Number of distinct groups along the first clustering dimension.",
@@ -156,10 +156,13 @@
           ]
         },
         "lower": {
-          "description": "Lower endpoints of the pointwise intervals.",
+          "description": "Lower pointwise bounds in coefficient units, absent for unsupported inference.",
           "items": {
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "type": "array"
         },
@@ -264,10 +267,13 @@
           "type": "array"
         },
         "upper": {
-          "description": "Upper endpoints of the pointwise intervals.",
+          "description": "Upper pointwise bounds in coefficient units, absent with the lower bound.",
           "items": {
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "type": "array"
         },
@@ -391,6 +397,16 @@
   "description": "Fixed-effects estimates, covariance and panel support diagnostics.",
   "examples": [
     {
+      "entities": [
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
       "fit": {
         "cluster_count": null,
         "coefficients": [
@@ -475,10 +491,38 @@
         ],
         "singleton_rows": [],
         "time_effects": false
-      }
+      },
+      "periods": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "residual_tolerances": [
+        2.84217094304e-14,
+        2.84217094304e-14,
+        4.54747350886e-14,
+        4.54747350886e-14,
+        8.52651282912e-14,
+        8.52651282912e-14,
+        2.84217094304e-14,
+        2.84217094304e-14
+      ]
     }
   ],
   "properties": {
+    "entities": {
+      "description": "Entity codes in retained residual order, excluding pruned singletons.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
     "fit": {
       "$ref": "#/$defs/LinearFit",
       "description": "Regression on the transformed retained sample. Rank and residual\ndegrees of freedom include the absorbed design."
@@ -486,11 +530,30 @@
     "panel": {
       "$ref": "#/$defs/PanelSummary",
       "description": "Retained rows, excluded singletons, effect counts and convergence."
+    },
+    "periods": {
+      "description": "Fiscal period codes in retained residual order. Calendar gaps are preserved.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "residual_tolerances": {
+      "description": "Absolute roundoff tolerance for each retained residual, in outcome units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
     }
   },
   "required": [
     "fit",
-    "panel"
+    "panel",
+    "entities",
+    "periods",
+    "residual_tolerances"
   ],
   "title": "FeFit",
   "type": "object"

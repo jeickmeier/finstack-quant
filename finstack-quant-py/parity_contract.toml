@@ -1670,6 +1670,7 @@ rust_crate = "finstack-quant-econ"
 rust_lib = "finstack-quant/econ/src/lib.rs"
 python_package = "finstack_quant.econ"
 public = [
+    "adf",
     "anderson_rubin",
     "arima",
     "balance",
@@ -1685,12 +1686,15 @@ public = [
     "fixed_effects",
     "forecast",
     "gmm",
+    "hurst",
     "inverse_transform",
     "iv",
     "kalman",
     "leontief",
     "linear",
     "logit",
+    "mean_reversion",
+    "metric_test",
     "panel_dependence",
     "panel_iv",
     "pca",
@@ -1705,6 +1709,7 @@ public = [
     "robust",
     "sample",
     "select_lags",
+    "sharpe_test",
     "transform",
     "var",
 ]

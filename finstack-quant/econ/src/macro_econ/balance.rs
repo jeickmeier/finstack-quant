@@ -430,6 +430,8 @@ impl BalanceFit {
 /// requested determinants in order and then in reverse order. Average
 /// contributions arithmetically for differences or geometrically for growth
 /// ratios. With more than two determinants this average can depend on order.
+/// Both periods must pass the sector-level baseline output check. Small
+/// discrepancies from reported output enter the reconciliation residual.
 /// An empty destination contributes zero product shares.
 ///
 /// # Arguments
@@ -502,17 +504,17 @@ pub fn decompose(spec: &DecompositionSpec) -> Result<DecompositionFit> {
     )?;
     let ratios = spec.method == OutputDecomposition::Multiplicative;
     let mut effects = vec![vec![0.0; n]; factors.len()];
+    // Use the same L f computation at the endpoints and each intermediate
+    // switch. Small differences from reported output belong in the residual,
+    // never in the contribution of an unchanged determinant.
+    let start = counterfactual(&base, &current, &[])?;
     for reverse in [false, true] {
-        let mut previous = base.output.clone();
+        let mut previous = start.clone();
         let mut switched = Vec::with_capacity(factors.len());
         for i in 0..factors.len() {
             let j = if reverse { factors.len() - 1 - i } else { i };
             switched.push(factors[j]);
-            let next = if i + 1 == factors.len() {
-                current.output.clone()
-            } else {
-                counterfactual(&base, &current, &switched)?
-            };
+            let next = counterfactual(&base, &current, &switched)?;
             for ((effect, &a), &b) in effects[j].iter_mut().zip(&previous).zip(&next) {
                 if ratios && (a <= 0.0 || b <= 0.0) {
                     return Err(Error::Validation(

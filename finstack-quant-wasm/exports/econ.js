@@ -16,6 +16,20 @@ import { schema } from './econ/schema.js';
  * const forecast = econ.predict(fit, [[0], [1]], ["x"]);
  * const table = econ.coefficientTable(fit);
  * console.log(forecast.mean, table.columns.map((column) => column.name));
+ * const spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16];
+ * const test = econ.adf(spread, { lags: 1, regression: "constant" });
+ * console.log(test.p_value, econ.hurst(spread, 4).exponent, econ.meanReversion(spread).half_life);
+ * const average = econ.metricTest(spread, null,
+ *   sample => sample.reduce((sum, x) => sum + x, 0) / sample.length,
+ *   { seed: 42, block_length: 2, null_value: 18 }
+ * );
+ * console.log(average.estimate, average.p_value);
+ * const comparison = econ.sharpeTest(
+ *   [0.02, -0.01, 0.01, 0.03, -0.02, 0.01, 0.01, -0.01],
+ *   [-0.01, -0.02, 0.01, 0.01, 0.01, 0.02, 0.01, -0.02],
+ *   { periods_per_year: 12, bandwidth: 1, level: 0.95 }
+ * );
+ * console.log(comparison.difference, comparison.p_value);
  * ```
  */
 export const econ = {
@@ -46,6 +60,11 @@ export const econ = {
   projectPca: wasm.projectPca,
   reconstructPca: wasm.reconstructPca,
   correlogram: wasm.correlogram,
+  metricTest: wasm.metricTest,
+  sharpeTest: wasm.sharpeTest,
+  adf: wasm.adf,
+  hurst: wasm.hurst,
+  meanReversion: wasm.meanReversion,
   var: wasm.econVar,
   selectLags: wasm.selectLags,
   arima: wasm.arima,

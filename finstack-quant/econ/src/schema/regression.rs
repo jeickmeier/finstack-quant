@@ -38,12 +38,14 @@ pub(super) fn robust_fit() -> Result<RobustFit> {
 pub(super) fn pca_spec() -> PcaSpec {
     PcaSpec {
         names: vec!["first".into(), "second".into()],
-        standardize: true,
+        standardize: false,
         components: Some(1),
         threshold: None,
     }
 }
 
 pub(super) fn pca_fit() -> Result<PcaFit> {
-    crate::pca(&[1., 2., 2., 5., 3., 4., 4., 8.], &pca_spec())
+    // Unequal variances on orthogonal axes give an exactly representable
+    // loading vector even after the schema publisher rounds the example.
+    crate::pca(&[-2., 0., 2., 0., 0., -1., 0., 1.], &pca_spec())
 }

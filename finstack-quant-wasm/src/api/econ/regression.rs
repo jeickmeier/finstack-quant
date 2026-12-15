@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 /// @param x - Finite predictor rows or a flat row-major buffer. Supply one column per name and omit the intercept.
 /// @param y - Finite outcomes in predictor row order, one per observation.
 /// @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way.
-/// @returns Named estimates, covariance, tests, residuals and diagnostics for the retained sample, including both group counts and the number of intersections for two-way clustering.
+/// @returns Named estimates, covariance, tests, residuals and diagnostics, including marginal and intersection counts for two-way clustering. For each term with zero or numerically unresolved variance, statistics, p_values, lower and upper contain null and a warning identifies the term. The estimate and standard error remain available.
 /// @throws Error - Throws for invalid types, mismatched or nonfinite inputs, rank loss, invalid inference options or numerical failure.
 #[wasm_bindgen(js_name = linear, unchecked_return_type = "generated.econ.LinearFit")]
 pub fn linear(
@@ -81,7 +81,7 @@ pub fn predict(
 
 /// Export the fitted coefficient estimates and inference as a column-oriented table.
 /// @param fit - Result of linear or the nested fit field from fixedEffects, iv or panelIv. Coefficient order and the stored confidence level are preserved.
-/// @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. Undefined tests have null cells.
+/// @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. A term without support for inference has null cells for its statistic, p-value and both endpoints.
 /// @throws Error - Throws for a malformed fit, inconsistent coefficient columns or an invalid output table.
 #[wasm_bindgen(js_name = coefficientTable, unchecked_return_type = "generated.core.TableEnvelope")]
 pub fn coefficient_table(
@@ -95,7 +95,7 @@ pub fn coefficient_table(
 /// @param x - Finite predictor rows or a flat row-major buffer, without an intercept or absorbed columns.
 /// @param y - Finite outcomes in the original panel row order.
 /// @param spec - Predictor names, aligned entity and period codes, time-effects flag, covariance and interval probability. Choose classical errors, entity clustering (cr0 or cr1), or entity and period clustering (cr0_two_way or cr1_two_way) independently of the time-effects flag.
-/// @returns Within regression, retained and pruned row indices, absorbed rank and convergence diagnostics.
+/// @returns Within regression, retained keys and absolute residual tolerances in outcome units, retained and pruned row indices, absorbed rank and convergence diagnostics.
 /// @throws Error - Throws for malformed inputs, repeated panel keys, unsupported inference, rank loss or failure to converge.
 #[wasm_bindgen(js_name = fixedEffects, unchecked_return_type = "generated.econ.FeFit")]
 pub fn fixed_effects(
@@ -110,18 +110,15 @@ pub fn fixed_effects(
 }
 
 /// Measure cross-sectional dependence in the retained fixed-effects residuals.
-/// @param fit - Result of fixedEffects with retained row indices and regression residuals.
-/// @param panel - Original entity codes, integer periods and time-effects flag from estimation, including pruned input rows.
+/// @param fit - Complete fixedEffects result, including retained entity and period keys and absolute roundoff tolerances in outcome units. Pairs with unresolved variation on shared dates are excluded.
 /// @returns Pairwise overlaps on exact periods, correlations and the Pesaran CD statistic and two-sided probability. Time effects or undefined pairs suppress inference with a reason.
-/// @throws Error - Throws for malformed fits or panels, inconsistent row indices, duplicate entity-period keys or numerical failure.
+/// @throws Error - Throws for malformed fits, inconsistent row indices, duplicate entity-period keys or numerical failure.
 #[wasm_bindgen(js_name = panelDependence, unchecked_return_type = "generated.econ.PanelDependence")]
 pub fn panel_dependence(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.FeFit")] fit: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.econ.PanelIndex")] panel: JsValue,
 ) -> Result<JsValue, JsValue> {
     let fit = object(&fit, "fit")?;
-    let panel = object(&panel, "panel")?;
-    to_js_value(&econ::panel_dependence(&fit, &panel).map_err(to_js_err)?)
+    to_js_value(&econ::panel_dependence(&fit).map_err(to_js_err)?)
 }
 
 /// Fit linear conditional quantiles by minimizing asymmetric absolute loss.
@@ -347,7 +344,7 @@ pub fn gmm(
 /// @param y - Finite outcomes on a balanced panel, one per entity-period key.
 /// @param treated - Boolean status per row. Adoption is absorbing and at least one unit must remain untreated.
 /// @param spec - Entity and period codes aligned with outcomes and a confidence level strictly between zero and one.
-/// @returns Cohort-time effects, event-time aggregates, support and joint uncertainty against the pre-adoption baseline.
+/// @returns Cohort-time effects, event-time aggregates, support and raw joint influence covariance. With one control or any contributing single-entity cohort, standard errors and bounds are null and `unavailable` explains why. The normalized reference at event time −1 keeps known zero bounds.
 /// @throws Error - Throws for invalid data types, incomplete panels, treatment reversals, missing controls or numerical failure.
 #[wasm_bindgen(js_name = did, unchecked_return_type = "generated.econ.DidFit")]
 pub fn did(

@@ -168,6 +168,64 @@ fn rounding_to_unchanged_values_does_not_certify_the_equations() {
 }
 
 #[test]
+fn discount_product_roundoff_cannot_certify_tight_absolute_tolerance() {
+    use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
+
+    let mut spec = BellmanSpec {
+        states: vec!["active".into()],
+        actions: vec!["hold".into()],
+        rewards: vec![1e8],
+        feasible: vec![true],
+        transitions: vec![1.],
+        discount: 0.99,
+        method: PolicyIteration,
+        tolerance: 1e-8,
+        max_iterations: 5000,
+    };
+    let fit = bellman(&spec).unwrap();
+    let exact = rational(1e8).unwrap()
+        + (rational(0.99).unwrap() - rational(1.).unwrap()) * rational(fit.values[0]).unwrap();
+    let residual = rational_to_f64(&exact).unwrap().abs();
+    assert!(residual > 6e-9 && residual < 7e-9);
+    assert_eq!(fit.residual, residual);
+    spec.tolerance = 1e-12;
+    for method in [PolicyIteration, ValueIteration] {
+        spec.method = method;
+        assert!(matches!(bellman(&spec), Err(Error::Internal(s)) if s.contains("stalled")));
+    }
+}
+
+#[test]
+fn transition_product_rounding_preserves_exact_ties_and_close_alternatives() {
+    let reward = 5e8_f64.next_up();
+    let mut spec = BellmanSpec {
+        states: vec!["A".into(), "B".into()],
+        actions: vec!["first".into(), "second".into()],
+        rewards: vec![reward, reward, reward, 0.],
+        feasible: vec![true, true, true, false],
+        transitions: vec![1., 0., 0.25, 0.75, 0., 1., 0., 0.],
+        discount: 0.5,
+        method: PolicyIteration,
+        tolerance: 1e-12,
+        max_iterations: 100,
+    };
+    // Both actions yield exactly the same reward stream. Rounding 0.75 v
+    // before summing would give the second action an artificial advantage.
+    let fit = bellman(&spec).unwrap();
+    assert_eq!(fit.policy, [0, 0]);
+    assert_eq!(fit.residual, 0.);
+
+    // The two binary inputs now sum to 1 + 2^-55, within the row tolerance.
+    // Their advantage is smaller than an ulp of the rounded values.
+    spec.rewards[..3].fill(5e8);
+    spec.transitions[2..4].copy_from_slice(&[0.1, 0.9]);
+    spec.tolerance = 2e-8;
+    let fit = bellman(&spec).unwrap();
+    assert_eq!(fit.policy, [1, 0]);
+    assert_eq!(fit.residual, 5e8 * 2.0_f64.powi(-55));
+}
+
+#[test]
 fn every_available_transition_must_be_a_probability_row() {
     for (index, bad) in [
         (0, -0.01),

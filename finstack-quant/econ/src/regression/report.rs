@@ -29,8 +29,8 @@ pub struct Prediction {
 }
 
 // Fits may arrive from a deserialized host object. Validate the axes used by
-// both views before indexing, even for an intercept-only model.
-fn check_terms(fit: &LinearFit) -> Result<()> {
+// post-estimation views before indexing, even for an intercept-only model.
+pub(crate) fn check_terms(fit: &LinearFit) -> Result<()> {
     check_level(fit.level)?;
     check_names(&fit.names, false)?;
     let k = fit.names.len();
@@ -45,6 +45,38 @@ fn check_terms(fit: &LinearFit) -> Result<()> {
             "invalid coefficient values, term counts or reference degrees of freedom".into(),
         ));
     }
+    if [
+        fit.lower.len(),
+        fit.upper.len(),
+        fit.statistics.len(),
+        fit.p_values.len(),
+    ] != [k; 4]
+        || (0..k).any(|i| {
+            match (
+                fit.lower[i],
+                fit.upper[i],
+                fit.statistics[i],
+                fit.p_values[i],
+            ) {
+                (None, None, None, None) => false,
+                (Some(lo), Some(hi), Some(t), Some(p)) => {
+                    fit.negligible_residuals
+                        || !lo.is_finite()
+                        || !hi.is_finite()
+                        || lo > fit.coefficients[i]
+                        || hi < fit.coefficients[i]
+                        || !t.is_finite()
+                        || !(0.0..=1.0).contains(&p)
+                        || fit.std_errors[i] == 0.0
+                }
+                _ => true,
+            }
+        })
+    {
+        return Err(Error::Validation(
+            "inconsistent coefficient tests or confidence bounds".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -54,7 +86,7 @@ fn check_terms(fit: &LinearFit) -> Result<()> {
 ///
 /// * `fit` - Regression result in coefficient order. Pass the nested linear
 ///   result for a panel or instrumental-variables model. Stored bounds and
-///   confidence level are exported unchanged. Undefined tests remain null.
+///   confidence level are exported unchanged. Unsupported tests and bounds remain null.
 ///
 /// # Errors
 ///
@@ -62,26 +94,6 @@ fn check_terms(fit: &LinearFit) -> Result<()> {
 pub fn coefficient_table(fit: &LinearFit) -> Result<TableEnvelope> {
     check_terms(fit)?;
     let k = fit.names.len();
-    if [
-        fit.lower.len(),
-        fit.upper.len(),
-        fit.statistics.len(),
-        fit.p_values.len(),
-    ] != [k; 4]
-        || (0..k).any(|i| {
-            !fit.lower[i].is_finite()
-                || !fit.upper[i].is_finite()
-                || fit.lower[i] > fit.coefficients[i]
-                || fit.upper[i] < fit.coefficients[i]
-                || fit.statistics[i].is_some() != fit.p_values[i].is_some()
-                || fit.statistics[i].is_some_and(|t| !t.is_finite())
-                || fit.p_values[i].is_some_and(|p| !(0.0..=1.0).contains(&p))
-        })
-    {
-        return Err(Error::Validation(
-            "inconsistent coefficient tests or confidence bounds".into(),
-        ));
-    }
     let measure =
         |name: &str, data| TableColumn::new(name, data).with_role(TableColumnRole::Measure);
     use TableColumnData::{Float64, NullableFloat64};
@@ -93,8 +105,8 @@ pub fn coefficient_table(fit: &LinearFit) -> Result<TableEnvelope> {
             measure("std_error", Float64(fit.std_errors.clone())),
             measure("statistic", NullableFloat64(fit.statistics.clone())),
             measure("p_value", NullableFloat64(fit.p_values.clone())),
-            measure("lower", Float64(fit.lower.clone())),
-            measure("upper", Float64(fit.upper.clone())),
+            measure("lower", NullableFloat64(fit.lower.clone())),
+            measure("upper", NullableFloat64(fit.upper.clone())),
             TableColumn::new("level", Float64(vec![fit.level; k]))
                 .with_role(TableColumnRole::Attribute),
         ],

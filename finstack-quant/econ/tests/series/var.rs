@@ -263,6 +263,33 @@ fn stability_and_variance_shares_are_independent_of_measurement_units() {
 }
 
 #[test]
+fn var_stationarity_decision_has_a_margin_at_unit_roots() {
+    // x(t) = 1 + x(t−1) + u(t). The only nonzero innovations (-1, 1)
+    // follow the same predictor row, hence the exact first slope is one.
+    let rows = [1., 6., 2., 0., 3., 17., 3., 17., 5., 5., 6., 22., 7., 16.];
+    let fit = var(&rows, &spec()).unwrap();
+    close(fit.spectral_radius, 1.);
+    assert!(!fit.stable);
+
+    let model = VarSpec {
+        names: vec!["x".into()],
+        ..spec()
+    };
+    for unit in [1., 100.] {
+        let fit = var(&[1., 2., 3., 3., 5.].map(|x| x * unit), &model).unwrap();
+        close(fit.spectral_radius, 1.);
+        assert!(!fit.stable);
+    }
+    // The centred lag/response cross product changes by 3/4 times
+    // the final observation's perturbation. The centred lag SS is 11/4.
+    for (eps, stable) in [(-512., true), (-16., false), (16., false)] {
+        let last = 5. + eps * f64::EPSILON;
+        let fit = var(&[1., 2., 3., 3., last], &model).unwrap();
+        assert_eq!(fit.stable, stable, "radius {}", fit.spectral_radius);
+    }
+}
+
+#[test]
 fn unstable_scalar_fit_keeps_finite_forecasts_and_rejects_overflow() {
     let mut scalar = VarSpec {
         names: vec!["level".into()],

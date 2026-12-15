@@ -1,10 +1,9 @@
 //! Chronological replay and dated comparisons. Only the scorer reads future outcomes.
 use crate::{
-    ArchivedForecast, Blend, Decision, DecisionResult, ForecastActual, ForecastFit, ForecastPoint,
-    ForecastRow, ForecastRun, ForecastSchedule, PredictiveDistribution, QuarterlyForecastSpec,
-    ReleasePolicy,
+    Blend, Decision, DecisionResult, ForecastActual, ForecastFit, ForecastPoint, ForecastRow,
+    ForecastRun, ForecastSchedule, PredictiveDistribution, QuarterlyForecastSpec, ReleasePolicy,
     forecast::projection::{self, Equation, Residuals, Simulation, Snapshot},
-    forecast::{ardl, combination, direct, peers as panel_forecast},
+    forecast::{combination, direct, peers as panel_forecast, validation::TrainingDate},
 };
 use finstack_quant_core::{Error, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,11 +16,60 @@ fn invalid(reason: &str) -> Error {
 
 type Releases<'a> = BTreeMap<(&'a str, &'a str, i32, i32), &'a crate::Release>;
 
-fn archive(
-    spec: &QuarterlyForecastSpec,
+// Keep issue positions rather than copying forecast payloads. A period may have
+// several attempts, and the latest complete one depends on the blend's models.
+enum Points<'a> {
+    Archived(&'a [ForecastPoint]),
+    Emitted(std::ops::Range<usize>),
+}
+
+impl Points<'_> {
+    fn value(&self, rows: &[ForecastRow], model: &str) -> Option<f64> {
+        match self {
+            Self::Archived(points) => points.iter().find(|p| p.model == model)?.value,
+            Self::Emitted(range) => {
+                rows[range.clone()]
+                    .iter()
+                    .find(|r| r.point.model == model)?
+                    .point
+                    .value
+            }
+        }
+    }
+}
+
+struct Attempt<'a> {
+    decision: i32,
+    cutoff: i32,
+    points: Points<'a>,
+}
+
+type Series = (String, String, String, String, String, i32, bool);
+type Periods<'a> = BTreeMap<i32, Vec<Attempt<'a>>>;
+type HistoryIndex<'a> = BTreeMap<Series, Periods<'a>>;
+
+fn series(s: &ForecastSchedule) -> Series {
+    (
+        s.issuer.clone(),
+        s.target.clone(),
+        s.unit.clone(),
+        s.scenario.clone(),
+        s.slot.clone(),
+        s.period - s.origin,
+        s.decision > s.period_end,
+    )
+}
+
+fn archive<'a>(
+    spec: &'a QuarterlyForecastSpec,
     first: i32,
     releases: &Releases,
-) -> Result<Vec<ArchivedForecast>> {
+) -> Result<HistoryIndex<'a>> {
+    let mut prior = HistoryIndex::new();
+    if spec.archive.is_empty() {
+        return Ok(prior);
+    }
+    let release_ids: BTreeMap<_, _> = releases.values().map(|r| (r.id.as_str(), *r)).collect();
     let mut ids = BTreeSet::new();
     let mut keys = BTreeSet::new();
     let mut calendar: BTreeMap<_, _> = spec
@@ -60,15 +108,8 @@ fn archive(
                 .insert(&s.target, &s.unit)
                 .is_some_and(|unit| unit != &s.unit)
             || s.decision >= first
-            || s.cutoff >= s.decision
             || s.period < s.origin
             || s.period.checked_sub(s.origin).is_none_or(|h| h > 40)
-            || calendar
-                .get(&s.period)
-                .is_some_and(|end| *end != s.period_end)
-            || (s.period > s.origin
-                && (!calendar.contains_key(&s.period)
-                    || calendar.get(&s.origin).is_none_or(|end| s.decision > *end)))
             || releases
                 .range(key(i32::MIN)..=key(i32::MAX))
                 .next()
@@ -85,69 +126,80 @@ fn archive(
             ));
         }
         for point in &entry.forecasts {
-            crate::evaluation::validate_point(point, s)?;
+            crate::evaluation::validate_point(point, s, |period, id| {
+                if let Some(id) = id {
+                    return release_ids
+                        .get(id)
+                        .filter(|a| {
+                            a.entity == s.issuer && a.name == s.target && a.period == period
+                        })
+                        .map(|a| a.available);
+                }
+                let base = |day| (s.issuer.as_str(), s.target.as_str(), period, day);
+                releases
+                    .range(base(i32::MIN)..=base(i32::MAX))
+                    .next()
+                    .map(|(_, r)| r.available)
+                    .or_else(|| calendar.get(&period).copied())
+            })?;
+        }
+        if !spec.combinations.is_empty() {
+            prior
+                .entry(series(s))
+                .or_default()
+                .entry(s.period)
+                .or_default()
+                .push(Attempt {
+                    decision: s.decision,
+                    cutoff: s.cutoff,
+                    points: Points::Archived(&entry.forecasts),
+                });
         }
     }
-    Ok(spec.archive.clone())
+    Ok(prior)
 }
 
 fn history(
     releases: &Releases,
     policy: ReleasePolicy,
-    prior: &[ArchivedForecast],
+    prior: &Periods,
+    rows: &[ForecastRow],
     s: &ForecastSchedule,
     blend: &Blend,
 ) -> Vec<combination::History> {
-    let mut selected = BTreeMap::new();
-    for a in prior {
-        let old = &a.schedule;
-        if old.issuer != s.issuer
-            || old.target != s.target
-            || old.unit != s.unit
-            || old.scenario != s.scenario
-            || old.slot != s.slot
-            || old.period - old.origin != s.period - s.origin
-            || old.decision > s.cutoff
-            || (old.decision > old.period_end) != (s.decision > s.period_end)
-        {
-            continue;
-        }
-        let forecasts: Vec<_> = blend
-            .spec
-            .models
+    let mut selected = Vec::with_capacity(prior.len());
+    for (&period, attempts) in prior {
+        let best = attempts
             .iter()
-            .map(|m| {
-                a.forecasts
+            .filter(|a| a.decision <= s.cutoff)
+            .map(|a| {
+                let forecasts: Vec<_> = blend
+                    .spec
+                    .models
                     .iter()
-                    .find(|p| &p.model == m)
-                    .and_then(|p| p.value)
+                    .map(|model| a.points.value(rows, model))
+                    .collect();
+                let key = (forecasts.iter().all(Option::is_some), a.decision, a.cutoff);
+                (key, forecasts)
             })
-            .collect();
-        let key = |day| (s.issuer.as_str(), s.target.as_str(), old.period, day);
+            .max_by_key(|(key, _)| *key);
+        let Some(((_, decision, _), forecasts)) = best else {
+            continue;
+        };
+        let key = |day| (s.issuer.as_str(), s.target.as_str(), period, day);
         let mut eligible = releases.range(key(i32::MIN)..=key(s.cutoff));
         let actual = match policy {
             ReleasePolicy::First => eligible.next(),
             ReleasePolicy::Latest => eligible.next_back(),
         }
         .map(|(_, r)| r.value);
-        let key = (
-            forecasts.iter().all(Option::is_some),
-            old.decision,
-            old.cutoff,
-        );
-        let row = combination::History {
-            decision: old.decision,
+        selected.push(combination::History {
+            decision,
             actual,
             forecasts,
-        };
-        if selected
-            .get(&old.period)
-            .is_none_or(|(prev, _)| *prev < key)
-        {
-            selected.insert(old.period, (key, row));
-        }
+        });
     }
-    selected.into_values().map(|(_, r)| r).collect()
+    selected
 }
 
 fn mix(
@@ -156,30 +208,31 @@ fn mix(
     records: &[combination::History],
     components: &[ForecastRow],
 ) -> Result<f64> {
-    let fit = combination::weights(&blend.spec, records)?;
+    let fit = row
+        .combination
+        .insert(combination::weights(&blend.spec, records)?);
     let ordered: Vec<_> = fit
         .models
         .iter()
-        .map(|m| components.iter().find(|p| p.model == *m))
+        .map(|m| components.iter().find(|p| p.point.model == *m))
         .collect();
     let points: Vec<_> = ordered
         .iter()
-        .map(|item| item.and_then(|r| r.value))
+        .map(|item| item.and_then(|r| r.point.value))
         .collect();
-    row.combination = Some(fit.clone());
-    let value = combination::point(&fit, &points)?;
+    let value = combination::point(fit, &points)?;
     if blend.spec.distribution {
         let draws: Vec<_> = ordered
             .iter()
             .map(|r| r.and_then(|r| r.distribution.as_ref()?.draws.as_deref()))
             .collect::<Option<_>>()
             .ok_or_else(|| invalid("Mixture needs every component distribution"))?;
-        let (q, negative) = combination::mixture(&fit, &draws, &[0.1, 0.5, 0.9])?;
+        let (q, negative) = combination::mixture(fit, &draws, &[0.1, 0.5, 0.9])?;
         let count = draws.iter().map(|s| s.len()).sum();
+        row.point.p10 = Some(q[0]);
+        row.point.p50 = Some(q[1]);
+        row.point.p90 = Some(q[2]);
         row.distribution = Some(PredictiveDistribution {
-            p10: Some(q[0]),
-            p50: Some(q[1]),
-            p90: Some(q[2]),
             negative_frequency: Some(negative),
             replications: count,
             successful: count,
@@ -233,6 +286,7 @@ fn schedule(
         scenario: scenario.into(),
         cohort,
         origin: d.origin,
+        origin_end: d.period_end,
         period,
         period_end,
         decision: d.decision,
@@ -242,10 +296,13 @@ fn schedule(
 
 fn blank(s: &ForecastSchedule, eq: &Equation, model: &str) -> ForecastRow {
     ForecastRow {
-        schedule_id: s.id.clone(),
+        point: ForecastPoint {
+            schedule_id: s.id.clone(),
+            model: model.into(),
+            ..Default::default()
+        },
         issuer: s.issuer.clone(),
         target: s.target.clone(),
-        model: model.into(),
         scenario: s.scenario.clone(),
         decision: s.decision,
         period: s.period,
@@ -257,14 +314,14 @@ fn blank(s: &ForecastSchedule, eq: &Equation, model: &str) -> ForecastRow {
 
 fn finish(row: &mut ForecastRow, value: Result<f64>) {
     match value {
-        Ok(v) if v.is_finite() => row.value = Some(v),
-        Ok(_) => row.reason = Some("Nonfinite forecast".into()),
-        Err(e) => row.reason = Some(e.to_string()),
+        Ok(v) if v.is_finite() => row.point.value = Some(v),
+        Ok(_) => row.point.reason = Some("Nonfinite forecast".into()),
+        Err(e) => row.point.reason = Some(e.to_string()),
     }
 }
 
 fn external(snapshot: &Snapshot, row: &mut ForecastRow) -> Result<f64> {
-    if row.model == "seasonal" {
+    if row.point.model == "seasonal" {
         let t = row
             .period
             .checked_sub(4)
@@ -274,6 +331,7 @@ fn external(snapshot: &Snapshot, row: &mut ForecastRow) -> Result<f64> {
             .get(&(row.issuer.as_str(), row.target.as_str(), t))
             .ok_or_else(|| invalid("Unreleased seasonal comparison quarter"))?;
         row.source = Some(r.id.clone());
+        row.source_available = Some(r.available);
         Ok(r.value)
     } else {
         let g = snapshot
@@ -284,72 +342,87 @@ fn external(snapshot: &Snapshot, row: &mut ForecastRow) -> Result<f64> {
                 g.entity == row.issuer
                     && g.period == row.period
                     && g.name == row.target
-                    && g.model == row.model
+                    && g.model == row.point.model
                     && g.available <= snapshot.day.cutoff
             })
             .max_by_key(|g| g.available)
             .ok_or_else(|| invalid("No eligible external forecast"))?;
         row.source = Some(g.id.clone());
+        row.source_available = Some(g.available);
         Ok(g.value)
     }
 }
 
-fn point(snapshot: &Snapshot, p: &ForecastRow) -> ForecastPoint {
-    let issued = p
-        .source
-        .as_ref()
-        .and_then(|id| {
-            if p.model == "seasonal" {
-                snapshot
-                    .spec
-                    .releases
+// Model and rule predictions are frozen at the cutoff. Published guidance
+// instead carries its own information set, which can precede the decision by months.
+fn set_timing(snapshot: &Snapshot, releases: &Releases, rows: &mut [ForecastRow]) {
+    for i in 0..rows.len() {
+        let (prior, current) = rows.split_at_mut(i);
+        let row = &mut current[0];
+        let point = &mut row.point;
+        point.issued = if point.model == "seasonal" {
+            snapshot.day.cutoff
+        } else {
+            row.source_available.unwrap_or(snapshot.day.cutoff)
+        };
+        if point.value.is_none() {
+            continue;
+        }
+        if let Some(fit) = &row.combination {
+            // The earliest observable base determines overlap for the blend.
+            let mut oldest: Option<&ForecastPoint> = None;
+            for (model, weight) in fit.models.iter().zip(&fit.weights) {
+                if *weight <= 0.0 {
+                    continue;
+                }
+                let Some(component) = prior
                     .iter()
-                    .find(|r| &r.id == id)
-                    .map(|r| r.available)
-            } else {
-                snapshot
-                    .spec
-                    .guidance
-                    .iter()
-                    .find(|r| &r.id == id)
-                    .map(|r| r.available)
+                    .map(|r| &r.point)
+                    .find(|p| p.model == *model && p.steps.is_some())
+                else {
+                    oldest = None;
+                    break;
+                };
+                if oldest.is_none_or(|prev| component.steps > prev.steps) {
+                    oldest = Some(component);
+                }
             }
-        })
-        .unwrap_or(snapshot.day.cutoff);
-    let q = p.distribution.as_ref();
-    let steps = p
-        .last_reported
-        .and_then(|start| usize::try_from(i64::from(p.period) - i64::from(start)).ok());
-    ForecastPoint {
-        schedule_id: p.schedule_id.clone(),
-        issued,
-        model: p.model.clone(),
-        value: p.value,
-        reason: p.reason.clone(),
-        steps,
-        lower: q.and_then(|r| r.p10),
-        upper: q.and_then(|r| r.p90),
-        p10: q.and_then(|r| r.p10),
-        p50: q.and_then(|r| r.p50),
-        p90: q.and_then(|r| r.p90),
+            if let Some(base) = oldest {
+                point.steps = base.steps;
+                point.base_period = base.base_period;
+                point.base_id.clone_from(&base.base_id);
+            }
+        } else {
+            let key = |period, day| (row.issuer.as_str(), row.target.as_str(), period, day);
+            if let Some((_, base)) = releases
+                .range(key(i32::MIN, i32::MIN)..key(snapshot.day.origin, i32::MIN))
+                .rev()
+                .find(|(_, r)| r.available <= point.issued)
+            {
+                point.steps = Some(row.period.abs_diff(base.period) as usize);
+                point.base_period = Some(base.period);
+                point.base_id = Some(base.id.clone());
+            }
+        }
     }
 }
 
 fn direct_point(
-    snapshot: &Snapshot,
-    eq: &Equation,
+    subject: &Subject,
     row: &mut ForecastRow,
     info: &mut DecisionResult,
 ) -> Result<f64> {
-    let (fit, dist) = direct::direct(
-        snapshot.spec,
-        snapshot.day,
-        eq.issuer,
-        eq.target,
+    let (fit, dist, evidence) = direct::direct(
+        subject.snapshot.spec,
+        subject.snapshot.day,
+        subject.eq.issuer,
+        subject.eq.target,
         row.horizon,
+        subject.calendar,
     )?;
     info.fits.push(ForecastFit {
-        model: row.model.clone(),
+        direct: Some(evidence),
+        model: row.point.model.clone(),
         issuer: Some(row.issuer.clone()),
         target: row.target.clone(),
         horizon: Some(row.horizon),
@@ -369,7 +442,10 @@ fn direct_point(
         ..Default::default()
     });
     let median = dist.p50.ok_or_else(|| invalid("Median unavailable"))?;
-    row.distribution = Some(dist);
+    row.point.p10 = dist.p10;
+    row.point.p50 = dist.p50;
+    row.point.p90 = dist.p90;
+    row.point.crossed = dist.crossed;
     Ok(median)
 }
 
@@ -380,12 +456,16 @@ struct Panels {
 
 impl Panels {
     fn fit(snapshot: &Snapshot, target: &crate::Target, info: &mut DecisionResult) -> Self {
+        let mut sample = None;
         let mut estimate = |name: &str| {
             if !snapshot.spec.models.iter().any(|m| m == name) {
                 return None;
             }
-            let result =
-                panel_forecast::prepare(snapshot.spec, snapshot.day, target, name == "within");
+            let result = sample
+                .get_or_insert_with(|| panel_forecast::prepare(snapshot, target))
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|sample| sample.estimate(name == "within"));
             if let Ok(m) = &result {
                 info.fits.push(ForecastFit {
                     target: target.name.clone(),
@@ -425,12 +505,13 @@ impl Panels {
 struct Path<'a> {
     name: &'a str,
     values: Option<Matrix>,
-    arima: Option<&'a Matrix>,
+    arima: &'a projection::ArimaPaths,
     simulation: Option<Simulation<'a>>,
 }
 
 struct Subject<'a, 's> {
     snapshot: &'s Snapshot<'a>,
+    calendar: &'s [TrainingDate],
     eq: &'s Equation<'a>,
     panels: &'s Panels,
     index: usize,
@@ -441,18 +522,18 @@ impl Subject<'_, '_> {
         let eq = self.eq;
         let snapshot = self.snapshot;
         if model == "arima" || model == "dynamic" {
-            let values = if model == "arima" {
-                path.arima
+            let (predictions, x) = if model == "arima" {
+                eq.predict_arima(path.arima, snapshot.end)?
             } else {
-                path.values.as_ref()
+                eq.predict(
+                    path.values
+                        .as_ref()
+                        .ok_or_else(|| invalid("Unavailable economic path"))?,
+                    snapshot.end,
+                )?
             };
-            let (predictions, x) = eq.predict(
-                values.ok_or_else(|| invalid("Unavailable economic path"))?,
-                snapshot.end,
-                None,
-            )?;
             for row in rows {
-                row.value = predictions.get(&row.period).copied();
+                row.point.value = predictions.get(&row.period).copied();
                 row.projection = eq.projection(&x, row.period);
                 row.level = eq.level(&predictions, row.period);
             }
@@ -484,7 +565,7 @@ impl Subject<'_, '_> {
                 let inputs = macro_path
                     .get(&row.period)
                     .ok_or_else(|| invalid("Missing macro quarter"))?;
-                row.value = trajectory.get(&row.period).copied();
+                row.point.value = trajectory.get(&row.period).copied();
                 row.level = eq.level(&trajectory, row.period);
                 row.comparison = Some(eq.compare(snapshot, fitted, inputs, row.period)?);
             }
@@ -512,7 +593,12 @@ impl Subject<'_, '_> {
         let periods = rows.iter().map(|r| r.period).collect::<Vec<_>>();
         let mut simulated = sim.predict(self.eq, self.index, panel, &periods)?;
         for r in rows {
-            r.distribution = simulated.remove(&r.period);
+            if let Some(dist) = simulated.remove(&r.period) {
+                r.point.p10 = dist.p10;
+                r.point.p50 = dist.p50;
+                r.point.p90 = dist.p90;
+                r.distribution = Some(dist.diagnostics);
+            }
         }
         Ok(())
     }
@@ -523,19 +609,25 @@ impl Subject<'_, '_> {
         schedules: &[ForecastSchedule],
         info: &mut DecisionResult,
     ) -> Vec<Vec<ForecastRow>> {
-        let mut output: Vec<Vec<ForecastRow>> = schedules.iter().map(|_| Vec::new()).collect();
-        for model in &self.snapshot.spec.models {
+        let spec = self.snapshot.spec;
+        let count = spec.models.len() + spec.combinations.len();
+        let mut output: Vec<_> = schedules
+            .iter()
+            .map(|_| Vec::with_capacity(count))
+            .collect();
+        for model in &spec.models {
             let mut rows: Vec<_> = schedules.iter().map(|s| blank(s, self.eq, model)).collect();
             if path.name != "base" && !matches!(model.as_str(), "dynamic" | "pooled" | "within") {
                 for row in &mut rows {
-                    row.reason = Some("Model has no conditional scenario specification".into());
+                    row.point.reason =
+                        Some("Model has no conditional scenario specification".into());
                 }
             } else if matches!(model.as_str(), "dynamic" | "pooled" | "within" | "arima") {
                 match self.projections(path, model, &mut rows) {
                     Err(e) => {
                         for r in &mut rows {
-                            r.value = None;
-                            r.reason = Some(e.to_string());
+                            r.point.value = None;
+                            r.point.reason = Some(e.to_string());
                         }
                     }
                     Ok(()) => {
@@ -550,7 +642,7 @@ impl Subject<'_, '_> {
             } else {
                 for r in &mut rows {
                     let value = if model == "quantile" {
-                        direct_point(self.snapshot, self.eq, r, info)
+                        direct_point(self, r, info)
                     } else {
                         external(self.snapshot, r)
                     };
@@ -594,8 +686,9 @@ fn residuals(snapshot: &Snapshot, equations: &[Equation], panels: &[Panels]) -> 
 
 struct Replay<'a> {
     run: ForecastRun,
+    calendar: Vec<TrainingDate>,
     releases: Releases<'a>,
-    prior: Vec<ArchivedForecast>,
+    prior: HistoryIndex<'a>,
     spec: &'a QuarterlyForecastSpec,
 }
 
@@ -608,12 +701,28 @@ impl Replay<'_> {
         mut rows: Vec<ForecastRow>,
         base: &mut BTreeMap<(i32, String), f64>,
     ) -> Result<()> {
-        for blend in &self.spec.combinations {
-            let mut row = blank(&s, eq, &blend.name);
-            let records = history(&self.releases, self.spec.policy, &self.prior, &s, blend);
-            let value = mix(&mut row, blend, &records, &rows);
-            finish(&mut row, value);
-            rows.push(row);
+        if !self.spec.combinations.is_empty() {
+            let prior = self.prior.entry(series(&s)).or_default();
+            for blend in &self.spec.combinations {
+                let mut row = blank(&s, eq, &blend.name);
+                let records = history(
+                    &self.releases,
+                    self.spec.policy,
+                    prior,
+                    &self.run.rows,
+                    &s,
+                    blend,
+                );
+                let value = mix(&mut row, blend, &records, &rows);
+                finish(&mut row, value);
+                rows.push(row);
+            }
+            let start = self.run.rows.len();
+            prior.entry(s.period).or_default().push(Attempt {
+                decision: s.decision,
+                cutoff: s.cutoff,
+                points: Points::Emitted(start..start + rows.len()),
+            });
         }
         let guidance = self
             .spec
@@ -627,10 +736,10 @@ impl Replay<'_> {
                     && g.entity == s.issuer
             })
             .max_by_key(|g| g.available);
-        let mut points = Vec::with_capacity(rows.len());
+        set_timing(snapshot, &self.releases, &mut rows);
         for row in &mut rows {
-            if let Some(value) = row.value {
-                let key = (s.period, row.model.clone());
+            if let Some(value) = row.point.value {
+                let key = (s.period, row.point.model.clone());
                 if s.scenario == "base" {
                     base.insert(key.clone(), value);
                 }
@@ -654,16 +763,8 @@ impl Replay<'_> {
             {
                 dist.draws = None;
             }
-            points.push(point(snapshot, row));
         }
         self.run.rows.extend(rows);
-        self.run.forecasts.extend(points.iter().cloned());
-        if !self.spec.combinations.is_empty() {
-            self.prior.push(ArchivedForecast {
-                schedule: s.clone(),
-                forecasts: points,
-            });
-        }
         self.run.schedule.push(s);
         Ok(())
     }
@@ -671,29 +772,13 @@ impl Replay<'_> {
     fn decision(&mut self, day: &Decision) -> Result<()> {
         let snapshot = Snapshot::new(self.spec, day);
         let mut info = snapshot.evidence();
-        let paths = if self
-            .spec
-            .models
-            .iter()
-            .any(|m| matches!(m.as_str(), "dynamic" | "pooled" | "within"))
-        {
+        let paths = if self.spec.needs_var() {
             snapshot.macro_paths(&mut info).unwrap_or_else(|e| {
                 info.warnings.push(e.to_string());
                 Vec::new()
             })
         } else {
             Vec::new()
-        };
-        let arima = if self.spec.models.iter().any(|n| n == "arima") {
-            match ardl::arima_path(&snapshot.history, snapshot.start, snapshot.end) {
-                Ok(path) => Some(path),
-                Err(e) => {
-                    info.warnings.push(e.to_string());
-                    None
-                }
-            }
-        } else {
-            None
         };
         let mut panels = Vec::new();
         let mut equations = Vec::new();
@@ -703,6 +788,7 @@ impl Replay<'_> {
                 equations.push(Equation::new(&snapshot, issuer, target, &mut info));
             }
         }
+        let arima = snapshot.arima_paths(&equations);
         let residuals = residuals(&snapshot, &equations, &panels);
         let mut bases = vec![BTreeMap::new(); equations.len()];
         let mut sim_spec = self.spec.simulation.clone();
@@ -741,12 +827,13 @@ impl Replay<'_> {
             let context = Path {
                 name,
                 values: path.map(|p| projection::as_matrix(p, &p.mean)),
-                arima: arima.as_ref(),
+                arima: &arima,
                 simulation,
             };
             for (index, eq) in equations.iter().enumerate() {
                 let inputs = Subject {
                     snapshot: &snapshot,
+                    calendar: &self.calendar,
                     eq,
                     panels: &panels[index / self.spec.issuers.len()],
                     index,
@@ -768,7 +855,10 @@ impl Replay<'_> {
     }
 }
 
-pub(crate) fn run(spec: &QuarterlyForecastSpec) -> Result<ForecastRun> {
+pub(super) fn run(
+    spec: &QuarterlyForecastSpec,
+    calendar: Vec<TrainingDate>,
+) -> Result<ForecastRun> {
     let mut dates: Vec<_> = spec.decisions.iter().collect();
     dates.sort_by_key(|d| (d.decision, d.cutoff, &d.id));
     let first = dates.first().ok_or_else(|| invalid("Empty replay"))?;
@@ -784,13 +874,13 @@ pub(crate) fn run(spec: &QuarterlyForecastSpec) -> Result<ForecastRun> {
         .collect();
     let mut replay = Replay {
         spec,
+        calendar,
         prior: archive(spec, first.decision, &releases)?,
         releases,
         run: ForecastRun {
             decisions: Vec::new(),
             rows: Vec::new(),
             schedule: Vec::new(),
-            forecasts: Vec::new(),
             actuals: Vec::new(),
         },
     };
@@ -803,10 +893,18 @@ pub(crate) fn run(spec: &QuarterlyForecastSpec) -> Result<ForecastRun> {
         .iter()
         .map(|s| (&s.issuer, &s.target, s.period))
         .collect();
+    let bases: BTreeSet<_> = replay
+        .run
+        .rows
+        .iter()
+        .filter_map(|r| r.point.base_id.as_deref())
+        .collect();
     replay.run.actuals = spec
         .releases
         .iter()
-        .filter(|r| requested.contains(&(&r.entity, &r.name, r.period)))
+        .filter(|r| {
+            requested.contains(&(&r.entity, &r.name, r.period)) || bases.contains(r.id.as_str())
+        })
         .map(|r| ForecastActual {
             id: r.id.clone(),
             issuer: r.entity.clone(),

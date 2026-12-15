@@ -6,6 +6,10 @@ export type {
 } from '../_common.js';
 
 /**
+ * Deterministic terms in the test regression and its matching null law.
+ */
+export type AdfRegression = "none" | "constant" | "trend";
+/**
  * Conversion of monthly levels into the bridge predictor.
  */
 export type Aggregation = "sum" | "last" | "average";
@@ -33,6 +37,11 @@ export type HacKernel = "bartlett" | "parzen";
  * Sampling covariance of the coefficient vector.
  */
 export type Covariance = "classical" | "hc0" | "hc1" | "hc2" | "hc3" | "cr0" | "cr1" | "cr0_two_way" | "cr1_two_way";
+/**
+ * Why a historical origin was left out of one direct forecast fit.
+ */
+export type DirectExclusion =
+  "out_of_range" | "missing_label" | "missing_filing" | "invalid_slot" | "published" | "missing_predictor";
 /**
  * Determinants switched between the two years in the requested sequence.
  */
@@ -90,6 +99,56 @@ export type SampleReason =
   | "missing_current";
 
 /**
+ * Lagged differences and deterministic terms for a Dickey–Fuller test.
+ */
+export interface AdfSpec {
+  /**
+   * Number of lagged first differences. Zero gives ordinary Dickey–Fuller.
+   */
+  lags: number;
+  /**
+   * Deterministic terms to include alongside the lagged level.
+   */
+  regression: AdfRegression;
+}
+/**
+ * Unit-root statistic, asymptotic probability and finite-sample critical values.
+ */
+export interface AdfTest {
+  /**
+   * MacKinnon finite-sample 10% critical value. Reject below this value.
+   */
+  critical_10pct: number;
+  /**
+   * MacKinnon finite-sample 1% critical value. Reject below this value.
+   */
+  critical_1pct: number;
+  /**
+   * MacKinnon finite-sample 5% critical value. Reject below this value.
+   */
+  critical_5pct: number;
+  /**
+   * Number of lagged first differences fitted.
+   */
+  lags: number;
+  /**
+   * Regression observations after losing one level and the requested lags.
+   */
+  n_obs: number;
+  /**
+   * Approximate MacKinnon asymptotic left-tail probability under the unit root.
+   */
+  p_value: number;
+  /**
+   * Deterministic terms used in the fit and both distribution approximations.
+   */
+  regression: AdfRegression;
+  /**
+   * Lagged-level coefficient divided by its classical OLS standard error.
+   */
+  statistic: number;
+}
+/**
  * Anderson-Rubin test result for a specified structural effect.
  */
 export interface ArTest {
@@ -144,11 +203,24 @@ export interface ArchivedForecast {
  */
 export interface ForecastPoint {
   /**
+   * ID of the issuer and target release already available at issue.
+   */
+  base_id?: string | null;
+  /**
+   * Fiscal ordinal of that base. Supply together with `base_id` and `steps`.
+   */
+  base_period?: number | null;
+  /**
+   * True if the submitted quantiles crossed, including when the endpoints were
+   * suppressed. Defaults to false. Raw inverted levels are also counted.
+   */
+  crossed?: boolean;
+  /**
    * Issue day since 1970-01-01, at or before the common cutoff.
    */
   issued: number;
   /**
-   * Inclusive finite lower interval endpoint. Supply both endpoints or neither.
+   * Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.
    */
   lower?: number | null;
   /**
@@ -176,7 +248,8 @@ export interface ForecastPoint {
    */
   schedule_id: string;
   /**
-   * Steps from the latest observed base to target. Withheld if unknown.
+   * Fiscal steps from the observable reporting base at issue to the target.
+   * A count alone does not establish eligibility for inference.
    */
   steps?: number | null;
   /**
@@ -216,6 +289,10 @@ export interface ForecastSchedule {
    * Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
    */
   origin: number;
+  /**
+   * Last day of the origin period, in whole days since 1970-01-01.
+   */
+  origin_end: number;
   /**
    * Target fiscal ordinal on the calendar specified by frequency.
    */
@@ -1059,7 +1136,8 @@ export interface DecisionResult {
    */
   paths: MacroPath[];
   /**
-   * Stable IDs corresponding to the selected input rows.
+   * Stable IDs of the latest visible snapshot. Historical versions used by
+   * direct fits are recorded separately in each fit's `direct.release_ids`.
    */
   source_ids: string[];
   /**
@@ -1105,6 +1183,10 @@ export interface ForecastFit {
    * Point estimates, quantile-major for direct percentile forecasts.
    */
   coefficients: number[];
+  /**
+   * Historical feature vintages and labels, present only for direct quantile fits.
+   */
+  direct?: DirectEvidence | null;
   /**
    * Training periods omitted due to unavailable lags or outcomes.
    */
@@ -1166,12 +1248,66 @@ export interface ForecastFit {
   warnings: string[];
 }
 /**
+ * Original release evidence for a direct quantile fit.
+ *
+ * Training columns follow retained origins in chronological order. Source
+ * positions are zero-based indices into this fit's `release_ids`, so moving
+ * releases in the input archive does not change the evidence.
+ */
+export interface DirectEvidence {
+  /**
+   * Original zero-based calendar indices retained for estimation and bootstrap groups.
+   */
+  calendar_rows: number[];
+  /**
+   * Current feature positions in fitted term order, excluding the intercept.
+   */
+  current: number[];
+  /**
+   * Filing setting the current cutoff, absent for calendar-offset alignment.
+   */
+  current_filing?: number | null;
+  /**
+   * Inclusive historical information cutoffs in days since 1970-01-01.
+   */
+  cutoffs: number[];
+  /**
+   * Reconstructed decision days since 1970-01-01.
+   */
+  decisions: number[];
+  /**
+   * Reason by original calendar index, null for retained and current or future origins.
+   */
+  exclusions: (DirectExclusion | null)[];
+  /**
+   * Historical feature positions by row, in term order excluding the intercept.
+   */
+  features: number[][];
+  /**
+   * Historical filing positions setting the cutoffs, absent for calendar-offset alignment.
+   */
+  filings?: number[] | null;
+  /**
+   * Label positions selected at the current fitting cutoff, one per retained origin.
+   */
+  labels: number[];
+  /**
+   * Fiscal ordinals of retained training origins.
+   */
+  origins: number[];
+  /**
+   * Distinct stable quarterly release IDs in first-use order.
+   */
+  release_ids: string[];
+}
+/**
  * Ragged quarterly observations and estimates ordered by quarter then series.
  */
 export interface NowcastFit {
   /**
-   * Row-major joint sample covariance in products of series units. Known
-   * components have zero variance. Absent for inadequate aligned history.
+   * Row-major joint sample covariance in products of series units, conditional
+   * on each current contributing equation's month positions and target lag.
+   * Known components have zero variance. Absent for inadequate aligned history.
    */
   covariance?: number[] | null;
   /**
@@ -1182,6 +1318,11 @@ export interface NowcastFit {
    * Number of prior complete, matured out-of-sample error vectors.
    */
   errors: number;
+  /**
+   * Last quarters excluded from error estimation because at least one pending
+   * component lacked a comparable fit or an eligible matured first release.
+   */
+  excluded_error_periods: number[];
   /**
    * Estimates or observations in original series units, null if unavailable.
    */
@@ -1228,7 +1369,9 @@ export interface MacroPath {
    */
   lags: number;
   /**
-   * Driver means in original units, by ascending quarter and then driver.
+   * Driver means in original units, by ascending quarter and then driver,
+   * through the last requested forecast quarter. Later restrictions affect
+   * the joint moments but only their diagnostics extend past this axis.
    */
   mean: number[];
   /**
@@ -1573,17 +1716,21 @@ export interface DidEstimate {
    */
   estimate: number;
   /**
-   * Lower pointwise confidence limit.
+   * Lower pointwise confidence limit, absent with the standard error.
    */
-  lower: number;
+  lower?: number | null;
   /**
-   * Standard error from independent entity influence contributions.
+   * Standard error across independent entities, absent for unsupported contrasts.
    */
-  std_error: number;
+  std_error?: number | null;
   /**
-   * Upper pointwise confidence limit.
+   * Reason uncertainty is withheld. The normalized reference has known zero bounds.
    */
-  upper: number;
+  unavailable?: string | null;
+  /**
+   * Upper pointwise confidence limit, absent with the standard error.
+   */
+  upper?: number | null;
 }
 /**
  * Cohort-size-weighted contrast for a supported event time.
@@ -1619,7 +1766,8 @@ export interface DidFit {
    */
   controls: number;
   /**
-   * Joint covariance in squared outcome units, indexed by `labels` on both axes.
+   * Raw influence covariance in squared outcome units, indexed by `labels` on both axes.
+   * Retained for diagnostics even when singleton groups preclude inference.
    */
   covariance: number[][];
   /**
@@ -2226,6 +2374,10 @@ export interface ExtractionLoss {
  */
 export interface FeFit {
   /**
+   * Entity codes in retained residual order, excluding pruned singletons.
+   */
+  entities: number[];
+  /**
    * Regression on the transformed retained sample. Rank and residual
    * degrees of freedom include the absorbed design.
    */
@@ -2234,12 +2386,20 @@ export interface FeFit {
    * Retained rows, excluded singletons, effect counts and convergence.
    */
   panel: PanelSummary;
+  /**
+   * Fiscal period codes in retained residual order. Calendar gaps are preserved.
+   */
+  periods: number[];
+  /**
+   * Absolute roundoff tolerance for each retained residual, in outcome units.
+   */
+  residual_tolerances: number[];
 }
 /**
  * Coefficients and two-sided Student-t inference, ordered by `names`.
  *
- * For zero or numerically unresolved variance the test and p-value are absent and a warning
- * identifies the coefficient. All interval endpoints are in coefficient units.
+ * For zero or numerically unresolved variance the test, p-value and interval
+ * are absent and a warning identifies the coefficient.
  */
 export interface LinearFit {
   /**
@@ -2279,9 +2439,9 @@ export interface LinearFit {
    */
   leverage?: number[] | null;
   /**
-   * Lower endpoints of the pointwise intervals.
+   * Lower pointwise bounds in coefficient units, absent for unsupported inference.
    */
-  lower: number[];
+  lower: (number | null)[];
   /**
    * Covariance estimator and small-sample correction used.
    */
@@ -2339,9 +2499,9 @@ export interface LinearFit {
    */
   std_errors: number[];
   /**
-   * Upper endpoints of the pointwise intervals.
+   * Upper pointwise bounds in coefficient units, absent with the lower bound.
    */
-  upper: number[];
+  upper: (number | null)[];
   /**
    * Inference limitations, such as few clusters or undefined coefficient tests.
    */
@@ -2484,7 +2644,7 @@ export interface ForecastBlockComparison {
    */
   count: number;
   /**
-   * Number of distinct fiscal decision periods contributing to this comparison.
+   * Number of distinct physical origin closing dates contributing to this comparison.
    */
   dates: number;
   /**
@@ -2589,7 +2749,7 @@ export interface ForecastCohort {
     [k: string]: number;
   };
   /**
-   * Distinct fiscal decision periods on the matched point sample.
+   * Distinct physical origin closing dates on the matched point sample.
    */
   dates: number;
   /**
@@ -2942,6 +3102,10 @@ export interface ForecastMatch {
    */
   origin: number;
   /**
+   * Last day of the origin period, in whole days since 1970-01-01.
+   */
+  origin_end: number;
+  /**
    * Target fiscal ordinal on the calendar specified by frequency.
    */
   period: number;
@@ -3011,7 +3175,7 @@ export interface ForecastSummary {
    */
   issuer: string;
   /**
-   * Exact pair counts from lag zero through horizon minus one, empty when matched count does not exceed horizon.
+   * Exact pair counts from lag zero through tested depth minus one, empty without eligible tests.
    */
   lag_pairs: number[];
   /**
@@ -3045,6 +3209,10 @@ export interface ForecastSummary {
    */
   target: string;
   /**
+   * Verified common reporting depth used for testing, absent when unsupported.
+   */
+  tested_depth?: number | null;
+  /**
    * Unit of forecast and actual on this reporting basis.
    */
   unit: string;
@@ -3074,7 +3242,7 @@ export interface ForecastScore {
    */
   interval?: ForecastIntervalScore | null;
   /**
-   * Matched predictions for this model that also supplied interval bounds.
+   * Matched predictions with explicit bounds or a valid central decile interval.
    */
   intervals: number;
   /**
@@ -3246,7 +3414,7 @@ export interface ForecastRow {
    */
   decision: number;
   /**
-   * Uncertainty for this prediction when available.
+   * Draw diagnostics for simulated forecasts. Predictive levels live on the point.
    */
   distribution?: PredictiveDistribution | null;
   /**
@@ -3270,41 +3438,33 @@ export interface ForecastRow {
    */
   level?: number | null;
   /**
-   * Forecast method or combination.
-   */
-  model: string;
-  /**
    * Target fiscal quarter.
    */
   period: number;
+  /**
+   * Canonical scoring and archive submission, including the schedule ID.
+   */
+  point: ForecastPoint;
   /**
    * Frozen driver and outcome lags for a subsequent explanation with the saved fit.
    */
   projection?: ProjectionPath | null;
   /**
-   * Unavailability reason for missing point estimates.
-   */
-  reason?: string | null;
-  /**
    * Economic path name.
    */
   scenario: string;
-  /**
-   * Corresponding fiscal schedule entry.
-   */
-  schedule_id: string;
   /**
    * Source ID for external or seasonal estimates.
    */
   source?: string | null;
   /**
+   * Source publication day since 1970-01-01. It can precede issuance.
+   */
+  source_available?: number | null;
+  /**
    * Forecast target name.
    */
   target: string;
-  /**
-   * Forecast in the original target units.
-   */
-  value?: number | null;
 }
 /**
  * Leave-one-issuer-out comparison on a common measure and forecast date.
@@ -3342,18 +3502,13 @@ export interface PeerComparison {
   rank?: number | null;
 }
 /**
- * Predictive quantiles in target units. P10 and P90 delimit a central 80% interval.
- * Direct quantile fits and simulation use distinct sources of predictive uncertainty.
+ * Draw diagnostics. Predictive levels live on the forecast point.
  */
 export interface PredictiveDistribution {
   /**
    * Count of available four-quarter aligned residual blocks before sampling.
    */
   blocks: number;
-  /**
-   * Number of adjacent predicted quantile inversions at this forecast origin.
-   */
-  crossings: number;
   /**
    * Optional simulated target values, unsorted for paired scenario comparisons.
    */
@@ -3365,27 +3520,15 @@ export interface PredictiveDistribution {
     [k: string]: number;
   };
   /**
-   * Fraction of simulated outcomes strictly below zero, absent for direct quantiles.
+   * Fraction of simulated outcomes strictly below zero, absent on a failed draw.
    */
   negative_frequency?: number | null;
   /**
-   * Lower predictive decile, withheld for crossed quantiles or incomplete simulation.
-   */
-  p10?: number | null;
-  /**
-   * Predictive median, absent for incomplete simulation.
-   */
-  p50?: number | null;
-  /**
-   * Upper predictive decile, withheld for crossed quantiles or incomplete simulation.
-   */
-  p90?: number | null;
-  /**
-   * Number of attempted simulation paths. Direct prediction uses zero.
+   * Number of attempted simulation paths.
    */
   replications: number;
   /**
-   * Seed of the joint simulation, absent for direct quantiles.
+   * Seed of the joint simulation, absent for a weighted mixture.
    */
   seed?: number | null;
   /**
@@ -3398,17 +3541,14 @@ export interface PredictiveDistribution {
  */
 export interface ForecastRun {
   /**
-   * Releases for scoring only, including those after the decisions.
+   * All target vintages for scoring and the specific historical releases
+   * named by forecast bases, even outside the scheduled target periods.
    */
   actuals: ForecastActual[];
   /**
    * Ordered decision snapshots.
    */
   decisions: DecisionResult[];
-  /**
-   * Corresponding model submissions for scoring.
-   */
-  forecasts: ForecastPoint[];
   /**
    * Forecasts in schedule and model order.
    */
@@ -3562,6 +3702,28 @@ export interface Guidance {
    * Published value in original target units.
    */
   value: number;
+}
+/**
+ * Hurst exponent and dispersion of changes by lag.
+ */
+export interface HurstFit {
+  /**
+   * Slope of log standard deviation on log lag, without clipping.
+   */
+  exponent: number;
+  /**
+   * Population standard deviations in level units for lags one through
+   * `max_lag`. Lag h uses all n_obs − h overlapping differences.
+   */
+  lag_std_dev: number[];
+  /**
+   * Largest lag in observation periods, included in the fit.
+   */
+  max_lag: number;
+  /**
+   * Number of levels in the input series.
+   */
+  n_obs: number;
 }
 /**
  * Input-output quantities, prices and balance diagnostics.
@@ -3994,6 +4156,32 @@ export interface LogitSpec {
   ridge?: number;
 }
 /**
+ * AR(1) parameters with equilibrium and shock half-life for stable fits.
+ */
+export interface MeanReversion {
+  /**
+   * Long-run mean in level units, absent unless |phi| < 1.
+   */
+  equilibrium?: number | null;
+  /**
+   * Periods for a shock's magnitude to halve, absent unless |phi| < 1.
+   * Zero denotes no persistence beyond the current observation.
+   */
+  half_life?: number | null;
+  /**
+   * Fitted constant in the original level units.
+   */
+  intercept: number;
+  /**
+   * Number of adjacent transitions, one fewer than the number of levels.
+   */
+  n_obs: number;
+  /**
+   * Dimensionless one-period persistence. Negative values imply oscillation.
+   */
+  phi: number;
+}
+/**
  * Point-in-time eligibility and classification of a peer.
  */
 export interface Membership {
@@ -4025,6 +4213,88 @@ export interface Membership {
    * Sector used for estimation and comparison.
    */
   sector: string;
+}
+/**
+ * Hypothesized value and circular block bootstrap settings for a scalar statistic.
+ */
+export interface MetricSpec {
+  /**
+   * Consecutive observations per block, from one (independent rows) to floor(N/2).
+   */
+  block_length: number;
+  /**
+   * Two-sided confidence level in (0, B/(B+1)]. Defaults to 0.95.
+   */
+  level?: number;
+  /**
+   * Hypothesized value of the metric or of A minus B, in metric units. Defaults to zero.
+   */
+  null_value?: number;
+  /**
+   * Number B of bootstrap samples. Defaults to 999. At least two are required.
+   */
+  replications?: number;
+  /**
+   * Reproducible seed for the row-index stream shared by the input series.
+   */
+  seed: number;
+}
+/**
+ * One-sample or paired metric estimate with bootstrap uncertainty and a two-sided test.
+ */
+export interface MetricTest {
+  /**
+   * Number of consecutive periods per block, truncating the final block as needed.
+   */
+  block_length: number;
+  /**
+   * Tested quantity, A alone or A minus B.
+   */
+  estimate: number;
+  /**
+   * Metric computed on the first original sample.
+   */
+  estimate_a: number;
+  /**
+   * Metric on the paired sample, absent for a one-sample test.
+   */
+  estimate_b?: number | null;
+  /**
+   * Requested pointwise confidence level.
+   */
+  level: number;
+  /**
+   * Lower bound of the symmetric confidence interval for the tested quantity.
+   */
+  lower: number;
+  /**
+   * Number of consecutive periods per series.
+   */
+  n_obs: number;
+  /**
+   * Hypothesized value of the tested quantity.
+   */
+  null_value: number;
+  /**
+   * Two-sided probability from absolute centered bootstrap errors, with a plus-one correction.
+   */
+  p_value: number;
+  /**
+   * Number of bootstrap samples evaluated.
+   */
+  replications: number;
+  /**
+   * Seed used for the row-index stream.
+   */
+  seed: number;
+  /**
+   * Sample standard deviation of the bootstrap estimates.
+   */
+  std_error: number;
+  /**
+   * Upper bound of the symmetric confidence interval for the tested quantity.
+   */
+  upper: number;
 }
 /**
  * One vintage of an indicator already mapped to a fiscal quarter by date.
@@ -4864,6 +5134,77 @@ export interface SampleSpec {
   units: string[];
 }
 /**
+ * Reporting frequency, Bartlett bandwidth and coverage for a paired Sharpe test.
+ */
+export interface SharpeSpec {
+  /**
+   * Largest included Bartlett HAC lag, from zero through N − 1.
+   * Zero accounts only for contemporaneous dependence within a pair.
+   */
+  bandwidth: number;
+  /**
+   * Two-sided confidence level strictly between zero and one, e.g. 0.95.
+   */
+  level: number;
+  /**
+   * Positive finite observations per year. Use one to report per-period ratios.
+   */
+  periods_per_year: number;
+}
+/**
+ * Paired Sharpe ratios, their difference, confidence interval and test of equality.
+ */
+export interface SharpeTest {
+  /**
+   * Maximum included Bartlett lag in observation periods.
+   */
+  bandwidth: number;
+  /**
+   * Annualized Sharpe of A minus that of B.
+   */
+  difference: number;
+  /**
+   * Two-sided confidence level for the difference.
+   */
+  level: number;
+  /**
+   * Lower confidence bound for the annualized difference.
+   */
+  lower: number;
+  /**
+   * Number of matched return periods.
+   */
+  n_obs: number;
+  /**
+   * Two-sided asymptotic normal probability under equal population Sharpe ratios.
+   */
+  p_value: number;
+  /**
+   * Observations per year used for square-root annualization.
+   */
+  periods_per_year: number;
+  /**
+   * Annualized arithmetic mean excess return divided by sample risk for A.
+   */
+  sharpe_a: number;
+  /**
+   * Annualized arithmetic mean excess return divided by sample risk for B.
+   */
+  sharpe_b: number;
+  /**
+   * Signed difference divided by its standard error.
+   */
+  statistic: number;
+  /**
+   * Paired HAC standard error in annualized Sharpe units.
+   */
+  std_error: number;
+  /**
+   * Upper confidence bound for the annualized difference.
+   */
+  upper: number;
+}
+/**
  * Vector autoregression coefficients, covariance and stability diagnostics.
  */
 export interface VarFit {
@@ -4940,7 +5281,7 @@ export interface VarFit {
    */
   spectral_radius: number;
   /**
-   * True when the estimated spectral radius is strictly below one.
+   * True when the estimated spectral radius is below 1 − 64 × machine epsilon.
    */
   stable: boolean;
 }

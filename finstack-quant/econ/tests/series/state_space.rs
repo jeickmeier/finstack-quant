@@ -13,7 +13,7 @@ struct Case {
 #[test]
 fn ragged_multivariate_system_matches_r_joint_distribution() {
     let suite = load_suite_from_str::<Case>(include_str!("../golden/kalman.json")).unwrap();
-    assert_eq!(suite.cases.len(), 1);
+    assert_eq!(suite.cases.len(), 2);
     for case in suite.cases {
         let actual = kalman(&case.y, &case.spec).unwrap();
         let expected = case.expected;
@@ -195,6 +195,11 @@ fn different_measurement_units_preserve_state_and_density_with_pivoting() {
     close(&[fit.log_likelihood], &[log_density]);
 }
 
+fn assert_singular(y: &[Option<f64>], spec: &KalmanSpec) {
+    let error = kalman(y, spec).unwrap_err();
+    assert!(error.to_string().contains("singular"), "{error}");
+}
+
 #[test]
 fn duplicated_exact_readings_have_no_nonsingular_joint_density() {
     let spec = KalmanSpec {
@@ -204,7 +209,86 @@ fn duplicated_exact_readings_have_no_nonsingular_joint_density() {
         measurement_covariance: vec![0.0; 4],
         ..level()
     };
-    assert!(kalman(&[Some(3.0), Some(3.0)], &spec).is_err());
+    assert_singular(&[Some(3.0), Some(3.0)], &spec);
+}
+
+#[test]
+fn exact_observations_leave_no_density_for_a_repeat_even_after_gaps() {
+    for prior in [1., 2., 1e-40, 1e40] {
+        let spec = KalmanSpec {
+            initial_covariance: vec![prior],
+            measurement_covariance: vec![0.],
+            process_covariance: vec![0.],
+            ..level()
+        };
+        let fit = kalman(&[Some(1.), None], &spec).unwrap();
+        assert_eq!(fit.filtered_covariance, [0., 0.]);
+        assert_eq!(fit.forecast_covariance, [0., 0.]);
+        for repeated in [1., 2.] {
+            assert_singular(&[Some(1.), None, Some(repeated)], &spec);
+        }
+    }
+}
+
+#[test]
+fn exact_linear_combination_survives_partial_measurement_and_transition() {
+    let mut spec = KalmanSpec {
+        initial_mean: vec![0., 0.],
+        initial_covariance: vec![2., 0., 0., 3.],
+        observation: vec![1., 2., 0., 1.],
+        measurement_covariance: vec![0., 0., 0., 0.5],
+        observation_offset: vec![0., 0.],
+        transition: vec![1., 0., 0., 1.],
+        process_covariance: vec![0.; 4],
+        state_offset: vec![0., 0.],
+        horizon: 1,
+    };
+    // x1 + 2 x2 is known, while x2 retains positive variance. Conditioning
+    // on a noisy reading of x2 does not release the known combination.
+    let fit = kalman(&[Some(1.), None, None, Some(0.)], &spec).unwrap();
+    close(
+        &fit.filtered_covariance[..4],
+        &[12. / 7., -6. / 7., -6. / 7., 3. / 7.],
+    );
+    assert_eq!(fit.forecast_covariance[0], 0.);
+    assert!(fit.forecast_covariance[3] > 0.5);
+    assert_singular(&[Some(1.), None, None, Some(0.), Some(1.), None], &spec);
+    // Observing an exact level alongside a noisy sum still fixes that
+    // level, even though the innovation covariance mixes both sensors.
+    spec.observation = vec![1., 0., 1., 1.];
+    let fit = kalman(&[Some(1.), Some(0.)], &spec).unwrap();
+    assert_eq!(&fit.filtered_covariance[..3], &[0.; 3]);
+    assert_singular(&[Some(1.), Some(0.), Some(1.), None], &spec);
+    spec.observation = vec![1., 0., 0., 1.];
+    // The two errors coincide, so their difference is an exact reading.
+    spec.measurement_covariance = vec![0.5; 4];
+    let fit = kalman(&[Some(1.), Some(0.)], &spec).unwrap();
+    close(&fit.filtered_covariance, &[6. / 17.; 4]);
+    assert_singular(&[Some(1.), Some(0.), Some(1.), Some(0.)], &spec);
+}
+
+#[test]
+fn tiny_independent_noise_still_gives_a_density() {
+    let mut spec = KalmanSpec {
+        initial_covariance: vec![2.],
+        process_covariance: vec![0.],
+        measurement_covariance: vec![1e-40],
+        ..level()
+    };
+    let fit = kalman(&[Some(1.), Some(1.)], &spec).unwrap();
+    close(
+        &[
+            fit.filtered_covariance[0] / 1e-40,
+            fit.filtered_covariance[1] / 1e-40,
+        ],
+        &[1., 0.5],
+    );
+    let expected = -std::f64::consts::TAU.ln() - 0.5 * (4e-40_f64).ln() - 0.25;
+    close(&[fit.log_likelihood], &[expected]);
+    spec.measurement_covariance[0] = 0.;
+    spec.process_covariance[0] = 1e-40;
+    let fit = kalman(&[Some(0.), Some(0.)], &spec).unwrap();
+    close(&[fit.predicted_covariance[1] / 1e-40], &[1.]);
 }
 
 #[test]

@@ -105,8 +105,8 @@ fn fixed_effects_and_entity_inference_match_r_dummy_regressions() {
                 close(fit.coefficients[i], beta);
                 close(fit.std_errors[i], reference.std_errors[i]);
                 close(fit.statistics[i].unwrap(), reference.statistics[i]);
-                close(fit.lower[i], reference.lower[i]);
-                close(fit.upper[i], reference.upper[i]);
+                close(fit.lower[i].unwrap(), reference.lower[i]);
+                close(fit.upper[i].unwrap(), reference.upper[i]);
                 let p = fit.p_values[i].unwrap();
                 let expected = reference.p_values[i];
                 assert!(
@@ -204,6 +204,11 @@ fn cascading_singletons_are_reported_in_original_row_order() {
     let original = fixed_effects(&x, &y, &fe).unwrap();
     assert_eq!(original.panel.singleton_rows, [0, 3, 8, 9]);
     assert_eq!(original.panel.rows, [1, 2, 4, 5, 6, 7]);
+    assert_eq!(original.entities, [1, 1, 2, 2, 1, 2]);
+    assert_eq!(original.periods, [0, 1, 0, 1, 2, 2]);
+    let diagnostic = finstack_quant_econ::panel_dependence(&original).unwrap();
+    assert_eq!(diagnostic.reason.as_deref(), Some("time_effects"));
+    assert_eq!(diagnostic.pairs[0].overlap, 3);
     assert_eq!(original.fit.rows, original.panel.rows);
     assert_eq!(original.panel.absorbed_rank, 4);
     assert_eq!(original.fit.residual_df, 1);

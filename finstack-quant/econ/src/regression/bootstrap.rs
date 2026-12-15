@@ -12,10 +12,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-fn default_replications() -> usize {
+pub(crate) fn default_replications() -> usize {
     999
 }
-fn default_level() -> f64 {
+pub(crate) fn default_level() -> f64 {
     0.95
 }
 

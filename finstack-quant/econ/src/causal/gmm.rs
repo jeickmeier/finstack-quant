@@ -131,17 +131,31 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
     };
     let mut inputs = matrix(x, k);
     let scales = normalize(&mut inputs, "regressor")?;
-    let z = matrix(instruments, q);
-    let y = DVector::from_column_slice(y);
-    let initial = moment_map(&z, None, spec.weighting == GmmWeighting::Identity)?;
+    // With a constant, a change in level affects only the reported intercept.
+    // Center once so the same small residuals enter both stages after a shift.
+    let origin = if spec.intercept {
+        let lo = y.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = y.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        lo.midpoint(hi)
+    } else {
+        0.0
+    };
+    let y = DVector::from_iterator(n, y.iter().map(|v| v - origin));
+    let mut z = matrix(instruments, q);
+    let identity = (spec.weighting == GmmWeighting::Identity).then(|| z.transpose() / n as f64);
+    normalize(&mut z, "instrument")?;
+    let initial = moment_map(&z, None, identity)?;
     let mut fit = solve(&inputs, &y, initial)?;
     if spec.weighting == GmmWeighting::TwoStep {
-        if fit.errors.amax() <= 8.0 * f64::EPSILON * n as f64 * y.amax() {
+        // Input columns are already scaled to unit maxima. Account for
+        // cancellation among large fitted terms as well as the response.
+        let scale = y.amax().max(fit.beta.iter().map(|b| b.abs()).sum());
+        if fit.errors.amax() <= 8.0 * f64::EPSILON * n as f64 * scale {
             return Err(Error::Validation(
                 "Two-step GMM needs residual variation in the initial 2SLS fit".into(),
             ));
         }
-        let updated = moment_map(&z, Some(&fit.errors), false)?;
+        let updated = moment_map(&z, Some((&fit.errors, scale)), None)?;
         fit = solve(&inputs, &y, updated)?;
     }
     let mut influence = fit.derivative;
@@ -154,6 +168,9 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
             )));
         }
         influence.row_mut(j).unscale_mut(scale);
+    }
+    if spec.intercept {
+        fit.beta[0] += origin;
     }
     for (mut column, &error) in influence.column_iter_mut().zip(fit.errors.iter()) {
         column.scale_mut(error);
@@ -229,46 +246,48 @@ fn normalize(matrix: &mut DMatrix<f64>, label: &str) -> Result<Vec<f64>> {
     Ok(scales)
 }
 
-// If diag(e) Z D⁻¹ = U Σ V′, return Σ⁻¹ V′ D⁻¹ Z′ / sqrt(N).
+// Z has been scaled once, in the original instrument basis. If
+// diag(e / scale) Z = U Σ V′, return Σ⁻¹ V′ Z′ / (scale sqrt(N)).
 // Its product with the residual vector has squared norm g′ W g, where g
 // is the mean moment and W the inverse sample second moment of e_i z_i.
 // Use e_i = 1 for the initial 2SLS step. The identity choice still checks
 // the rank of Z but preserves the original instrument units.
 fn moment_map(
     z: &DMatrix<f64>,
-    errors: Option<&DVector<f64>>,
-    identity: bool,
+    residuals: Option<(&DVector<f64>, f64)>,
+    identity: Option<DMatrix<f64>>,
 ) -> Result<DMatrix<f64>> {
     let n = z.nrows();
     let mut weighted = z.clone();
-    if let Some(errors) = errors {
+    let mut scale = 1.0;
+    if let Some((errors, bound)) = residuals {
+        scale = bound;
         for (mut row, &error) in weighted.row_iter_mut().zip(errors.iter()) {
-            row.scale_mut(error);
+            row.scale_mut(error / scale);
         }
         check_finite(weighted.iter())?;
     }
-    let scales = normalize(&mut weighted, "weighted instrument")?;
-    let svd = SVD::try_new(weighted, false, !identity, f64::EPSILON, 1000)
+    // Never rescale individual weighted columns here. In particular, an
+    // indicator supported entirely on exactly fitted observations can have
+    // only roundoff left. Normalizing it would manufacture a moment.
+    let svd = SVD::try_new(weighted, false, identity.is_none(), f64::EPSILON, 1000)
         .ok_or_else(|| Error::Internal("GMM instrument SVD did not converge".into()))?;
-    let cutoff = 8.0 * f64::EPSILON * n as f64 * svd.singular_values[0];
+    let cutoff = 8.0 * f64::EPSILON * n as f64 * svd.singular_values[0].max(1.0);
     if svd.singular_values.iter().any(|&s| s <= cutoff) {
         return Err(Error::Validation(
             "GMM instrument weighting matrix is rank deficient".into(),
         ));
     }
-    if identity {
-        return Ok(z.transpose() / n as f64);
+    if let Some(map) = identity {
+        return Ok(map);
     }
     let mut transform = svd
         .v_t
         .ok_or_else(|| Error::Internal("GMM weighting SVD omitted its factors".into()))?;
-    for (j, scale) in scales.into_iter().enumerate() {
-        transform.column_mut(j).unscale_mut(scale);
-    }
     for (i, &sigma) in svd.singular_values.iter().enumerate() {
         transform.row_mut(i).unscale_mut(sigma * (n as f64).sqrt());
     }
-    let map = transform * z.transpose();
+    let map = (transform * z.transpose()) / scale;
     check_finite(map.iter())?;
     Ok(map)
 }

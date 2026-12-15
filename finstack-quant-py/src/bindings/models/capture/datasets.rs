@@ -2,6 +2,7 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::integer;
+use crate::bindings::extract::require_synchronous;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -341,36 +342,6 @@ impl PyTreeDataset {
     fn events_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(&self.inner.get()?.events_table().map_err(core_to_py)?)
     }
-}
-
-// Check the result itself. An ordinary callable can return a generator or
-// awaitable, leaving the body that processes a chunk entirely unexecuted.
-fn require_synchronous(result: &Bound<'_, PyAny>, name: &str) -> PyResult<()> {
-    if result.is_none() {
-        return Ok(());
-    }
-    let inspect = result.py().import("inspect")?;
-    if inspect
-        .call_method1("isawaitable", (result,))?
-        .is_truthy()?
-        || inspect
-            .call_method1("isgenerator", (result,))?
-            .is_truthy()?
-        || inspect.call_method1("isasyncgen", (result,))?.is_truthy()?
-    {
-        // Releasing an unstarted native coroutine otherwise emits an unawaited
-        // coroutine warning. Never poll it or execute the async callback body.
-        if inspect
-            .call_method1("iscoroutine", (result,))?
-            .is_truthy()?
-        {
-            result.call_method0("close")?;
-        }
-        return Err(type_error(format!(
-            "{name} must be synchronous, received an awaitable, generator or async generator"
-        )));
-    }
-    Ok(())
 }
 
 #[doc = pydoc!("finstack_quant.models.capture._datasets", "with_path_chunks")]

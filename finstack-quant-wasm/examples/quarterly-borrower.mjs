@@ -37,9 +37,9 @@ function score(api, run, policy) {
       s.scenario === 'base'
   );
   check(schedule.length === 1, 'Expected the September Q4 review');
-  const forecasts = run.forecasts.filter(
-    (f) => f.schedule_id === schedule[0].id && models.includes(f.model)
-  );
+  const forecasts = run.rows
+    .map(({ point }) => point)
+    .filter((f) => f.schedule_id === schedule[0].id && models.includes(f.model));
   const result = api.evaluateForecasts({
     as_of: 20518, // 6 March 2026, when both releases are available
     policy,
@@ -69,19 +69,29 @@ function rollingScores(api, run) {
     policy: 'first',
     models: names,
     schedule,
-    forecasts: run.forecasts.filter((p) => ids.has(p.schedule_id) && names.includes(p.model)),
+    forecasts: run.rows
+      .map(({ point }) => point)
+      .filter((p) => ids.has(p.schedule_id) && names.includes(p.model)),
     actuals: run.actuals,
   });
-  return result.summaries.map(({ matched, excluded, scores }) => ({ matched, excluded, scores }));
+  return result.summaries.map(
+    ({ matched, excluded, scores, tested_depth, inference_unavailable }) => ({
+      matched,
+      excluded,
+      scores,
+      tested_depth,
+      inference_unavailable,
+    })
+  );
 }
 
 function explain(api, rows, actuals, review, releases) {
   function value(decision, model) {
     const row = rows.find(
-      (r) => r.decision === decision && r.model === model && r.scenario === 'base'
+      (r) => r.decision === decision && r.point.model === model && r.scenario === 'base'
     );
-    check(Number.isFinite(row?.value), `Missing ${model} forecast at ${decision}`);
-    return row.value;
+    check(Number.isFinite(row?.point.value), `Missing ${model} forecast at ${decision}`);
+    return row.point.value;
   }
   const [first, latest] = actuals
     .filter((a) => a.issuer === issuer && a.target === 'fcf' && a.period === q4)
@@ -124,7 +134,7 @@ function explain(api, rows, actuals, review, releases) {
     (f) => f.model === 'ardl' && f.issuer === issuer && f.target === 'fcf'
   ).ardl;
   const initial = rows.find(
-    (r) => r.model === 'dynamic' && r.scenario === 'base' && r.decision === september
+    (r) => r.point.model === 'dynamic' && r.scenario === 'base' && r.decision === september
   ).projection;
   const prints = releases
     .filter((r) => r.entity === 'macro')
@@ -167,16 +177,16 @@ export function runQuarterlyBorrower(spec, full = false, api = econ) {
     .map((r) => ({
       horizon: r.horizon,
       scenario: r.scenario,
-      model: r.model,
-      forecast: r.value,
+      model: r.point.model,
+      forecast: r.point.value,
       gap_to_guidance: r.guidance_gap,
       change_from_base: r.base_delta,
-      p10: r.distribution?.p10,
-      p50: r.distribution?.p50,
-      p90: r.distribution?.p90,
+      p10: r.point.p10,
+      p50: r.point.p50,
+      p90: r.point.p90,
       negative_frequency: r.distribution?.negative_frequency,
       weights: r.combination?.weights,
-      reason: r.reason,
+      reason: r.point.reason,
     }));
   const peers = run.rows.find(
     (r) =>
@@ -184,7 +194,7 @@ export function runQuarterlyBorrower(spec, full = false, api = econ) {
       r.decision === september &&
       r.target === 'ebitda_margin' &&
       r.period === q4 &&
-      r.model === 'pooled' &&
+      r.point.model === 'pooled' &&
       r.scenario === 'base'
   )?.comparison;
   return {
@@ -195,24 +205,26 @@ export function runQuarterlyBorrower(spec, full = false, api = econ) {
         (r) =>
           r.issuer === issuer &&
           r.decision === september &&
-          r.model === 'dynamic' &&
+          r.point.model === 'dynamic' &&
           r.target !== 'fcf'
       )
       .map((r) => ({
         horizon: r.horizon,
         scenario: r.scenario,
         target: r.target,
-        value: r.value,
+        value: r.point.value,
         unit: units.get(r.target),
         revenue_usd: r.level,
-        reason: r.reason,
+        reason: r.point.reason,
       })),
     paths: review.paths.map(({ name, names, first, mean }) => ({ name, names, first, mean })),
     ebitda_margin_peers: peers,
     fcf_outlook_usd: outlook,
     q4_fcf_updates: rows
-      .filter((r) => r.model === 'dynamic' && r.scenario === 'base' && r.decision >= september)
-      .map(({ decision, value, reason }) => ({ decision, value, reason })),
+      .filter(
+        (r) => r.point.model === 'dynamic' && r.scenario === 'base' && r.decision >= september
+      )
+      .map(({ decision, point }) => ({ decision, value: point.value, reason: point.reason })),
     first_errors_usd: first,
     revised_errors_usd: latest,
     one_quarter_results: rollingScores(api, run),

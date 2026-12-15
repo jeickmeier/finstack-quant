@@ -1,6 +1,24 @@
 {
   "artifacts": [
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/adf_spec.schema.json",
+      "bytes": 1477,
+      "kind": "input",
+      "path": "schemas/econ/1/adf_spec.schema.json",
+      "summary": "Lagged differences and deterministic terms for a Dickey–Fuller test.",
+      "title": "AdfSpec",
+      "type_name": "AdfSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/adf_test.schema.json",
+      "bytes": 2826,
+      "kind": "output",
+      "path": "schemas/econ/1/adf_test.schema.json",
+      "summary": "Unit-root statistic, asymptotic probability and finite-sample critical values.",
+      "title": "AdfTest",
+      "type_name": "AdfTest"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ar_test.schema.json",
       "bytes": 2621,
       "kind": "output",
@@ -101,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/did_fit.schema.json",
-      "bytes": 8210,
+      "bytes": 8830,
       "kind": "output",
       "path": "schemas/econ/1/did_fit.schema.json",
       "summary": "Cohort-time and event-time difference-in-differences estimates with support.",
@@ -164,7 +182,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/fe_fit.schema.json",
-      "bytes": 14392,
+      "bytes": 15747,
       "kind": "output",
       "path": "schemas/econ/1/fe_fit.schema.json",
       "summary": "Fixed-effects estimates, covariance and panel support diagnostics.",
@@ -182,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation.schema.json",
-      "bytes": 39540,
+      "bytes": 39956,
       "kind": "output",
       "path": "schemas/econ/1/forecast_evaluation.schema.json",
       "summary": "Matched forecasts, exclusions, point and distributional scores and paired accuracy tests.",
@@ -191,7 +209,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation_spec.schema.json",
-      "bytes": 12842,
+      "bytes": 14130,
       "kind": "input",
       "path": "schemas/econ/1/forecast_evaluation_spec.schema.json",
       "summary": "Expected forecast schedule, submissions, releases and scoring policy.",
@@ -209,7 +227,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_run.schema.json",
-      "bytes": 48361,
+      "bytes": 54147,
       "kind": "output",
       "path": "schemas/econ/1/forecast_run.schema.json",
       "summary": "Forecasts by issuer, decision and scenario with fit evidence and a scoring schedule.",
@@ -235,6 +253,15 @@
       "type_name": "GmmSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/hurst_fit.schema.json",
+      "bytes": 1386,
+      "kind": "output",
+      "path": "schemas/econ/1/hurst_fit.schema.json",
+      "summary": "Hurst exponent and dispersion of changes by lag.",
+      "title": "HurstFit",
+      "type_name": "HurstFit"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_fit.schema.json",
       "bytes": 14273,
       "kind": "output",
@@ -254,7 +281,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/iv_fit.schema.json",
-      "bytes": 17686,
+      "bytes": 17816,
       "kind": "output",
       "path": "schemas/econ/1/iv_fit.schema.json",
       "summary": "Instrumental-variable estimates, covariance and first-stage diagnostics.",
@@ -299,7 +326,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/linear_fit.schema.json",
-      "bytes": 10091,
+      "bytes": 10236,
       "kind": "output",
       "path": "schemas/econ/1/linear_fit.schema.json",
       "summary": "Linear regression coefficients, uncertainty, diagnostics and retained sample.",
@@ -334,6 +361,33 @@
       "type_name": "LogitSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/mean_reversion.schema.json",
+      "bytes": 1528,
+      "kind": "output",
+      "path": "schemas/econ/1/mean_reversion.schema.json",
+      "summary": "AR(1) parameters with equilibrium and shock half-life for stable fits.",
+      "title": "MeanReversion",
+      "type_name": "MeanReversion"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/metric_spec.schema.json",
+      "bytes": 1535,
+      "kind": "input",
+      "path": "schemas/econ/1/metric_spec.schema.json",
+      "summary": "Hypothesized value and circular block bootstrap settings for a scalar statistic.",
+      "title": "MetricSpec",
+      "type_name": "MetricSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/metric_test.schema.json",
+      "bytes": 3007,
+      "kind": "output",
+      "path": "schemas/econ/1/metric_test.schema.json",
+      "summary": "One-sample or paired metric estimate with bootstrap uncertainty and a two-sided test.",
+      "title": "MetricTest",
+      "type_name": "MetricTest"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_dependence.schema.json",
       "bytes": 4742,
       "kind": "output",
@@ -343,17 +397,8 @@
       "type_name": "PanelDependence"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/econ/1/panel_index.schema.json",
-      "bytes": 1299,
-      "kind": "input",
-      "path": "schemas/econ/1/panel_index.schema.json",
-      "summary": "Aligned entity and calendar keys with a choice of fixed effects.",
-      "title": "PanelIndex",
-      "type_name": "PanelIndex"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/pca_fit.schema.json",
-      "bytes": 4424,
+      "bytes": 4246,
       "kind": "output",
       "path": "schemas/econ/1/pca_fit.schema.json",
       "summary": "Training means and scales, loadings, scores, residuals and retained variance.",
@@ -362,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/pca_spec.schema.json",
-      "bytes": 1283,
+      "bytes": 1284,
       "kind": "input",
       "path": "schemas/econ/1/pca_spec.schema.json",
       "summary": "Series order, scaling and principal component selection.",
@@ -407,7 +452,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quarterly_forecast_spec.schema.json",
-      "bytes": 32988,
+      "bytes": 33990,
       "kind": "input",
       "path": "schemas/econ/1/quarterly_forecast_spec.schema.json",
       "summary": "Quarterly borrower decisions, dated releases, guidance, drivers and forecast models.",
@@ -469,8 +514,26 @@
       "type_name": "SampleSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/sharpe_spec.schema.json",
+      "bytes": 1114,
+      "kind": "input",
+      "path": "schemas/econ/1/sharpe_spec.schema.json",
+      "summary": "Reporting frequency, Bartlett bandwidth and coverage for a paired Sharpe test.",
+      "title": "SharpeSpec",
+      "type_name": "SharpeSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/sharpe_test.schema.json",
+      "bytes": 2825,
+      "kind": "output",
+      "path": "schemas/econ/1/sharpe_test.schema.json",
+      "summary": "Paired Sharpe ratios, their difference, confidence interval and test of equality.",
+      "title": "SharpeTest",
+      "type_name": "SharpeTest"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/var_fit.schema.json",
-      "bytes": 12843,
+      "bytes": 12858,
       "kind": "output",
       "path": "schemas/econ/1/var_fit.schema.json",
       "summary": "Vector autoregression coefficients, covariance and stability diagnostics.",

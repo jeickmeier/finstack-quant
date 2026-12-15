@@ -13,6 +13,11 @@ each prior filing. Otherwise preserve the day offset from fiscal close.
 Keep the decision delay relative to each cutoff and require mature labels
 that were unknown at those decisions. A crossed
 prediction keeps the median and suppresses the interval endpoints.
+The fitter's scale-aware tolerance defines a crossing. A smaller inversion
+is reported as a tie at the median. Each forecast row has one scoreable
+`point`. Set `point.crossed` before dropping both crossed endpoints, and
+carry that record unchanged into archives and evaluation. The separate
+`distribution` contains simulation diagnostics only.
 The optional pairs bootstrap concerns coefficients. Group codes, when
 supplied, follow the fiscal calendar before row selection.
 
@@ -54,7 +59,11 @@ against $4m has loss $1.8m and one strict breach. Report the count below,
 ties and the fraction at or below. For a noncrossing central 80% interval
 `[l,h]` report inclusive coverage, width and the mean of
 `h − l + 10 × max(l − y, 0) + 10 × max(y − h, 0)`. Preserve denominators
-and crossing counts. See [scoring references](../../../REFERENCES.md#econ-forecast).
+and crossing counts. A raw external inversion counts once per matched
+row even when two adjacent pairs invert or the marker is also present.
+External marginal scores use every supplied level. Omitted endpoints make
+no contribution. A separately supplied `lower` and `upper` pair determines
+point interval coverage independently of the decile score. See [scoring references](../../../REFERENCES.md#econ-forecast).
 
 ## Comparing borrowers
 
@@ -65,8 +74,8 @@ point-only comparator contributes no percentile. Average paired losses
 within issuer, then give each issuer equal weight. Group only comparable
 targets and scales. The optional 95% percentile interval resamples
 contiguous fiscal periods with all issuers together. Require a positive
-ordinary horizon, balanced support, known depth for delayed publication,
-and block length at least as large as the horizon and reported recursion
-depth. At least two blocks' worth of dates must be available and every
+ordinary horizon, balanced support, aligned fiscal closing dates, a
+single verified depth across the matched predictions and block length at
+least as large as that depth. At least two blocks' worth of dates must be available and every
 date must belong to a valid block. Otherwise keep descriptive results
 and the reason. A short holdout cannot establish tail calibration.

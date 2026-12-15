@@ -27,8 +27,10 @@ justify that ordering as a causal identification.
    Gaussian maximum-likelihood divisor. Recover the lower Cholesky factor L
    in series order. Rank loss, numerically singular innovations or an
    unrepresentable calculation fail the fit.
-3. Compare the companion spectral radius with one. Return the stability
-   flag even for unstable dynamics when the finite-horizon outputs exist.
+3. Classify the VAR as stable only when the companion spectral radius is
+   strictly below `1 − 64 ε`, with ε the machine epsilon of a binary64
+   number. Report the unrounded radius and stability flag even for
+   unstable dynamics when the finite-horizon outputs exist.
    Iterate from the final p observations with zero future innovations
    to get conditional means for steps 1 through H.
 4. Responses to mutually orthogonal unit-variance shocks start at

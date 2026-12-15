@@ -454,7 +454,7 @@
       "type": "number"
     },
     "stable": {
-      "description": "True when the estimated spectral radius is strictly below one.",
+      "description": "True when the estimated spectral radius is below 1 − 64 × machine epsilon.",
       "type": "boolean"
     }
   },

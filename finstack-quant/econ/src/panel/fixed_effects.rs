@@ -77,6 +77,12 @@ pub struct FeFit {
     pub fit: LinearFit,
     /// Retained rows, excluded singletons, effect counts and convergence.
     pub panel: PanelSummary,
+    /// Entity codes in retained residual order, excluding pruned singletons.
+    pub entities: Vec<i32>,
+    /// Fiscal period codes in retained residual order. Calendar gaps are preserved.
+    pub periods: Vec<i32>,
+    /// Absolute roundoff tolerance for each retained residual, in outcome units.
+    pub residual_tolerances: Vec<f64>,
 }
 
 /// Estimate slopes after absorbing entity and optionally date fixed effects.
@@ -161,7 +167,37 @@ pub fn fixed_effects(x: &[f64], y: &[f64], spec: &FeSpec) -> Result<FeFit> {
         panel.absorbed_rank,
         &panel.rows,
     )?;
-    Ok(FeFit { fit, panel })
+    // Retain the local scales before dropping the within-transformed design.
+    // Other issuers and nonoverlapping dates can have very different magnitudes.
+    let factor = 8.0 * f64::EPSILON * fit.n_obs as f64;
+    let residual_tolerances = design
+        .chunks_exact(width)
+        .zip(&outcome)
+        .map(|(row, y)| {
+            let scale = row
+                .iter()
+                .zip(&fit.coefficients)
+                .map(|(x, beta)| (x * beta).abs())
+                .fold(y.abs(), f64::max);
+            if !scale.is_finite() {
+                return Err(Error::Internal(
+                    "Unrepresentable panel residual scale".into(),
+                ));
+            }
+            Ok(factor * scale)
+        })
+        .collect::<Result<_>>()?;
+    Ok(FeFit {
+        entities: linear_spec
+            .clusters
+            .unwrap_or_else(|| codes(&spec.panel.entities)),
+        periods: linear_spec
+            .other_clusters
+            .unwrap_or_else(|| codes(&spec.panel.periods)),
+        residual_tolerances,
+        fit,
+        panel,
+    })
 }
 
 /// Split a validated row-major design into columns for absorption.
@@ -197,17 +233,6 @@ pub(crate) fn sorted_rows(entities: &[i32], periods: &[i32]) -> Result<Vec<usize
         )));
     }
     Ok(rows)
-}
-
-/// Recreate the retained row ordinals when checking a saved panel fit.
-pub(crate) fn retained_rows(panel: &PanelIndex) -> Result<Vec<usize>> {
-    crate::check_workspace(panel.entities.len().saturating_mul(GRAPH_ELEMENTS_PER_ROW))?;
-    let keep = Incidence::new(panel)?.retained(panel.time_effects);
-    Ok(keep
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, present)| present.then_some(i))
-        .collect())
 }
 
 // Each observation is an edge between an entity and a period. Adjacency

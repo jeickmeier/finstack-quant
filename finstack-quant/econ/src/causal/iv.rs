@@ -4,7 +4,7 @@
 //! treatment enters the second solve. Its covariance uses structural errors.
 //! See [IV estimation and covariance](https://bashtage.github.io/linearmodels/iv/mathematical-formula.html).
 
-use crate::regression::linear::{self, negligible_residual};
+use crate::regression::linear::{self, negligible_residual, residual_tolerance};
 use crate::{Covariance, LinearFit, LinearSpec, PanelIndex, PanelSummary, panel};
 use finstack_quant_core::math::{
     linalg::{CholeskyError, cholesky_pivoted, solve_lower_triangular},
@@ -324,24 +324,53 @@ impl Sample {
     }
 
     fn partial_r2(&self, first: &LeastSquares, p: usize) -> Result<f64> {
+        let intercept = self.reduced.intercept;
         let width = self.reduced.names.len();
-        if p == 0 && !self.reduced.intercept {
-            return partial_r2(&self.d, &self.d, first.residuals(), false);
+        let restricted = if p == 0 && !intercept {
+            None
+        } else {
+            let controls: Vec<_> = self
+                .design
+                .chunks_exact(width)
+                .flat_map(|row| row[..p].iter().copied())
+                .collect();
+            Some(LeastSquares::fit(&controls, p, &self.d, intercept, None)?)
+        };
+        let (u, slopes) = match &restricted {
+            Some(fit) => (
+                fit.residuals(),
+                &fit.coefficients()[usize::from(intercept)..],
+            ),
+            None => (self.d.as_slice(), &[][..]),
+        };
+        let scale = u.iter().map(|v| v.abs()).fold(0.0, f64::max);
+        let mut error = residual_tolerance(&self.d, intercept);
+        if scale <= error {
+            return Err(Error::Validation(
+                "IV treatment has no variation after controls".into(),
+            ));
         }
-        let mut controls = Vec::with_capacity(p * self.rows.len());
-        for row in self.design.chunks_exact(width) {
-            controls.extend_from_slice(&row[..p]);
+
+        // For u = M_X d, (M_X Z)'u = Z'u. Check these moments directly,
+        // before a noisy difference of fitted values can be rescaled into
+        // a full-rank treatment. The bound includes cancellation in Xγ.
+        let mut column = Vec::with_capacity(u.len());
+        for j in 0..width {
+            column.clear();
+            column.extend(self.design.chunks_exact(width).map(|row| row[j]));
+            if let Some(slope) = slopes.get(j) {
+                error += slope.abs() * residual_tolerance(&column, intercept);
+                continue;
+            }
+            if resolved_moment(&mut column, u, scale, error, intercept)? {
+                // Differencing the residuals preserves weak projections that
+                // subtraction of nearly equal sums of squares would erase.
+                return partial_r2(u, first.residuals(), scale);
+            }
         }
-        // Partial out controls on exactly the same sample. Comparing nested
-        // residual vectors keeps weak, nonzero projections visible when
-        // subtracting two nearly equal sums of squares would erase them.
-        let restricted = LeastSquares::fit(&controls, p, &self.d, self.reduced.intercept, None)?;
-        partial_r2(
-            &self.d,
-            restricted.residuals(),
-            first.residuals(),
-            self.reduced.intercept,
-        )
+        Err(Error::Validation(
+            "IV projected treatment loses rank after controls".into(),
+        ))
     }
 
     fn estimate(mut self, spec: &IvSpec) -> Result<IvFit> {
@@ -426,7 +455,8 @@ impl Sample {
             outcome,
         )?;
         let Some(wald) = joint_wald(&fit, q)? else {
-            test.unavailable = Some("Excluded-instrument covariance is singular".into());
+            test.unavailable =
+                Some("Excluded-instrument covariance is singular or numerically unresolved".into());
             return Ok(test);
         };
         let (statistic, p_value) = if classical {
@@ -441,13 +471,34 @@ impl Sample {
     }
 }
 
-fn partial_r2(d: &[f64], restricted: &[f64], full: &[f64], intercept: bool) -> Result<f64> {
-    if negligible_residual(restricted, d, intercept) {
-        return Err(Error::Validation(
-            "IV treatment has no variation after controls".into(),
-        ));
+// Compare |z'u| to the error bound on each u_i times the column one-norm.
+// A shift of z is immaterial when X includes a constant.
+fn resolved_moment(
+    z: &mut [f64],
+    u: &[f64],
+    scale: f64,
+    error: f64,
+    intercept: bool,
+) -> Result<bool> {
+    if intercept {
+        let lo = z.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let origin = lo.midpoint(hi);
+        for v in z.iter_mut() {
+            *v -= origin;
+        }
     }
-    let scale = restricted.iter().map(|x| x.abs()).fold(0.0, f64::max);
+    let magnitude = z.iter().map(|v| v.abs()).fold(0., f64::max);
+    if magnitude == 0.0 {
+        return Ok(false);
+    }
+    let scaled = z.iter().map(|v| v / magnitude);
+    let bound = (error / scale) * neumaier_sum(scaled.clone().map(f64::abs))?;
+    let product = neumaier_sum(scaled.zip(u).map(|(z, u)| z * (u / scale)))?;
+    Ok(product.abs() > bound)
+}
+
+fn partial_r2(restricted: &[f64], full: &[f64], scale: f64) -> Result<f64> {
     let denominator = neumaier_sum(restricted.iter().map(|x| (x / scale).powi(2)))?;
     let numerator = neumaier_sum(
         restricted
@@ -457,7 +508,7 @@ fn partial_r2(d: &[f64], restricted: &[f64], full: &[f64], intercept: bool) -> R
     )
     .map_err(|_| Error::Internal("IV partial R² cannot be represented".into()))?;
     let ratio = numerator / denominator;
-    let tol = 8.0 * f64::EPSILON * d.len() as f64;
+    let tol = 8.0 * f64::EPSILON * restricted.len() as f64;
     if ratio <= tol * tol {
         return Err(Error::Validation(
             "IV projected treatment loses rank after controls".into(),

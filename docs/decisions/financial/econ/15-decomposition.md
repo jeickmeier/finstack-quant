@@ -19,7 +19,9 @@ than two determinants the result can still depend on the chosen order.
 
 1. Match both sector axes to the base-period labels. Use the baseline
    output, requirements matrix L and final-demand vector f from each
-   table. When metadata is supplied, require it for both periods with
+   table. Apply the [sector-level baseline check](08-accounts.md#baseline-and-selection)
+   to both tables before switching any factors. When metadata is supplied,
+   require it for both periods with
    matching region, unit, valuation and aggregate labels, and increasing
    years. There is no price or currency conversion.
 2. By default switch technology L and final demand f. In an additive
@@ -30,7 +32,9 @@ than two determinants the result can still depend on the chosen order.
    be positive for a split. A destination with no demand has zero product
    shares.
 3. Start from the base output. Switch one determinant at a time to the
-   current value, evaluating `L f` at intermediate combinations. Repeat
+   current value, evaluating `L f` at every combination including both
+   endpoints. This keeps small differences from reported levels in the
+   residual and gives unchanged technology a neutral contribution. Repeat
    in reverse switching order, also starting at the base. Every selected
    determinant must appear exactly once.
 4. Additive effects average the two output increments for each determinant.

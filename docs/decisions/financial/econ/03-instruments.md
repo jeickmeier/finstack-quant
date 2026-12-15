@@ -24,15 +24,20 @@ coefficient intervals unreliable.
    `panel_iv` applies the [same fixed effects and retained rows](02-panel.md)
    to all variables, excludes a separate intercept and requires CR0 or CR1
    by entity. Both fits are unweighted.
-2. Project d on `[X, Z]` to obtain fitted treatment and residual v. If u
-   denotes residuals from projecting d on X alone, the reported partial
-   R² is `‖u − v‖² / ‖u‖²`. Using the difference of vectors preserves
-   small changes that subtraction of nearly equal sums of squares can lose.
-   The first-stage test jointly restricts only the Z coefficients.
+2. Project d on `[X, Z]` to obtain fitted treatment and residual v. Let u
+   be the residuals from projecting d on X alone on those same rows.
+   With `M_X` the residual operator for X, `(M_X Z)′u = Z′u`. Check these
+   moments before treating a difference of fitted values as a regressor.
+   At least one excluded column z must satisfy `|z′u| > ‖z‖₁ b`. Here b
+   adds the [residual resolution](01-linear.md) of d and those of the
+   controls multiplied by their absolute slopes in the restricted fit.
+   When X includes a constant, shift z by its range midpoint for this check.
+   The partial R² is `‖u − v‖² / ‖u‖²`. This avoids subtracting nearly
+   equal sums of squares. Test the Z coefficients jointly for relevance.
 3. Fit y on X and fitted treatment. For inference, pair the projected
    coefficient map with structural residuals `y − Xγ − dβ`. Using second
    stage regression residuals directly would omit the correction `−vβ`.
-   Rank loss or a numerically negligible projection beyond X prevents a
+   Rank loss or a projected norm at most `8 ε N ‖u‖` beyond X prevents a
    structural fit. No first-stage significance threshold selects the model.
 
 ## Testing a candidate effect
@@ -47,14 +52,18 @@ Classical inference uses `W/q` against F with q and reduced-form residual
 degrees of freedom under homoskedastic Gaussian errors. HC1 and clustered
 variants compare W to asymptotic chi-square with q degrees of freedom.
 Core evaluates the upper tails directly. Negligible reduced-form residual
-variation or singular restriction covariance yields an unavailable test
-and a reason. The result concerns one null and supplies no inverted set.
+variation, an unsupported standard error on any excluded slope or a
+singular joint restriction covariance yields an unavailable test and a
+reason. The result concerns one null and supplies no inverted set.
 
 ## Evidence
 
 Orthogonal contrasts check a non-diagonal joint restriction, structural
 errors, FE absorption and a weak or zero projection using a scaled `1e-10`
-tolerance. Core’s R tail values check probability calculations separately
+tolerance. The zero-projection checks add 1,000 times a control to an
+instrument in both cross sections and panels. The instrument span stays
+fixed. A resolved weak projection and the separate null test remain usable.
+Core’s R tail values check probability calculations separately
 from construction of the statistic.
 
 The [linearmodels 7.0 fixtures](../../../../finstack-quant/econ/tests/golden/iv.json)

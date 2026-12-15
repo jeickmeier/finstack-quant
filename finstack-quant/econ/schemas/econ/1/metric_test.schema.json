@@ -1,0 +1,113 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/metric_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One-sample or paired metric estimate with bootstrap uncertainty and a two-sided test.",
+  "examples": [
+    {
+      "block_length": 2,
+      "estimate": 16.75,
+      "estimate_a": 16.75,
+      "estimate_b": null,
+      "level": 0.95,
+      "lower": 15.1875,
+      "n_obs": 32,
+      "null_value": 17.0,
+      "p_value": 0.782,
+      "replications": 999,
+      "seed": 42,
+      "std_error": 0.799330546526,
+      "upper": 18.3125
+    }
+  ],
+  "properties": {
+    "block_length": {
+      "description": "Number of consecutive periods per block, truncating the final block as needed.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "estimate": {
+      "description": "Tested quantity, A alone or A minus B.",
+      "format": "double",
+      "type": "number"
+    },
+    "estimate_a": {
+      "description": "Metric computed on the first original sample.",
+      "format": "double",
+      "type": "number"
+    },
+    "estimate_b": {
+      "description": "Metric on the paired sample, absent for a one-sample test.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "level": {
+      "description": "Requested pointwise confidence level.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Lower bound of the symmetric confidence interval for the tested quantity.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of consecutive periods per series.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "null_value": {
+      "description": "Hypothesized value of the tested quantity.",
+      "format": "double",
+      "type": "number"
+    },
+    "p_value": {
+      "description": "Two-sided probability from absolute centered bootstrap errors, with a plus-one correction.",
+      "format": "double",
+      "type": "number"
+    },
+    "replications": {
+      "description": "Number of bootstrap samples evaluated.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "Seed used for the row-index stream.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "std_error": {
+      "description": "Sample standard deviation of the bootstrap estimates.",
+      "format": "double",
+      "type": "number"
+    },
+    "upper": {
+      "description": "Upper bound of the symmetric confidence interval for the tested quantity.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "estimate_a",
+    "estimate",
+    "null_value",
+    "std_error",
+    "p_value",
+    "lower",
+    "upper",
+    "level",
+    "replications",
+    "seed",
+    "block_length"
+  ],
+  "title": "MetricTest",
+  "type": "object"
+}

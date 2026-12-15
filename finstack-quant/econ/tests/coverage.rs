@@ -115,14 +115,20 @@ fn causal_intervals_cover_planted_effects() -> Result<()> {
             local.push(1. + x + 0.5 * x * x + 4. * f64::from(x >= 0.) + rng.normal(0., 1.)?);
         }
         let a = did(&outcomes, &treatment, &adoption)?.simple;
-        policy.record(a.estimate, 2., a.std_error, a.lower, a.upper);
+        policy.record(
+            a.estimate,
+            2.,
+            a.std_error.expect("replicated adoption groups"),
+            a.lower.expect("supported adoption lower bound"),
+            a.upper.expect("supported adoption upper bound"),
+        );
         let b = panel_iv(&[], &responses, &treatments, &instruments, &instrument)?.fit;
         take_up.record(
             b.coefficients[0],
             3.,
             b.std_errors[0],
-            b.lower[0],
-            b.upper[0],
+            b.lower[0].unwrap(),
+            b.upper[0].unwrap(),
         );
         let raw = panel_iv(&[], &responses, &treatments, &instruments, &cr0)?.fit;
         // 300 entity indicators and 3 independent time indicators plus the slope.
@@ -132,8 +138,8 @@ fn causal_intervals_cover_planted_effects() -> Result<()> {
             raw.coefficients[0],
             3.,
             raw.std_errors[0],
-            raw.lower[0],
-            raw.upper[0],
+            raw.lower[0].unwrap(),
+            raw.upper[0].unwrap(),
         );
         let c = rd(&scores, &local, None, &cutoff)?;
         threshold.record(

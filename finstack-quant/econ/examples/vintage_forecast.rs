@@ -66,6 +66,7 @@ fn score(
             target: target.into(),
             unit: "monthly percent".into(),
             origin: 36,
+            origin_end: period_end,
             period: 36,
             period_end,
             cutoff,

@@ -13,6 +13,10 @@ use nalgebra::{DMatrix, DVector, linalg::Schur};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+// Treat a companion root indistinguishable from one as nonstationary. Use
+// the same boundary for VAR, ARDL and ARIMA (including MA invertibility).
+pub(crate) const ROOT_LIMIT: f64 = 1.0 - 64.0 * f64::EPSILON;
+
 /// Specification of an unrestricted VAR with a common lag order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -99,7 +103,7 @@ pub struct VarFit {
     pub covariance: Vec<f64>,
     /// Largest absolute eigenvalue of the fitted companion matrix.
     pub spectral_radius: f64,
-    /// True when the estimated spectral radius is strictly below one.
+    /// True when the estimated spectral radius is below 1 − 64 × machine epsilon.
     pub stable: bool,
     /// Recursive conditional means in series units, H × k for steps 1 through H.
     pub forecasts: Vec<f64>,
@@ -203,22 +207,22 @@ pub fn select_lags(x: &[f64], spec: &VarSpec) -> Result<LagSelection> {
 /// Returns a computation error if a decomposition fails to converge or
 /// original-unit estimates or dynamics cannot be represented.
 pub fn var(x: &[f64], spec: &VarSpec) -> Result<VarFit> {
-    let nobs = validate(x, spec, true)?;
+    let (fit, spectral_radius) = reduced_form(x, spec, true)?;
     let k = spec.names.len();
     let width = spec.lags * k;
     let ReducedForm {
+        nobs,
         coefficients,
         innovations,
         covariance,
         impact,
         granger,
-    } = estimate(x, spec, nobs, true)?;
+    } = fit;
     let fitted = x[width..]
         .iter()
         .zip(&innovations)
         .map(|(&y, &e)| finite(y - e))
         .collect::<Result<_>>()?;
-    let spectral_radius = companion_radius(&coefficients, &covariance, spec)?;
     let forecasts = forecast(
         &x[x.len() - width..],
         &coefficients,
@@ -251,7 +255,7 @@ pub fn var(x: &[f64], spec: &VarSpec) -> Result<VarFit> {
         innovations,
         covariance,
         spectral_radius,
-        stable: spectral_radius < 1.0,
+        stable: spectral_radius < ROOT_LIMIT,
         forecasts,
         forecast_covariance,
         irf,
@@ -264,12 +268,36 @@ pub fn var(x: &[f64], spec: &VarSpec) -> Result<VarFit> {
     })
 }
 
-struct ReducedForm {
-    coefficients: Vec<f64>,
-    innovations: Vec<f64>,
-    covariance: Vec<f64>,
+/// Common estimated equations before any reporting or path recursions.
+pub(crate) struct ReducedForm {
+    /// Number of dates after lag conditioning.
+    pub(crate) nobs: usize,
+    /// Equation rows with the optional constant followed by ordered lag blocks.
+    pub(crate) coefficients: Vec<f64>,
+    /// Residuals ordered by date and then series.
+    pub(crate) innovations: Vec<f64>,
+    /// Row-major innovation covariance with the ML divisor.
+    pub(crate) covariance: Vec<f64>,
     impact: DMatrix<f64>,
     granger: Vec<GrangerTest>,
+}
+
+/// Refit the chosen order and return the equations and raw companion radius.
+///
+/// # Arguments
+///
+/// * `x` - Full released history in chronological, row-major series order.
+/// * `spec` - Selected order and series conventions as for [`var`](fn@var).
+/// * `analysis` - Include Granger tests and budget for the full VAR report.
+pub(crate) fn reduced_form(
+    x: &[f64],
+    spec: &VarSpec,
+    analysis: bool,
+) -> Result<(ReducedForm, f64)> {
+    let nobs = validate(x, spec, analysis)?;
+    let fit = estimate(x, spec, nobs, analysis)?;
+    let radius = companion_radius(&fit.coefficients, &fit.covariance, spec)?;
+    Ok((fit, radius))
 }
 
 fn estimate(x: &[f64], spec: &VarSpec, nobs: usize, tests: bool) -> Result<ReducedForm> {
@@ -318,6 +346,7 @@ fn estimate(x: &[f64], spec: &VarSpec, nobs: usize, tests: bool) -> Result<Reduc
         exclusion_tests(&weights, &coefficients, &covariance, nobs, spec)?
     };
     Ok(ReducedForm {
+        nobs,
         coefficients,
         innovations,
         covariance,
@@ -649,4 +678,25 @@ fn shares(irf: &[f64], spec: &VarSpec) -> Result<Vec<f64>> {
         }
     }
     Ok(fevd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reduced_form_validates_the_design_without_reserving_reports() {
+        let x = [1., 6., 2., 0., 3., 17., 3., 17., 5., 5., 6., 22., 7., 16.];
+        let spec = VarSpec {
+            names: vec!["growth".into(), "rate".into()],
+            lags: 1,
+            intercept: true,
+            horizon: usize::MAX,
+        };
+        // The full report cannot fit. No forecast arrays enter this solve.
+        assert!(var(&x, &spec).is_err());
+        let (fit, _) = reduced_form(&x, &spec, false).unwrap();
+        assert!(fit.granger.is_empty());
+        assert!(reduced_form(&[1.; 14], &spec, false).is_err());
+    }
 }

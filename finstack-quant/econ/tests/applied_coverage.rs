@@ -47,6 +47,18 @@ fn calibrated_signals_have_equal_expected_loss_and_a_level_shift_breaks_both_nul
             forecasts: Vec::new(),
             actuals: Vec::new(),
         };
+        for period in [0, 1] {
+            spec.actuals.push(ForecastActual {
+                id: format!("release-{period}"),
+                issuer: "synthetic".into(),
+                target: "cash".into(),
+                period,
+                available: period * 30,
+                value: 0.,
+            });
+        }
+        // Errors share one innovation across successive two-step projections.
+        let mut previous = rng.normal(0., 1.)?;
         for origin in 1..=N {
             let a = rng.normal(0., 1.)?;
             let b = rng.normal(0., 1.)?;
@@ -57,6 +69,7 @@ fn calibrated_signals_have_equal_expected_loss_and_a_level_shift_breaks_both_nul
                 target: "cash".into(),
                 unit: "USD".into(),
                 origin,
+                origin_end: origin * 30,
                 period: origin + 1,
                 period_end: (origin + 1) * 30,
                 decision: origin * 30,
@@ -71,17 +84,22 @@ fn calibrated_signals_have_equal_expected_loss_and_a_level_shift_breaks_both_nul
                     issued: origin * 30 - 1,
                     model: model.into(),
                     value: Some(value),
+                    steps: Some(2),
+                    base_period: Some(origin - 1),
+                    base_id: Some(format!("release-{}", origin - 1)),
                     ..ForecastPoint::default()
                 });
             }
+            let innovation = rng.normal(0., 1.)?;
             spec.actuals.push(ForecastActual {
-                id: format!("release-{origin}"),
+                id: format!("release-{}", origin + 1),
                 issuer: "synthetic".into(),
                 target: "cash".into(),
                 period: origin + 1,
                 available: (origin + 1) * 30,
-                value: a + b + rng.normal(0., 1.)?,
+                value: a + b + (innovation + previous) * std::f64::consts::FRAC_1_SQRT_2,
             });
+            previous = innovation;
         }
         for (i, shift) in [0., 1.5].into_iter().enumerate() {
             for a in spec.forecasts.iter_mut().step_by(2) {
@@ -90,6 +108,7 @@ fn calibrated_signals_have_equal_expected_loss_and_a_level_shift_breaks_both_nul
             let report = evaluate_forecasts(&spec)?;
             let summary = &report.summaries[0];
             assert_eq!(summary.matched, N as usize);
+            assert_eq!(summary.tested_depth, Some(2));
             let mz = &summary.scores["a"].calibration;
             let dm = &summary.comparisons[0];
             calibration[i] += usize::from(mz.p_value.unwrap() < 0.05);
@@ -188,8 +207,8 @@ fn two_way_intervals_capture_both_sources_of_dependence() -> Result<()> {
         study.record(
             fit.coefficients[0],
             fit.std_errors[0],
-            fit.lower[0],
-            fit.upper[0],
+            fit.lower[0].unwrap(),
+            fit.upper[0].unwrap(),
         );
     }
     let sd = study.check("two-way CR1", spec.level, false);
@@ -220,7 +239,7 @@ fn dependence_statistic_detects_a_shared_shock() -> Result<()> {
                 *value += scale * common[period as usize];
             }
             let fit = fixed_effects(&x, &y, &spec)?;
-            let report = panel_dependence(&fit, &spec.panel)?;
+            let report = panel_dependence(&fit)?;
             rejected[i] += usize::from(report.p_value.unwrap() < 0.05);
         }
     }

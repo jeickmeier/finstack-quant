@@ -1,12 +1,65 @@
 //! Reproducible time-series examples for the Econ schema registry.
 
 use crate::{
-    ArimaFit, ArimaSpec, CorrelogramFit, CorrelogramSpec, HacKernel, KalmanFit, KalmanSpec,
-    LagSelection, VarFit, VarSpec, arima, correlogram, kalman, select_lags, var,
+    AdfRegression, AdfSpec, ArimaFit, ArimaSpec, CorrelogramFit, CorrelogramSpec, HacKernel,
+    KalmanFit, KalmanSpec, LagSelection, SharpeSpec, SharpeTest, VarFit, VarSpec, arima,
+    correlogram, kalman, select_lags, sharpe_test, var,
 };
+use crate::{MetricSpec, MetricTest, metric_test};
 use finstack_quant_core::Result;
 
 const LEVELS: [f64; 9] = [10., 12., 13., 17., 15., 19., 22., 21., 24.];
+
+pub(super) const SPREAD: [f64; 32] = [
+    10., 12., 13., 17., 15., 19., 22., 21., 24., 22., 20., 23., 17., 19., 15., 16., 18., 14., 12.,
+    16., 19., 17., 12., 13., 15., 14., 17., 15., 18., 21., 16., 14.,
+];
+
+pub(super) fn adf_spec() -> AdfSpec {
+    AdfSpec {
+        lags: 1,
+        regression: AdfRegression::Constant,
+    }
+}
+
+pub(super) fn metric_spec() -> MetricSpec {
+    MetricSpec {
+        seed: 42,
+        block_length: 2,
+        replications: 999,
+        level: 0.95,
+        null_value: 17.0,
+    }
+}
+
+pub(super) fn metric_comparison() -> Result<MetricTest> {
+    metric_test(
+        &SPREAD,
+        None,
+        |x| Ok(x.iter().sum::<f64>() / x.len() as f64),
+        &metric_spec(),
+    )
+}
+
+pub(super) fn sharpe_spec() -> SharpeSpec {
+    SharpeSpec {
+        periods_per_year: 12.,
+        bandwidth: 2,
+        level: 0.95,
+    }
+}
+
+pub(super) fn sharpe_comparison() -> Result<SharpeTest> {
+    sharpe_test(
+        &[
+            0.04, 0.03, 0.02, 0.08, -0.02, 0.01, 0.06, 0.05, 0.01, 0.07, -0.03, 0.04,
+        ],
+        &[
+            0.02, 0.01, 0.04, 0.0, -0.02, -0.03, 0.02, 0.03, -0.04, 0.06, 0.02, 0.0,
+        ],
+        &sharpe_spec(),
+    )
+}
 
 pub(super) fn arima_spec() -> ArimaSpec {
     ArimaSpec {

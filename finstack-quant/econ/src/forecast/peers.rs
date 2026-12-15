@@ -5,10 +5,8 @@
 //! under a common macro path. Static within fits take exogenous columns only.
 
 use crate::{
-    Covariance, FeSpec, LinearSpec, PanelIndex, check_names, check_workspace, fixed_effects,
-    forecast::projection::Snapshot,
-    forecast::{Decision, Membership, QuarterlyForecastSpec, Release, Target},
-    linear,
+    Covariance, FeSpec, LinearSpec, PanelIndex, Target, check_names, check_workspace,
+    fixed_effects, forecast::projection::Snapshot, linear,
 };
 use finstack_quant_core::{
     Error, Result,
@@ -112,122 +110,108 @@ pub(crate) struct Model {
     design: Design,
 }
 
-// Resolve the last visible assignment before filtering exits. Filtering
-// inactive rows first would revive a stale membership.
-fn active(spec: &QuarterlyForecastSpec, cutoff: i32) -> BTreeMap<&str, &Membership> {
-    let mut members = BTreeMap::<&str, &Membership>::new();
-    for row in &spec.membership {
-        if row.available <= cutoff
-            && members
-                .get(row.entity.as_str())
-                .is_none_or(|prior| row.available > prior.available)
-        {
-            members.insert(&row.entity, row);
-        }
-    }
-    members.retain(|_, row| row.active);
-    members
+/// Raw training rows shared before estimator-specific encoding and pruning.
+pub(crate) struct Sample<'a> {
+    rows: Vec<Row>,
+    missing: usize,
+    drivers: &'a [String],
+    target: &'a Target,
+    two_way: bool,
 }
 
-/// Construct the released estimation sample at an origin. Macroeconomic
-/// series enter contemporaneously and local exposures at exactly t−1.
-pub(crate) fn prepare(
-    spec: &QuarterlyForecastSpec,
-    decision: &Decision,
-    target: &Target,
-    within: bool,
-) -> Result<Model> {
-    let dynamics = target
+pub(crate) fn prepare<'a>(snapshot: &Snapshot<'_>, target: &'a Target) -> Result<Sample<'a>> {
+    let drivers = &target
         .dynamics
         .as_ref()
-        .ok_or_else(|| Error::Validation("missing panel driver specification".into()))?;
-    if within && dynamics.names.contains(&target.name) {
-        return Err(Error::Validation(
-            "static issuer effects exclude lagged outcomes".into(),
-        ));
-    }
-    check_workspace(
-        spec.releases.len().saturating_mul(20).saturating_add(
-            spec.membership
-                .len()
-                .saturating_mul(dynamics.names.len().saturating_add(24)),
-        ),
-    )?;
-    let members = active(spec, decision.cutoff);
-    let mut values = BTreeMap::<(&str, &str, i32), &Release>::new();
-    for row in &spec.releases {
-        if row.available > decision.cutoff
-            || row.period >= decision.origin
-            || (row.name != target.name && !dynamics.names.contains(&row.name))
-            || (row.entity != "macro" && members.get(row.entity.as_str()).is_none_or(|m| m.holdout))
-        {
-            continue;
-        }
-        let key = (row.entity.as_str(), row.name.as_str(), row.period);
-        if values
-            .get(&key)
-            .is_none_or(|prior| row.available > prior.available)
-        {
-            values.insert(key, row);
-        }
-    }
-    let is_macro: Vec<_> = dynamics
-        .names
+        .ok_or_else(|| Error::Validation("missing panel driver specification".into()))?
+        .names;
+    let is_macro: Vec<_> = drivers
         .iter()
-        .map(|name| spec.drivers.iter().any(|d| d.name == *name))
+        .map(|name| snapshot.spec.drivers.iter().any(|d| d.name == *name))
         .collect();
     let mut rows = Vec::new();
     let mut missing = 0;
-    for &record in values.values() {
-        let distance = (i64::from(decision.origin) - i64::from(record.period)) as usize;
-        if record.name != target.name
-            || record.entity == "macro"
-            || spec.window.is_some_and(|n| distance > n)
-        {
+    for (&entity, member) in &snapshot.members {
+        if member.holdout {
             continue;
         }
-        check_workspace((rows.len() + 1).saturating_mul(dynamics.names.len().saturating_add(16)))?;
-        let features: Option<Vec<f64>> = dynamics
-            .names
-            .iter()
-            .zip(&is_macro)
-            .map(|(name, common)| {
-                let (entity, period) = if *common {
-                    ("macro", record.period)
-                } else {
-                    (record.entity.as_str(), record.period.checked_sub(1)?)
-                };
-                values
-                    .get(&(entity, name.as_str(), period))
-                    .map(|r| r.value)
-            })
-            .collect();
-        if let Some(x) = features {
-            rows.push(Row {
-                entity: record.entity.clone(),
-                period: record.period,
-                sector: members[record.entity.as_str()].sector.clone(),
-                x,
-                y: record.value,
-            });
-        } else {
-            missing += 1;
+        let key = |t| (entity, target.name.as_str(), t);
+        for (_, record) in snapshot
+            .data
+            .range(key(snapshot.start)..key(snapshot.day.origin))
+        {
+            check_workspace((rows.len() + 1).saturating_mul(drivers.len().saturating_add(16)))?;
+            let features: Option<Vec<f64>> = drivers
+                .iter()
+                .zip(&is_macro)
+                .map(|(name, &common)| {
+                    let (source, t) = if common {
+                        ("macro", record.period)
+                    } else {
+                        // The first in-window response cannot use a pre-window lag.
+                        (
+                            entity,
+                            record
+                                .period
+                                .checked_sub(1)
+                                .filter(|&t| t >= snapshot.start)?,
+                        )
+                    };
+                    snapshot
+                        .data
+                        .get(&(source, name.as_str(), t))
+                        .map(|r| r.value)
+                })
+                .collect();
+            if let Some(x) = features {
+                rows.push(Row {
+                    entity: record.entity.clone(),
+                    period: record.period,
+                    sector: member.sector.clone(),
+                    x,
+                    y: record.value,
+                });
+            } else {
+                missing += 1;
+            }
         }
     }
-    let interactions: &[String] = if within { &[] } else { &target.interactions };
-    let mut model = fit(&rows, &dynamics.names, interactions, within, spec.two_way)?;
-    if missing > 0 {
-        model.warnings.push(format!(
-            "Excluded {missing} issuer-quarters with incomplete panel drivers."
-        ));
+    Ok(Sample {
+        rows,
+        missing,
+        drivers,
+        target,
+        two_way: snapshot.spec.two_way,
+    })
+}
+
+impl Sample<'_> {
+    pub(crate) fn estimate(&self, within: bool) -> Result<Model> {
+        if within && self.drivers.contains(&self.target.name) {
+            return Err(Error::Validation(
+                "static issuer effects exclude lagged outcomes".into(),
+            ));
+        }
+        let interactions: &[String] = if within {
+            &[]
+        } else {
+            &self.target.interactions
+        };
+        let mut model = fit(&self.rows, self.drivers, interactions, within, self.two_way)?;
+        if self.missing > 0 {
+            model.warnings.push(format!(
+                "Excluded {} issuer-quarters with incomplete panel drivers.",
+                self.missing
+            ));
+        }
+        let pruned = self.rows.len() - model.residuals.len();
+        if pruned > 0 {
+            model
+                .warnings
+                .push(format!("Removed {pruned} singleton issuer-quarters."));
+        }
+        Ok(model)
     }
-    let pruned = rows.len() - model.residuals.len();
-    if pruned > 0 {
-        model
-            .warnings
-            .push(format!("Removed {pruned} singleton issuer-quarters."));
-    }
-    Ok(model)
 }
 
 /// Latest exposure in the frozen window strictly before the projected quarter.
@@ -554,6 +538,7 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Membership, QuarterlyForecastSpec, Release};
 
     fn close(actual: f64, expected: f64) {
         assert!(
@@ -634,8 +619,24 @@ mod tests {
         let mut spec = decision_case();
         let d = &spec.decisions[0];
         let target = &spec.targets[0];
-        let model = prepare(&spec, d, target, false).unwrap();
-        assert_eq!(model.residuals.len(), 6);
+        let sample = prepare(&Snapshot::new(&spec, d), target).unwrap();
+        // The window starts at 1. Quarter 1 cash would require quarter 0 debt.
+        assert_eq!(sample.missing, 2);
+        assert_eq!(
+            sample
+                .rows
+                .iter()
+                .map(|r| (r.entity.as_str(), r.period, r.x.as_slice(), r.y))
+                .collect::<Vec<_>>(),
+            [
+                ("A", 2, &[1., 2.][..], 8.),
+                ("A", 3, &[1., 3.][..], 10.),
+                ("B", 2, &[2., 2.][..], 11.),
+                ("B", 3, &[2., 3.][..], 13.)
+            ]
+        );
+        let model = sample.estimate(false).unwrap();
+        assert_eq!(model.residuals.len(), 4);
         assert_eq!(model.issuer_count, 2);
         assert_eq!(model.terms, ["intercept", "debt", "demand"]);
         for (&actual, expected) in model.coefficients.iter().zip([1., 3., 2.]) {
@@ -653,7 +654,11 @@ mod tests {
         let mut later = d.clone();
         later.cutoff = 51;
         later.decision = 52;
-        let exited = subjects(&Snapshot::new(&spec, &later), target, &[4.], later.origin);
+        let current = Snapshot::new(&spec, &later);
+        let eligible = prepare(&current, target).unwrap();
+        assert_eq!(eligible.rows.len(), 2);
+        assert!(eligible.rows.iter().all(|r| r.entity == "A"));
+        let exited = subjects(&current, target, &[4.], later.origin);
         assert_eq!(model.compare("A", &exited, true, true).unwrap().count, 0);
         for entry in &mut spec.releases {
             if entry.available > d.cutoff || entry.entity == "C" {
@@ -663,7 +668,10 @@ mod tests {
         spec.membership.last_mut().unwrap().sector = "reclassified".into();
         spec.releases.reverse();
         spec.membership.reverse();
-        let replay = prepare(&spec, d, target, false).unwrap();
+        let replay = prepare(&Snapshot::new(&spec, d), target)
+            .unwrap()
+            .estimate(false)
+            .unwrap();
         assert_eq!(replay.coefficients, model.coefficients);
         let peers = subjects(&Snapshot::new(&spec, d), target, &[4.], d.origin);
         assert_eq!(replay.compare("A", &peers, true, true).unwrap(), a);
@@ -689,7 +697,7 @@ mod tests {
         let day = &spec.decisions[0];
         let target = &spec.targets[0];
         let snapshot = Snapshot::new(&spec, day);
-        let model = prepare(&spec, day, target, false).unwrap();
+        let model = prepare(&snapshot, target).unwrap().estimate(false).unwrap();
         let equation = crate::forecast::projection::Equation::new(
             &snapshot,
             "A",
@@ -712,9 +720,14 @@ mod tests {
     #[test]
     fn missing_quarter_is_not_compressed_into_a_shorter_exposure_lag() {
         let mut spec = decision_case();
+        spec.window = Some(4);
         spec.releases
             .retain(|r| !(r.entity == "A" && r.name == "debt" && r.period == 1));
-        let fitted = prepare(&spec, &spec.decisions[0], &spec.targets[0], false).unwrap();
+        let snapshot = Snapshot::new(&spec, &spec.decisions[0]);
+        let fitted = prepare(&snapshot, &spec.targets[0])
+            .unwrap()
+            .estimate(false)
+            .unwrap();
         assert_eq!(fitted.residuals.len(), 5);
         assert!(!fitted.residuals.contains_key(&("A".to_owned(), 2)));
         assert!(
@@ -723,11 +736,14 @@ mod tests {
                 .iter()
                 .any(|w| w.contains("incomplete panel drivers"))
         );
-        let snapshot = Snapshot::new(&spec, &spec.decisions[0]);
         let no_macro = subjects(&snapshot, &spec.targets[0], &[], snapshot.day.origin);
         assert!(no_macro.iter().all(|s| s.x.is_none()));
         spec.targets[0].dynamics.as_mut().unwrap().names = vec!["cash".into()];
-        let err = prepare(&spec, &spec.decisions[0], &spec.targets[0], true).unwrap_err();
+        let snapshot = Snapshot::new(&spec, &spec.decisions[0]);
+        let err = prepare(&snapshot, &spec.targets[0])
+            .unwrap()
+            .estimate(true)
+            .unwrap_err();
         assert!(err.to_string().contains("exclude lagged outcomes"));
     }
 

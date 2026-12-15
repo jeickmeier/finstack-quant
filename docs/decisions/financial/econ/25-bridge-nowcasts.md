@@ -39,9 +39,52 @@ training cutoff through the news step. A changed month mask can change
 which historical equation applies. Adjacent differences telescope to
 the total change. Missing intermediate values leave a reason.
 
-Rebuild forecasts at prior cutoffs. Match first publications known at
-the present cutoff across all pending components. Estimate their joint
-sample covariance from these aligned errors. Observed cells have zero
-variance. Below `min_errors` (minimum two), retain available point
-estimates and report unavailable uncertainty. The [conditional path](26-conditional-paths.md)
-requires both means and covariance for its pending quarters.
+Condition uncertainty on the information used by today's point estimate.
+For each pending component, keep the equations with a value in
+`rows[].equations`, together with each equation's month mask and target
+lag. Refit them at the same offset from each historical close. Ignore
+extra historical months and fresher target lags. Use only values available
+by that historical cutoff. A growth predictor needs the corresponding
+prior-quarter positions too. If any contributing equation cannot be
+reconstructed, exclude that entire historical block.
+
+Score each pending estimate against the first publication if it was unknown
+at the simulated cutoff and available by today's cutoff. Keep all the
+components aligned across one or two pending quarters. Estimate their
+joint sample covariance from these errors with divisor `errors − 1`.
+Observed cells have zero variance and covariance. The last quarter of each
+candidate block appears in `error_periods` or `excluded_error_periods`.
+Below `min_errors` (minimum two), retain the point estimates, report the
+support shortfall and withhold the covariance. The
+[conditional path](26-conditional-paths.md) requires both means and
+covariance for its pending quarters.
+
+## Synthetic replay
+
+The [independent R calculation](../../../../finstack-quant/econ/tests/golden/bridge.R)
+uses Juniper output at horizon zero. The first 52 quarters through 2022
+supply development history. At each subsequent close through 2025 Q3,
+vary which current feeds arrive. The lag-two case also delays the most
+recent quarterly release and measures only the current output equation.
+A joint two-quarter forecast would also need support for the prior quarter.
+Fit with expanding history and score
+the first release using a diagnostic band of point ± 1.28155 standard
+deviations. The comparison holds the point forecast fixed and estimates
+calendar-slot uncertainty using whichever predictors were available on
+each historical date. Widths are in percentage points of quarterly growth.
+
+| Visible months | Target lag | Replay | Prior errors | Covered | Below | Above | Mean width |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1, 2 | 1 | Both | 39–49 | 10/11 | 1 | 0 | 1.37 |
+| 1 | 1 | Matched | 39–49 | 10/11 | 0 | 1 | 1.49 |
+| 1 | 1 | Calendar | 39–49 | 10/11 | 0 | 1 | 1.37 |
+| None | 1 | Matched | 39–49 | 7/11 | 1 | 3 | 4.19 |
+| None | 1 | Calendar | 39–49 | 3/11 | 3 | 5 | 1.37 |
+| None | 2 | Matched | 37–47 | 6/11 | 2 | 3 | 4.22 |
+| None | 2 | Calendar | 38–48 | 2/11 | 2 | 7 | 1.38 |
+
+Each row uses the same 11 distinct decision dates. With six prior errors
+required, each row withheld 0/11 bands. The expanding fits share history
+and independence across dates is unverified. These synthetic results show
+sensitivity to missing information. Coverage in both lag-only cases falls
+below the nominal 80%, so this example cannot establish calibration.

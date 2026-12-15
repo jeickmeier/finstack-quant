@@ -66,6 +66,9 @@ def main() -> None:
         name = re.sub(r"([A-Z])", r"_\1", call["name"]).lower()
         args = call["args"]
         _reshape(name, args)
+        if name == "metric_test" and args[2] == "mean":
+            # JSON carries the name of the shared test statistic, never executable code.
+            args[2] = lambda values: sum(values) / len(values)
         result = operations[name](*args)
         peak = max(peak, _compare(result, call["result"], f"{name} call {index}"))
         seen.add(name)

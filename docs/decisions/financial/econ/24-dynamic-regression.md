@@ -45,10 +45,15 @@ quarter through the target, feeding the predicted outcomes back as lags.
 From Q2 to Q4 takes two steps even at a Q3 decision. A missing driver at
 an intervening step prevents the projection. With `growth_of`, compound
 `level[t] = level[t−1] × (1 + growth[t])` from the positive observed base.
-The `arima` benchmark fits
-an [AR(1) with intercept](16-arima.md) per driver on consecutive quarters.
-The `dynamic` [joint model](26-conditional-paths.md) carries cross-driver
-dependence. Both use the same borrower equation.
+The `arima` benchmark fits an [AR(1) with intercept](16-arima.md) for
+each required macro driver using its own consecutive quarters inside
+the estimation window. Each series keeps every visible observation and
+extends only beyond its last publication. An internal gap prevents
+extrapolating that series. A late rate disclosure therefore leaves
+revenue growth based on released output and costs unchanged.
+The `dynamic` [joint model](26-conditional-paths.md) fits the VAR on
+complete macro rows for cross-driver dependence. Both models estimate
+the same borrower equation using only its required observed predictors.
 
 For zero initial conditions, `y[t] = 0.5 y[t−1] + 0.3 x[t] + 0.1 x[t−1]`
 and a permanent unit increase in x, substitution gives 0.3, 0.55, 0.675

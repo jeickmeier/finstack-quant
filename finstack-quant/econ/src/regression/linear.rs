@@ -83,8 +83,8 @@ pub enum LinearDesign {
 
 /// Coefficients and two-sided Student-t inference, ordered by `names`.
 ///
-/// For zero or numerically unresolved variance the test and p-value are absent and a warning
-/// identifies the coefficient. All interval endpoints are in coefficient units.
+/// For zero or numerically unresolved variance the test, p-value and interval
+/// are absent and a warning identifies the coefficient.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinearFit {
@@ -102,10 +102,10 @@ pub struct LinearFit {
     pub statistics: Vec<Option<f64>>,
     /// Two-sided Student-t probabilities, absent for undefined tests.
     pub p_values: Vec<Option<f64>>,
-    /// Lower endpoints of the pointwise intervals.
-    pub lower: Vec<f64>,
-    /// Upper endpoints of the pointwise intervals.
-    pub upper: Vec<f64>,
+    /// Lower pointwise bounds in coefficient units, absent for unsupported inference.
+    pub lower: Vec<Option<f64>>,
+    /// Upper pointwise bounds in coefficient units, absent with the lower bound.
+    pub upper: Vec<Option<f64>>,
     /// Unwhitened residuals in the retained response order.
     pub residuals: Vec<f64>,
     /// Whether all residuals are indistinguishable from zero at the fitted response scale.
@@ -228,6 +228,11 @@ pub(crate) fn inference(
 }
 
 pub(crate) fn negligible_residual(residual: &[f64], y: &[f64], intercept: bool) -> bool {
+    let tol = residual_tolerance(y, intercept);
+    residual.iter().all(|v| v.abs() <= tol)
+}
+
+pub(crate) fn residual_tolerance(y: &[f64], intercept: bool) -> f64 {
     // Compare with the spread for a centered solve, so large level shifts
     // do not alter whether the residual is numerically distinguishable.
     let origin = if intercept {
@@ -238,8 +243,7 @@ pub(crate) fn negligible_residual(residual: &[f64], y: &[f64], intercept: bool) 
         0.0
     };
     let scale = y.iter().map(|&x| (x - origin).abs()).fold(0.0, f64::max);
-    let tol = 8.0 * f64::EPSILON * y.len() as f64 * scale;
-    residual.iter().all(|v| v.abs() <= tol)
+    8.0 * f64::EPSILON * y.len() as f64 * scale
 }
 
 fn calculate(
@@ -301,8 +305,12 @@ fn calculate(
     };
     let leverage = diagnostics.then(|| solution.leverage());
     let guard = 16.0 * f64::EPSILON * n as f64;
-    let multipliers = match spec.covariance {
-        Covariance::Classical => (0..n).map(|i| sigma / root_weight(i)).collect(),
+    let tol = residual_tolerance(outcome, spec.intercept);
+    let exact_fit = residuals.iter().all(|v| v.abs() <= tol);
+    // The classical estimator pools all residuals. Robust covariance instead
+    // needs a numerical support check on each term's own score contributions.
+    let multipliers: Vec<_> = match spec.covariance {
+        Covariance::Classical => (0..n).map(|i| (sigma / root_weight(i), 0.0)).collect(),
         Covariance::Hc2 | Covariance::Hc3 => {
             let h = leverage.as_ref().ok_or_else(|| {
                 Error::Validation("HC2 and HC3 require full linear model leverage".into())
@@ -318,20 +326,20 @@ fn calculate(
                             "leverage correction undefined at row {i} with unit leverage"
                         )));
                     }
-                    Ok(if spec.covariance == Covariance::Hc2 {
-                        e / rest.sqrt()
+                    let divisor = if spec.covariance == Covariance::Hc2 {
+                        rest.sqrt()
                     } else {
-                        e / rest
-                    })
+                        rest
+                    };
+                    Ok((e / divisor, tol / divisor))
                 })
                 .collect::<Result<Vec<_>>>()?
         }
-        _ => residuals.to_vec(),
+        _ => residuals.iter().map(|&e| (e, tol)).collect(),
     };
-    let exact_fit = negligible_residual(residuals, outcome, spec.intercept);
     let crate::regression::covariance::Estimate {
         matrix: covariance,
-        unresolved,
+        variance_bound,
         cluster_count,
         other_cluster_count,
         intersection_count,
@@ -383,28 +391,27 @@ fn calculate(
     let critical = -student_t_inv_cdf((1.0 - spec.level) * 0.5, reference_df as f64)?;
     for (i, &b) in solution.coefficients().iter().enumerate() {
         let se = covariance[i][i].sqrt();
-        let lo = b - critical * se;
-        let hi = b + critical * se;
-        if !lo.is_finite() || !hi.is_finite() {
-            return Err(calculation_error());
-        }
-        lower.push(lo);
-        upper.push(hi);
         std_errors.push(se);
-        if se > 0.0 && !exact_fit && !unresolved[i] {
+        if !exact_fit && covariance[i][i] > variance_bound[i] {
+            let lo = b - critical * se;
+            let hi = b + critical * se;
             let statistic = b / se;
-            if !statistic.is_finite() {
+            if !lo.is_finite() || !hi.is_finite() || !statistic.is_finite() {
                 return Err(calculation_error());
             }
+            lower.push(Some(lo));
+            upper.push(Some(hi));
             statistics.push(Some(statistic));
             p_values.push(Some(
                 2.0 * student_t_cdf(-statistic.abs(), reference_df as f64)?,
             ));
         } else {
+            lower.push(None);
+            upper.push(None);
             statistics.push(None);
             p_values.push(None);
             warnings.push(format!(
-                "{} has zero or numerically unresolved standard error. Its t test is undefined.",
+                "{} has zero or numerically unresolved standard error. Its t test and interval are undefined.",
                 names[i]
             ));
         }

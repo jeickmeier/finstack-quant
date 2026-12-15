@@ -5,7 +5,7 @@
 //! only data. Binding on the JS side avoids retaining a JS object in a Rust
 //! closure owned by that same object.
 
-use crate::utils::input::{from_js_json, invalid_type, js_set_object_prop, js_uint};
+use crate::utils::input::{call_sync, from_js_json, invalid_type, js_set_object_prop, js_uint};
 use crate::utils::{to_js_err, to_js_table_numeric, to_js_value};
 use finstack_quant_models::capture::{PathDataset, PricingCapture, TreeDataset};
 use js_sys::{Float64Array, Function, Object, Reflect, Uint8Array};
@@ -171,44 +171,6 @@ pub fn path_dense(
     js_set_object_prop(&output, "mask", &Uint8Array::from(flags.as_slice()))?;
     js_set_object_prop(&output, "steps", &to_js_value(&steps)?)?;
     Ok(output.into())
-}
-
-// Tags work across realms. Check the returned value as well, since a plain
-// function can wrap a deferred operation without running its body.
-fn call_sync(
-    callback: &Function,
-    name: &str,
-    argument: Option<&JsValue>,
-) -> Result<JsValue, JsValue> {
-    let deferred = || invalid_type(name, "asynchronous and generator callbacks are unsupported");
-    let key = js_sys::Symbol::to_string_tag();
-    let tag = Reflect::get(callback, &key)?;
-    if tag == "AsyncFunction" || tag == "GeneratorFunction" || tag == "AsyncGeneratorFunction" {
-        return Err(deferred());
-    }
-    let value = match argument {
-        Some(arg) => callback.call1(&JsValue::UNDEFINED, arg)?,
-        None => callback.call0(&JsValue::UNDEFINED)?,
-    };
-    if !value.is_object() && !value.is_function() {
-        return Ok(value);
-    }
-    if Reflect::get(&value, &"then".into())?.is_function() {
-        // The synchronous error below is the caller's only failure channel.
-        // Keep the rejection handler alive until any returned promise settles.
-        thread_local! {
-            static ON_REJECTION: Closure<dyn FnMut(JsValue)> = Closure::new(|_: JsValue| {});
-        }
-        ON_REJECTION.with(|handler| {
-            drop(js_sys::Promise::resolve(&value).catch(handler));
-        });
-        return Err(deferred());
-    }
-    let tag = Reflect::get(&value, &key)?;
-    if tag == "Generator" || tag == "AsyncGenerator" {
-        return Err(deferred());
-    }
-    Ok(value)
 }
 
 /// Run one synchronous price while delivering ordered chunks of a full capture.

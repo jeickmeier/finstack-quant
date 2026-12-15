@@ -10,6 +10,10 @@
 //! panel, or [`forecast()`] to replay dated borrower decisions. Use
 //! [`evaluate_forecasts()`] to score frozen predictions against released
 //! outcomes and [`explain_forecast()`] to reconcile updates or misses.
+//! Test a custom performance statistic with [`metric_test()`] or compare
+//! Sharpe ratios directly with [`sharpe_test()`]. For a spread in
+//! levels, [`adf()`] tests for a unit root, [`mean_reversion()`] estimates
+//! an AR(1) half-life and [`hurst()`] describes scaling across lags.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::panic))]
 
@@ -48,6 +52,7 @@ pub use forecast::attribution::{
     explain_forecast,
 };
 pub use forecast::combination::{Combination, CombinationFit, CombinationMethod};
+pub use forecast::direct::{DirectEvidence, DirectExclusion};
 pub use forecast::nowcast::{
     Aggregation, BridgeEquation, BridgeEstimate, BridgeRule, BridgeUpdate, MonthlyRelease,
     NowcastFit, NowcastSpec,
@@ -81,9 +86,13 @@ pub use regression::quantile::{
 };
 pub use regression::report::{Prediction, coefficient_table, predict};
 pub use regression::robust::{RobustFit, RobustSpec, predict_robust, robust};
+pub use series::adf::{AdfRegression, AdfSpec, AdfTest, adf};
 pub use series::arima::{ArimaFit, ArimaSpec, arima};
 pub use series::correlogram::{CorrelogramFit, CorrelogramSpec, HacKernel, correlogram};
+pub use series::metric::{MetricSpec, MetricTest, metric_test};
 pub use series::pca::{PcaFit, PcaSpec, pca, project_pca, reconstruct_pca};
+pub use series::reversion::{HurstFit, MeanReversion, hurst, mean_reversion};
+pub use series::sharpe::{SharpeSpec, SharpeTest, sharpe_test};
 pub use series::state_space::{KalmanFit, KalmanSpec, kalman};
 pub use series::transform::{inverse_transform, transform};
 pub use series::var::{GrangerTest, LagScore, LagSelection, VarFit, VarSpec, select_lags, var};

@@ -3,7 +3,7 @@
 
 use crate::{
     ArimaSpec, Covariance, LinearSpec, arima, check_names, check_workspace, linear,
-    series::var::ar_radius,
+    series::var::{ROOT_LIMIT, ar_radius},
 };
 use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
 use schemars::JsonSchema;
@@ -73,9 +73,6 @@ pub struct ArdlFit {
     pub spectral_radius: f64,
 }
 
-// Match the numerical stationarity margin in ARIMA.
-const ROOT_LIMIT: f64 = 1.0 - 64.0 * f64::EPSILON;
-
 impl ArdlSpec {
     pub(crate) fn validate(&self) -> Result<()> {
         check_workspace(
@@ -134,7 +131,7 @@ impl ArdlSpec {
         order: ArdlOrder,
         period: i32,
         outcome: impl Fn(i32) -> Option<f64>,
-        drivers: &BTreeMap<i32, Vec<f64>>,
+        driver: impl Fn(i32, usize) -> Option<f64>,
         row: &mut Vec<f64>,
     ) -> Result<()> {
         for lag in 1..=order.p {
@@ -148,16 +145,18 @@ impl ArdlSpec {
             );
         }
         for lag in 0..=order.q {
-            let values = period
-                .checked_sub(lag as i32)
-                .and_then(|t| drivers.get(&t))
-                .filter(|v| v.len() == self.names.len() && v.iter().all(|value| value.is_finite()))
-                .ok_or_else(|| {
-                    Error::Validation(format!(
-                        "missing or invalid driver lag {lag} at quarter {period}"
-                    ))
-                })?;
-            row.extend_from_slice(values);
+            let date = period.checked_sub(lag as i32);
+            for column in 0..self.names.len() {
+                row.push(
+                    date.and_then(|t| driver(t, column))
+                        .filter(|value| value.is_finite())
+                        .ok_or_else(|| {
+                            Error::Validation(format!(
+                                "missing or invalid driver lag {lag} at quarter {period}"
+                            ))
+                        })?,
+                );
+            }
         }
         if self.seasonal {
             row.extend((1..=3).map(|slot| f64::from(period.rem_euclid(4) == slot)));
@@ -242,7 +241,17 @@ pub(crate) fn fit(
     for &order in &spec.orders {
         let mut design = Vec::with_capacity(target.len() * (spec.width(order) - 1));
         for &period in &periods {
-            spec.append_row(order, period, |t| y.get(&t).copied(), x, &mut design)?;
+            spec.append_row(
+                order,
+                period,
+                |t| y.get(&t).copied(),
+                |t, i| {
+                    x.get(&t)
+                        .filter(|r| r.len() == spec.names.len())
+                        .map(|r| r[i])
+                },
+                &mut design,
+            )?;
         }
         let equation = linear(
             &design,
@@ -294,8 +303,7 @@ pub(crate) fn fit(
     })
 }
 
-/// Return every intervening quarter, with optional additive innovations in
-/// response units from the first unreported quarter through the target.
+/// Project conditional means from the first unreported quarter through the target.
 ///
 /// # Arguments
 ///
@@ -303,92 +311,126 @@ pub(crate) fn fit(
 /// * `y` - Released outcome history by quarter. Its last key anchors the recursion.
 /// * `x` - Historical and projected driver vectors by quarter in fitted name order.
 /// * `end` - Inclusive final fiscal quarter after the last released outcome.
-/// * `shocks` - One additive innovation per step, or none for conditional means.
 pub(crate) fn project(
     fit: &ArdlFit,
     y: &BTreeMap<i32, f64>,
     x: &BTreeMap<i32, Vec<f64>>,
     end: i32,
-    shocks: Option<&[f64]>,
 ) -> Result<BTreeMap<i32, f64>> {
-    fit.spec.validate()?;
-    let (&last, _) = y
-        .last_key_value()
-        .ok_or_else(|| Error::Validation("missing outcome history".into()))?;
-    let n = steps(last, end)?;
-    let width = fit.spec.width(fit.order);
-    check_workspace(n.saturating_mul(8).saturating_add(width))?;
-    if n.saturating_mul(width)
-        .saturating_add(fit.order.p.saturating_pow(3))
-        > 1_000_000_000
-        || !fit.spec.orders.contains(&fit.order)
-        || fit.rank != width
-        || fit.coefficients.len() != width
-        || fit.coefficients.iter().any(|v| !v.is_finite())
-        || fit.terms != fit.spec.terms(fit.order)
-        || ar_radius(&fit.coefficients[1..1 + fit.order.p])? >= ROOT_LIMIT
-        || shocks.is_some_and(|s| s.len() != n || s.iter().any(|v| !v.is_finite()))
-    {
-        return Err(Error::Validation(
-            "invalid or unstable ARDL equation, path size or shocks".into(),
-        ));
-    }
-    let mut path = BTreeMap::new();
-    let mut row = Vec::with_capacity(width);
-    for (index, period) in (last + 1..=end).enumerate() {
-        row.clear();
-        row.push(1.0);
-        fit.spec.append_row(
-            fit.order,
-            period,
-            |t| path.get(&t).or_else(|| y.get(&t)).copied(),
-            x,
-            &mut row,
-        )?;
-        let shock = shocks.map_or(0.0, |s| s[index]);
-        let value = neumaier_sum(
-            row.iter()
-                .zip(&fit.coefficients)
-                .map(|(v, b)| v * b)
-                .chain(std::iter::once(shock)),
-        )?;
-        path.insert(period, value);
-    }
-    Ok(path)
+    let mut projection = Recursion::new(fit, y, end)?;
+    let first = projection.first;
+    let path = projection.run(
+        |t, i| {
+            x.get(&t)
+                .filter(|r| r.len() == fit.spec.names.len())
+                .map(|r| r[i])
+        },
+        |_| Some(0.0),
+    )?;
+    Ok((first..=end).zip(path.iter().copied()).collect())
 }
 
-/// Extrapolate each complete quarterly driver using its own AR(1) with
-/// intercept. Returned rows start immediately after the final input vector.
-///
-/// # Arguments
-///
-/// * `x` - Complete contiguous driver history in fixed column order by quarter.
-/// * `start` - Earliest allowed training quarter, inclusive.
-/// * `end` - Last desired quarter. Return no new rows if already observed.
-pub(crate) fn arima_path(
-    x: &BTreeMap<i32, Vec<f64>>,
-    start: i32,
+// A point forecast validates its own input. Simulations borrow this same checked
+// equation and reset only the forecast values and scratch row between draws.
+pub(super) struct Recursion<'a> {
+    fit: &'a ArdlFit,
+    y: &'a BTreeMap<i32, f64>,
+    first: i32,
     end: i32,
-) -> Result<BTreeMap<i32, Vec<f64>>> {
-    let mut window = x.range(start..);
-    let (&first, row) = window
-        .next()
-        .ok_or_else(|| Error::Validation("no driver history for ARIMA".into()))?;
-    let last = window.next_back().map_or(first, |(&t, _)| t);
-    if last >= end {
-        return Ok(BTreeMap::new());
+    path: Vec<f64>,
+    row: Vec<f64>,
+}
+
+impl<'a> Recursion<'a> {
+    pub(super) fn new(fit: &'a ArdlFit, y: &'a BTreeMap<i32, f64>, end: i32) -> Result<Self> {
+        fit.spec.validate()?;
+        let (&last, _) = y
+            .last_key_value()
+            .ok_or_else(|| Error::Validation("missing outcome history".into()))?;
+        let n = steps(last, end)?;
+        let width = fit.spec.width(fit.order);
+        check_workspace(n.saturating_mul(8).saturating_add(width))?;
+        if n.saturating_mul(width)
+            .saturating_add(fit.order.p.saturating_pow(3))
+            > 1_000_000_000
+            || !fit.spec.orders.contains(&fit.order)
+            || fit.rank != width
+            || fit.coefficients.len() != width
+            || fit.coefficients.iter().any(|v| !v.is_finite())
+            || fit.terms != fit.spec.terms(fit.order)
+            || ar_radius(&fit.coefficients[1..1 + fit.order.p])? >= ROOT_LIMIT
+        {
+            return Err(Error::Validation(
+                "invalid or unstable ARDL equation or path size".into(),
+            ));
+        }
+        Ok(Self {
+            fit,
+            y,
+            first: last + 1,
+            end,
+            path: Vec::with_capacity(n),
+            row: Vec::with_capacity(width),
+        })
     }
-    let width = row.len();
+
+    pub(super) fn run(
+        &mut self,
+        driver: impl Fn(i32, usize) -> Option<f64>,
+        shock: impl Fn(i32) -> Option<f64>,
+    ) -> Result<&[f64]> {
+        self.path.clear();
+        for period in self.first..=self.end {
+            self.row.clear();
+            self.row.push(1.0);
+            self.fit.spec.append_row(
+                self.fit.order,
+                period,
+                |t| {
+                    if t < self.first {
+                        self.y.get(&t)
+                    } else {
+                        self.path.get(t.abs_diff(self.first) as usize)
+                    }
+                    .copied()
+                },
+                &driver,
+                &mut self.row,
+            )?;
+            let innovation = shock(period)
+                .filter(|s| s.is_finite())
+                .ok_or_else(|| Error::Validation("missing or invalid ARDL shock".into()))?;
+            let value = neumaier_sum(
+                self.row
+                    .iter()
+                    .zip(&self.fit.coefficients)
+                    .map(|(v, b)| v * b)
+                    .chain(std::iter::once(innovation)),
+            )?;
+            self.path.push(value);
+        }
+        Ok(&self.path)
+    }
+}
+
+/// Extend one windowed driver from its own last publication using AR(1).
+/// A gap within the observed series cannot be treated as a one-quarter lag.
+pub(super) fn arima_path(mut x: BTreeMap<i32, f64>, end: i32) -> Result<BTreeMap<i32, f64>> {
+    let (&last, _) = x
+        .last_key_value()
+        .ok_or_else(|| Error::Validation("no driver history for ARIMA".into()))?;
+    if last >= end {
+        return Ok(x);
+    }
     let horizon = steps(last, end)?;
     check_workspace(
         horizon
-            .saturating_mul(width.saturating_add(12))
+            .saturating_mul(13)
             .saturating_add(x.len().saturating_mul(40)),
     )?;
-    if width == 0
-        || x.range(first..)
-            .enumerate()
-            .any(|(i, (&t, v))| i64::from(t) != i64::from(first) + i as i64 || v.len() != width)
+    if x.keys()
+        .zip(x.keys().skip(1))
+        .any(|(&a, &b)| a.checked_add(1) != Some(b))
     {
         return Err(Error::Validation(
             "ARIMA drivers require a complete quarterly history".into(),
@@ -402,17 +444,9 @@ pub(crate) fn arima_path(
         select_p: false,
         horizon,
     };
-    let mut path: BTreeMap<_, _> = (last + 1..=end)
-        .map(|t| (t, Vec::with_capacity(width)))
-        .collect();
-    for col in 0..width {
-        let series: Vec<_> = x.range(first..).map(|(_, v)| v[col]).collect();
-        let model = arima(&series, &spec)?;
-        for (v, value) in path.values_mut().zip(model.forecasts) {
-            v.push(value);
-        }
-    }
-    Ok(path)
+    let model = arima(&x.values().copied().collect::<Vec<_>>(), &spec)?;
+    x.extend((last + 1..=end).zip(model.forecasts));
+    Ok(x)
 }
 
 #[cfg(test)]
@@ -495,7 +529,7 @@ mod tests {
         );
         close(&fit.coefficients, &case.coefficients);
         close(
-            &project(&fit, &y, &x, 47, None)
+            &project(&fit, &y, &x, 47)
                 .unwrap()
                 .into_values()
                 .collect::<Vec<_>>(),
@@ -528,16 +562,37 @@ mod tests {
         let fit = equation();
         let y = BTreeMap::from([(0, 0.0)]);
         let mut x: BTreeMap<_, _> = (0..=40).map(|t| (t, vec![f64::from(t > 0)])).collect();
-        let base = project(&fit, &y, &x, 40, None).unwrap();
+        let base = project(&fit, &y, &x, 40).unwrap();
         close(
             &[base[&1], base[&2], base[&3], base[&4], base[&40]],
             &[0.3, 0.55, 0.675, 0.7375, 0.8],
         );
-        let shocked = project(&fit, &y, &x, 4, Some(&[2.0, 0.0, 0.0, 0.0])).unwrap();
-        close(&[shocked[&1], shocked[&4]], &[2.3, 0.9875]);
-        assert!(project(&fit, &y, &x, 4, Some(&[2.0])).is_err());
         x.remove(&3);
-        assert!(project(&fit, &y, &x, 4, None).is_err());
+        assert!(project(&fit, &y, &x, 4).is_err());
+    }
+
+    #[test]
+    fn borrowed_draws_reset_after_partial_failure_and_propagate_each_shock() {
+        let fit = equation();
+        let y = BTreeMap::from([(0, 0.0)]);
+        let driver = |t, _| Some(f64::from(t > 0));
+        let mut recursion = Recursion::new(&fit, &y, 4).unwrap();
+        let shocked = recursion
+            .run(driver, |t| Some(if t == 1 { 2.0 } else { 0.0 }))
+            .unwrap();
+        close(shocked, &[2.3, 1.55, 1.175, 0.9875]);
+        assert!(recursion.run(driver, |t| (t < 3).then_some(1.)).is_err());
+        assert!(recursion.run(driver, |_| Some(f64::NAN)).is_err());
+        assert!(recursion.run(|_, _| None, |_| Some(0.)).is_err());
+        assert!(
+            recursion
+                .run(|_, _| Some(f64::INFINITY), |_| Some(0.))
+                .is_err()
+        );
+        close(
+            recursion.run(driver, |_| Some(0.)).unwrap(),
+            &[0.3, 0.55, 0.675, 0.7375],
+        );
     }
 
     #[test]
@@ -580,13 +635,13 @@ mod tests {
         let x = BTreeMap::from([(0, vec![0.0]), (1, vec![1.0])]);
         let y = BTreeMap::from([(0, 0.0)]);
         let mut model = equation();
-        assert!(project(&model, &y, &x, i32::MAX, None).is_err());
+        assert!(project(&model, &y, &x, i32::MAX).is_err());
         model.coefficients[1] = 1.01;
-        assert!(project(&model, &y, &x, 1, None).is_err());
+        assert!(project(&model, &y, &x, 1).is_err());
         model.coefficients[1] = f64::NAN;
-        assert!(project(&model, &y, &x, 1, None).is_err());
+        assert!(project(&model, &y, &x, 1).is_err());
         model.coefficients.clear();
-        assert!(project(&model, &y, &x, 1, None).is_err());
+        assert!(project(&model, &y, &x, 1).is_err());
         model.spec.orders.push(model.order);
         assert!(model.spec.validate().is_err());
         model.spec.orders = vec![ArdlOrder {
@@ -597,18 +652,14 @@ mod tests {
     }
 
     #[test]
-    fn driver_arima_forecasts_each_column_after_the_last_release() {
-        let mut x: BTreeMap<_, _> = (0..)
-            .zip([0.0, 1.0, 2.0, 3.0, 2.0])
-            .map(|(t, v)| (t, vec![v, 10.0 + 2.0 * v]))
-            .collect();
-        // First series regression is 1.4 + 0.4 * lag, second is an affine transform.
-        let path = arima_path(&x, 0, 6).unwrap();
-        assert_eq!(path.len(), 2);
-        close(&path[&5], &[2.2, 14.4]);
-        close(&path[&6], &[2.28, 14.56]);
-        assert!(arima_path(&x, 0, 4).unwrap().is_empty());
+    fn driver_arima_extends_only_after_the_last_release() {
+        let mut x: BTreeMap<_, _> = (0..).zip([0.0, 1.0, 2.0, 3.0, 2.0]).collect();
+        // Regression is 1.4 + 0.4 * lag.
+        let path = arima_path(x.clone(), 6).unwrap();
+        assert_eq!(path.len(), 7);
+        close(&[path[&4], path[&5], path[&6]], &[2.0, 2.2, 2.28]);
+        assert_eq!(arima_path(x.clone(), 4).unwrap(), x);
         x.remove(&2);
-        assert!(arima_path(&x, 0, 6).is_err());
+        assert!(arima_path(x, 6).is_err());
     }
 }

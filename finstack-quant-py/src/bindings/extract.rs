@@ -30,6 +30,41 @@ use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use finstack_quant_valuations::pricer::{InstrumentEnvelopeInput, ParsedInstrument};
 
+/// Reject deferred callback results before converting or discarding them.
+///
+/// # Arguments
+///
+/// * `result` - Returned Python object. An ordinary function may still return a
+///   generator or awaitable. Close native coroutines without running their bodies.
+/// * `name` - Public callback parameter named in the resulting type error.
+pub(crate) fn require_synchronous(result: &Bound<'_, PyAny>, name: &str) -> PyResult<()> {
+    if result.is_none() {
+        return Ok(());
+    }
+    let inspect = result.py().import("inspect")?;
+    if inspect
+        .call_method1("isawaitable", (result,))?
+        .is_truthy()?
+        || inspect
+            .call_method1("isgenerator", (result,))?
+            .is_truthy()?
+        || inspect.call_method1("isasyncgen", (result,))?.is_truthy()?
+    {
+        // Releasing an unstarted native coroutine otherwise emits an unawaited
+        // coroutine warning. Never poll it or execute the async callback body.
+        if inspect
+            .call_method1("iscoroutine", (result,))?
+            .is_truthy()?
+        {
+            result.call_method0("close")?;
+        }
+        return Err(type_error(format!(
+            "{name} must be synchronous, received an awaitable, generator or async generator"
+        )));
+    }
+    Ok(())
+}
+
 // Instrument — typed-or-JSON extraction
 
 /// An instrument argument: a typed instance's native payload, or a parsed

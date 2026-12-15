@@ -37,8 +37,9 @@ fn score(
         .cloned()
         .collect();
     let forecasts = run
-        .forecasts
+        .rows
         .iter()
+        .map(|row| &row.point)
         .filter(|f| {
             names.contains(&f.model.as_str()) && schedule.iter().any(|s| s.id == f.schedule_id)
         })
@@ -104,8 +105,8 @@ fn explain(spec: &QuarterlyForecastSpec, run: &ForecastRun, review: &DecisionRes
     let value = |day, model: &str| {
         run.rows
             .iter()
-            .find(|r| focal(r) && r.decision == day && r.model == model)
-            .and_then(|r| r.value)
+            .find(|r| focal(r) && r.decision == day && r.point.model == model)
+            .and_then(|r| r.point.value)
             .ok_or("missing forecast")
     };
     let management = value(SEPTEMBER, "management")?;
@@ -191,7 +192,7 @@ fn explain(spec: &QuarterlyForecastSpec, run: &ForecastRun, review: &DecisionRes
     let initial = run
         .rows
         .iter()
-        .find(|r| focal(r) && r.decision == SEPTEMBER && r.model == "dynamic")
+        .find(|r| focal(r) && r.decision == SEPTEMBER && r.point.model == "dynamic")
         .and_then(|r| r.projection.clone())
         .ok_or("missing original FCF path")?;
     let realized = (initial.last_period + 1..=Q4)
@@ -269,10 +270,13 @@ fn main() -> Result<()> {
     }
     println!("Dynamic borrower outlook, current and forward quarters");
     for r in run.rows.iter().filter(|r| {
-        r.issuer == ISSUER && r.decision == SEPTEMBER && r.model == "dynamic" && r.target != "fcf"
+        r.issuer == ISSUER
+            && r.decision == SEPTEMBER
+            && r.point.model == "dynamic"
+            && r.target != "fcf"
     }) {
         print!("+{} {:9} {:24} ", r.horizon, r.scenario, r.target);
-        match r.value {
+        match r.point.value {
             Some(v)
                 if matches!(
                     r.target.as_str(),
@@ -282,7 +286,7 @@ fn main() -> Result<()> {
                 print!("${:.2}m", v / MILLION)
             }
             Some(v) => print!("{:.2}%", v * 100.),
-            None => print!("{}", r.reason.as_deref().ok_or("missing diagnostic")?),
+            None => print!("{}", r.point.reason.as_deref().ok_or("missing diagnostic")?),
         }
         if let Some(level) = r.level {
             print!(", revenue ${:.2}m", level / MILLION);
@@ -298,7 +302,7 @@ fn main() -> Result<()> {
         if r.target == "ebitda_margin"
             && r.scenario == "base"
             && r.period == Q4
-            && r.model == "pooled"
+            && r.point.model == "pooled"
             && let Some(peers) = &r.comparison
             && let Some(difference) = peers.difference
         {
@@ -311,8 +315,8 @@ fn main() -> Result<()> {
         if r.target != "fcf" {
             continue;
         }
-        print!("+{} {:9} {:12} ", r.horizon, r.scenario, r.model);
-        if let Some(value) = r.value {
+        print!("+{} {:9} {:12} ", r.horizon, r.scenario, r.point.model);
+        if let Some(value) = r.point.value {
             print!("{:.2}", value / MILLION);
             if let Some(delta) = r.base_delta {
                 print!(" vs base {:+.2}", delta / MILLION);
@@ -320,18 +324,16 @@ fn main() -> Result<()> {
             if let Some(gap) = r.guidance_gap {
                 print!(" vs guidance {:+.2}", gap / MILLION);
             }
-            if let Some(d) = &r.distribution {
-                if let (Some(low), Some(median), Some(high)) = (d.p10, d.p50, d.p90) {
-                    print!(
-                        " P10/P50/P90 {:.2}/{:.2}/{:.2}",
-                        low / MILLION,
-                        median / MILLION,
-                        high / MILLION
-                    );
-                }
-                if let Some(p) = d.negative_frequency {
-                    print!(", negative in {:.1}% of draws", 100. * p);
-                }
+            if let (Some(low), Some(median), Some(high)) = (r.point.p10, r.point.p50, r.point.p90) {
+                print!(
+                    " P10/P50/P90 {:.2}/{:.2}/{:.2}",
+                    low / MILLION,
+                    median / MILLION,
+                    high / MILLION
+                );
+            }
+            if let Some(p) = r.distribution.as_ref().and_then(|d| d.negative_frequency) {
+                print!(", negative in {:.1}% of draws", 100. * p);
             }
             if let Some(fit) = &r.combination {
                 print!(" weights {:?} {:.3?}", fit.models, fit.weights);
@@ -340,7 +342,7 @@ fn main() -> Result<()> {
         } else {
             println!(
                 "unavailable ({})",
-                r.reason.as_deref().ok_or("missing diagnostic")?
+                r.point.reason.as_deref().ok_or("missing diagnostic")?
             );
         }
     }
@@ -348,20 +350,20 @@ fn main() -> Result<()> {
     for r in run
         .rows
         .iter()
-        .filter(|r| focal(r) && r.model == "dynamic" && r.decision >= SEPTEMBER)
+        .filter(|r| focal(r) && r.point.model == "dynamic" && r.decision >= SEPTEMBER)
     {
         let date = spec
             .decisions
             .iter()
             .find(|d| d.decision == r.decision)
             .ok_or("missing decision")?;
-        if let Some(value) = r.value {
+        if let Some(value) = r.point.value {
             println!("{} {:.2}", date.id, value / MILLION);
         } else {
             println!(
                 "{} {}",
                 date.id,
-                r.reason.as_deref().ok_or("missing diagnostic")?
+                r.point.reason.as_deref().ok_or("missing diagnostic")?
             );
         }
     }

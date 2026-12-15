@@ -11,6 +11,10 @@ remain partial against the [roadmap](../../../../docs/plans/todo/ECON-2026-12-13
 The inputs are synthetic. See the [method records](../../../../docs/decisions/financial/econ/README.md)
 and [published references](../../../../docs/REFERENCES.md#econometrics).
 
+See the [remediation controls and measurements](REMEDIATION.md) for
+the revised inference rules, quarterly forecast records, host tests and
+benchmarks. Earlier results below describe the versions tested at the time.
+
 ## Initial development runs · 2026-12-13
 
 | Surface | Passed | Scope |
@@ -261,7 +265,7 @@ first-stage interval containing zero.
 | S9.1 D037 E078 E097 | [`correlogram`](../series/correlogram.rs) | R ACF, PACF, CCF and Ljung–Box plus direct Bartlett and Parzen sums in `series.json`. Exact period pairs use divisor N. Gaps disable the test. | Alternative lag selection rules |
 | S9.4 D054 E055 | [`select_lags`](../series/var.rs) | R QR scores in `var.json` compare orders 1 through P on T−P common rows. AIC, HQ and BIC prefer smaller orders on ties. | Near-tied systems |
 | S9.4/9.6 D054 D059 D060 D061 E053 E055 E061 E062 | [`var`](../series/var.rs) | `var.json` uses QR, ANOVA and companion powers. ML divisor, Cholesky impact at 0, forecasts from 1, shares through h−1, reconstruction and exclusion tests. | Conditional forecasts and other shock orderings |
-| S10.1 D082 E086 | [`kalman`](../series/state_space.rs) | R joint Gaussian conditioning in `kalman.json` checks fixed first-date prior, missing cells, likelihood, filtered and smoothed moments and forecasts. | Diffuse initialization |
+| S10.1 D082 E086 | [`kalman`](../series/state_space.rs) | R joint Gaussian conditioning in `kalman.json` checks fixed first-date prior, missing cells, an exact linear combination, likelihood, filtered and smoothed moments and forecasts. | Diffuse initialization |
 | S10.2 D084 E085 | [`arima`](../series/arima.rs) | R CSS in `arima.json` conditions on p rows after differencing, earlier shocks zero. QR checks common-row AR selection. Level forecasts exclude parameter risk. | Exact likelihood |
 | S11.1 D110 D111 D112 E001 E003 | [`leontief`](../macro_econ/input_output.rs) | Hand tables and `io.json` check demand and price systems, extraction and a fourth household account. Unbalanced accounts fail. | Independent sector package |
 | S11.2 D113 E002 | [`balance`](../macro_econ/balance.rs) | Hand margins, structural zeros and the [independent R solver](io.R) in `io.json`. Default RAS, tolerance 1e−10 and 1,000 sweeps. Signed flows require GRAS. | Near-infeasible support |
@@ -316,6 +320,9 @@ environments for linearmodels 7.0 and rdrobust 2.1.2. The latter checks
 the R fixture. Neither runtime is required to consume the JSON in Rust.
 
 The [direct DiD comparison](did_check.R) used did 2.5.1 and DRDID 1.4.1.
+It checks that each adoption cohort and the never-treated group include
+at least two entities. Separate [Rust tests](../causal/did.rs) check
+withheld intervals and retained raw covariance with singleton groups.
 All 14 estimates and 196 covariance elements agreed within tolerance.
 For three normalized baseline entries R returns missing standard errors.
 The script verifies zero influences and zero estimates before interpreting
@@ -363,17 +370,20 @@ the numerical checks before replacing a digest.
 
 ```text
 cc06de8b113a32ae3e9967cbe08f07158dac80957bef54b3bc12aca68e6108c3  ardl.R
+6699d07e53d78206b0c31266b017230fc1bf78e284cd31755a78145c9f262217  crossed_medians.json
+22db60e8d3d5df6da52c788c140f5580778dc7b48df25f491da64edf21668d7e  host_rejections.json
+e7dd8c3159881e1fd26c56270bbca3426597c8bc9de4efb3d920d813250002a2  bridge.R
 e281ee922e268e85a3b8ce0d706dc45549f1e357423878ce7af651945904577e  conditional.R
 2dae55890429f30bf081a9afc41bd2373dbded8e719f52427e12d88fbdfa6692  ardl.json
 00272785dd955c00488212c996bc735750d2dcdc9d80f2a44c2ffd3dc16bb5b6  conditional.json
 c79c66e1d430509590fc4a1824854b7a623f23b35e9d7e73ae57ab2db30d06db  quarterly_borrower.py
 16a1a4f5b647fb029a51474c17a4e56d0369bc7e70e0118735c5cfb82f1162d5  ../../examples/quarterly_borrower.json
-5d7944f1bb8498ad8e01c1d07728ad8946c9f9c7ab1f1db4b4e1af24123e8ff4  arima.R
+b70513253e47a04366aa9fc04657e1eb29c2c222802199bae7ce4bdd19196f36  arima.R
 2da22e875563c65612744a7f0e82446856165d62d16ee785b8a13b1e5a5160a0  did.R
-da4c3e9b2a0b77d8adfa97e0faaf01110362cdd9d265d4dcee010a4a044a53f2  did_check.R
-97fb53a4cb8e4f94ead05136179de25ad5bac228160b6db02ae321b19bd7d21e  host_check.py
+f1254c3e34b57eba90cd8275c2e3cee3546d40ebbc2b7da138f1b66716144157  did_check.R
+efa2d13472ec473d49b65a1cbea0caff99e95e0924b4fa2e7e44bb740fe8ca1e  host_check.py
 4610c758046422773b7518371b84c99d2512c4a013f5a03ca1560d9e6800b9fe  io.R
-9ec4e07aca37f2977071be52f3b7ed75fd720955e11429c151b5e344943843c0  kalman.R
+750990e9f794a057fbae6e1ff5eee7205dcae9e35059db3f1c3712bbba620f05  kalman.R
 bffb483359512588ca435cb41911f5a75d80e50caede6bbd649118f88e478bb5  linear.R
 7d94092ecf9f85155278b8f4174aae3ce0b864d88ba955b66e6bf77919f0276b  panel.R
 8f26900151d79433ca21b56d74553997e72e76615133c489b83857dd37c8e690  panel_check.R
@@ -384,12 +394,12 @@ ad57ef694ec480ff59705aae8660f9f345871b10b2e77ff4e48bd5a3946da79f  var.R
 5436b962b71182e9d0cb80aa8c89bffa1e1bf507e2f196390849f68e78713423  vintages.R
 a5fd534466f8ca0e3a2bb35972eadfac7dba7e54c5bc2a3ced11bbbcb99b156b  iv_gmm.py
 e5b92ede8b97e89a160a24f5798f9197cdf3b679cfde7e0073bee974345a1e0f  rd_check.py
-80f082e3b29179d77e81409827c5304d2d68d9e4d9b83fcba6db235c3cc5af5c  arima.json
+8747ea8bcf5854879700210b25a052ea929ea2b12b36c9ead615c0179b8944e8  arima.json
 d9e3bfd23af403bb7ab8a9ac3eac8e3ba1c208b0d000a26adbe974c0968baa47  did.json
 3587ae430f43f31d8935ce66d532227bd8579170da5aba1c67623f3633377eae  gmm.json
 e29460ff1a8596e047fba86de7015d08ac3aaa450841c194fa69454bd82b462a  io.json
 289dcbd27d249b8a56bcb1913921dc7925d834451ad0f9440efd053b55396a23  iv.json
-51969d0df38bb416bfcbc25fc6cbc71dcaeac12d34ffb2a940024fc25ce9ae98  kalman.json
+fa074dac70d9eddc60183a85ee22414bae460590dae792d3a74c5ba50488445f  kalman.json
 0410f9481afeebc882c77b77aa5fc430cdd791a691e14ad5db4d53907af4472d  linear.json
 68ea411af1fd9763571c5ec31c49238a5b4f386c541872d669c8cd2986501021  panel.json
 6d4e7a6307d956f1cb2ae5b815479133ee865c620b22c255fa9d5572e487c9da  rd.json

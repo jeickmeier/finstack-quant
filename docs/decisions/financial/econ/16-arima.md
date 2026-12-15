@@ -36,6 +36,12 @@ a positive forecast horizon.
 4. Require AR stationarity after differencing and MA invertibility, with
    inverse root moduli below `1 − 64 ε`. Use residual sum of squares
    divided by the number of scored observations for innovation variance.
+   Before taking logarithms, reject a candidate if every absolute
+   innovation is at most `8 ε n s`. Use only the n scored responses after
+   differencing and the common AR burn-in. With an intercept, s is their
+   maximum absolute distance from the point in their range nearest zero.
+   Otherwise s is their maximum absolute value. A failed candidate
+   invalidates the grid so each reported score retains its lag index.
    Conditional Gaussian AIC and BIC count the variance parameter. Compare
    these scores only with matching differencing and response dates.
 

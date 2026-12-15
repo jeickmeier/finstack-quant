@@ -56,8 +56,8 @@ def pca(x: MatrixInput, spec: PcaSpec) -> PcaFit:
     TypeError
         An argument has an incompatible container or element type.
     ValueError
-        Names, data or rank selection are invalid, a standardized variable has zero
-        variance or the selection splits a tied group of singular values.
+        Data are masked, names, data or rank selection are invalid, a standardized
+        variable has zero variance or the selection splits a tied group of singular values.
     RuntimeError
         The decomposition fails to converge or a numerical result is out of range.
 
@@ -100,9 +100,9 @@ def project_pca(
     Raises
     ------
     TypeError
-        A matrix, label or fit field has an incompatible type.
+        The fit is not a dictionary or a matrix, label or fit field has an incompatible type.
     ValueError
-        The fitted record, observation values, matrix shape or labels are invalid.
+        Observations are masked or the fitted record, data, shape or labels are invalid.
     RuntimeError
         A projected score cannot be represented in finite precision.
 
@@ -141,9 +141,9 @@ def reconstruct_pca(fit: PcaFit, scores: MatrixInput) -> list[list[float]]:
     Raises
     ------
     TypeError
-        The fitted record or score matrix has incompatible element types.
+        The fit is not a dictionary or the fitted record or score matrix has incompatible types.
     ValueError
-        The fit is invalid, score values are nonfinite or the score width is incorrect.
+        The fit is invalid, scores are masked or nonfinite, or the score width is incorrect.
     RuntimeError
         A reconstructed value cannot be represented in finite precision.
 
@@ -372,8 +372,9 @@ def kalman(
     TypeError
         An argument has an incompatible container or element type.
     ValueError
-        Present data are nonfinite, dimensions disagree, an innovation covariance is singular
-        or the model covariances are invalid.
+        Measurements are masked instead of using explicit None entries, present data are
+        nonfinite, dimensions disagree, an innovation covariance is singular or the model
+        covariances are invalid.
     RuntimeError
         Numerical conditioning or smoothing fails.
 

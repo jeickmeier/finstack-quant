@@ -50,17 +50,13 @@ pub(crate) fn distribution(
     let mut crossings = 0;
     let levels = [0.1, 0.5, 0.9];
     for &(p, y) in points {
-        let mut previous = None;
-        let mut crossed = false;
         for (j, value) in [p.p10, p.p50, p.p90].into_iter().enumerate() {
             let Some(q) = value else { continue };
             below[j] += usize::from(y < q);
             ties[j] += usize::from(y == q);
             losses[j].push(pinball(levels[j], q, y)?);
-            crossed |= previous.is_some_and(|v| v > q);
-            previous = Some(q);
         }
-        if crossed {
+        if p.has_crossing() {
             crossings += 1;
         } else if let (Some(lo), Some(hi)) = (p.p10, p.p90) {
             let width = hi - lo;
@@ -149,7 +145,7 @@ impl<'a> Losses<'a> {
         self.points.push((point, actual));
         self.errors.push(value - actual);
         self.forecasts.push(value);
-        if let (Some(lo), Some(hi)) = (point.lower, point.upper) {
+        if let Some((lo, hi)) = point.interval() {
             self.intervals += 1;
             self.covered += usize::from((lo..=hi).contains(&actual));
         }
@@ -160,7 +156,7 @@ impl<'a> Losses<'a> {
         &self,
         dates: &[i64],
         actuals: &[f64],
-        horizon: usize,
+        depth: usize,
         suppression: Option<&str>,
     ) -> Result<ForecastScore> {
         let bias = average(&self.errors)?;
@@ -192,7 +188,7 @@ impl<'a> Losses<'a> {
             rmse,
             intervals: self.intervals,
             coverage,
-            calibration: self.calibration(dates, actuals, horizon, bias, suppression),
+            calibration: self.calibration(dates, actuals, depth, bias, suppression),
         })
     }
 
@@ -200,15 +196,11 @@ impl<'a> Losses<'a> {
         &self,
         dates: &[i64],
         actuals: &[f64],
-        horizon: usize,
+        depth: usize,
         bias: f64,
         suppression: Option<&str>,
     ) -> ForecastCalibration {
         let mut result = ForecastCalibration::default();
-        if let Some(reason) = suppression {
-            result.unavailable = Some(reason.into());
-            return result;
-        }
         if dates.len() < 3 {
             result.unavailable = Some("Calibration needs at least three matched forecasts".into());
             return result;
@@ -226,11 +218,11 @@ impl<'a> Losses<'a> {
         };
         result.intercept = Some(fit.coefficients()[0]);
         result.slope = Some(fit.coefficients()[1]);
-        if dates.len() <= horizon {
-            result.unavailable = Some("Matched count must exceed the forecast horizon".into());
+        if let Some(reason) = suppression {
+            result.unavailable = Some(reason.into());
         } else if negligible_residual(fit.residuals(), actuals, true) {
             result.unavailable = Some("Calibration has no residual variation".into());
-        } else if let Ok((statistic, p_value)) = calibration_wald(&fit, dates, horizon, bias) {
+        } else if let Ok((statistic, p_value)) = calibration_wald(&fit, dates, depth, bias) {
             result.statistic = Some(statistic);
             result.p_value = Some(p_value);
         } else {
@@ -244,7 +236,7 @@ impl<'a> Losses<'a> {
 fn calibration_wald(
     fit: &LeastSquares,
     dates: &[i64],
-    horizon: usize,
+    depth: usize,
     bias: f64,
 ) -> Result<(f64, f64)> {
     let n = dates.len();
@@ -257,7 +249,7 @@ fn calibration_wald(
         a[i] = residual / n as f64;
         b[i] *= residual;
     }
-    let cov = bartlett_hac(dates, horizon, a, Some(b), false)?;
+    let cov = bartlett_hac(dates, depth, a, Some(b), false)?;
     // HAC divides by n. Multiplying back gives the sandwich for the
     // coefficient influences. Standardize before judging numerical rank.
     let sx = cov[0][0].sqrt();
@@ -278,10 +270,10 @@ fn calibration_wald(
 }
 
 impl ForecastComparison {
-    fn test(&mut self, dates: &[i64], horizon: usize, differences: &[f64]) -> Result<()> {
+    fn test(&mut self, dates: &[i64], depth: usize, differences: &[f64]) -> Result<()> {
         let n = dates.len();
-        if n <= horizon {
-            self.unavailable = Some("Matched count must exceed the forecast horizon".into());
+        if n <= depth {
+            self.unavailable = Some("Matched count must exceed reporting depth".into());
             return Ok(());
         }
         let scale = differences.iter().map(|d| d.abs()).fold(0.0, f64::max);
@@ -290,7 +282,7 @@ impl ForecastComparison {
             return Ok(());
         }
         let scaled: Vec<_> = differences.iter().map(|d| d / scale).collect();
-        let variance = bartlett_hac(dates, horizon, &scaled, None, true)?[0][0];
+        let variance = bartlett_hac(dates, depth, &scaled, None, true)?[0][0];
         let statistic = (self.mean_difference / scale) / (variance / n as f64).sqrt();
         if !statistic.is_finite() {
             self.unavailable = Some("Long-run loss variance is numerically unresolved".into());
@@ -298,7 +290,7 @@ impl ForecastComparison {
         }
         let (statistic, p_value) = match self.adjustment {
             ForecastAdjustment::Hln => {
-                let gap = (n - horizon) as f64;
+                let gap = (n - depth) as f64;
                 let t = statistic * ((gap * (gap + 1.0)).sqrt() / n as f64);
                 (t, 2.0 * student_t_cdf(-t.abs(), (n - 1) as f64)?)
             }
@@ -350,18 +342,54 @@ fn comparisons(
                 unavailable: None,
                 adjustment,
             };
-            if let Some(reason) = &summary.inference_unavailable {
-                pair.unavailable = Some(reason.clone());
-            } else if pair
-                .test(dates, summary.horizon as usize, &differences)
-                .is_err()
-            {
-                pair.unavailable = Some("Paired loss test is numerically unresolved".into());
+            if let Some(depth) = summary.tested_depth {
+                if pair.test(dates, depth, &differences).is_err() {
+                    pair.unavailable = Some("Paired loss test is numerically unresolved".into());
+                }
+            } else {
+                pair.unavailable.clone_from(&summary.inference_unavailable);
             }
             summary.comparisons.push(pair);
         }
     }
     Ok(())
+}
+
+/// Common reporting depth of all forecasts on the matched testing sample.
+#[derive(Default)]
+pub(super) struct ReportingDepth {
+    steps: Option<usize>,
+    unknown: bool,
+    mixed: bool,
+}
+
+impl ReportingDepth {
+    pub(super) fn observe(&mut self, point: &ForecastPoint) {
+        // Alignment has already checked the named release and its issue date.
+        if let Some(steps) = point.base_id.as_ref().and(point.steps) {
+            self.mixed |= self.steps.replace(steps).is_some_and(|old| old != steps);
+        } else {
+            self.unknown = true;
+        }
+    }
+
+    pub(super) fn verified(
+        &self,
+        horizon: u32,
+        post_close: bool,
+    ) -> std::result::Result<usize, &'static str> {
+        if post_close {
+            Err("Post-close estimates do not support fiscal-horizon inference")
+        } else if horizon == 0 {
+            Err("Current-period estimates do not support fiscal-horizon inference")
+        } else if self.mixed {
+            Err("Reporting depths differ across matched forecasts")
+        } else {
+            self.steps
+                .filter(|_| !self.unknown)
+                .ok_or("Reporting depth at issue is unverified")
+        }
+    }
 }
 
 pub(crate) fn summarize(
@@ -372,7 +400,7 @@ pub(crate) fn summarize(
     let k = spec.models.len();
     let mut losses: Vec<_> = (0..k).map(|_| Losses::default()).collect();
     let mut dates = Vec::new();
-    let mut unsupported = false;
+    let mut depth = ReportingDepth::default();
     let mut actuals = Vec::new();
     for row in rows.iter().filter(|r| r.exclusion.is_none()) {
         let actual = row
@@ -383,30 +411,21 @@ pub(crate) fn summarize(
         for (index, column) in row.forecast_rows.iter().zip(&mut losses) {
             let i = index.ok_or_else(|| Error::Internal("Missing matched forecast".into()))?;
             let p = &spec.forecasts[i];
-            let first = row
-                .first_actual_row
-                .ok_or_else(|| Error::Internal("Missing first release in matched sample".into()))?;
-            unsupported |= p
-                .steps
-                .map_or(spec.actuals[first].available > row.period_end, |steps| {
-                    steps > row.horizon as usize
-                });
+            depth.observe(p);
             column.push(p, value)?;
         }
         dates.push(i64::from(row.origin));
     }
     let matched = dates.len();
-    let horizon = rows[0].horizon as usize;
     let first = &rows[0];
-    let suppression = if first.post_close {
-        Some("Post-close estimates do not support fiscal-horizon inference")
-    } else if horizon == 0 {
-        Some("Current-period estimates do not support fiscal-horizon inference")
-    } else if unsupported {
-        Some("Reporting delays extend dependence beyond the fiscal horizon")
-    } else {
-        None
-    };
+    let tested = depth
+        .verified(first.horizon, first.post_close)
+        .and_then(|d| {
+            (matched > d)
+                .then_some(d)
+                .ok_or("Matched count must exceed reporting depth")
+        });
+    let suppression = tested.err();
     let mut summary = ForecastSummary {
         issuer: first.issuer.clone(),
         unit: first.unit.clone(),
@@ -416,6 +435,7 @@ pub(crate) fn summarize(
         post_close: first.post_close,
         policy: spec.policy,
         inference_unavailable: suppression.map(str::to_owned),
+        tested_depth: tested.ok(),
         target: rows[0].target.clone(),
         horizon: rows[0].horizon,
         matched,
@@ -425,8 +445,7 @@ pub(crate) fn summarize(
         lag_pairs: Vec::new(),
     };
     if matched > 0 {
-        let eligible = matched > horizon && suppression.is_none();
-        let lags = if eligible { horizon } else { 1 };
+        let lags = summary.tested_depth.unwrap_or(1);
         *work = work.saturating_add(
             k.saturating_mul(k)
                 .saturating_mul(matched)
@@ -437,16 +456,90 @@ pub(crate) fn summarize(
                 "Forecast comparison exceeds the lag work limit".into(),
             ));
         }
-        if eligible {
-            summary.lag_pairs = lag_counts(&dates, horizon);
+        if let Some(depth) = summary.tested_depth {
+            summary.lag_pairs = lag_counts(&dates, depth);
         }
         for (name, column) in spec.models.iter().zip(&losses) {
             summary.scores.insert(
                 name.clone(),
-                column.score(&dates, &actuals, horizon, suppression)?,
+                column.score(&dates, &actuals, lags, suppression)?,
             );
         }
         comparisons(spec, &losses, &mut summary, &dates, &actuals)?;
     }
     Ok(summary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Exercise the numerical kernels independently of eligibility. In particular
+    // depth one cannot occur in the pre-close forward reporting workflow.
+    #[test]
+    fn pure_loss_and_calibration_kernels_match_all_r_reference_depths() {
+        #[derive(serde::Deserialize)]
+        struct Reference {
+            horizon: usize,
+            origins: Vec<i64>,
+            actual: Vec<f64>,
+            loss: ForecastLoss,
+            predictions: BTreeMap<String, Vec<f64>>,
+            adjustment: ForecastAdjustment,
+            lag_pairs: Vec<usize>,
+            calibration: BTreeMap<String, ForecastCalibration>,
+            comparisons: Vec<serde_json::Value>,
+        }
+        let suite = finstack_quant_test_utils::golden::load_suite_from_str::<Reference>(
+            include_str!("../../tests/golden/forecast_inference.json"),
+        )
+        .unwrap();
+        let close = |a: Option<f64>, b: Option<f64>| {
+            let (a, b) = (a.unwrap(), b.unwrap());
+            assert!((a - b).abs() <= 1e-10 + 1e-8 * b.abs(), "{a} vs {b}");
+        };
+        for case in suite.cases {
+            let depth = case.horizon;
+            assert_eq!(lag_counts(&case.origins, depth), case.lag_pairs);
+            for (name, expected) in case.calibration {
+                let column = Losses {
+                    forecasts: case.predictions[&name].clone(),
+                    ..Default::default()
+                };
+                let bias = average(&column.forecasts).unwrap() - average(&case.actual).unwrap();
+                let cal = column.calibration(&case.origins, &case.actual, depth, bias, None);
+                close(cal.intercept, expected.intercept);
+                close(cal.slope, expected.slope);
+                close(cal.statistic, expected.statistic);
+                close(cal.p_value, expected.p_value);
+            }
+            for mut expected in case.comparisons {
+                expected["adjustment"] = serde_json::to_value(case.adjustment).unwrap();
+                let mut pair: ForecastComparison = serde_json::from_value(expected).unwrap();
+                let statistic = pair.statistic.take();
+                let p_value = pair.p_value.take();
+                let differences: Vec<_> = case
+                    .actual
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &y)| {
+                        point_difference(
+                            case.loss,
+                            case.predictions[&pair.first][i],
+                            case.predictions[&pair.second][i],
+                            y,
+                        )
+                        .unwrap()
+                    })
+                    .collect();
+                close(
+                    Some(average(&differences).unwrap()),
+                    Some(pair.mean_difference),
+                );
+                pair.test(&case.origins, depth, &differences).unwrap();
+                close(pair.statistic, statistic);
+                close(pair.p_value, p_value);
+            }
+        }
+    }
 }

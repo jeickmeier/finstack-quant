@@ -1,0 +1,102 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sharpe_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Paired Sharpe ratios, their difference, confidence interval and test of equality.",
+  "examples": [
+    {
+      "bandwidth": 2,
+      "difference": 1.97802205114,
+      "level": 0.95,
+      "lower": 0.111820508668,
+      "n_obs": 12,
+      "p_value": 0.0377644142405,
+      "periods_per_year": 12.0,
+      "sharpe_a": 3.07059789431,
+      "sharpe_b": 1.09257584318,
+      "statistic": 2.07740262379,
+      "std_error": 0.952161140302,
+      "upper": 3.84422359361
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Maximum included Bartlett lag in observation periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "difference": {
+      "description": "Annualized Sharpe of A minus that of B.",
+      "format": "double",
+      "type": "number"
+    },
+    "level": {
+      "description": "Two-sided confidence level for the difference.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Lower confidence bound for the annualized difference.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of matched return periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Two-sided asymptotic normal probability under equal population Sharpe ratios.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods_per_year": {
+      "description": "Observations per year used for square-root annualization.",
+      "format": "double",
+      "type": "number"
+    },
+    "sharpe_a": {
+      "description": "Annualized arithmetic mean excess return divided by sample risk for A.",
+      "format": "double",
+      "type": "number"
+    },
+    "sharpe_b": {
+      "description": "Annualized arithmetic mean excess return divided by sample risk for B.",
+      "format": "double",
+      "type": "number"
+    },
+    "statistic": {
+      "description": "Signed difference divided by its standard error.",
+      "format": "double",
+      "type": "number"
+    },
+    "std_error": {
+      "description": "Paired HAC standard error in annualized Sharpe units.",
+      "format": "double",
+      "type": "number"
+    },
+    "upper": {
+      "description": "Upper confidence bound for the annualized difference.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "periods_per_year",
+    "bandwidth",
+    "level",
+    "sharpe_a",
+    "sharpe_b",
+    "difference",
+    "std_error",
+    "statistic",
+    "p_value",
+    "lower",
+    "upper"
+  ],
+  "title": "SharpeTest",
+  "type": "object"
+}

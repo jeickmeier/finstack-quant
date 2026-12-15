@@ -3,7 +3,12 @@
 //! The deterministic term here is an equation intercept. See
 //! `docs/REFERENCES.md#econ-arima`.
 
-use crate::{check_workspace, inverse_transform, series::var::ar_radius, transform};
+use crate::{
+    check_workspace, inverse_transform,
+    regression::linear::residual_tolerance,
+    series::var::{ROOT_LIMIT, ar_radius},
+    transform,
+};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -16,7 +21,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 const MAX_STEPS: usize = 200;
-const ROOT_LIMIT: f64 = 1.0 - 64.0 * f64::EPSILON;
 
 /// Non-seasonal model for x, the series after d ordinary differences.
 /// The equation is `x[t] = c + Σ φ[j] x[t−j] + e[t] + Σ θ[j] e[t−j]`.
@@ -96,12 +100,15 @@ pub struct ArimaFit {
 ///
 /// # Errors
 ///
-/// Rejects invalid orders, deficient designs, zero innovation variance,
+/// Rejects invalid orders, deficient designs, zero or unresolved innovation variance,
 /// unresolved or inadmissible roots, and excessive work or memory. Returns
 /// a computation error for failed optimization or unrepresentable results.
 pub fn arima(y: &[f64], spec: &ArimaSpec) -> Result<ArimaFit> {
     validate(y.len(), spec)?;
     let x = transform(y, spec.d as u8 + 1)?;
+    // All candidates score the same responses. Large conditioning values
+    // outside these dates must not set the threshold for resolved innovations.
+    let tolerance = residual_tolerance(&x[spec.p..], spec.intercept);
     let first = if spec.select_p { 0 } else { spec.p };
     let mut best: Option<ArimaFit> = None;
     let mut scores = Vec::new();
@@ -111,7 +118,7 @@ pub fn arima(y: &[f64], spec: &ArimaSpec) -> Result<ArimaFit> {
         } else {
             moving_average(&x, spec)?
         };
-        let fit = summarize(candidate, spec, p)?;
+        let fit = summarize(candidate, spec, p, tolerance)?;
         if spec.select_p {
             scores.push(fit.bic);
         }
@@ -192,13 +199,13 @@ fn autoregression(x: &[f64], spec: &ArimaSpec, p: usize) -> Result<Candidate> {
     })
 }
 
-fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize) -> Result<ArimaFit> {
+fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize, tolerance: f64) -> Result<ArimaFit> {
     let nobs = fit.innovations.len();
     let n = nobs as f64;
     let scale = fit.innovations.iter().map(|e| e.abs()).fold(0.0, f64::max);
-    if scale == 0.0 {
+    if scale <= tolerance {
         return Err(Error::Validation(
-            "ARIMA innovation variance is zero".into(),
+            "ARIMA innovation variance is zero or numerically unresolved".into(),
         ));
     }
     let mean_square = neumaier_sum(fit.innovations.iter().map(|e| (e / scale).powi(2)))? / n;

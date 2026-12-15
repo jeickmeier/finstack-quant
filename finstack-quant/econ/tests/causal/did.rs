@@ -55,10 +55,11 @@ fn two_period_contrast_has_analytic_unit_influence_interval() {
     let fit = did(&y, &treated, &spec).expect("two-period balanced panel");
     // Mean changes are 4 and 2. Entity contributions are 1, −1, −1/2 and 1/2.
     close(fit.simple.estimate, 2.0);
-    close(fit.simple.std_error, 2.5_f64.sqrt());
+    assert!(fit.simple.unavailable.is_none());
+    close(fit.simple.std_error.unwrap(), 2.5_f64.sqrt());
     let radius = 1.959963984540054 * 2.5_f64.sqrt();
-    close(fit.simple.lower, 2.0 - radius);
-    close(fit.simple.upper, 2.0 + radius);
+    close(fit.simple.lower.unwrap(), 2.0 - radius);
+    close(fit.simple.upper.unwrap(), 2.0 + radius);
     assert_eq!(fit.cells[1].effect, fit.simple);
     assert_eq!(fit.events[1].effect, fit.simple);
     assert_eq!(
@@ -67,6 +68,72 @@ fn two_period_contrast_has_analytic_unit_influence_interval() {
     );
     close(fit.covariance[1][4], 2.5);
     assert_eq!(fit.covariance[0], vec![0.0; 5]);
+}
+
+#[test]
+fn singleton_treatment_and_control_keep_effect_and_deterministic_reference() {
+    let spec = DidSpec {
+        entities: vec![0, 0, 1, 1],
+        periods: vec![1, 2, 1, 2],
+        level: 0.95,
+    };
+    let fit = did(&[0., 4., 1., 2.], &[false, true, false, false], &spec).unwrap();
+    assert_eq!(fit.simple.estimate, 3.);
+    assert_eq!(fit.cells[1].effect, fit.simple);
+    assert_eq!(fit.events[1].effect, fit.simple);
+    assert_eq!(fit.simple.std_error, None);
+    assert_eq!(fit.simple.lower, None);
+    assert_eq!(fit.simple.upper, None);
+    let reason = fit.simple.unavailable.as_deref().unwrap();
+    assert!(reason.contains("control") && reason.contains("cohort"));
+    let reference = &fit.events[0].effect;
+    assert_eq!(fit.events[0].event_time, -1);
+    assert_eq!(&fit.cells[0].effect, reference);
+    assert_eq!(reference.estimate, 0.);
+    assert_eq!(reference.std_error, Some(0.));
+    assert_eq!(reference.lower, Some(0.));
+    assert_eq!(reference.upper, Some(0.));
+    assert_eq!(reference.unavailable, None);
+}
+
+#[test]
+fn support_is_local_to_contributing_cohorts() {
+    let (y, treated, spec) = study([2, 1, 2], true);
+    let fit = did(&y, &treated, &spec).unwrap();
+    assert!(
+        fit.simple
+            .unavailable
+            .as_deref()
+            .unwrap()
+            .contains("cohort")
+    );
+    for cell in &fit.cells {
+        let supported = cell.event_time == -1 || cell.cohort == 2;
+        assert_eq!(cell.effect.std_error.is_some(), supported);
+        assert_eq!(cell.effect.unavailable.is_none(), supported);
+    }
+    for event in &fit.events {
+        // Only the first cohort contributes at +2. Both contribute to 0 and +1.
+        let supported = matches!(event.event_time, -1 | 2);
+        assert_eq!(event.effect.std_error.is_some(), supported);
+        assert_eq!(event.effect.lower.is_some(), supported);
+        assert_eq!(event.effect.upper.is_some(), supported);
+        assert_eq!(event.effect.unavailable.is_none(), supported);
+    }
+    let (y, treated, spec) = study([2, 2, 1], true);
+    let fit = did(&y, &treated, &spec).unwrap();
+    assert!(
+        fit.simple
+            .unavailable
+            .as_deref()
+            .unwrap()
+            .contains("control")
+    );
+    assert!(
+        fit.events
+            .iter()
+            .all(|event| { event.effect.std_error.is_some() == (event.event_time == -1) })
+    );
 }
 
 #[test]
@@ -90,8 +157,12 @@ fn staggered_paths_distinguish_simple_dynamic_and_twfe() {
     close(fit.cells[1].simple_weight, 0.2);
     close(fit.simple.estimate, 6.8);
     // Even with no within-group dispersion the estimated group shares vary.
-    close(fit.events[2].effect.std_error.powi(2), 8.);
-    close(fit.simple.std_error.powi(2), 2.0 * 1.68_f64.powi(2));
+    assert!(fit.events[2].effect.std_error.is_none());
+    assert!(fit.simple.std_error.is_none());
+    for (label, expected) in [("event(0)", 8.), ("simple", 2.0 * 1.68_f64.powi(2))] {
+        let i = fit.labels.iter().position(|name| name == label).unwrap();
+        close(fit.covariance[i][i], expected);
+    }
 
     // The static two-way FE coefficient assigns different timing weights.
     let exposure: Vec<_> = treated.iter().map(|&t| f64::from(t)).collect();
@@ -195,9 +266,10 @@ fn noisy_study_matches_r_interactions_and_case_weight_inference() {
     };
     for (i, effect) in observed.enumerate() {
         close(effect.estimate, case.estimates[i]);
-        check(effect.std_error, case.std_errors[i]);
-        check(effect.lower, case.lower[i]);
-        check(effect.upper, case.upper[i]);
+        assert!(effect.unavailable.is_none());
+        check(effect.std_error.unwrap(), case.std_errors[i]);
+        check(effect.lower.unwrap(), case.lower[i]);
+        check(effect.upper.unwrap(), case.upper[i]);
         for (j, &value) in case.covariance[i].iter().enumerate() {
             check(fit.covariance[i][j], value);
         }
@@ -239,7 +311,7 @@ fn noisy_joint_covariance_matches_independent_case_weight_derivatives() {
     }
     for (i, effect) in observed.iter().enumerate() {
         close(effect.estimate, expected[i]);
-        close(effect.std_error.powi(2), covariance[i][i]);
+        close(effect.std_error.unwrap().powi(2), covariance[i][i]);
         for (j, &value) in covariance[i].iter().enumerate() {
             close(fit.covariance[i][j], value);
             assert_eq!(fit.covariance[i][j], fit.covariance[j][i]);

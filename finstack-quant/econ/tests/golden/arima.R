@@ -1,6 +1,13 @@
 # Run from the repository root with Rscript --vanilla. All estimates come
 # from the bundled stats package. jsonlite is only the fixture writer.
 source_path <- "finstack-quant/econ/tests/golden/arima.R"
+# Exact binary recurrence. A QR fit leaves only roundoff, which should
+# never become a finite likelihood or one entry in a BIC grid.
+exact <- 200 - 100 * 0.5^(0:6)
+ar1 <- stats::lm.fit(cbind(1, head(exact, -1)), tail(exact, -1))
+stopifnot(all(tail(exact, -1) == 100 + .5 * head(exact, -1)),
+          max(abs(ar1$residuals)) <= 1e-12)
+
 shock <- c(2,1,0,-1,-2,1,-2,0,1,3,-2,-1,0,2,-1,1,-2,0,1,-1,1,3,-2,0,2,-1,-2,2,0,1,-2,2)
 x <- round(as.numeric(filter(shock + .4 * c(0, head(shock, -1)), .5,
                              method="recursive")), 1)
@@ -48,7 +55,7 @@ cases <- list(css(x,1L,0L,FALSE), css(x,0L,0L,TRUE),
 meta <- list(
     suite_id="econ_arima", description="Conditional MA, ARMA, integrated ARMA and AR lag selection",
     reference_source=list(name="R stats", version=as.character(packageVersion("stats"))),
-    generated=list(at="2026-12-13", by=basename(source_path),
+    generated=list(at="2026-12-14", by=basename(source_path),
                    command=paste("Rscript --vanilla", source_path),
                    environment=list(R=R.version.string, platform=R.version$platform,
                                     jsonlite=as.character(packageVersion("jsonlite")))),

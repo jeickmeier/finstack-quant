@@ -1,7 +1,7 @@
 //! Frozen designs shared by the point projections and joint simulations.
 use crate::{
     ArdlFit, Decision, DecisionResult, ForecastFit, MacroPath, Membership, PeerComparison,
-    PredictiveDistribution, ProjectionPath, QuarterlyForecastSpec, Release, Target,
+    ProjectionPath, QuarterlyForecastSpec, Release, Target,
     forecast::{
         ardl, nowcast, peers as panel_forecast, scenarios as conditional,
         simulation as distribution,
@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 type Series = BTreeMap<i32, f64>;
 type Matrix = BTreeMap<i32, Vec<f64>>;
+pub(super) type ArimaPaths = BTreeMap<usize, Result<Series>>;
 
 pub(crate) struct Snapshot<'a> {
     pub spec: &'a QuarterlyForecastSpec,
@@ -57,11 +58,11 @@ impl<'a> Snapshot<'a> {
             .origin
             .saturating_add_unsigned(day.horizons.iter().copied().max().unwrap_or_default());
         let mut history = Matrix::new();
-        if let Some(driver) = spec.drivers.first() {
-            for r in selected
-                .values()
-                .filter(|r| r.entity == "macro" && r.name == driver.name && r.period >= start)
-            {
+        if spec.needs_var()
+            && let Some(driver) = spec.drivers.first()
+        {
+            let key = |t| ("macro", driver.name.as_str(), t);
+            for (_, r) in selected.range(key(start)..=key(day.origin)) {
                 let row: Option<Vec<_>> = spec
                     .drivers
                     .iter()
@@ -128,6 +129,24 @@ impl<'a> Snapshot<'a> {
             .collect()
     }
 
+    /// Fit each required series at most once per decision. Keep failures local
+    /// to the equations that use that driver.
+    pub(super) fn arima_paths(&self, equations: &[Equation<'_>]) -> ArimaPaths {
+        let mut paths = ArimaPaths::new();
+        if self.spec.models.iter().any(|m| m == "arima") {
+            for column in equations.iter().flat_map(|eq| &eq.columns) {
+                if let Column::Common(index) = column {
+                    paths.entry(*index).or_insert_with(|| {
+                        let name = &self.spec.drivers[*index].name;
+                        ardl::arima_path(self.series("macro", name), self.end)
+                            .map_err(|e| Error::Validation(format!("ARIMA driver {name}: {e}")))
+                    });
+                }
+            }
+        }
+        paths
+    }
+
     pub fn macro_paths(&self, evidence: &mut DecisionResult) -> Result<Vec<MacroPath>> {
         let names: Vec<_> = self.spec.drivers.iter().map(|d| d.name.clone()).collect();
         let last = *self
@@ -175,20 +194,12 @@ impl<'a> Snapshot<'a> {
         } else {
             None
         };
-        let end = self
-            .spec
-            .scenarios
-            .iter()
-            .flat_map(|s| &s.restrictions)
-            .fold(self.end, |end, r| {
-                end.max(day.origin.saturating_add_unsigned(r.horizon))
-            });
         let (paths, warnings) = conditional::macro_paths(
             &self.history,
             &names,
             initial,
             day.origin,
-            end,
+            self.end,
             self.spec.max_lags,
             &self.spec.scenarios,
         )?;
@@ -216,8 +227,17 @@ enum Column {
 
 impl Column {
     fn value(&self, period: i32, drivers: &[f64], projected: bool) -> Option<f64> {
+        self.value_with(period, |i| drivers.get(i).copied(), projected)
+    }
+
+    fn value_with(
+        &self,
+        period: i32,
+        common: impl FnOnce(usize) -> Option<f64>,
+        projected: bool,
+    ) -> Option<f64> {
         match self {
-            Self::Common(i) => drivers.get(*i).copied(),
+            Self::Common(i) => common(*i),
             Self::Exposure(x) if projected => panel_forecast::exposure(x, period),
             Self::Exposure(x) => x.get(&period.checked_sub(1)?).copied(),
         }
@@ -275,9 +295,20 @@ impl<'a> Equation<'a> {
         {
             return eq;
         }
-        for (&t, drivers) in &snapshot.history {
+        // The common VAR sample can be shorter than this equation's observed
+        // history. A missing macro series matters only when it is a predictor.
+        for t in snapshot.start..=snapshot.day.origin {
             let projected = last.is_some_and(|v| t > v);
-            if let Some(row) = eq.row(t, drivers, projected) {
+            let observed = |i: usize| {
+                let name = snapshot.spec.drivers[i].name.as_str();
+                snapshot.data.get(&("macro", name, t)).map(|r| r.value)
+            };
+            let row = eq
+                .columns
+                .iter()
+                .map(|c| c.value_with(t, observed, projected))
+                .collect();
+            if let Some(row) = row {
                 eq.x.insert(t, row);
             }
         }
@@ -310,27 +341,67 @@ impl<'a> Equation<'a> {
             .collect()
     }
 
-    pub fn predict(
-        &self,
-        path: &Matrix,
-        end: i32,
-        shocks: Option<&[f64]>,
-    ) -> Result<(Series, Matrix)> {
-        let fit = self.fit.as_ref().ok_or_else(|| {
+    fn fitted(&self) -> Result<&ArdlFit> {
+        self.fit.as_ref().ok_or_else(|| {
             Error::Validation(
                 self.error
                     .clone()
                     .unwrap_or_else(|| "Missing dynamic equation".into()),
             )
-        })?;
-        let mut drivers = self.x.clone();
-        for (&t, macro_row) in path.range(..=end) {
+        })
+    }
+
+    // The first forecast consumes q driver lags ending at the last filing.
+    fn driver_window(&self, fit: &ArdlFit) -> Result<(i32, i32)> {
+        let last = self
+            .last
+            .ok_or_else(|| Error::Validation("Missing borrower history".into()))?;
+        let first = last
+            .checked_add(1)
+            .and_then(|t| t.checked_sub_unsigned(fit.order.q as u32))
+            .ok_or_else(|| Error::Validation("Invalid projection period".into()))?;
+        Ok((first, last))
+    }
+
+    pub(super) fn predict_arima(&self, paths: &ArimaPaths, end: i32) -> Result<(Series, Matrix)> {
+        let fit = self.fitted()?;
+        let (first, last) = self.driver_window(fit)?;
+        for column in &self.columns {
+            if let Column::Common(i) = column
+                && let Some(Err(e)) = paths.get(i)
+            {
+                return Err(e.clone());
+            }
+        }
+        let mut drivers = Matrix::new();
+        for t in first..=end {
+            let common = |i| paths.get(&i)?.as_ref().ok()?.get(&t).copied();
             let row = self
-                .row(t, macro_row, self.last.is_some_and(|v| t > v))
-                .ok_or_else(|| Error::Validation("Missing borrower exposure".into()))?;
+                .columns
+                .iter()
+                .map(|c| c.value_with(t, common, t > last))
+                .collect::<Option<_>>()
+                .ok_or_else(|| {
+                    Error::Validation(format!("Missing ARIMA predictor at quarter {t}"))
+                })?;
             drivers.insert(t, row);
         }
-        Ok((ardl::project(fit, &self.y, &drivers, end, shocks)?, drivers))
+        Ok((ardl::project(fit, &self.y, &drivers, end)?, drivers))
+    }
+
+    pub fn predict(&self, path: &Matrix, end: i32) -> Result<(Series, Matrix)> {
+        let fit = self.fitted()?;
+        let (first, last) = self.driver_window(fit)?;
+        let mut drivers = Matrix::new();
+        for t in first..=end {
+            let row = match path.get(&t) {
+                Some(values) => self.row(t, values, t > last),
+                None => self.x.get(&t).cloned(),
+            }
+            .ok_or_else(|| Error::Validation(format!("Missing predictor at quarter {t}")))?;
+            drivers.insert(t, row);
+        }
+        Ok((ardl::project(fit, &self.y, &drivers, end)?, drivers))
     }
 
     pub fn projection(&self, x: &Matrix, t: i32) -> Option<ProjectionPath> {
@@ -476,7 +547,7 @@ impl Simulation<'_> {
         index: usize,
         panel: Option<(&panel_forecast::Model, &str)>,
         periods: &[i32],
-    ) -> Result<BTreeMap<i32, PredictiveDistribution>> {
+    ) -> Result<BTreeMap<i32, distribution::Summary>> {
         let &column = self
             .residuals
             .columns
@@ -492,27 +563,61 @@ impl Simulation<'_> {
             .copied()
             .max()
             .ok_or_else(|| Error::Validation("No forecast period".into()))?;
+        let width = self.path.names.len();
+        if width == 0 || !self.path.mean.len().is_multiple_of(width) {
+            return Err(Error::Validation("Invalid macro draw dimensions".into()));
+        }
+        let mut recursion = if panel.is_none() {
+            Some(ardl::Recursion::new(eq.fitted()?, &eq.y, end)?)
+        } else {
+            None
+        };
         let mut outputs = vec![Vec::with_capacity(self.spec.replications); periods.len()];
         for draw in &self.paths.draws {
-            let driver_matrix = as_matrix(self.path, &draw.macro_path);
+            if draw.macro_path.len() != self.path.mean.len() {
+                return Err(Error::Validation("Inconsistent macro draw length".into()));
+            }
+            let drivers = |t: i32| {
+                let offset = usize::try_from(t.checked_sub(self.path.first)?)
+                    .ok()?
+                    .checked_mul(width)?;
+                draw.macro_path.get(offset..offset.checked_add(width)?)
+            };
+            let shock = |t: i32| {
+                let row = usize::try_from(t.checked_sub(self.residuals.first)?).ok()?;
+                draw.innovations
+                    .get(row)?
+                    .get(column)
+                    .copied()
+                    .filter(|v| v.is_finite())
+            };
             if let Some((model, sector)) = panel {
                 for (&t, values) in periods.iter().zip(&mut outputs) {
-                    let y = driver_matrix
-                        .get(&t)
-                        .ok_or_else(|| Error::Validation("Missing economic draw".into()))?;
-                    values.push(eq.panel_point(model, sector, t, y).map(|v| {
-                        v + draw.innovations[(t - self.residuals.first) as usize][column]
-                    }));
+                    let value = drivers(t)
+                        .zip(shock(t))
+                        .ok_or_else(|| Error::Validation("Missing economic draw or shock".into()))
+                        .and_then(|(row, shock)| {
+                            eq.panel_point(model, sector, t, row).map(|v| v + shock)
+                        });
+                    values.push(value);
                 }
-            } else {
-                let shocks: Vec<_> = (last + 1..=end)
-                    .map(|t| draw.innovations[(t - self.residuals.first) as usize][column])
-                    .collect();
-                let values = eq.predict(&driver_matrix, end, Some(&shocks));
+            } else if let Some(projection) = &mut recursion {
+                let values = projection.run(
+                    |t, i| {
+                        if t < self.path.first {
+                            eq.x.get(&t)?.get(i).copied()
+                        } else {
+                            eq.columns.get(i)?.value(t, drivers(t)?, t > last)
+                        }
+                    },
+                    shock,
+                );
                 for (&period, out) in periods.iter().zip(&mut outputs) {
                     out.push(match &values {
-                        Ok((pred, _)) => pred
-                            .get(&period)
+                        Ok(pred) => period
+                            .checked_sub(last + 1)
+                            .and_then(|step| usize::try_from(step).ok())
+                            .and_then(|i| pred.get(i))
                             .copied()
                             .ok_or_else(|| Error::Validation("Missing simulated value".into())),
                         Err(e) => Err(Error::Internal(e.to_string())),

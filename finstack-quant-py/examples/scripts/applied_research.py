@@ -22,18 +22,31 @@ def _compare(quarter_ends, target, unit, scenario, paths, outcomes):
     assert_equal(len(quarter_ends), len(outcomes) + 1)
     schedule = []
     forecasts = []
-    actuals = []
+    issuer = "Synthetic holdout"
+    # The first two decisions need pre-holdout releases to verify their bases.
+    # These synthetic zeroes document timing and never enter the scored outcomes.
+    actuals = [
+        {
+            "id": f"{target}-release-{period}",
+            "issuer": issuer,
+            "target": target,
+            "period": period,
+            "available": available,
+            "value": 0.0,
+        }
+        for period, available in enumerate([quarter_ends[0] - 90, quarter_ends[0]])
+    ]
     for i, value in enumerate(outcomes):
         decision, period_end = quarter_ends[i : i + 2]
         origin, period = i + 1, i + 2
         schedule_id = f"{target}-{origin}"
-        issuer = "Synthetic holdout"
         schedule.append({
             "id": schedule_id,
             "issuer": issuer,
             "target": target,
             "unit": unit,
             "origin": origin,
+            "origin_end": decision,
             "period": period,
             "period_end": period_end,
             "decision": decision,
@@ -49,7 +62,9 @@ def _compare(quarter_ends, target, unit, scenario, paths, outcomes):
                 "issued": decision - 1,
                 "model": model,
                 "value": path[i],
-                "steps": 1,
+                "base_period": origin - 1,
+                "base_id": f"{target}-release-{origin - 1}",
+                "steps": 2,
             })
         actuals.append({
             "id": f"{target}-release-{period}",
@@ -69,6 +84,7 @@ def _compare(quarter_ends, target, unit, scenario, paths, outcomes):
         "actuals": actuals,
     })
     assert_equal(result["matched"], len(outcomes))
+    assert_equal(result["summaries"][0]["tested_depth"], 2)
     return result["summaries"][0]
 
 
@@ -85,7 +101,7 @@ def _credit(c):
 
     # Absorb issuer intercepts and cluster uncertainty by issuer and quarter.
     within = econ.fixed_effects(c["leverage"], c["spread_bp"], c["within"])
-    cd = econ.panel_dependence(within, c["within"]["panel"])
+    cd = econ.panel_dependence(within)
     slope = within["fit"]["coefficients"][0]
     assert_allclose(slope, 30.0)
     assert_allclose(within["fit"]["covariance"][0][0], 223 / 14)
@@ -130,6 +146,8 @@ def _cash(c, quarter_ends):
     assert_equal(len(evaluation["comparisons"]), 6)
     assert_allclose(scores["median"]["mae"], 10 / 6, atol=1e-6)
     assert_allclose(evaluation["comparisons"][0]["mean_difference"], -2.0, atol=1e-6)
+    # For the two-step forecasts, the Bartlett variance is 23/3. R gives 2*pt(-sqrt(40/23), 5).
+    assert_allclose(evaluation["comparisons"][0]["p_value"], 0.244419000965796, atol=1e-6)
     assert_allclose(scores["management"]["calibration"]["slope"], 17 / 12)
     print(
         "Cash flow MAE ($m) under supplied growth · "

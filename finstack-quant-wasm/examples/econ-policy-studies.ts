@@ -76,6 +76,9 @@ const events = Object.fromEntries(
   didFit.events.filter((e) => e.event_time >= 0).map((e) => [e.event_time, e.effect.estimate])
 );
 close(didFit.simple.estimate, 6.8);
+if (didFit.simple.std_error !== null || !didFit.simple.unavailable) {
+  throw new Error('A single control cannot support a DiD interval');
+}
 close(events[0], 6);
 close(events[1], 8);
 close(events[2], 6);

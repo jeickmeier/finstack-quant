@@ -4,7 +4,10 @@
 //! and Miller & Blair, *Input-Output Analysis*, 3rd edition, chapters 2, 6 and 7.
 //! All monetary quantities share the table's unit and valuation basis.
 
-use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
+use finstack_quant_core::{
+    Error, Result,
+    math::summation::{NeumaierAccumulator, neumaier_sum},
+};
 use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -207,7 +210,8 @@ pub struct IoFit {
 
 /// Compute demand effects, price pass-through and network statistics.
 ///
-/// Supplier rows and purchaser columns must balance to a relative tolerance
+/// Supplier rows and purchaser columns must balance and solved baseline
+/// output must reproduce each sector's gross output to a relative tolerance
 /// of 1e-10. Sector units are never converted. A zero-output sector must
 /// have no flows or shocks. Its diagonal remains one in both inverses, but
 /// its multipliers are zero and it is excluded from network averages.
@@ -316,6 +320,22 @@ pub(crate) fn baseline(spec: &IoSpec) -> Result<Baseline> {
     let system = DMatrix::identity(n, n) - &technical;
     let lu = system.clone().lu();
     let inverse = productive_inverse(&system, &lu)?;
+    // A small accounting imbalance can give a large output discrepancy
+    // when a sector consumes nearly its entire output. Check the levels
+    // used in both scenario and decomposition results in each sector's units.
+    let implied = solve(
+        &system,
+        &lu,
+        &DVector::from_column_slice(&spec.final_demand),
+    )?;
+    for (i, &x) in output.iter().enumerate() {
+        if !implied[i].is_finite() || (x - implied[i]).abs() > 1e-10 * x.max(implied[i]) {
+            return Err(Error::Validation(format!(
+                "Inconsistent baseline output in sector {}: reported {x}, solved {}",
+                spec.sectors[i], implied[i]
+            )));
+        }
+    }
     Ok(Baseline {
         output,
         value_added,
@@ -750,25 +770,27 @@ fn extract(
         }
         selected[i] = true;
     }
-    let mut demand = DVector::from_column_slice(&spec.final_demand);
+    // Solve directly for the loss. Subtracting gross output levels would
+    // lose small effects and attribute baseline rounding to the extraction.
+    let mut displaced = DVector::zeros(n);
     let mut system = DMatrix::identity(n, n) - technical;
     for i in 0..n {
         let sales = selected[i] && request.mode != ExtractionMode::Backward;
+        // (A - A_new) x equals the removed supplier-to-purchaser flows.
+        // A self-input or a link between selected sectors enters once.
+        let mut flows = NeumaierAccumulator::new();
         if sales {
-            demand[i] *= 1.0 - request.share;
+            flows.add(spec.final_demand[i])?;
         }
         for j in 0..n {
             if sales || (selected[j] && request.mode != ExtractionMode::Forward) {
-                system[(i, j)] += request.share * technical[(i, j)];
+                system[(i, j)] = request.share.mul_add(technical[(i, j)], system[(i, j)]);
+                flows.add(spec.transactions[i][j])?;
             }
         }
+        displaced[i] = request.share * flows.get_total()?;
     }
-    let remaining = solve(&system, &system.clone().lu(), &demand)?;
-    let sector_loss: Vec<_> = output
-        .iter()
-        .zip(remaining.iter())
-        .map(|(x, r)| x - r)
-        .collect();
+    let sector_loss = checked_values(solve(&system, &system.clone().lu(), &displaced)?)?;
     let total_loss = neumaier_sum(sector_loss.iter().copied())?;
     Ok(ExtractionLoss {
         sector_loss,

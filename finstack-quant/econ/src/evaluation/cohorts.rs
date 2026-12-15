@@ -3,7 +3,7 @@
 use crate::{
     ForecastBootstrap, ForecastEvaluationSpec, ForecastIntervalScore, ForecastLoss, ForecastMatch,
     ForecastPoint, ForecastQuantileScore,
-    evaluation::scoring::{distribution, pinball, point_difference},
+    evaluation::scoring::{ReportingDepth, distribution, pinball, point_difference},
 };
 use finstack_quant_core::{
     Error, Result,
@@ -36,7 +36,7 @@ pub struct ForecastCohort {
     pub post_close: bool,
     /// Distinct issuers on the matched point sample.
     pub issuers: usize,
-    /// Distinct fiscal decision periods on the matched point sample.
+    /// Distinct physical origin closing dates on the matched point sample.
     pub dates: usize,
     /// Number of matched issuer-period observations.
     pub matched: usize,
@@ -62,7 +62,7 @@ pub struct ForecastBlockComparison {
     pub level: Option<f64>,
     /// Distinct issuers scored at this level.
     pub issuers: usize,
-    /// Number of distinct fiscal decision periods contributing to this comparison.
+    /// Number of distinct physical origin closing dates contributing to this comparison.
     pub dates: usize,
     /// Issuer-period observations common to the models supplying this level.
     pub count: usize,
@@ -96,7 +96,9 @@ struct Observation<'a> {
     origin: i32,
     actual: f64,
     points: Vec<&'a ForecastPoint>,
-    delayed: bool,
+    origin_end: i32,
+    period: i32,
+    period_end: i32,
 }
 
 pub(crate) fn cohorts(
@@ -125,8 +127,9 @@ pub(crate) fn cohorts(
             issuer: &row.issuer,
             origin: row.origin,
             actual: spec.actuals[row.actual_row.ok_or_else(missing)?].value,
-            delayed: spec.actuals[row.first_actual_row.ok_or_else(missing)?].available
-                > row.period_end,
+            origin_end: row.origin_end,
+            period: row.period,
+            period_end: row.period_end,
             points,
         };
         groups.entry(group).or_insert_with(Vec::new).push(data);
@@ -156,7 +159,7 @@ pub(crate) fn cohorts(
                 issuers: data.chunk_by(|a, b| a.issuer == b.issuer).count(),
                 dates: data
                     .iter()
-                    .map(|row| row.origin)
+                    .map(|row| row.origin_end)
                     .collect::<BTreeSet<_>>()
                     .len(),
                 matched: data.len(),
@@ -264,23 +267,27 @@ fn compare(
 ) -> Result<ForecastBlockComparison> {
     let mut dates: BTreeMap<i32, Vec<f64>> = BTreeMap::new();
     let mut issuer = [Vec::new(), Vec::new(), Vec::new()];
-    let mut span = group.horizon as usize;
-    let mut unknown_delay = false;
+    let mut depth = ReportingDepth::default();
+    let mut calendar = BTreeMap::new();
+    let mut aligned = true;
     for batch in rows.chunk_by(|a, b| a.issuer == b.issuer) {
         let mut series = [Vec::new(), Vec::new(), Vec::new()];
         for row in batch {
+            // Absolute dates synchronize issuers. A strictly increasing map back
+            // to ordinals also rules out two different ends for one fiscal label.
+            for (end, ordinal) in [(row.origin_end, row.origin), (row.period_end, row.period)] {
+                aligned &= calendar
+                    .insert(end, ordinal)
+                    .is_none_or(|old| old == ordinal);
+            }
             let [first, second] = pair.map(|model| {
                 let point = row.points[model];
-                if let Some(steps) = point.steps {
-                    span = span.max(steps);
-                } else {
-                    unknown_delay |= row.delayed;
-                }
+                depth.observe(point);
                 value(point, level)
                     .ok_or_else(|| Error::Internal("Missing matched loss input".into()))
             });
             let losses = paired_losses(spec.loss, level, first?, second?, row.actual)?;
-            dates.entry(row.origin).or_default().push(losses[2]);
+            dates.entry(row.origin_end).or_default().push(losses[2]);
             for (values, loss) in series.iter_mut().zip(losses) {
                 values.push(loss);
             }
@@ -304,12 +311,20 @@ fn compare(
         unavailable: None,
     };
     if let Some(options) = &spec.bootstrap {
-        if group.post_close || group.horizon == 0 {
-            comparison.unavailable =
-                Some("Nowcasts and post-close estimates have descriptive scores only".into());
-        } else if unknown_delay {
-            comparison.unavailable =
-                Some("Publication delay requires explicit forecast depth".into());
+        let span = match depth.verified(group.horizon, group.post_close) {
+            Ok(steps) => steps,
+            Err(reason) => {
+                comparison.unavailable = Some(reason.into());
+                return Ok(comparison);
+            }
+        };
+        if !aligned
+            || !calendar
+                .values()
+                .zip(calendar.values().skip(1))
+                .all(|(a, b)| a < b)
+        {
+            comparison.unavailable = Some("Issuer fiscal calendars are incompatible".into());
         } else if options.block_length < span {
             comparison.unavailable = Some("Block length does not cover forecast overlap".into());
         } else if dates.values().any(|v| v.len() != group.issuers) {
@@ -320,7 +335,7 @@ fn compare(
             // is equivalent to drawing every issuer together for each date.
             let means = dates
                 .into_iter()
-                .map(|(period, values)| Ok((period, average(&values)?)))
+                .map(|(end, values)| Ok((calendar[&end], average(&values)?)))
                 .collect::<Result<Vec<_>>>()?;
             if let Some((lower, upper)) = block_bounds(&means, options, work)? {
                 comparison.lower = Some(lower);
@@ -388,8 +403,12 @@ mod tests {
     };
 
     fn panel() -> ForecastEvaluationSpec {
+        panel_with_dates(4)
+    }
+
+    fn panel_with_dates(n: i32) -> ForecastEvaluationSpec {
         let mut spec = ForecastEvaluationSpec {
-            as_of: 500,
+            as_of: (n + 2) * 90,
             models: vec!["pulse".into(), "constant".into(), "point".into()],
             loss: ForecastLoss::Absolute,
             frequency: ForecastFrequency::Quarterly,
@@ -404,7 +423,17 @@ mod tests {
             actuals: Vec::new(),
         };
         for issuer in ["A", "B"] {
-            for origin in 1..=4 {
+            for period in [0, 1] {
+                spec.actuals.push(ForecastActual {
+                    id: format!("actual-{issuer}{period}"),
+                    issuer: issuer.into(),
+                    target: "fcf".into(),
+                    period,
+                    available: period * 90,
+                    value: 4.,
+                });
+            }
+            for origin in 1..=n {
                 let id = format!("{issuer}{origin}");
                 let decision = origin * 90;
                 let period = origin + 1;
@@ -418,13 +447,14 @@ mod tests {
                     scenario: "base".into(),
                     cohort: "sector".into(),
                     origin,
+                    origin_end: decision,
                     period,
                     period_end,
                     decision,
                     cutoff: decision - 1,
                 });
                 spec.actuals.push(ForecastActual {
-                    id: format!("actual-{id}"),
+                    id: format!("actual-{issuer}{period}"),
                     issuer: issuer.into(),
                     target: "fcf".into(),
                     period,
@@ -446,7 +476,9 @@ mod tests {
                         model: model.into(),
                         issued: decision - 1,
                         value: Some(value),
-                        steps: Some(1),
+                        steps: Some(2),
+                        base_period: Some(origin - 1),
+                        base_id: Some(format!("actual-{issuer}{}", origin - 1)),
                         p10,
                         p50: p10.map(|q| q + 1.),
                         p90: p10.map(|q| q + 2.),
@@ -523,9 +555,7 @@ mod tests {
     #[test]
     fn respects_depth_and_per_quantile_support() {
         let mut spec = panel();
-        for point in &mut spec.forecasts {
-            point.steps = Some(3);
-        }
+        spec.bootstrap.as_mut().unwrap().block_length = 1;
         spec.forecasts[0].p10 = None;
         let g = evaluate_forecasts(&spec).unwrap().cohorts.remove(0);
         assert_eq!(g.comparisons[3].count, 7);
@@ -535,6 +565,73 @@ mod tests {
                 .iter()
                 .all(|p| p.lower.is_none() && p.unavailable.is_some())
         );
+    }
+
+    #[test]
+    fn calendar_shift_preserves_seven_physical_dates_under_either_labeling() {
+        for shift in [0, 1] {
+            let mut spec = panel_with_dates(6);
+            for s in spec.schedule.iter_mut().filter(|s| s.issuer == "B") {
+                s.origin += shift;
+                s.period += shift;
+                s.origin_end += 90;
+                s.period_end += 90;
+                s.decision += 90;
+                s.cutoff += 90;
+            }
+            for p in spec
+                .forecasts
+                .iter_mut()
+                .filter(|p| p.schedule_id.starts_with('B'))
+            {
+                p.issued += 90;
+                *p.base_period.as_mut().unwrap() += shift;
+            }
+            for a in spec.actuals.iter_mut().filter(|a| a.issuer == "B") {
+                a.period += shift;
+                a.available += 90;
+            }
+            let g = evaluate_forecasts(&spec).unwrap().cohorts.remove(0);
+            assert_eq!((g.dates, g.matched), (7, 12));
+            for pair in g.comparisons {
+                assert_eq!(pair.dates, 7);
+                assert!(pair.lower.is_none() && pair.upper.is_none());
+                let reason = pair.unavailable.unwrap();
+                assert!(reason.contains(if shift == 0 { "calendars" } else { "together" }));
+            }
+        }
+    }
+
+    #[test]
+    fn blocks_require_common_verified_depth_even_with_sufficient_length() {
+        let mut spec = panel_with_dates(6);
+        spec.bootstrap.as_mut().unwrap().block_length = 3;
+        let point = &mut spec.forecasts[3];
+        point.base_period = Some(0);
+        point.base_id = Some("actual-A0".into());
+        point.steps = Some(3);
+        point.issued = 89;
+        let g = evaluate_forecasts(&spec).unwrap().cohorts.remove(0);
+        assert!(
+            g.comparisons[0]
+                .unavailable
+                .as_ref()
+                .unwrap()
+                .contains("differ")
+        );
+        assert!(g.comparisons[0].lower.is_none());
+        assert!(g.comparisons[2].lower.is_some());
+        spec.forecasts[3].base_id = None;
+        spec.forecasts[3].base_period = None;
+        let g = evaluate_forecasts(&spec).unwrap().cohorts.remove(0);
+        assert!(
+            g.comparisons[0]
+                .unavailable
+                .as_ref()
+                .unwrap()
+                .contains("unverified")
+        );
+        assert!(g.comparisons[0].upper.is_none());
     }
 
     #[test]

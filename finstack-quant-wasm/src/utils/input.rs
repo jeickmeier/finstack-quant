@@ -20,9 +20,9 @@
 //! non-plain objects such as `Map`, `Date` or wasm-bindgen handles.
 
 use finstack_quant_core::dates::Date;
-use js_sys::{Array, Object};
+use js_sys::{Array, Function, Object, Reflect};
 use serde::de::DeserializeOwned;
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 
 /// Largest integer a JavaScript `number` represents exactly (`2^53 - 1`).
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
@@ -770,6 +770,44 @@ fn all_finite_numbers(array: &Array) -> bool {
                 .is_ok_and(|result| result.as_bool() == Some(true))
         })
     })
+}
+
+// Tags work across realms. Check the returned value as well, since a plain
+// function can wrap a deferred operation without running its body.
+pub(crate) fn call_sync(
+    callback: &Function,
+    name: &str,
+    argument: Option<&JsValue>,
+) -> Result<JsValue, JsValue> {
+    let deferred = || invalid_type(name, "asynchronous and generator callbacks are unsupported");
+    let key = js_sys::Symbol::to_string_tag();
+    let tag = Reflect::get(callback, &key)?;
+    if tag == "AsyncFunction" || tag == "GeneratorFunction" || tag == "AsyncGeneratorFunction" {
+        return Err(deferred());
+    }
+    let value = match argument {
+        Some(arg) => callback.call1(&JsValue::UNDEFINED, arg)?,
+        None => callback.call0(&JsValue::UNDEFINED)?,
+    };
+    if !value.is_object() && !value.is_function() {
+        return Ok(value);
+    }
+    if Reflect::get(&value, &"then".into())?.is_function() {
+        // The synchronous error below is the caller's only failure channel.
+        // Keep the rejection handler alive until any returned promise settles.
+        thread_local! {
+            static ON_REJECTION: Closure<dyn FnMut(JsValue)> = Closure::new(|_: JsValue| {});
+        }
+        ON_REJECTION.with(|handler| {
+            drop(js_sys::Promise::resolve(&value).catch(handler));
+        });
+        return Err(deferred());
+    }
+    let tag = Reflect::get(&value, &key)?;
+    if tag == "Generator" || tag == "AsyncGenerator" {
+        return Err(deferred());
+    }
+    Ok(value)
 }
 
 fn type_name(value: &JsValue) -> String {

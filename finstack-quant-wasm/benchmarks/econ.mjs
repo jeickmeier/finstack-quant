@@ -138,7 +138,52 @@ function widePca() {
   };
 }
 
+function quarterly(replay) {
+  const url = new URL(
+    '../../finstack-quant/econ/examples/quarterly_borrower.json',
+    import.meta.url
+  );
+  const spec = JSON.parse(readFileSync(url, 'utf8'));
+  if (!replay) {
+    spec.decisions = spec.decisions.filter((d) => d.id === '2025-09-30');
+    spec.targets = spec.targets.filter((t) => ['fcf', 'ebitda_margin'].includes(t.name));
+    spec.simulation.replications = 49;
+  }
+  return {
+    inputBytes: Buffer.byteLength(JSON.stringify(spec)),
+    operation: () => econ.forecast(spec),
+    validate({ rows, schedule, decisions }) {
+      assert.equal(decisions.length, replay ? 35 : 1);
+      assert.equal(rows.length, schedule.length * (spec.models.length + spec.combinations.length));
+      const downside = rows.find(
+        (r) =>
+          r.decision === 20361 &&
+          r.period === 8103 &&
+          r.target === 'fcf' &&
+          r.scenario === 'downside' &&
+          r.point.model === 'dynamic'
+      );
+      assert.ok(Number.isFinite(downside.point.value));
+      assert.equal(downside.distribution.successful, spec.simulation.replications);
+    },
+    snapshot(run) {
+      return {
+        decisions: run.decisions.length,
+        rows: run.rows.length,
+        schedules: run.schedule.length,
+        failed: run.rows.filter((r) => r.point.value === null).length,
+        field_bytes: Object.fromEntries(
+          Object.entries(run).map(([k, v]) => [k, Buffer.byteLength(JSON.stringify(v))])
+        ),
+        output_bytes: Buffer.byteLength(JSON.stringify(run)),
+      };
+    },
+  };
+}
+
 const cases = {
+  quarterly_review: () => quarterly(false),
+  quarterly_replay: () => quarterly(true),
   balanced_fe: () => panelCase(true, false),
   unbalanced_fe: () => panelCase(false, false),
   two_way_fe: () => panelCase(true, true),
@@ -170,7 +215,9 @@ const report = {
   platform: process.platform,
   arch: process.arch,
   wasm_sha256: createHash('sha256').update(binary).digest('hex'),
-  numeric_input_bytes: inputBytes,
+  ...(name.startsWith('quarterly_')
+    ? { json_input_bytes: inputBytes }
+    : { numeric_input_bytes: inputBytes }),
   wasm_bytes_before_preflight: before,
   wasm_bytes_growth: memory.buffer.byteLength - before,
   max_rss_kib: process.resourceUsage().maxRSS,

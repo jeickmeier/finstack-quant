@@ -3,9 +3,10 @@
 use super::input::{
     check_size, matrix, numbers, numeric_length, object, prediction_inputs, specification,
 };
-use crate::utils::input::{js_f64, js_f64_seq, js_uint};
+use crate::utils::input::{call_sync, invalid_type, js_f64, js_f64_seq, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_econ as econ;
+use js_sys::{Float64Array, Function};
 use wasm_bindgen::prelude::*;
 
 /// Extract static principal components from a complete observation matrix.
@@ -147,6 +148,98 @@ pub fn correlogram(
 ) -> Result<JsValue, JsValue> {
     let y = numbers(&y, "y")?;
     to_js_value(&econ::correlogram(&y, &specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Test a scalar metric or paired difference with a circular block bootstrap.
+/// @param a - At least two finite consecutive observations in chronological order, in the units expected by the metric.
+/// @param b - A second series aligned with a, resampled using the same indices, or null for a one-sample test.
+/// @param metric - Deterministic synchronous function returning one finite number. Each call receives a fresh Float64Array containing the original series or one bootstrap sample.
+/// @param spec - Unsigned 32-bit seed and block_length from one through half the sample size. Optional settings are replications B (at least two, default 999), level in (0, B/(B+1)] (default 0.95) and null_value in metric units (default zero).
+/// @returns Original estimates, tested value (a or a minus b), bootstrap standard error, symmetric confidence interval and two-sided p-value from centered absolute deviations with a plus-one correction.
+/// @throws Error - Throws for invalid data, settings, an asynchronous or invalid callback result, or degenerate bootstrap variation. Exceptions from the metric propagate unchanged.
+#[wasm_bindgen(js_name = metricTest, unchecked_return_type = "generated.econ.MetricTest")]
+pub fn metric_test(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] a: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | null")] b: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "(sample: Float64Array) => number")] metric: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.MetricSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let metric = metric
+        .dyn_into::<Function>()
+        .map_err(|_| invalid_type("metric", "expected a synchronous function"))?;
+    let a = numbers(&a, "a")?;
+    let b = (!b.is_null()).then(|| numbers(&b, "b")).transpose()?;
+    // Keep the thrown JS object intact while unwinding through the Rust estimator.
+    let mut exception = None;
+    let evaluate = |sample: &[f64]| {
+        call_sync(&metric, "metric", Some(&Float64Array::from(sample)))
+            .and_then(|value| js_f64(&value, "metric result"))
+            .map_err(|error| {
+                exception = Some(error);
+                finstack_quant_core::Error::Validation("Metric callback failed".into())
+            })
+    };
+    let result = econ::metric_test(&a, b.as_deref(), evaluate, &specification(&spec)?);
+    if let Some(error) = exception {
+        return Err(error);
+    }
+    to_js_value(&result.map_err(to_js_err)?)
+}
+
+/// Test equality of two Sharpe ratios using paired returns and a Bartlett HAC standard error.
+/// @param a - At least three finite decimal excess returns in consecutive periods, oldest first.
+/// @param b - Second strategy's finite decimal excess returns for exactly the same periods as a.
+/// @param spec - Positive periods_per_year for square-root annualization, bandwidth from zero through the sample size minus one, and confidence level strictly between zero and one.
+/// @returns Annualized sample Sharpe ratios, their difference (a minus b), standard error, normal statistic, two-sided p-value and confidence bounds.
+/// @throws Error - Throws for mismatched samples, invalid settings, zero volatility, a degenerate comparison or numerical failure.
+#[wasm_bindgen(js_name = sharpeTest, unchecked_return_type = "generated.econ.SharpeTest")]
+pub fn sharpe_test(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] a: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] b: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.SharpeSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let a = numbers(&a, "a")?;
+    let b = numbers(&b, "b")?;
+    to_js_value(&econ::sharpe_test(&a, &b, &specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Test the unit-root null with a fixed-order augmented Dickey–Fuller regression.
+/// @param y - Finite, equally spaced levels in chronological order without gaps.
+/// @param spec - Number of lagged differences (zero for plain Dickey–Fuller) and a regression choice of "none", "constant" or "trend" (constant and linear trend).
+/// @returns Effective sample size, test statistic, asymptotic MacKinnon left-tail p-value and finite-sample critical values at 1%, 5% and 10%.
+/// @throws Error - Throws for invalid settings, insufficient observations, a degenerate regression or numerical failure.
+#[wasm_bindgen(js_name = adf, unchecked_return_type = "generated.econ.AdfTest")]
+pub fn adf(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.AdfSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let y = numbers(&y, "y")?;
+    to_js_value(&econ::adf(&y, &specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Estimate the Hurst exponent from the scaling of level differences across lags.
+/// @param y - Finite, equally spaced levels in chronological order without gaps.
+/// @param maxLag - Largest integer lag in periods, from two through the number of levels minus two.
+/// @returns Log-log slope and population standard deviations of differences at lags one through maxLag. The slope alone does not establish stationarity.
+/// @throws Error - Throws for invalid lags, insufficient observations, constant differences at any included lag or numerical failure.
+#[wasm_bindgen(js_name = hurst, unchecked_return_type = "generated.econ.HurstFit")]
+pub fn hurst(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
+    #[wasm_bindgen(js_name = "maxLag", unchecked_param_type = "number")] max_lag: JsValue,
+) -> Result<JsValue, JsValue> {
+    let max_lag = js_uint(&max_lag, "maxLag")?;
+    to_js_value(&econ::hurst(&numbers(&y, "y")?, max_lag).map_err(to_js_err)?)
+}
+
+/// Estimate mean reversion by fitting an AR(1) with an intercept.
+/// @param y - At least three finite, equally spaced levels in chronological order without gaps.
+/// @returns Transition count, intercept, slope phi, equilibrium level and half-life of the deviation magnitude in observation periods. Half-life is zero for phi equal to zero. Both equilibrium and half-life are null when the magnitude of phi is at least one.
+/// @throws Error - Throws for insufficient observations, constant lagged levels or numerical failure.
+#[wasm_bindgen(js_name = meanReversion, unchecked_return_type = "generated.econ.MeanReversion")]
+pub fn mean_reversion(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::mean_reversion(&numbers(&y, "y")?).map_err(to_js_err)?)
 }
 
 /// Balance a transaction table by nonnegative RAS or sign-preserving GRAS.

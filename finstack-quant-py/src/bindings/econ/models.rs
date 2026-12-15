@@ -1,15 +1,16 @@
 //! Principal component, time-series, input-output and equilibrium model adapters.
 
-use crate::bindings::dataframe_utils::{extract_f64_vec, integer};
+use super::{check_mask, matrix, vector};
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
-use crate::bindings::matrix_input::extract_rectangular_matrix;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_econ as econ;
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 fn model_rows(x: &Bound<'_, PyAny>, columns: usize) -> PyResult<Vec<f64>> {
-    let (x, _, width) = extract_rectangular_matrix(x, "x")?;
+    let (x, _, width) = matrix(x, "x")?;
     if width != columns {
         return Err(value_error("x needs one column per variable name"));
     }
@@ -21,7 +22,7 @@ fn model_rows(x: &Bound<'_, PyAny>, columns: usize) -> PyResult<Vec<f64>> {
 pub(super) fn pca<'py>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::PcaSpec = py_to_serde(py, spec, "PcaSpec")?;
     let x = model_rows(x, spec.names.len())?;
@@ -33,7 +34,7 @@ pub(super) fn pca<'py>(
 #[pyfunction]
 pub(super) fn project_pca<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyAny>,
+    fit: &Bound<'py, PyDict>,
     x: &Bound<'py, PyAny>,
     names: Vec<String>,
 ) -> PyResult<Vec<Vec<f64>>> {
@@ -47,11 +48,11 @@ pub(super) fn project_pca<'py>(
 #[pyfunction]
 pub(super) fn reconstruct_pca<'py>(
     py: Python<'py>,
-    fit: &Bound<'py, PyAny>,
+    fit: &Bound<'py, PyDict>,
     scores: &Bound<'py, PyAny>,
 ) -> PyResult<Vec<Vec<f64>>> {
     let fit: econ::PcaFit = py_to_serde(py, fit, "PcaFit")?;
-    let (scores, _, width) = extract_rectangular_matrix(scores, "scores")?;
+    let (scores, _, width) = matrix(scores, "scores")?;
     if width != fit.components {
         return Err(value_error(
             "scores must have one column per retained component",
@@ -63,7 +64,7 @@ pub(super) fn reconstruct_pca<'py>(
 
 fn var_inputs(
     x: &Bound<'_, PyAny>,
-    spec: &Bound<'_, PyAny>,
+    spec: &Bound<'_, PyDict>,
 ) -> PyResult<(Vec<f64>, econ::VarSpec)> {
     let spec: econ::VarSpec = py_to_serde(spec.py(), spec, "VarSpec")?;
     let x = model_rows(x, spec.names.len())?;
@@ -75,7 +76,7 @@ fn var_inputs(
 pub(super) fn var<'py>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (x, spec) = var_inputs(x, spec)?;
     let fit = py.detach(|| econ::var(&x, &spec)).map_err(core_to_py)?;
@@ -87,7 +88,7 @@ pub(super) fn var<'py>(
 pub(super) fn select_lags<'py>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (x, spec) = var_inputs(x, spec)?;
     let fit = py
@@ -101,10 +102,10 @@ pub(super) fn select_lags<'py>(
 pub(super) fn arima<'py>(
     py: Python<'py>,
     y: &Bound<'py, PyAny>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::ArimaSpec = py_to_serde(py, spec, "ArimaSpec")?;
-    let y = extract_f64_vec(y, "y")?;
+    let y = vector(y, "y")?;
     let fit = py.detach(|| econ::arima(&y, &spec)).map_err(core_to_py)?;
     serde_to_py(py, &fit)
 }
@@ -113,7 +114,7 @@ pub(super) fn arima<'py>(
 #[pyfunction]
 pub(super) fn balance<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::BalanceSpec = py_to_serde(py, spec, "BalanceSpec")?;
     let fit = py.detach(|| econ::balance(&spec)).map_err(core_to_py)?;
@@ -124,7 +125,7 @@ pub(super) fn balance<'py>(
 #[pyfunction]
 pub(super) fn bellman<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::BellmanSpec = py_to_serde(py, spec, "BellmanSpec")?;
     let fit = py.detach(|| econ::bellman(&spec)).map_err(core_to_py)?;
@@ -136,10 +137,10 @@ pub(super) fn bellman<'py>(
 pub(super) fn correlogram<'py>(
     py: Python<'py>,
     y: &Bound<'py, PyAny>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::CorrelogramSpec = py_to_serde(py, spec, "CorrelogramSpec")?;
-    let y = extract_f64_vec(y, "y")?;
+    let y = vector(y, "y")?;
     let fit = py
         .detach(|| econ::correlogram(&y, &spec))
         .map_err(core_to_py)?;
@@ -150,7 +151,7 @@ pub(super) fn correlogram<'py>(
 #[pyfunction]
 pub(super) fn decompose<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::DecompositionSpec = py_to_serde(py, spec, "DecompositionSpec")?;
     let fit = py.detach(|| econ::decompose(&spec)).map_err(core_to_py)?;
@@ -162,9 +163,10 @@ pub(super) fn decompose<'py>(
 pub(super) fn kalman<'py>(
     py: Python<'py>,
     y: &Bound<'py, PyAny>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::KalmanSpec = py_to_serde(py, spec, "KalmanSpec")?;
+    check_mask(y, "y")?;
     let y: Vec<Option<f64>> = py_to_serde(py, y, "y")?;
     let fit = py.detach(|| econ::kalman(&y, &spec)).map_err(core_to_py)?;
     serde_to_py(py, &fit)
@@ -174,7 +176,7 @@ pub(super) fn kalman<'py>(
 #[pyfunction]
 pub(super) fn leontief<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::IoSpec = py_to_serde(py, spec, "IoSpec")?;
     let fit = py.detach(|| econ::leontief(&spec)).map_err(core_to_py)?;
@@ -185,7 +187,7 @@ pub(super) fn leontief<'py>(
 #[pyfunction]
 pub(super) fn equilibrium<'py>(
     py: Python<'py>,
-    spec: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::EconomySpec = py_to_serde(py, spec, "EconomySpec")?;
     let fit = py.detach(|| econ::equilibrium(&spec)).map_err(core_to_py)?;
@@ -199,7 +201,7 @@ pub(super) fn transform(
     values: &Bound<'_, PyAny>,
     #[pyo3(from_py_with = integer)] code: u8,
 ) -> PyResult<Vec<f64>> {
-    let values = extract_f64_vec(values, "values")?;
+    let values = vector(values, "values")?;
     py.detach(|| econ::transform(&values, code))
         .map_err(core_to_py)
 }
@@ -212,8 +214,8 @@ pub(super) fn inverse_transform(
     #[pyo3(from_py_with = integer)] code: u8,
     anchors: &Bound<'_, PyAny>,
 ) -> PyResult<Vec<f64>> {
-    let values = extract_f64_vec(values, "values")?;
-    let anchors = extract_f64_vec(anchors, "anchors")?;
+    let values = vector(values, "values")?;
+    let anchors = vector(anchors, "anchors")?;
     py.detach(|| econ::inverse_transform(&values, code, &anchors))
         .map_err(core_to_py)
 }

@@ -1,10 +1,13 @@
 //! Host conversions and registration for the econometric estimators.
 
+mod diagnostics;
 mod estimators;
 mod evaluation;
+mod input;
 mod models;
 mod schema;
 
+use input::{check_mask, matrix, vector};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
@@ -15,6 +18,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "__doc__",
         crate::bindings::pydoc::pydoc!("finstack_quant.econ", "__module__"),
     )?;
+    m.add_function(wrap_pyfunction!(diagnostics::adf, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::anderson_rubin, &m)?)?;
     m.add_function(wrap_pyfunction!(models::arima, &m)?)?;
     m.add_function(wrap_pyfunction!(models::balance, &m)?)?;
@@ -30,12 +34,15 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(estimators::fixed_effects, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::forecast, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::gmm, &m)?)?;
+    m.add_function(wrap_pyfunction!(diagnostics::hurst, &m)?)?;
     m.add_function(wrap_pyfunction!(models::inverse_transform, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::iv, &m)?)?;
     m.add_function(wrap_pyfunction!(models::kalman, &m)?)?;
     m.add_function(wrap_pyfunction!(models::leontief, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::linear, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::logit, &m)?)?;
+    m.add_function(wrap_pyfunction!(diagnostics::mean_reversion, &m)?)?;
+    m.add_function(wrap_pyfunction!(diagnostics::metric_test, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::panel_dependence, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::panel_iv, &m)?)?;
     m.add_function(wrap_pyfunction!(models::pca, &m)?)?;
@@ -50,12 +57,14 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(estimators::robust, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::sample, &m)?)?;
     m.add_function(wrap_pyfunction!(models::select_lags, &m)?)?;
+    m.add_function(wrap_pyfunction!(diagnostics::sharpe_test, &m)?)?;
     m.add_function(wrap_pyfunction!(models::transform, &m)?)?;
     m.add_function(wrap_pyfunction!(models::var, &m)?)?;
     schema::register(py, &m)?;
     let all = PyList::new(
         py,
         [
+            "adf",
             "anderson_rubin",
             "arima",
             "balance",
@@ -71,12 +80,15 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "fixed_effects",
             "forecast",
             "gmm",
+            "hurst",
             "inverse_transform",
             "iv",
             "kalman",
             "leontief",
             "linear",
             "logit",
+            "mean_reversion",
+            "metric_test",
             "panel_dependence",
             "panel_iv",
             "pca",
@@ -92,6 +104,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "sample",
             "schema",
             "select_lags",
+            "sharpe_test",
             "transform",
             "var",
         ],

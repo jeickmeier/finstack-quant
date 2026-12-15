@@ -1,0 +1,95 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/adf_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Unit-root statistic, asymptotic probability and finite-sample critical values.",
+  "examples": [
+    {
+      "critical_10pct": -2.62117111111,
+      "critical_1pct": -3.66991974074,
+      "critical_5pct": -2.96407074074,
+      "lags": 1,
+      "n_obs": 30,
+      "p_value": 0.105786644836,
+      "regression": "constant",
+      "statistic": -2.54112232897
+    }
+  ],
+  "properties": {
+    "critical_10pct": {
+      "description": "MacKinnon finite-sample 10% critical value. Reject below this value.",
+      "format": "double",
+      "type": "number"
+    },
+    "critical_1pct": {
+      "description": "MacKinnon finite-sample 1% critical value. Reject below this value.",
+      "format": "double",
+      "type": "number"
+    },
+    "critical_5pct": {
+      "description": "MacKinnon finite-sample 5% critical value. Reject below this value.",
+      "format": "double",
+      "type": "number"
+    },
+    "lags": {
+      "description": "Number of lagged first differences fitted.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Regression observations after losing one level and the requested lags.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Approximate MacKinnon asymptotic left-tail probability under the unit root.",
+      "format": "double",
+      "type": "number"
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Deterministic terms used in the fit and both distribution approximations."
+    },
+    "statistic": {
+      "description": "Lagged-level coefficient divided by its classical OLS standard error.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "lags",
+    "regression",
+    "statistic",
+    "p_value",
+    "critical_1pct",
+    "critical_5pct",
+    "critical_10pct"
+  ],
+  "title": "AdfTest",
+  "type": "object"
+}

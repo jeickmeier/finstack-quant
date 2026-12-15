@@ -192,6 +192,59 @@ fn ar_survives_loss_of_projected_treatment_rank_and_weak_identification() {
 }
 
 #[test]
+fn projected_rank_is_invariant_to_controls_in_the_excluded_instrument() {
+    // These contrasts are mutually orthogonal, also within the two panels.
+    let y = [1., 1., -1., -1., 1., 1., -1., -1.];
+    let d = [1., -1., 1., -1., 1., -1., 1., -1.];
+    for panel in [false, true] {
+        let mut design = spec(Covariance::Hc1);
+        design.controls.push("x".into());
+        let estimator = if panel { panel_iv } else { iv };
+        let x = if panel {
+            design.panel = Some(PanelIndex {
+                entities: vec![0, 0, 0, 0, 1, 1, 1, 1],
+                periods: vec![0, 1, 2, 3, 0, 1, 2, 3],
+                time_effects: false,
+            });
+            design.intercept = false;
+            design.covariance = Covariance::Cr1;
+            [1., -1., -1., 1., 1., -1., -1., 1.]
+        } else {
+            [1., 1., 1., 1., -1., -1., -1., -1.]
+        };
+        for shift in [0., 1000.] {
+            let z: Vec<_> = y.iter().zip(x).map(|(y, x)| y + shift * x).collect();
+            for included in [0., 1e6] {
+                let dose = std::array::from_fn::<_, 8, _>(|i| d[i] + included * x[i]);
+                let err = estimator(&x, &y, &dose, &z, &design).unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::Validation);
+                assert!(err.to_string().contains("projected treatment"));
+            }
+            assert!(anderson_rubin(&x, &y, &d, &z, &design, 1.).is_ok());
+
+            // A genuine projection onto the same instrument still survives
+            // rescaling and a simultaneous row permutation.
+            let relevant = std::array::from_fn::<_, 8, _>(|i| y[i] + d[i]);
+            let z: Vec<_> = z.iter().map(|v| v * 1e-6).collect();
+            let fit = estimator(&x, &y, &relevant, &z, &design).unwrap();
+            close(*fit.fit.coefficients.last().unwrap(), 1.);
+            close(fit.partial_r_squared, 0.5);
+            let reverse = |values: &[f64]| values.iter().copied().rev().collect::<Vec<_>>();
+            let fit = estimator(
+                &reverse(&x),
+                &reverse(&y),
+                &reverse(&relevant),
+                &reverse(&z),
+                &design,
+            )
+            .unwrap();
+            close(*fit.fit.coefficients.last().unwrap(), 1.);
+            close(fit.partial_r_squared, 0.5);
+        }
+    }
+}
+
+#[test]
 fn singular_joint_covariance_and_exact_first_stage_are_explicitly_unavailable() {
     let d = [1.0, -1.0, 1.0, 1.0];
     let y = [1.0, 2.0, 3.0, 4.0];

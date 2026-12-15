@@ -38,7 +38,7 @@ def sample(spec: SampleSpec) -> Sample:
     Raises
     ------
     TypeError
-        The specification contains a value that cannot be serialized.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
         Names, units, peer IDs, keys, dates, revisions, dimensions, values or distances
         are invalid, or the request exceeds the workspace limit.
@@ -112,7 +112,9 @@ def forecast(spec: QuarterlyForecastSpec) -> ForecastRun:
 
         List macro drivers in path order and supply their releases under entity "macro".
         The VAR lag limit max_lags defaults to one. Optional nowcast uses monthly
-        indicators. Scenario restrictions supply levels or additive changes in driver
+        indicators. Bridge uncertainty requires comparable historical months and
+        lags. Inspect error_periods, excluded_error_periods and reason when
+        only the bridge point is available. Scenario restrictions supply levels or additive changes in driver
         units, with variance in squared units. Zero variance fixes the coordinate.
         Optional simulation needs an unsigned 32-bit seed and at least two replications.
         It omits paths unless retain_draws is true. Combine named models with "equal"
@@ -124,15 +126,21 @@ def forecast(spec: QuarterlyForecastSpec) -> ForecastRun:
     -------
     ForecastRun
         Decisions retain selected sources, fitted model diagnostics and driver paths.
-        Each model row refers to a schedule ID. Values use the target's original
-        units. An unsupported forecast has a None value and a reason. Pass schedule,
-        forecasts and actuals to evaluate_forecasts with the model order and scoring
-        date. The actuals archive can include releases beyond each decision cutoff.
+        A decision's source_ids cover its latest snapshot. For direct quantile
+        fits, features, labels and current hold zero-based positions in
+        direct.release_ids. Look up these IDs in the supplied release archive.
+        Historical exclusion reasons follow the input calendar order.
+        Each row's point holds the schedule ID, model, issue day, value in target
+        units, quantiles and crossing flag. An unsupported point has a None value
+        and a reason. The row records source_available separately from issue day
+        and reserves distribution for simulation diagnostics. Pass the selected
+        points as forecasts to evaluate_forecasts with schedule, actuals, model
+        order and scoring date. Keep base releases in actuals alongside outcomes.
 
     Raises
     ------
     TypeError
-        An input contains a value that cannot be serialized.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
         Issuers, names, dates, model choices, sample controls or release values are
         invalid or the request exceeds the workspace limit.
@@ -173,7 +181,8 @@ def forecast(spec: QuarterlyForecastSpec) -> ForecastRun:
     ...     ],
     ...     "models": ["seasonal"],
     ... })
-    >>> run["forecasts"][0]["value"]
+    >>> points = [row["point"] for row in run["rows"]]
+    >>> points[0]["value"]
     12.0
     """
     ...
@@ -211,7 +220,7 @@ def explain_forecast(spec: ExplanationSpec) -> ForecastExplanation:
     Raises
     ------
     TypeError
-        The specification contains an incompatible value type.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
         The target, dates, model names, weights, component levels or releases are invalid.
     RuntimeError
@@ -249,13 +258,18 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
         "__proto__" is reserved. Supply the expected schedule even for missing or failed
         forecasts. Give issuer, target, unit, slot, scenario, cohort, fiscal origin and
         target period ordinals. Frequency is "quarterly" by default or "monthly". Use
-        signed days since 1970-01-01 for the target close, cutoff, decision, issue and
-        publication dates and inclusive as_of date. Each forecast references its
-        schedule ID and must be issued by the cutoff before the decision. Decisions
-        must precede the first actual release for any prediction. Failures supply a
-        reason instead of a value. Use finite predictions, optional paired interval
-        bounds, P10/P50/P90 quantiles and actual releases in the same units. Include
-        steps for the recursive depth when publication lags the target close. The actual
+        signed days since 1970-01-01 for the required fiscal closes origin_end and
+        period_end, cutoff, decision, issue and publication dates and inclusive as_of
+        date. Each forecast references its schedule ID and must be issued by the
+        cutoff before the decision. Decisions must follow the previous known fiscal
+        close, precede first publication and, for forward horizons, fall on or
+        before origin_end. Failures supply a reason
+        instead of a value. Use finite predictions, optional paired interval bounds,
+        P10/P50/P90 quantiles and actual releases in the same units. Keep crossed
+        true when retaining only the median of crossed forecasts. For inference
+        supply base_period before origin and base_id of the corresponding issuer
+        and target release in actuals, available by issue day. Set steps to target
+        period minus base_period. A steps count alone is unverified. The actual
         selection policy is "latest" (default) or "first". Loss is "absolute" (default)
         or "squared". Optional paired bootstrap uses an unsigned 32-bit seed, at least
         two replications and a positive block_length in fiscal periods. Use a block
@@ -271,8 +285,9 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
         Quantile scores report coverage and pinball loss. Mincer-Zarnowitz calibration tests
         intercept zero and slope one. Diebold-Mariano comparisons subtract second model
         loss from first, so negative differences favour the first model. Relative
-        improvement is the fraction of second-model loss saved. Inference uses Bartlett
-        covariance through horizon minus one calendar lags. Paired tests use the
+        improvement is the fraction of second-model loss saved. Inference requires
+        one verified depth across the matched sample. Bartlett covariance includes
+        calendar lags through tested_depth minus one. Paired tests use the
         Harvey-Leybourne-Newbold adjustment for consecutive origins and asymptotic
         inference for gapped origins. Pairwise p-values are unadjusted for multiple
         comparisons. Cohort comparisons weight issuers equally. The optional bootstrap
@@ -283,7 +298,7 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
     Raises
     ------
     TypeError
-        The specification contains a value that cannot be serialized.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
         The schedule, keys, labels, dates, horizons, bounds, values or bootstrap controls
         are invalid, or the request exceeds the workspace limit.
@@ -308,6 +323,7 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
     ...             "target": "revenue",
     ...             "unit": "USDm",
     ...             "origin": 2,
+    ...             "origin_end": 180,
     ...             "period": 3,
     ...             "period_end": 270,
     ...             "decision": 180,
@@ -368,7 +384,7 @@ def evaluate_events(spec: EventEvaluationSpec) -> EventEvaluation:
     Raises
     ------
     TypeError
-        The specification contains a value that cannot be serialized.
+        The specification is not a dictionary or contains a value that cannot be serialized.
     ValueError
         Probabilities, dates, keys, labels or capacity are invalid, an override lacks
         a documented reason, or the request exceeds the workspace limit.

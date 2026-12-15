@@ -79,7 +79,7 @@ fn weighted_inference_matches_r_qr_and_is_invariant_to_weight_units() {
             assert_eq!(fit.rank, 3);
             for i in 0..3 {
                 close(fit.coefficients[i], case.beta[i]);
-                close(fit.lower[i], case.lower[i]);
+                close(fit.lower[i].unwrap(), case.lower[i]);
                 close(fit.p_values[i].unwrap(), case.p_values[i]);
                 for j in 0..3 {
                     close(fit.covariance[i][j], case.covariance[i][j]);
@@ -217,6 +217,102 @@ fn roundoff_alone_cannot_make_coefficient_tests_significant() {
 }
 
 #[test]
+fn score_support_is_specific_to_the_coefficient_and_estimator() {
+    // The first column only loads on rows fitted exactly. On the other rows
+    // its derivative vanishes but residuals of +/-1 remain.
+    let x = [[1., 1., 1., -1.].repeat(100), [0., 1., 0., 1.].repeat(100)].concat();
+    let y = [[10., -10.].repeat(100), [9., 11.].repeat(100)].concat();
+    let mut model = LinearSpec {
+        names: vec!["flag".into(), "trend".into()],
+        intercept: false,
+        ..spec(Covariance::Classical)
+    };
+    let pooled = linear(&x, &y, &model).unwrap();
+    assert!(pooled.lower.iter().all(Option::is_some));
+
+    for method in [
+        Covariance::Hc0,
+        Covariance::Hc1,
+        Covariance::Hc2,
+        Covariance::Hc3,
+        Covariance::Cr1,
+        Covariance::Cr1TwoWay,
+    ] {
+        let paired = matches!(method, Covariance::Cr1 | Covariance::Cr1TwoWay);
+        model.covariance = method;
+        model.clusters = paired.then(|| (0..400).map(|i| i / 2).collect());
+        model.other_clusters = (method == Covariance::Cr1TwoWay).then(|| (0..400).collect());
+        for weighted in [false, true] {
+            model.weights = weighted.then(|| [vec![2.; 200], vec![1.; 200]].concat());
+            let fit = linear(&x, &y, &model).unwrap();
+            close(fit.coefficients[0], 0.);
+            close(fit.coefficients[1], 10.);
+            assert!(!fit.negligible_residuals);
+            assert!(fit.warnings.iter().any(|w| w.contains("flag")));
+            assert_eq!(
+                (
+                    fit.statistics[0],
+                    fit.p_values[0],
+                    fit.lower[0],
+                    fit.upper[0]
+                ),
+                (None, None, None, None)
+            );
+            // The trend has nonzero row scores, but they cancel within pairs.
+            assert_eq!(fit.statistics[1].is_none(), paired);
+            assert_eq!(fit.upper[1].is_none(), paired);
+            let mut noisy = y.clone();
+            noisy[0] += 1e-6;
+            noisy[2] -= 1e-6;
+            let resolved = linear(&x, &noisy, &model).unwrap();
+            assert!(resolved.statistics[0].is_some());
+            assert!(resolved.lower[0].unwrap() < 0.);
+            assert!(resolved.upper[0].unwrap() > 0.);
+        }
+    }
+}
+
+#[test]
+fn instrumented_fit_and_first_stage_omit_unsupported_term_inference() {
+    let z = [vec![1.; 200], vec![0.; 200]].concat();
+    let x = [[1., -1.].repeat(100), vec![1.; 200]].concat();
+    let y = [[10., -10.].repeat(100), [9., 11.].repeat(100)].concat();
+    let d: Vec<_> = y.iter().zip(&z).map(|(a, b)| a + b).collect();
+    let spec = finstack_quant_econ::IvSpec {
+        controls: vec!["x".into()],
+        instruments: vec!["flag".into()],
+        treatment: "d".into(),
+        intercept: false,
+        covariance: Covariance::Hc1,
+        level: 0.95,
+        panel: None,
+    };
+    let result = finstack_quant_econ::iv(&x, &y, &d, &z, &spec).unwrap();
+    assert!(result.first_stage.statistic.is_none());
+    assert!(result.first_stage.unavailable.is_some());
+    assert!(result.fit.statistics[0].is_some());
+    assert!(result.fit.statistics[1].is_none());
+    assert!(result.fit.lower[1].is_none());
+    coefficient_table(&result.fit).unwrap();
+}
+
+#[test]
+fn two_way_variance_requires_resolved_inclusion_exclusion() {
+    let mut model = spec(Covariance::Cr0TwoWay);
+    model.names.clear();
+    model.clusters = Some(vec![0, 0, 1, 1]);
+    model.other_clusters = Some(vec![0, 1, 0, 1]);
+    // Each component is supported. Row, column and cell variances are
+    // respectively 72/16, 128/16 and 200/16, leaving zero after subtraction.
+    let fit = linear(&[], &[12., -6., -4., -2.], &model).unwrap();
+    assert_eq!(fit.lower, [None]);
+    assert_eq!(fit.upper, [None]);
+    assert_eq!(fit.p_values, [None]);
+    let supported = linear(&[], &[12. + 1e-7, -6., -4., -2.], &model).unwrap();
+    assert!(supported.p_values[0].is_some());
+}
+
+#[test]
 fn published_native_fit_can_be_reloaded_without_the_original_design() {
     let doc: serde_json::Value =
         serde_json::from_str(include_str!("../../schemas/econ/1/linear_fit.schema.json")).unwrap();
@@ -226,7 +322,7 @@ fn published_native_fit_can_be_reloaded_without_the_original_design() {
     let result = predict(&fit, &[0., 2.], &columns).unwrap();
     close(result.mean[1], 4.6);
     close(result.std_errors[1].powi(2), 0.0864);
-    close(result.lower[0], fit.lower[0]);
+    close(result.lower[0], fit.lower[0].unwrap());
     fit.std_errors[0] *= 1.000001;
     assert!(predict(&fit, &[1.], &columns).is_err());
 }
@@ -271,12 +367,23 @@ fn coefficient_export_preserves_labels_nulls_level_and_full_precision() {
         table.columns[4].data,
         TableColumnData::NullableFloat64(vec![None; 2])
     );
+    for column in &table.columns[5..7] {
+        assert_eq!(column.data, TableColumnData::NullableFloat64(vec![None; 2]));
+    }
     assert_eq!(
         table.columns[7].data,
         TableColumnData::Float64(vec![0.9; 2])
     );
     let wire = serde_json::to_vec(&table).unwrap();
     assert_eq!(table, serde_json::from_slice(&wire).unwrap());
+    let mean = predict(&fit, &[0.], &spec.names).unwrap();
+    assert_eq!(mean.lower, [3.]);
+    assert_eq!(mean.upper, [3.]);
+    fit.lower[0] = Some(3.);
+    assert!(coefficient_table(&fit).is_err());
+    assert!(predict(&fit, &[0.], &spec.names).is_err());
+    fit.upper[0] = Some(3.);
+    assert!(coefficient_table(&fit).is_err());
     fit.upper.pop();
     assert!(coefficient_table(&fit).is_err());
 }

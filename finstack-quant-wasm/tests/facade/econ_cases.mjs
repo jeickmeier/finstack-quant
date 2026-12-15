@@ -28,6 +28,12 @@ const linearSpec = { names: ['x'], intercept: true, covariance: 'hc0', level: 0.
 const x = [-2, -1, 0, 1, 2];
 const y = [0, 0, 2, 3, 5];
 
+// The recorder identifies this callback by reference for the Python replay.
+export function mean(sample) {
+  equal(sample instanceof Float64Array, true);
+  return sample.reduce((sum, value) => sum + value, 0) / sample.length;
+}
+
 function quarterlySlot(origin, horizon) {
   const decision = origin * 90;
   const period = origin + horizon;
@@ -37,6 +43,7 @@ function quarterlySlot(origin, horizon) {
     target: 'cash',
     unit: 'USD',
     origin,
+    origin_end: decision,
     period,
     period_end: period * 90,
     decision,
@@ -133,10 +140,16 @@ export const econCases = {
     };
     const run = econ.forecast(spec);
     equal(run.schedule.length, 1);
-    equal(run.forecasts.length, 1);
-    equal(run.forecasts[0].schedule_id, run.schedule[0].id);
-    close(run.forecasts[0].value, 12);
-    close(run.rows[0].value, 12);
+    equal(Object.hasOwn(run, 'forecasts'), false);
+    equal(run.rows.length, 1);
+    equal(run.rows[0].point.schedule_id, run.schedule[0].id);
+    close(run.rows[0].point.value, 12);
+    equal(run.rows[0].point.issued, 48);
+    equal(run.rows[0].point.base_period, 0);
+    equal(run.rows[0].point.base_id, 'r');
+    equal(run.rows[0].point.steps, 4);
+    equal(run.rows[0].source_available, 2);
+    equal(run.schedule[0].origin_end, 50);
     equal(econ.schema.validate('quarterly_forecast_spec.schema.json', spec).length, 0);
     equal(econ.schema.validate('forecast_run.schema.json', run).length, 0);
     const review = econ.evaluateForecasts({
@@ -144,17 +157,17 @@ export const econCases = {
       models: ['seasonal', 'desk'],
       schedule: run.schedule,
       forecasts: [
-        ...run.forecasts,
+        run.rows[0].point,
         { schedule_id: run.schedule[0].id, model: 'desk', issued: 48, value: 9 },
       ],
-      actuals: [cashRelease(run.schedule[0], 10, 5)],
+      actuals: [...run.actuals, cashRelease(run.schedule[0], 10, 5)],
     });
     equal(review.matched, 1);
     vector(review.rows[0].errors, [2, -1]);
     equal(review.summaries[0].comparisons[0].p_value, null);
     const missing = econ.forecast({ ...spec, releases: [revision] });
-    equal(missing.forecasts[0].value, null);
-    equal(typeof missing.forecasts[0].reason, 'string');
+    equal(missing.rows[0].point.value, null);
+    equal(typeof missing.rows[0].point.reason, 'string');
     rejects('validation', () =>
       econ.forecast({ ...spec, decisions: [{ ...decision, cutoff: 49 }] })
     );
@@ -200,6 +213,21 @@ export const econCases = {
     close(summary.scores.challenger.coverage, 1);
     close(summary.scores.challenger.interval.width, 6);
     equal(summary.scores.challenger.crossings, 0);
+    const crossed = econ.evaluateForecasts({
+      ...spec,
+      forecasts: [
+        ...spec.forecasts.slice(0, 2),
+        { ...key, model: 'challenger', value: 101, p50: 101, crossed: true },
+      ],
+    });
+    const diagnostic = crossed.summaries[0].scores.challenger;
+    equal(diagnostic.crossings, 1);
+    equal(crossed.cohorts[0].crossings.challenger, 1);
+    equal(diagnostic.interval, null);
+    vector(
+      diagnostic.quantiles.map((q) => q.level),
+      [0.5]
+    );
     close(summary.scores.challenger.quantiles[1].pinball, 0.5);
     equal(summary.scores.challenger.calibration.statistic, null);
     equal(summary.comparisons.length, 3);
@@ -234,6 +262,12 @@ export const econCases = {
     equal(econ.schema.validate('forecast_evaluation.schema.json', result).length, 0);
     rejects('validation', () => econ.evaluateForecasts({ ...spec, schedule: [] }));
     rejects('validation', () =>
+      econ.evaluateForecasts({ ...spec, schedule: [{ ...slot, origin_end: slot.decision - 1 }] })
+    );
+    rejects('validation', () =>
+      econ.evaluateForecasts({ ...spec, forecasts: [{ ...spec.forecasts[0], steps: 0 }] })
+    );
+    rejects('validation', () =>
       econ.evaluateForecasts({
         ...spec,
         forecasts: spec.forecasts.map((point) => ({ ...point, issued: slot.decision })),
@@ -251,26 +285,36 @@ export const econCases = {
       models,
       schedule,
       loss: 'squared',
-      bootstrap: { seed: 83, replications: 20, block_length: 2 },
+      bootstrap: { seed: 83, replications: 20, block_length: 3 },
       forecasts: values.flatMap((actual, i) =>
         models.map((model, j) => ({
           schedule_id: schedule[i].id,
           issued: schedule[i].cutoff,
+          base_period: i,
+          base_id: `cash-${i}-0`,
+          steps: 3,
           model,
           value: actual + (j ? (i % 4) - 1 : (i % 3) - 1),
         }))
       ),
-      actuals: values.map((value, i) => cashRelease(schedule[i], value)),
+      actuals: [
+        ...[0, 1, 2].map((period) => cashRelease(quarterlySlot(period, 0), 0)),
+        ...values.map((value, i) => cashRelease(schedule[i], value)),
+      ],
     };
     const evaluation = econ.evaluateForecasts(spec);
     const group = evaluation.summaries[0];
-    vector(group.lag_pairs, [8, 7]);
+    equal(group.horizon, 2);
+    equal(group.tested_depth, 3);
+    vector(group.lag_pairs, [8, 7, 6]);
     equal(Number.isFinite(group.scores['peer median'].calibration.p_value), true);
     const [pair] = group.comparisons;
     equal(pair.first, models[0]);
     equal(pair.second, models[1]);
     equal(pair.adjustment, 'hln');
     close(pair.mean_difference, (5 - 12) / 8);
+    // The depth-three Bartlett covariance is 139/96. The squared HLN factor is 30/64.
+    close(pair.statistic, -Math.sqrt(2205 / 1112));
     const [block] = evaluation.cohorts[0].comparisons;
     close(block.mean_difference, pair.mean_difference);
     equal(Number.isFinite(block.lower) && block.lower <= block.upper, true);
@@ -278,11 +322,34 @@ export const econCases = {
     const [reverse] = reversed.summaries[0].comparisons;
     close(reverse.statistic, -pair.statistic);
     close(reverse.p_value, pair.p_value);
+    for (const base of [
+      { base_period: null, base_id: null, steps: 3 },
+      { base_period: 0, base_id: 'cash-0-0', steps: 4 },
+    ]) {
+      const forecasts = spec.forecasts.slice();
+      forecasts[2] = { ...forecasts[2], ...base };
+      const report = econ.evaluateForecasts({
+        ...spec,
+        forecasts,
+        bootstrap: { ...spec.bootstrap, block_length: 4 },
+      });
+      const descriptive = report.summaries[0];
+      equal(descriptive.tested_depth, null);
+      equal(typeof descriptive.inference_unavailable, 'string');
+      close(descriptive.comparisons[0].mean_difference, pair.mean_difference);
+      equal(descriptive.comparisons[0].p_value, null);
+      equal(descriptive.scores['peer median'].calibration.p_value, null);
+      const cohort = report.cohorts[0].comparisons[0];
+      equal(cohort.lower, null);
+      equal(cohort.upper, null);
+      equal(typeof cohort.unavailable, 'string');
+    }
     const gapped = econ.evaluateForecasts({
       ...spec,
-      actuals: spec.actuals.filter((_, i) => i !== 3),
+      schedule: schedule.filter((_, i) => i !== 3),
+      forecasts: spec.forecasts.filter((point) => point.schedule_id !== schedule[3].id),
     });
-    vector(gapped.summaries[0].lag_pairs, [7, 5]);
+    vector(gapped.summaries[0].lag_pairs, [7, 5, 4]);
     equal(gapped.summaries[0].comparisons[0].adjustment, 'asymptotic');
     rejects('validation', () => econ.evaluateForecasts({ ...spec, models: ['cash', 'cash'] }));
     rejects('validation', () =>
@@ -370,6 +437,36 @@ export const econCases = {
     equal(econ.evaluateEvents(spec).overall.log_loss, null);
     rejects('validation', () => econ.evaluateEvents({ ...spec, capacity: 0 }));
     rejects('invalid_type', () => econ.evaluateEvents(null));
+  },
+
+  'event groups keep user labels as own enumerable data properties'(econ) {
+    const labels = ['__proto__', 'constructor', 'toString', '東京'];
+    const result = econ.evaluateEvents({
+      as_of: '2025-01-31',
+      capacity: 1,
+      outcome: 'deterioration',
+      rows: labels.map((label, index) => ({
+        entity: label,
+        decision: '2025-01-01',
+        maturity: '2025-01-31',
+        segment: label,
+        vintage: label,
+        grade: label,
+        probability: (index + 1) / 5,
+        policy_flag: false,
+        event_date: '2025-01-11',
+      })),
+    });
+    for (const group of [result.segments, result.vintages, result.grades]) {
+      equal(Object.getPrototypeOf(group), Object.prototype);
+      equal(Object.keys(group).length, labels.length);
+      const saved = JSON.parse(JSON.stringify(group));
+      for (const [index, label] of labels.entries()) {
+        equal(Object.hasOwn(group, label), true);
+        close(group[label].expected, (index + 1) / 5);
+        close(saved[label].expected, (index + 1) / 5);
+      }
+    }
   },
 
   'binary logit probabilities, inference and prediction from a saved fit'(econ) {
@@ -527,6 +624,28 @@ export const econCases = {
     rejects('invalid_type', () => econ.reconstructPca(fit, [false]));
   },
 
+  'published fit examples remain executable after schema rounding'(econ) {
+    const fit = econ.schema.get('pca_fit.schema.json').examples[0];
+    equal(econ.schema.validate('pca_fit.schema.json', fit).length, 0);
+    const scores = econ.projectPca(fit, [[3, 4]], fit.names);
+    vector(scores[0], [3]);
+    vector(econ.reconstructPca(fit, scores)[0], [3, 0]);
+    fit.loadings[0][0] = 0.99;
+    rejects('validation', () => econ.projectPca(fit, [[3, 4]], fit.names));
+    rejects('validation', () => econ.reconstructPca(fit, scores));
+
+    const linear = econ.schema.get('linear_fit.schema.json').examples[0];
+    vector(econ.predict(linear, [[3]], ['x']).mean, [5.9]);
+    const robust = econ.schema.get('robust_fit.schema.json').examples[0];
+    vector(econ.predictRobust(robust, [[2]], ['x']), [8]);
+    const logit = econ.schema.get('logit_fit.schema.json').examples[0];
+    vector(econ.predictLogit(logit, [[0], [1]], ['signal']), [0.25, 0.75]);
+    const quantile = econ.schema.get('quantile_fit.schema.json').examples[0];
+    vector(econ.predictQuantile(quantile, [], []).predictions.flat(), [1, 3, 5]);
+    const panel = econ.schema.get('fe_fit.schema.json').examples[0];
+    equal(econ.panelDependence(panel).entities, 4);
+  },
+
   'linear estimates, leverage, ordering and schema'(econ) {
     const flat = new Float64Array([9, ...x, 9]).subarray(1, 6);
     const result = econ.linear(flat, y, linearSpec);
@@ -551,6 +670,32 @@ export const econCases = {
     equal(econ.schema.validate('linear_spec.schema.json', linearSpec).length, 0);
   },
 
+  'linear inference omits only unsupported terms'(econ) {
+    const rows = Array.from({ length: 400 }, (_, i) => (i < 200 ? [1, i % 2 ? -1 : 1] : [0, 1]));
+    const outcomes = Array.from({ length: 400 }, (_, i) => (i < 200 ? [10, -10] : [9, 11])[i % 2]);
+    const fit = econ.linear(rows, outcomes, {
+      names: ['flag', 'trend'],
+      intercept: false,
+      covariance: 'hc1',
+      level: 0.95,
+    });
+    equal(econ.schema.validate('linear_fit.schema.json', fit).length, 0);
+    vector(fit.coefficients, [0, 10]);
+    close(fit.std_errors[0], Math.sqrt(fit.covariance[0][0]));
+    equal(
+      fit.warnings.some((warning) => warning.includes('flag')),
+      true
+    );
+    const { columns } = econ.coefficientTable(fit);
+    [fit.statistics, fit.p_values, fit.lower, fit.upper].forEach((values, i) => {
+      equal(values[0], null);
+      equal(Number.isFinite(values[1]), true);
+      equal(columns[i + 3].data.values[0], null);
+      equal(columns[i + 3].data.values[1], values[1]);
+    });
+    rejects('validation', () => econ.coefficientTable({ ...fit, lower: [0, fit.lower[1]] }));
+  },
+
   'conditional means, interval coverage and coefficient tables'(econ) {
     const fit = econ.linear(x, y, { ...linearSpec, level: 0.9 });
     const prediction = econ.predict(fit, [[0], [1]], ['x']);
@@ -570,6 +715,9 @@ export const econCases = {
     vector(columns[1].data.values, [2, 1.3]);
     vector(columns[7].data.values, [0.9, 0.9]);
     rejects('invalid_type', () => econ.coefficientTable(JSON.stringify(fit)));
+    rejects('invalid_type', () => econ.predict(Object.values(fit), [[1]], ['x']));
+    rejects('invalid_type', () => econ.predict(JSON.stringify(fit), [[1]], ['x']));
+    rejects('validation', () => econ.predict({ ...fit, extra: true }, [[1]], ['x']));
     rejects('validation', () => econ.coefficientTable({ ...fit, coefficients: [] }));
     rejects('invalid_type', () => econ.predict(fit, [[1]], [1]));
     rejects('validation', () => econ.predict(fit, [[1]], ['other']));
@@ -639,7 +787,10 @@ export const econCases = {
     equal(fe.fit.other_cluster_count, 3);
     equal(fe.fit.intersection_count, 6);
     close(fe.fit.covariance[0][0], 1 / 36);
-    const report = econ.panelDependence(fe, panel);
+    equal(fe.entities.length, 6);
+    equal(fe.periods[3], 1);
+    equal(fe.residual_tolerances.length, 6);
+    const report = econ.panelDependence(JSON.parse(JSON.stringify(fe)));
     equal(report.valid_pairs, 1);
     equal(report.excluded_pairs, 0);
     equal(report.pairs[0].overlap, 3);
@@ -647,8 +798,27 @@ export const econCases = {
     close(report.cd, Math.sqrt(3));
     close(report.p_value, 0.0832645166635504);
     equal(econ.schema.validate('panel_dependence.schema.json', report).length, 0);
-    rejects('validation', () => econ.panelDependence(fe, { ...panel, periods: [1, 2] }));
-    rejects('invalid_type', () => econ.panelDependence(fe, null));
+    rejects('validation', () => econ.panelDependence({ ...fe, periods: [1, 2] }));
+    rejects('invalid_type', () => econ.panelDependence(null));
+    const x = Array.from({ length: 33 }, (_, i) => (i % 3) + 1);
+    for (const scale of [1, 10]) {
+      const y = [...x.slice(0, 30), 2, 0, 4].map((v) => v * scale);
+      const mixed = econ.fixedEffects(x, y, {
+        panel: {
+          entities: x.map((_, i) => Math.floor(i / 3)),
+          periods: x,
+          time_effects: false,
+        },
+        names: ['x'],
+        covariance: 'classical',
+        level: 0.95,
+      });
+      const result = econ.panelDependence(mixed);
+      equal(result.valid_pairs, 0);
+      equal(result.excluded_pairs, 55);
+      equal(result.cd, null);
+      equal(result.p_value, null);
+    }
   },
 
   'strict shapes, rank and scalar types'(econ) {
@@ -664,6 +834,7 @@ export const econCases = {
     rejects('validation', () => econ.linear(x, y, { ...linearSpec, intercept: 'true' }));
     rejects('validation', () => econ.linear(x, y, { ...linearSpec, unknown: 42 }));
     rejects('invalid_type', () => econ.linear(x, y, JSON.stringify(linearSpec)));
+    rejects('invalid_type', () => econ.linear(x, y, [['x'], true, 'hc0', 0.95, null, null, null]));
     rejects('invalid_type', () => econ.linear(new DataView(new ArrayBuffer(0)), y, linearSpec));
     const oversized = new Array(2 ** 31);
     Object.defineProperty(oversized, 0, {
@@ -743,6 +914,14 @@ export const econCases = {
       [6, 8, 6]
     );
     close(fit.simple.estimate, 6.8);
+    equal(fit.simple.std_error, null);
+    equal(fit.simple.lower, null);
+    equal(fit.simple.upper, null);
+    equal(fit.simple.unavailable.includes('control'), true);
+    close(fit.covariance.at(-1).at(-1), 2 * 1.68 ** 2);
+    const reference = fit.events.find((e) => e.event_time === -1).effect;
+    equal(reference.std_error, 0);
+    equal(reference.unavailable, null);
     equal(fit.controls, 1);
     equal(fit.labels.length, fit.covariance.length);
     rejects('invalid_type', () => econ.did(outcomes, treated.map(Number), spec));
@@ -774,6 +953,63 @@ export const econCases = {
     close(fuzzy.treatment_jump, 0.5);
     close(fuzzy.estimate, 4);
     rejects('validation', () => econ.rd(scores, outcome, takeup, { ...spec, bandwidth: 1 }));
+  },
+
+  'unit root disables conditional projection in the borrower engine'(econ) {
+    const series = [
+      [1, 6],
+      [2, 0],
+      [3, 17],
+      [3, 17],
+      [5, 5],
+      [6, 22],
+      [7, 16],
+    ];
+    const fit = econ.var(series, { names: ['x', 'z'], lags: 1, intercept: true, horizon: 1 });
+    equal(fit.stable, false);
+    const calendar = series.map((_, period) => ({ period, period_end: 90 * period }));
+    const releases = calendar.flatMap(({ period, period_end }) =>
+      ['x', 'z', 'y'].slice(0, period === 6 ? 2 : 3).map((name, index) => ({
+        id: name + period,
+        name,
+        period,
+        period_end,
+        available: period_end + 1,
+        entity: name === 'y' ? 'A' : 'macro',
+        value: index < 2 ? series[period][index] : [2, 3, 7, 11, 9, 11][period],
+      }))
+    );
+    const run = econ.forecast({
+      calendar,
+      releases,
+      issuers: ['A'],
+      models: ['dynamic'],
+      decisions: [
+        {
+          id: 'd',
+          origin: 6,
+          period_end: 540,
+          decision: 542,
+          cutoff: 541,
+          slot: 'post_close',
+          horizons: [0],
+        },
+      ],
+      targets: [
+        {
+          name: 'y',
+          unit: 'USD',
+          higher_better: true,
+          dynamics: { names: ['x'], orders: [{ p: 0, q: 0 }], seasonal: false },
+        },
+      ],
+      drivers: ['x', 'z'].map((name) => ({ name, unit: 'decimal' })),
+    });
+    equal(run.rows[0].point.value, null);
+    equal(
+      run.decisions[0].warnings.some((warning) => warning.includes('Unstable macro VAR')),
+      true
+    );
   },
 
   'VAR horizon indexing and shock normalization'(econ) {
@@ -890,6 +1126,82 @@ export const econCases = {
     equal(gapped.ljung_box, null);
     equal(gapped.p_value, null);
     rejects('validation', () => econ.correlogram(series, { ...spec, max_lag: 4 }));
+  },
+
+  'one-sample and paired inference for a custom metric'(econ) {
+    const a = new Float64Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const b = [2, 2, 5, 1, 0, 4, 2, 4];
+    const spec = { seed: 42, block_length: 2, replications: 99 };
+    const single = econ.metricTest(a, null, mean, { ...spec, null_value: 4.5 });
+    equal(single.estimate_b, null);
+    equal(single.estimate, 4.5);
+    equal(single.p_value, 1);
+    const paired = econ.metricTest(a, b, mean, spec);
+    equal(paired.estimate_a, 4.5);
+    equal(paired.estimate_b, 2.5);
+    equal(paired.estimate, 2);
+    // A common index draw makes a difference of means equal the mean difference.
+    const differences = a.map((value, i) => value - b[i]);
+    const spread = econ.metricTest(differences, null, mean, spec);
+    close(paired.std_error, spread.std_error);
+    equal(paired.p_value, spread.p_value);
+    close(paired.lower, spread.lower);
+    close(paired.upper, spread.upper);
+    equal(econ.schema.validate('metric_spec.schema.json', spec).length, 0);
+    equal(econ.schema.validate('metric_test.schema.json', paired).length, 0);
+    rejects('validation', () => econ.metricTest(a, b.slice(1), mean, spec));
+    rejects('validation', () => econ.metricTest(a, null, () => 1, spec));
+    rejects('validation', () => econ.metricTest(a, null, () => NaN, spec));
+    rejects('invalid_type', () => econ.metricTest(a, null, 'mean', spec));
+    rejects('invalid_type', () => econ.metricTest(a, null, () => '1', spec));
+    rejects('invalid_type', () => econ.metricTest(a, null, async () => 1, spec));
+    rejects('invalid_type', () => econ.metricTest(a, null, () => Promise.resolve(1), spec));
+  },
+
+  'paired Sharpe inference on aligned monthly excess returns'(econ) {
+    const a = new Float64Array([0.02, -0.01, 0.01, 0.03, -0.02, 0.01, 0.01, -0.01]);
+    const b = [-0.01, -0.02, 0.01, 0.01, 0.01, 0.02, 0.01, -0.02];
+    const spec = { periods_per_year: 12, bandwidth: 1, level: 0.95 };
+    const test = econ.sharpeTest(a, b, spec);
+    equal(test.n_obs, 8);
+    close(test.difference, 0.7458084010846013);
+    const reverse = econ.sharpeTest(b, a, spec);
+    close(reverse.statistic, -test.statistic);
+    close(reverse.p_value, test.p_value);
+    close(reverse.lower, -test.upper);
+    equal(econ.schema.validate('sharpe_spec.schema.json', spec).length, 0);
+    equal(econ.schema.validate('sharpe_test.schema.json', test).length, 0);
+    rejects('validation', () => econ.sharpeTest(a, b.slice(1), spec));
+    rejects('validation', () => econ.sharpeTest(a, a, spec));
+    rejects('invalid_type', () => econ.sharpeTest(a, b, JSON.stringify(spec)));
+  },
+
+  'unit roots, scaling and mean reversion on evenly spaced levels'(econ) {
+    const levels = new Float64Array([
+      10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16,
+    ]);
+    const spec = { lags: 1, regression: 'constant' };
+    const test = econ.adf(levels, spec);
+    equal(test.n_obs, 14);
+    close(test.statistic, -1.8996613749959839);
+    equal(econ.schema.validate('adf_spec.schema.json', spec).length, 0);
+    equal(econ.schema.validate('adf_test.schema.json', test).length, 0);
+    rejects('validation', () => econ.adf(levels, { ...spec, lags: 16 }));
+    const scaling = econ.hurst(levels, 4);
+    equal(scaling.lag_std_dev.length, 4);
+    close(scaling.exponent, 0.45602317694649647);
+    equal(econ.schema.validate('hurst_fit.schema.json', scaling).length, 0);
+    rejects('invalid_type', () => econ.hurst(levels, 2.5));
+    rejects('validation', () => econ.hurst(levels, 1));
+    const ar = econ.meanReversion(levels);
+    equal(ar.n_obs, 15);
+    close(ar.phi, 0.6180811808118073);
+    close(ar.half_life, 1.4406486828235685);
+    equal(econ.schema.validate('mean_reversion.schema.json', ar).length, 0);
+    const explosive = econ.meanReversion([1, 2, 4, 8, 16]);
+    equal(explosive.equilibrium, null);
+    equal(explosive.half_life, null);
+    rejects('validation', () => econ.meanReversion([1, 2]));
   },
 
   'conditional ARIMA levels and forecast uncertainty'(econ) {

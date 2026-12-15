@@ -30,6 +30,7 @@ function score(data, nowcasts, initialModels) {
     id: data.releases[i],
     unit: 'monthly percent',
     origin: series.period,
+    origin_end: Date.parse('2025-12-31') / 86400000,
     period_end: Date.parse('2025-12-31') / 86400000,
     cutoff: days[i],
     decision: days[i] + 1,

@@ -40,6 +40,25 @@ fn spec(names: &[&str], k: usize) -> PcaSpec {
 }
 
 #[test]
+fn published_pca_fit_projects_and_reconstructs_after_schema_rounding() {
+    use finstack_quant_core::schema::{ValidatorCache, find_schema_artifact};
+    use finstack_quant_econ::schema::ARTIFACTS;
+
+    let artifact = find_schema_artifact(ARTIFACTS, "pca_fit.schema.json").unwrap();
+    let schema = artifact.generate().unwrap();
+    let example = &schema["examples"][0];
+    let errors = ValidatorCache::new(ARTIFACTS)
+        .validate_artifact(artifact, example)
+        .unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    let fit: PcaFit = serde_json::from_value(example.clone()).unwrap();
+    let scores = project_pca(&fit, &[3., 4.], &fit.names).unwrap();
+    compare(&scores[0], &[3.]);
+    let rows = reconstruct_pca(&fit, &scores[0]).unwrap();
+    compare(&rows[0], &[3., 0.]);
+}
+
+#[test]
 fn training_and_held_out_decompositions_match_r_prcomp() {
     let suite = load_suite_from_str::<Case>(include_str!("../golden/pca.json")).unwrap();
     assert_eq!(suite.cases.len(), 4);

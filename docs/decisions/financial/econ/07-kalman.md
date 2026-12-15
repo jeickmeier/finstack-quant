@@ -43,9 +43,25 @@ Filtering observed coordinates directly avoids imputing missing readings.
 
 Covariance inputs must be symmetric positive semidefinite. A singular
 observed innovation covariance fails because the requested density is
-undefined in the full observed dimension. This path evaluates the likelihood
-at supplied parameters. It has no parameter fitting or diffuse initialization.
+undefined in the full observed dimension. A second reading of a known
+quantity therefore fails even if it agrees with the first. A gap advances
+the system and restores uncertainty only where the dynamics supply it.
 
-Joint Gaussian conditioning supplies a small missing-middle-date comparison.
-Other cases check correlated measurements, an all-missing sample and
-deterministic states with a tolerance of `1e-12 × (1 + |expected|)`.
+Let m count the columns of K and ε denote machine epsilon. In a joint
+solve, treat a gain entry as unresolved when `|Kᵢⱼ| Fⱼⱼ` is at most
+`4m ε (|K| |F|)ᵢⱼ`. In the Joseph update, terms in `I − KZ` within
+`4m ε (|K| |Z|)` of zero are treated as cancellation. For a loading w
+with n entries, a projected variance within `4n ε (Σ |wᵢ| √Pᵢᵢ)²` of
+zero gives a deterministic coordinate.
+Apply this check to each independent covariance contribution before adding
+them and normalizing the innovation. A small independent measurement or
+process variance therefore retains its own scale. For computed moments
+only, bring a correlation exceeding unit magnitude by at most `8 ε` back
+to the boundary before checking positive semidefiniteness. Pivots on the
+correlation scale must exceed the matrix dimension times ε to supply a density.
+
+The [batch R comparison](../../../../finstack-quant/econ/tests/golden/kalman.R)
+checks ragged and partially exact systems against joint conditioning
+within `1e-12 × (1 + |expected|)`. Separate tests check exact zero
+variances, singular repeats, and positive noise of `1e-40` in scaled units.
+This path evaluates supplied parameters without diffuse initialization.

@@ -515,6 +515,29 @@ mod tests {
     }
 
     #[test]
+    fn group_labels_are_exact_json_keys() {
+        let mut spec = event_example();
+        let labels = ["__proto__", "constructor", "toString", "東京"];
+        spec.rows = labels
+            .map(|label| EventObservation {
+                entity: label.into(),
+                segment: label.into(),
+                vintage: label.into(),
+                grade: Some(label.into()),
+                ..spec.rows[0].clone()
+            })
+            .into();
+        let result = evaluate_events(&spec).unwrap();
+        let json = serde_json::to_value(&result).unwrap();
+        for key in ["segments", "vintages", "grades"] {
+            assert_eq!(json[key].as_object().unwrap().len(), labels.len());
+            for label in labels {
+                assert_eq!(json[key][label]["observed"], 1);
+            }
+        }
+    }
+
+    #[test]
     fn scores_and_review_workloads_use_the_same_book() {
         let mut spec = event_example();
         spec.rows[0].grade = Some("CCC".into());

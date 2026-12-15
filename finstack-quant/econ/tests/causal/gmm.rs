@@ -97,6 +97,85 @@ fn overidentified_weights_and_hansen_j_match_independent_r_calculation() {
 }
 
 #[test]
+fn two_step_rejects_unsupported_moment_directions_before_scaling() {
+    // The singleton's own indicator appears in both designs. Its 2SLS
+    // residual is exactly zero. Moving the indicator into the span of two
+    // otherwise nonzero columns leaves the same singular moment covariance.
+    let x: Vec<_> = X
+        .iter()
+        .enumerate()
+        .flat_map(|(i, x)| [*x, f64::from(i == 0)])
+        .collect();
+    let mut design = overidentified(GmmWeighting::TwoStep);
+    design.names.push("flag".into());
+    design.instruments.push("flag".into());
+    for mix in [0., 1.] {
+        let z: Vec<_> = Z
+            .chunks_exact(2)
+            .enumerate()
+            .flat_map(|(i, row)| [row[0], row[1], mix * row[0] + f64::from(i == 0)])
+            .collect();
+        for shift in [0., 1_000., 10_000.] {
+            let y = Y.map(|v| v + shift);
+            design.weighting = GmmWeighting::TwoStage;
+            let initial = gmm(&x, &y, &z, &design).unwrap();
+            close(initial.residuals[0], 0.);
+            design.weighting = GmmWeighting::TwoStep;
+            let err = gmm(&x, &y, &z, &design).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::Validation);
+            assert!(err.to_string().contains("weighting"));
+        }
+    }
+}
+
+#[test]
+fn small_but_resolved_weighted_column_retains_its_own_uncertainty() {
+    // Disjoint group indicators make the moment covariance diagonal.
+    // The second group has real residual variation eight orders smaller.
+    let design = GmmSpec {
+        names: vec!["a".into(), "b".into()],
+        instruments: vec!["a".into(), "b".into()],
+        intercept: false,
+        weighting: GmmWeighting::TwoStep,
+    };
+    let x = [1., 0., 1., 0., 0., 1., 0., 1.];
+    let y = [1., 3., 1e-8, 3e-8];
+    let fit = gmm(&x, &y, &x, &design).unwrap();
+    close(fit.coefficients[0], 2.);
+    close(fit.coefficients[1] * 1e8, 2.);
+    close(fit.std_errors[1] * 1e8, 1. / 2.0_f64.sqrt());
+    assert_eq!((fit.hansen_j, fit.p_value), (None, None));
+}
+
+#[test]
+fn response_translation_only_changes_the_intercept() {
+    for weighting in [
+        GmmWeighting::TwoStep,
+        GmmWeighting::TwoStage,
+        GmmWeighting::Identity,
+    ] {
+        let design = overidentified(weighting);
+        let base = gmm(&X, &Y, &Z, &design).unwrap();
+        for shift in [1_000., 10_000., 1e12] {
+            let translated = gmm(&X, &Y.map(|v| v + shift), &Z, &design).unwrap();
+            let intercept_error = translated.coefficients[0] - (base.coefficients[0] + shift);
+            assert!(intercept_error.abs() <= 2. * f64::EPSILON * shift);
+            close(translated.coefficients[1], base.coefficients[1]);
+            close(translated.objective, base.objective);
+            for (a, b) in translated.residuals.iter().zip(&base.residuals) {
+                close(*a, *b);
+            }
+            if let Some(j) = base.hansen_j {
+                close(translated.hansen_j.unwrap(), j);
+                close(translated.p_value.unwrap(), base.p_value.unwrap());
+            } else {
+                assert!(translated.hansen_j.is_none());
+            }
+        }
+    }
+}
+
+#[test]
 fn two_stage_equals_iv_after_removing_the_hc1_multiplier() {
     let model = overidentified(GmmWeighting::TwoStage);
     let fit = gmm(&X, &Y, &Z, &model).unwrap();

@@ -209,6 +209,14 @@ pub struct QuarterlyForecastSpec {
     pub policy: ReleasePolicy,
 }
 
+impl QuarterlyForecastSpec {
+    pub(super) fn needs_var(&self) -> bool {
+        self.models
+            .iter()
+            .any(|m| matches!(m.as_str(), "dynamic" | "pooled" | "within"))
+    }
+}
+
 /// Reproducible fit evidence shared across forecast horizons and scenarios.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -221,6 +229,8 @@ pub struct ForecastFit {
     pub intercepts: std::collections::BTreeMap<String, f64>,
     /// Frozen autoregressive fit for projections with later driver information.
     pub ardl: Option<crate::ArdlFit>,
+    /// Historical feature vintages and labels, present only for direct quantile fits.
+    pub direct: Option<crate::DirectEvidence>,
     /// Name of the modeled series.
     pub target: String,
     /// Estimator producing the terms.
@@ -258,7 +268,8 @@ pub struct DecisionResult {
     pub start: i32,
     /// Selected original quarterly release indices in stable series order.
     pub source_rows: Vec<usize>,
-    /// Stable IDs corresponding to the selected input rows.
+    /// Stable IDs of the latest visible snapshot. Historical versions used by
+    /// direct fits are recorded separately in each fit's `direct.release_ids`.
     pub source_ids: Vec<String>,
     /// IDs of the membership records active at this cutoff.
     pub membership_ids: Vec<String>,
@@ -280,14 +291,12 @@ pub struct DecisionResult {
 pub struct ForecastRow {
     /// Frozen driver and outcome lags for a subsequent explanation with the saved fit.
     pub projection: Option<crate::ProjectionPath>,
-    /// Corresponding fiscal schedule entry.
-    pub schedule_id: String,
+    /// Canonical scoring and archive submission, including the schedule ID.
+    pub point: ForecastPoint,
     /// Forecasted issuer.
     pub issuer: String,
     /// Forecast target name.
     pub target: String,
-    /// Forecast method or combination.
-    pub model: String,
     /// Economic path name.
     pub scenario: String,
     /// Decision day since 1970-01-01.
@@ -298,8 +307,6 @@ pub struct ForecastRow {
     pub horizon: u32,
     /// Most recently reported target period visible to this decision.
     pub last_reported: Option<i32>,
-    /// Forecast in the original target units.
-    pub value: Option<f64>,
     /// Compounded forecast in the underlying level units, if requested.
     pub level: Option<f64>,
     /// Forecast less latest management guidance, in target units.
@@ -308,9 +315,9 @@ pub struct ForecastRow {
     pub base_delta: Option<f64>,
     /// Source ID for external or seasonal estimates.
     pub source: Option<String>,
-    /// Unavailability reason for missing point estimates.
-    pub reason: Option<String>,
-    /// Uncertainty for this prediction when available.
+    /// Source publication day since 1970-01-01. It can precede issuance.
+    pub source_available: Option<i32>,
+    /// Draw diagnostics for simulated forecasts. Predictive levels live on the point.
     pub distribution: Option<PredictiveDistribution>,
     /// Weight and history evidence for a combination.
     pub combination: Option<CombinationFit>,
@@ -318,7 +325,7 @@ pub struct ForecastRow {
     pub comparison: Option<PeerComparison>,
 }
 
-/// Replay results and the three inputs to a dated forecast evaluation.
+/// Replay results. Use each row’s point with the schedule and actuals for evaluation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastRun {
@@ -328,9 +335,8 @@ pub struct ForecastRun {
     pub rows: Vec<ForecastRow>,
     /// Expected cases, including those where every model failed.
     pub schedule: Vec<ForecastSchedule>,
-    /// Corresponding model submissions for scoring.
-    pub forecasts: Vec<ForecastPoint>,
-    /// Releases for scoring only, including those after the decisions.
+    /// All target vintages for scoring and the specific historical releases
+    /// named by forecast bases, even outside the scheduled target periods.
     pub actuals: Vec<ForecastActual>,
 }
 
@@ -349,6 +355,6 @@ pub struct ForecastRun {
 /// Rejects invalid schedules, ambiguous releases, inconsistent model definitions,
 /// post-publication forecasts and excessive work or storage.
 pub fn forecast(spec: &QuarterlyForecastSpec) -> Result<ForecastRun> {
-    crate::forecast::validation::validate(spec)?;
-    crate::forecast::replay::run(spec)
+    let calendar = crate::forecast::validation::validate(spec)?;
+    crate::forecast::replay::run(spec, calendar)
 }

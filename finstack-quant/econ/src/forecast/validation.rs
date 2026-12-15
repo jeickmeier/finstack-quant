@@ -1,7 +1,7 @@
 //! Validate replay structure before selecting any decision's information set.
 
 use crate::{
-    ForecastPoint, ForecastRow, ForecastSchedule, QuarterlyForecastSpec, check_level, check_names,
+    ForecastRow, ForecastSchedule, QuarterlyForecastSpec, check_level, check_names,
     check_workspace,
     forecast::{nowcast, scenarios::validate_scenarios},
 };
@@ -14,6 +14,28 @@ const MAX_REPLAY_WORK: usize = 1_000_000_000;
 
 fn invalid(reason: &str) -> Error {
     Error::Validation(reason.into())
+}
+
+/// Check the fiscal boundaries of a live, archived or reconstructed decision.
+///
+/// # Arguments
+///
+/// * `cutoff` - Last visible information day, measured since 1970-01-01.
+/// * `decision` - Issue decision day, strictly after the information cutoff.
+/// * `previous_end` - Latest known earlier fiscal close, if available, on the same day axis.
+/// * `origin_end` - Last day of the stated fiscal origin.
+/// * `forward` - True if the target is later than the origin. Only a current-period
+///   estimate can be made after close. Callers separately verify first publication.
+pub(crate) fn eligible_slot(
+    cutoff: i32,
+    decision: i32,
+    previous_end: Option<i32>,
+    origin_end: i32,
+    forward: bool,
+) -> bool {
+    cutoff < decision
+        && previous_end.is_none_or(|end| end < decision)
+        && (!forward || decision <= origin_end)
 }
 
 fn internal_model(name: &str) -> bool {
@@ -266,7 +288,14 @@ fn sources<'a>(
     Ok(first)
 }
 
-fn schedule(spec: &QuarterlyForecastSpec, max_restriction: u32) -> Result<()> {
+/// A candidate direct-fit date in fiscal order, indexed into the input calendar.
+#[derive(Debug)]
+pub(super) struct TrainingDate {
+    pub index: usize,
+    pub previous_end: Option<i32>,
+}
+
+fn schedule(spec: &QuarterlyForecastSpec, max_restriction: u32) -> Result<Vec<TrainingDate>> {
     let mut ends = BTreeMap::new();
     for quarter in &spec.calendar {
         if ends.insert(quarter.period, quarter.period_end).is_some() {
@@ -280,7 +309,6 @@ fn schedule(spec: &QuarterlyForecastSpec, max_restriction: u32) -> Result<()> {
             || !ids.insert(&d.id)
             || d.slot.trim().is_empty()
             || !slots.insert((d.origin, &d.slot, d.cutoff))
-            || d.cutoff >= d.decision
             || d.previous_cutoff.is_some_and(|prior| prior >= d.cutoff)
             || d.horizons.is_empty()
             || d.origin.checked_add_unsigned(max_restriction).is_none()
@@ -300,12 +328,26 @@ fn schedule(spec: &QuarterlyForecastSpec, max_restriction: u32) -> Result<()> {
                     "Forecast horizons must be distinct and between 0 and 40 quarters",
                 ));
             }
-            if h > 0 && (d.decision > d.period_end || !ends.contains_key(&period)) {
-                return Err(invalid(
-                    "Forward horizons require a calendar end and a decision no later than origin close",
-                ));
+            if h > 0 && !ends.contains_key(&period) {
+                return Err(invalid("Forward horizons require a calendar end"));
             }
         }
+    }
+    for d in &spec.decisions {
+        add_end(&mut ends, d.origin, d.period_end)?;
+    }
+    for entry in &spec.archive {
+        let s = &entry.schedule;
+        if s.period > s.origin && (!ends.contains_key(&s.period) || !ends.contains_key(&s.origin)) {
+            return Err(invalid(
+                "Archived forward forecasts require both fiscal ends",
+            ));
+        }
+    }
+    for entry in &spec.archive {
+        let s = &entry.schedule;
+        add_end(&mut ends, s.origin, s.origin_end)?;
+        add_end(&mut ends, s.period, s.period_end)?;
     }
     let first = sources(spec, &mut ends)?;
     let restricted: BTreeSet<_> = spec
@@ -316,7 +358,6 @@ fn schedule(spec: &QuarterlyForecastSpec, max_restriction: u32) -> Result<()> {
         .map(|r| r.driver.as_str())
         .collect();
     for d in &spec.decisions {
-        add_end(&mut ends, d.origin, d.period_end)?;
         if restricted.iter().any(|&name| {
             first
                 .get(&("macro", name, d.origin))
@@ -350,16 +391,49 @@ fn schedule(spec: &QuarterlyForecastSpec, max_restriction: u32) -> Result<()> {
     {
         return Err(invalid("Fiscal ends must increase strictly by quarter"));
     }
-    for d in &spec.decisions {
-        if ends
-            .range(..d.origin)
-            .next_back()
-            .is_some_and(|(_, &end)| d.decision <= end)
-        {
-            return Err(invalid("Forecast decision predates its fiscal quarter"));
+    let live = spec.decisions.iter().map(|d| {
+        (
+            d.origin,
+            d.period_end,
+            d.cutoff,
+            d.decision,
+            d.horizons.iter().any(|&h| h > 0),
+        )
+    });
+    let archived = spec.archive.iter().map(|entry| {
+        let s = &entry.schedule;
+        (
+            s.origin,
+            s.origin_end,
+            s.cutoff,
+            s.decision,
+            s.period > s.origin,
+        )
+    });
+    let prior = |origin| ends.range(..origin).next_back().map(|(_, end)| *end);
+    for (origin, end, cutoff, decision, forward) in live.chain(archived) {
+        if !eligible_slot(cutoff, decision, prior(origin), end, forward) {
+            return Err(invalid(
+                "Forecast decision must follow the cutoff and prior fiscal close, and forward decisions cannot follow the origin close",
+            ));
         }
     }
-    Ok(())
+    // Calendar gaps can conceal a close known from a release or an archived
+    // decision. Resolve it once against the same dates used for live slots.
+    if !spec.models.iter().any(|m| m == "quantile") {
+        return Ok(Vec::new());
+    }
+    let mut dates: Vec<_> = spec
+        .calendar
+        .iter()
+        .enumerate()
+        .map(|(index, quarter)| TrainingDate {
+            index,
+            previous_end: prior(quarter.period),
+        })
+        .collect();
+    dates.sort_unstable_by_key(|date| spec.calendar[date.index].period);
+    Ok(dates)
 }
 
 // Bound retained replay evidence separately from repeated work. The numerical
@@ -451,6 +525,94 @@ fn projection_storage(
     ]))
 }
 
+// Each decision schedules every issuer × target × scenario exactly once per
+// horizon. Only prior decisions with the same slot, horizon and close status
+// can reach the same series. Charge for every attempt, including those that
+// will later be unavailable or displaced by a more complete prediction.
+fn history_budget(spec: &QuarterlyForecastSpec, horizons: usize) -> Result<(usize, usize)> {
+    if spec.combinations.is_empty() {
+        return Ok((0, 0));
+    }
+    check_workspace(product(&[horizons, 16]))?;
+    let mut counts = BTreeMap::new();
+    let mut pairs = 0usize;
+    for d in &spec.decisions {
+        for &h in &d.horizons {
+            let key = (&d.slot, h, h == 0 && d.decision > d.period_end);
+            let count = counts.entry(key).or_insert(0usize);
+            pairs = pairs.saturating_add(*count);
+            *count += 1;
+        }
+    }
+    pairs = product(&[
+        pairs,
+        spec.issuers.len(),
+        spec.targets.len(),
+        spec.scenarios.len().saturating_add(1),
+    ]);
+    let mut probes = product(&[
+        pairs,
+        spec.models.len().saturating_add(spec.combinations.len()),
+    ]);
+    for a in &spec.archive {
+        let s = &a.schedule;
+        let key = (
+            &s.slot,
+            s.period.abs_diff(s.origin),
+            s.decision > s.period_end,
+        );
+        // One archived series matches at most one new case on each date.
+        let dates = counts.get(&key).copied().unwrap_or_default();
+        pairs = pairs.saturating_add(dates);
+        probes = probes.saturating_add(product(&[dates, a.forecasts.len().max(1)]));
+    }
+    let components = spec
+        .combinations
+        .iter()
+        .map(|b| b.spec.models.len())
+        .fold(0usize, usize::saturating_add);
+    // Each retained match contributes at most one day to the selected or
+    // excluded dates. Allow for excess vector capacity in both lists.
+    Ok((
+        product(&[probes, components]),
+        product(&[pairs, spec.combinations.len(), 2]),
+    ))
+}
+
+// Only the base path fits direct quantiles. Each fit keeps one exclusion
+// code per input date, but only retained dates own feature and label indices.
+fn direct_storage(
+    spec: &QuarterlyForecastSpec,
+    horizons: usize,
+    quarters: usize,
+    max_id: usize,
+) -> usize {
+    if !spec.models.iter().any(|m| m == "quantile") {
+        return 0;
+    }
+    let dates = spec.calendar.len();
+    let retained = dates.min(quarters);
+    let per_target = spec
+        .targets
+        .iter()
+        .map(|target| {
+            let drivers = target
+                .dynamics
+                .as_ref()
+                .map_or(spec.drivers.len(), |eq| eq.names.len());
+            // Each date has at most one ID per driver plus target, filing and label.
+            let cells = product(&[retained.saturating_add(1), drivers.saturating_add(3)]);
+            let ids = cells.min(spec.releases.len());
+            product(&[ids, 3usize.saturating_add(max_id.div_ceil(8))])
+                .saturating_add(cells)
+                .saturating_add(product(&[retained, 8]))
+                .saturating_add(dates)
+                .saturating_add(size_of::<crate::DirectEvidence>().div_ceil(8))
+        })
+        .fold(0usize, usize::saturating_add);
+    product(&[2, horizons, spec.issuers.len(), per_target])
+}
+
 fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
     let n = spec.decisions.len();
     let scenarios = spec.scenarios.len().saturating_add(1);
@@ -477,17 +639,21 @@ fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
         .decisions
         .iter()
         .flat_map(|d| &d.horizons)
-        .chain(
-            spec.scenarios
-                .iter()
-                .flat_map(|s| s.restrictions.iter().map(|r| &r.horizon)),
-        )
         .copied()
         .max()
         .unwrap_or(0) as usize;
     let steps = horizon.saturating_add(2); // Up to two unfinished macro quarters.
     let width = spec.drivers.len();
     let dim = product(&[steps, width]);
+    // Only one scenario's conditioning solve needs the extra guidance dates.
+    // Draws, returned paths and projections retain the requested dates only.
+    let solve_steps = spec
+        .scenarios
+        .iter()
+        .flat_map(|s| &s.restrictions)
+        .map(|r| (r.horizon as usize).saturating_add(2))
+        .fold(steps, usize::max);
+    let solve_dim = product(&[solve_steps, width]);
     let draws = spec.simulation.as_ref().map_or(0, |s| s.replications);
     let simulated = spec
         .models
@@ -496,15 +662,9 @@ fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
         .count();
     let boot = spec.bootstrap.as_ref().map_or(0, |b| b.replications);
     let history = spec.calendar.len().max(1);
-    // Each combination searches previously issued schedules. In a full
-    // replay the sum of preceding schedule counts is at most cases² / 2.
-    let searches = product(&[
-        cases,
-        spec.combinations.len(),
-        spec.archive.len().saturating_add(cases.div_ceil(2)),
-    ]);
-    let work = product(&[n, sources.saturating_add(archived)])
-        .saturating_add(product(&[spec.archive.len(), spec.releases.len()]))
+    let (searches, retained_dates) = history_budget(spec, horizons)?;
+    let work = product(&[n, sources])
+        .saturating_add(archived)
         .saturating_add(searches)
         .saturating_add(product(&[cases, k, n]))
         .saturating_add(product(&[cases, simulated, draws, steps]))
@@ -549,7 +709,7 @@ fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
         )
         .max()
         .unwrap_or(0);
-    let per_model = (size_of::<ForecastRow>() + size_of::<ForecastPoint>())
+    let per_model = size_of::<ForecastRow>()
         .div_ceil(8)
         .saturating_add(label)
         .saturating_add(max_id.div_ceil(8));
@@ -560,7 +720,46 @@ fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
             .saturating_add(size_of::<ForecastSchedule>().div_ceil(8))
             .saturating_add(label),
     ]);
+    let history_index = if spec.combinations.is_empty() {
+        0
+    } else {
+        // Series keys, per-period attempt lists and archived key strings.
+        let keys = spec
+            .archive
+            .iter()
+            .map(|a| {
+                let s = &a.schedule;
+                [&s.issuer, &s.target, &s.unit, &s.scenario, &s.slot]
+                    .into_iter()
+                    .map(|v| v.len().div_ceil(8))
+                    .sum::<usize>()
+            })
+            .fold(0usize, usize::saturating_add);
+        // A fit retains its own model names, weights and losses. Only one
+        // blend at a time needs the wider history and temporary error vectors.
+        let mut widest = 0;
+        let mut fit = 0usize;
+        for blend in &spec.combinations {
+            widest = widest.max(blend.spec.models.len());
+            for model in &blend.spec.models {
+                fit = fit.saturating_add(5usize.saturating_add(model.len().div_ceil(8)));
+            }
+        }
+        let temporary = product(&[
+            n.saturating_add(spec.archive.len()),
+            widest.saturating_mul(4).saturating_add(8),
+        ]);
+        product(&[
+            cases.saturating_add(spec.archive.len()),
+            64usize.saturating_add(label),
+        ])
+        .saturating_add(keys)
+        .saturating_add(retained_dates)
+        .saturating_add(product(&[cases, fit]))
+        .saturating_add(temporary)
+    };
     let evidence = product(&[n, sources, 8usize.saturating_add(max_id.div_ceil(8))])
+        .saturating_add(history_index)
         .saturating_add(product(&[archived, 32usize.saturating_add(label)]));
     // Each path owns the full joint covariance, coefficients, innovation
     // covariance and a copy of the VAR innovations through the last release.
@@ -575,7 +774,21 @@ fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
         .saturating_add(product(&[width, width, spec.max_lags.saturating_add(2)]))
         .saturating_add(innovations)
         .saturating_add(labels);
-    let paths = product(&[2, n, scenarios, path]);
+    // Restriction records survive even when their quarters are outside the
+    // returned path. Count their owned labels separately from the path axes.
+    let diagnostics = spec
+        .scenarios
+        .iter()
+        .flat_map(|s| &s.restrictions)
+        .map(|r| {
+            size_of::<crate::RestrictionResult>()
+                .div_ceil(8)
+                .saturating_add(r.driver.len().div_ceil(8))
+                .saturating_add(r.unit.len().div_ceil(8))
+        })
+        .fold(0usize, usize::saturating_add);
+    let per_decision = product(&[scenarios, path]).saturating_add(diagnostics);
+    let paths = product(&[2, n, per_decision]);
     let projections = projection_storage(spec, horizons, quarters, horizon);
     let retained = if spec.simulation.as_ref().is_some_and(|s| s.retain_draws) {
         product(&[cases, simulated, draws, 2])
@@ -588,10 +801,13 @@ fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
         steps,
         width.saturating_add(equations).saturating_add(8),
     ])
-    .saturating_add(product(&[dim, dim, 12]))
+    .saturating_add(product(&[solve_dim, solve_dim, 40]))
+    // The archive validator also indexes named release evidence by ID.
+    .saturating_add(product(&[spec.releases.len(), 8]))
     .saturating_add(product(&[sources.saturating_add(spec.calendar.len()), 48]));
     let base = output
         .saturating_add(evidence)
+        .saturating_add(direct_storage(spec, horizons, quarters, max_id))
         .saturating_add(paths)
         .saturating_add(projections)
         .saturating_add(retained)
@@ -601,11 +817,12 @@ fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
 }
 
 /// Validate decision timing, model definitions and replay resource bounds.
+/// Return the ordered fiscal dates shared by direct quantile fits.
 ///
 /// # Arguments
 ///
 /// * `spec` - Requested quarterly forecasts and their full dated source archives.
-pub(crate) fn validate(spec: &QuarterlyForecastSpec) -> Result<()> {
+pub(super) fn validate(spec: &QuarterlyForecastSpec) -> Result<Vec<TrainingDate>> {
     if spec.max_lags == 0
         || spec.max_lags > MAX_HISTORY
         || spec.window.is_some_and(|n| n == 0 || n > MAX_HISTORY)
@@ -660,6 +877,68 @@ mod tests {
 
     fn check_invalid(spec: &QuarterlyForecastSpec) {
         assert!(matches!(validate(spec), Err(Error::Validation(_))));
+    }
+
+    #[test]
+    fn blend_budget_counts_only_comparable_candidates() {
+        let full: QuarterlyForecastSpec =
+            serde_json::from_str(include_str!("../../examples/quarterly_borrower.json")).unwrap();
+        let horizons = full.decisions.iter().map(|d| d.horizons.len()).sum();
+        // Thirty-two ordinary dates × four horizons × six targets × two paths.
+        // The three single-date slots have no history of their own.
+        let pairs = (32 * 31 / 2) * 4 * 6 * 2;
+        let (probes, dates) = history_budget(&full, horizons).unwrap();
+        assert_eq!(probes, pairs * 11 * (3 + 3 + 2));
+        assert_eq!(dates, pairs * 3 * 2);
+        assert_eq!(pairs * 3, 71_424);
+
+        let mut spec = minimal();
+        spec.releases.clear();
+        spec.models = vec!["a".into(), "b".into()];
+        spec.combinations.push(
+            serde_json::from_value(json!({
+                "name":"blend","spec":{"models":["a","b"],"method":"equal"}
+            }))
+            .unwrap(),
+        );
+        spec.issuers = (0..160).map(|i| format!("A{i}")).collect();
+        spec.targets = (0..6)
+            .map(|i| crate::Target {
+                name: format!("t{i}"),
+                ..spec.targets[0].clone()
+            })
+            .collect();
+        let date = &spec.decisions[0];
+        let dates = |count| {
+            (0..count)
+                .map(|i| crate::Decision {
+                    id: format!("d{i}"),
+                    origin: i,
+                    period_end: i * 90,
+                    decision: i * 90,
+                    cutoff: i * 90 - 1,
+                    ..date.clone()
+                })
+                .collect()
+        };
+        let dense = dates(3_300);
+        spec.decisions = dates(50);
+        // The old all-schedules bound alone exceeded the billion-work guard.
+        let cases = spec.issuers.len() * spec.decisions.len() * spec.targets.len();
+        assert!(cases * cases.div_ceil(2) > MAX_REPLAY_WORK);
+        validate(&spec).unwrap();
+        assert_eq!(
+            history_budget(&spec, 50).unwrap().0,
+            160 * 6 * (50 * 49 / 2) * 3 * 2
+        );
+
+        // A small number of long uninterrupted series still trigger the limit.
+        spec.targets.truncate(1);
+        spec.issuers.truncate(20);
+        spec.decisions = dense;
+        assert!(
+            matches!(validate(&spec), Err(Error::Validation(reason)) if reason.contains("work limit"))
+        );
     }
 
     #[test]
@@ -825,6 +1104,31 @@ mod tests {
         check_invalid(&spec);
     }
 
+    #[test]
+    fn distant_guidance_charges_one_extended_solve_but_only_requested_output_axes() {
+        let mut spec = macro_case();
+        spec.scenarios[0].restrictions[0].horizon = MAX_HORIZON;
+        spec.drivers.extend((0..16).map(|i| crate::Driver {
+            name: format!("series-{i}"),
+            unit: "decimal".into(),
+        }));
+        spec.scenarios = (0..128)
+            .map(|i| crate::Scenario {
+                name: format!("stress-{i}"),
+                ..spec.scenarios[0].clone()
+            })
+            .collect();
+        validate(&spec).unwrap();
+        spec.scenarios.truncate(1);
+        spec.drivers.extend((16..32).map(|i| crate::Driver {
+            name: format!("series-{i}"),
+            unit: "decimal".into(),
+        }));
+        oversized(&spec);
+        spec.scenarios[0].restrictions[0].horizon = 1;
+        validate(&spec).unwrap();
+    }
+
     fn macro_case() -> QuarterlyForecastSpec {
         let mut spec = minimal();
         spec.drivers.push(crate::Driver {
@@ -876,6 +1180,30 @@ mod tests {
         assert!(
             matches!(validate(spec), Err(Error::Validation(reason)) if reason.contains("workspace"))
         );
+    }
+
+    #[test]
+    fn direct_evidence_is_budgeted_per_fitted_horizon() {
+        let mut spec = minimal();
+        spec.issuers = (0..1000).map(|i| format!("issuer-{i}")).collect();
+        for period in -20..0 {
+            spec.calendar.push(FiscalPeriod {
+                period,
+                period_end: period,
+            });
+            spec.releases.push(Release {
+                id: format!("{period}-{}", "x".repeat(20000)),
+                period,
+                period_end: period,
+                available: period + 1,
+                ..spec.releases[0].clone()
+            });
+        }
+        validate(&spec).unwrap();
+        assert_eq!(direct_storage(&spec, 1, 20, 20005), 0);
+        spec.models = vec!["quantile".into()];
+        oversized(&spec);
+        assert_eq!(direct_storage(&spec, usize::MAX, 20, 20005), usize::MAX);
     }
 
     #[test]

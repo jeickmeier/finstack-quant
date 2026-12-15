@@ -1,6 +1,15 @@
 //! Panel inference, bootstrap regression, wide factors and quarterly forecasts.
 //! Keep the synthetic designs in sync with the WASM Econ benchmarks.
 
+#[path = "econ/blend.rs"]
+mod blend;
+#[path = "econ/macro_path.rs"]
+mod macro_path;
+#[path = "econ/quantile_prediction.rs"]
+mod quantile_prediction;
+#[path = "econ/simulated_paths.rs"]
+mod simulated_paths;
+
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_econ::{
     BootstrapSpec, Covariance, FeSpec, PanelIndex, PcaSpec, QuantileSpec, QuarterlyForecastSpec,
@@ -155,12 +164,12 @@ fn quarterly(c: &mut Criterion) {
             let run = forecast(&spec).expect("valid Juniper forecast");
             assert_eq!(run.decisions.len(), spec.decisions.len());
             assert!(run.rows.iter().any(|r| {
-                r.model == "dynamic"
+                r.point.model == "dynamic"
                     && r.scenario == "downside"
                     && r.target == "fcf"
                     && r.decision == 20361
                     && r.period == 8103
-                    && r.value.is_some()
+                    && r.point.value.is_some()
             }));
             drop(run);
             b.iter(|| forecast(black_box(&spec)).expect("valid Juniper forecast"));
@@ -169,5 +178,15 @@ fn quarterly(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, panels, bootstrap, wide_pca, quarterly);
+criterion_group!(
+    benches,
+    panels,
+    bootstrap,
+    wide_pca,
+    quarterly,
+    simulated_paths::replay,
+    blend::sparse,
+    macro_path::wide,
+    quantile_prediction::wide
+);
 criterion_main!(benches);

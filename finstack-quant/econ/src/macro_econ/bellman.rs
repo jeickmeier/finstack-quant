@@ -4,7 +4,10 @@
 use crate::{check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
-    math::summation::{NeumaierAccumulator, neumaier_sum},
+    math::{
+        stats::exact::{rational, rational_to_f64},
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
 };
 use nalgebra::{DMatrix, DVectorViewMut};
 use schemars::JsonSchema;
@@ -172,7 +175,13 @@ impl BellmanSpec {
                 let mut score = NeumaierAccumulator::new();
                 score.add(self.rewards[index])?;
                 for (&p, &v) in self.row(index).iter().zip(values) {
-                    score.add((p * v) * self.discount)?;
+                    // Recover both product errors before the rounded terms
+                    // cancel against the starting value.
+                    let flow = p * v;
+                    let discounted = flow * self.discount;
+                    score.add(discounted)?;
+                    score.add(flow.mul_add(self.discount, -discounted))?;
+                    score.add(p.mul_add(v, -flow) * self.discount)?;
                 }
                 let candidate = score.get_total()?;
                 score.add(-values[s])?;
@@ -190,6 +199,58 @@ impl BellmanSpec {
             residual = residual.max(best_gain.abs());
         }
         Ok((residual, changed))
+    }
+
+    // At a tolerance boundary the remaining rounding of the compensated
+    // sum and products can decide acceptance. Check those rare cases with
+    // the exact binary inputs, including all competing actions.
+    fn certify(&self, values: &[f64], residual: f64) -> Result<f64> {
+        let scale = values
+            .iter()
+            .chain(&self.rewards)
+            .map(|x| x.abs())
+            .fold(0., f64::max);
+        // Three contributions per transition, plus reward and prior value.
+        // First-order product and summation errors are compensated. Allow
+        // second-order growth, final rounding and subnormal terms.
+        let terms = (3 * values.len() + 2) as f64;
+        let resolution = 8. * (terms * f64::EPSILON).powi(2) * scale
+            + residual * f64::EPSILON
+            + terms * f64::from_bits(1);
+        if self.tolerance - residual > resolution {
+            return Ok(residual);
+        }
+        let zero = rational(0.)?;
+        let discount = rational(self.discount)?;
+        let mut largest = zero.clone();
+        for (s, mask) in self.feasible.chunks_exact(self.actions.len()).enumerate() {
+            let mut best = None;
+            for (a, &available) in mask.iter().enumerate() {
+                if !available {
+                    continue;
+                }
+                let index = s * self.actions.len() + a;
+                let mut continuation = zero.clone();
+                for (&p, &v) in self.row(index).iter().zip(values) {
+                    continuation += rational(p)? * rational(v)?;
+                }
+                let gain = rational(self.rewards[index])? + &discount * continuation
+                    - rational(values[s])?;
+                best = Some(match best {
+                    Some(prior) => gain.max(prior),
+                    None => gain,
+                });
+            }
+            if let Some(gain) = best {
+                largest = largest.max(if gain < zero { -gain } else { gain });
+            }
+        }
+        if largest > rational(self.tolerance)? {
+            return Err(Error::Internal(
+                "Bellman residual exceeds the requested tolerance at numerical resolution".into(),
+            ));
+        }
+        rational_to_f64(&largest)
     }
 
     fn evaluate(&self, policy: &[usize], values: &mut [f64]) -> Result<()> {
@@ -236,7 +297,7 @@ impl BellmanSpec {
 /// Returns a validation error for invalid dimensions, labels, probabilities,
 /// rewards, solver controls, oversized workspaces or states without a choice.
 /// Returns a computation error on overflow, failed policy evaluation, stalled
-/// iteration above tolerance or exhaustion of the iteration limit.
+/// iteration, a tolerance missed at numerical resolution or iteration exhaustion.
 ///
 /// # Examples
 ///
@@ -277,6 +338,7 @@ pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
         let (residual, changed) = spec.improve(&values, &mut next, &mut policy)?;
         let fixed = spec.method == BellmanMethod::ValueIteration || !changed;
         if fixed && residual <= spec.tolerance {
+            let residual = spec.certify(&values, residual)?;
             let mut transition = Vec::with_capacity(n * n);
             for (s, &a) in policy.iter().enumerate() {
                 transition.extend_from_slice(spec.row(s * spec.actions.len() + a));
@@ -298,7 +360,7 @@ pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
         };
         if stalled {
             return Err(Error::Internal(format!(
-                "Bellman iteration stalled at absolute residual {residual}"
+                "Bellman iteration stalled at numerical resolution with absolute residual {residual}"
             )));
         }
     }

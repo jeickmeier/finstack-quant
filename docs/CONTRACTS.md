@@ -122,6 +122,30 @@ preserve its absence and the accompanying warning or reason. A probability
 of zero is a distinct result. See the [methodology inventory](decisions/financial/econ/README.md)
 for sample selection, axis conventions and inference assumptions.
 
+#### Performance tests and persistence
+
+All observations are chronological, finite, equally spaced and paired by
+position when two series are supplied. Align dates before calling. The
+[examples](../finstack-quant/econ/README.md#test-a-performance-metric)
+show the expected units and distinguish a unit-root test from a fitted
+half-life.
+
+| Rust and Python | WebAssembly | Specification | Result |
+| --- | --- | --- | --- |
+| `metric_test` | `metricTest` | `metric_spec` | `metric_test` |
+| `sharpe_test` | `sharpeTest` | `sharpe_spec` | `sharpe_test` |
+| `adf` | `adf` | `adf_spec` | `adf_test` |
+| `hurst` | `hurst` | Integer maximum lag | `hurst_fit` |
+| `mean_reversion` | `meanReversion` | Levels alone | `mean_reversion` |
+
+For `metric_test`, keep the metric function and its parameters alongside
+the inputs for reproducibility. Only the resampling options and numerical
+outputs travel over the wire. The synchronous callback receives a borrowed
+slice in Rust, a fresh list in Python or a fresh `Float64Array` in JS.
+An absent second series requests a one-sample test. Its wire
+`estimate_b` is null. Unstable AR(1) fits similarly return null for
+`equilibrium` and `half_life`.
+
 #### Dated forecasts
 
 The [Econ registry](../finstack-quant/econ/src/schema/registry.rs) exposes
@@ -136,7 +160,7 @@ three pairs of input and result components. Names below omit the
 
 Use consecutive fiscal ordinals for `origin` and `period`. In a quarterly
 study, fiscal Q1 has an ordinal divisible by four. The evaluator also
-accepts a monthly grid. Keep `period_end`, `available`, `issued`, `cutoff`,
+accepts a monthly grid. Keep `origin_end`, `period_end`, `available`, `issued`, `cutoff`,
 `decision` and `as_of` in whole days since 1970-01-01. Inputs to each
 forecast must be visible by the inclusive information cutoff, which
 strictly precedes the decision. Each forecast must precede first publication.
@@ -144,13 +168,25 @@ The scoring cutoff can be later. Keep the release history, peer membership,
 prior forecast archive, model options and seeds with the run. Future actuals
 in the result are for evaluation only.
 
-For scoring, link `forecasts` to `schedule` by `schedule_id`, with at most
+Record both fiscal closes (`origin_end` and `period_end`) on each schedule
+row. Decisions follow the last known earlier close. A forward decision
+must occur by the close of its origin period.
+For scoring, select each model row's `point` from the run. Supply those
+points as `forecasts` linked to `schedule` by `schedule_id`, with at most
 one submission per model and schedule row. A failed attempt has a missing
 `value` and a reason. An omitted submission remains missing. A genuine zero
 is a usable value. Match `actuals` by issuer, target and period, retaining
 each release ID and publication day. Preserve one unit and reporting basis
 per series. Model names must be distinct. Evaluation reserves `__proto__`
 for JavaScript transport.
+
+For inference, retain the historical releases used as forecast bases in
+`actuals`. A point's `base_id` identifies the corresponding release for its
+issuer, target and `base_period`, published by the issue day. The base period
+precedes the origin. Set `steps` to target period minus base period. A
+one-quarter forecast can require two steps when the origin quarter has
+yet to report. Only a common verified depth supports forward comparisons
+with inference. Mixed or unverified depths still yield descriptive scores.
 
 The [quarterly example](../finstack-quant/econ/README.md#quarterly-borrower-forecasts)
 shows how to select a comparison and change the release policy. A later

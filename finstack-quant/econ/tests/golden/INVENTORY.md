@@ -1,5 +1,9 @@
 # Econ inventory reconciliation · 2026-12-13
 
+The [remediation record](REMEDIATION.md) covers regressions and
+statistical support on the existing interfaces. Its checks do not add
+rows to the Julia comparison counts.
+
 **Stage 13.8 remains open.** The [external comparisons](julia/README.md)
 cover specific inputs and conventions within the rows below.
 This reconciliation compares the [frozen CSV](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)

@@ -40,14 +40,35 @@ independence across rows or clusters as appropriate.
 5. Report two-sided coefficient tests against zero and pointwise Student-t
    intervals at the supplied coverage. Use `G − 1` reference degrees of
    freedom for G clusters, taking the smaller marginal count for
-   [two-way inference](20-dependence.md), and `N − K` without clustering. A zero or unresolved
-   standard error leaves the statistic and probability absent with a
-   warning. A residual vector within `8 ε N` times the outcome scale
-   is numerically indistinguishable from an exact fit. With an intercept
-   the scale is measured from the point of the sample range nearest zero.
-   A clustered coefficient also lacks a test if every cluster score is
-   within `8 ε N` times the largest within-cluster sum of absolute score
-   contributions. These checks leave the computed covariance available.
+   [two-way inference](20-dependence.md), and `N − K` without clustering.
+   A zero or unresolved standard error leaves the statistic, probability
+   and both interval bounds absent with a term-specific warning. The raw
+   covariance, its diagonal standard errors and the estimates remain available.
+
+## Numerical support for inference
+
+Let `r = 8 ε N` for the floating-point epsilon ε. The response scale is
+the largest absolute distance from zero, or from the point of the sample
+range nearest zero for a centered solve. Set the residual resolution to
+`r` times that scale. An entire residual vector within this tolerance
+is indistinguishable from an exact fit. Classical inference uses a pooled
+residual scale, so a locally exact subset alone does not invalidate it.
+
+For robust inference, check the support of each coefficient separately.
+For the sensitivity b of a given term to one outcome, take `db` as
+`r` times the largest absolute sensitivity of that term. For multiplier m,
+apply the same HC leverage adjustment to the residual and its resolution
+`dm`. Use `|b| dm + db (|m| + dm)` as the numerical allowance for score
+`s = b m`. This allowance measures numerical resolution.
+
+For clustered scores sum the allowances in each group, adding
+`r sum(|s|)` for cancellation. For a score or cluster sum s with allowance
+d, the squared contribution can move by up to `d (2 |s| + d)`. Sum these
+amounts with the covariance's finite-sample correction. For non-nested
+two-way estimates add the three component allowances and `r` times the
+largest absolute component variance. For nested partitions use only the
+coarser estimate and its allowance. Require the reported variance to exceed
+the resulting allowance before issuing the test or interval.
 
 ## Diagnostics and limits
 
@@ -80,11 +101,19 @@ form no greater than √ε times the sum of absolute terms is unresolved.
 This can arise after rounding the covariance for a large predictor offset.
 Center those predictors before fitting to preserve precision.
 
-The coefficient table retains the fitted term order, level, pointwise
-bounds and nullable tests. The same export applies to nested within
+The coefficient table retains the fitted term order, level, nullable bounds
+and nullable tests. The same export applies to nested within
 and instrumental fits without refitting or display rounding.
 
 ## Evidence
+
+In the orthogonal support check, the first regressor is one for 200
+exactly fitted outcomes and zero for 200 noisy outcomes. The second
+regressor alternates between +1 and −1 inside the first block and equals
+one in the second block. With no intercept the first slope's HC scores
+vanish even though the residual sum of squares is 200. Pairing the noisy
+rows also cancels the second slope's cluster scores. Opposite perturbations
+of 10⁻⁶ in two different pairs restore support for the first slope.
 
 The hand HC0 case has slope 1.3 and squared-error sum 1.1. A provisional
 [R fixture](../../../../finstack-quant/econ/tests/golden/linear.json)

@@ -27,7 +27,11 @@ responses beyond any explicitly fixed outputs.
    Obtain `L = (I − A)⁻¹` by LU factorization and
    `G = (I − B)⁻¹ = diag(x)⁻¹ L diag(x)` on that block. Reject a singular
    or nonproductive system and check both inverse residuals against the
-   identity. The open output multiplier is the column sum of L. Weight
+   identity. Separately solve `(I − A) x̂ = f` and require each reported
+   output to agree within `1e-10 × max(xᵢ, x̂ᵢ)`. An almost closed sector
+   can magnify a small accounting discrepancy into an invalid baseline
+   even when the linear solve has a small residual. The open output
+   multiplier is the column sum of L. Weight
    the same columns by labor payments or jobs per output unit when supplied.
 3. Household closure uses household purchases per unit of total labor
    income times sector labor income per unit output as an additional
@@ -42,8 +46,11 @@ responses beyond any explicitly fixed outputs.
   Leontief price changes equal `L′c`. The separately reported `Gc`
   describes Ghosh pass-through under the allocation convention.
 - Extraction attenuates specified purchases, sales including final demand,
-  or both. A shared link is attenuated once. Solve the modified baseline
-  and report displaced gross output. The ratio to aggregate value added
+  or both. A shared link or self-input is attenuated once. For modified
+  coefficients A′ and demand f′, solve `(I − A′) Δx = (A − A′) x + f − f′`
+  for gross output lost. Form the right-hand side from removed flows,
+  preserving small losses and zero effects in disconnected sectors.
+  The ratio to aggregate value added
   uses gross loss in its numerator, so it cannot be read as a GDP change.
 
 ## Linkages and evidence

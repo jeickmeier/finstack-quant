@@ -10,7 +10,7 @@
         "first",
         "second"
       ],
-      "standardize": true,
+      "standardize": false,
       "threshold": null
     }
   ],

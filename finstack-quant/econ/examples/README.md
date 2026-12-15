@@ -18,6 +18,36 @@ See the [policy studies](policy_studies.rs) for three causal examples.
 The [comparison notes](../tests/golden/julia/README.md) explain which
 settings to align before comparing to a Julia result.
 
+## Rebuild a borrower quantile sample
+
+Run this Python snippet from the checkout root after building the Python
+extension. It reconstructs Juniper's historical predictors, training labels
+and current row from the saved direct fit. A missing release raises a
+`KeyError` naming the ID. Keep the original archive, including superseded
+versions that no longer appear in the current snapshot.
+
+```python
+import json
+from pathlib import Path
+
+from finstack_quant import econ
+
+spec = json.loads(Path("finstack-quant/econ/examples/quarterly_borrower.json").read_text())
+day = next(d for d in spec["decisions"] if d["id"] == "2025-09-30")
+spec.update(decisions=[dict(day, horizons=[1])], models=["quantile"],
+            targets=[t for t in spec["targets"] if t["name"] == "fcf"],
+            scenarios=[], simulation=None, combinations=[])
+fit = econ.forecast(spec)["decisions"][0]["fits"][0]
+direct = fit["direct"]
+archive = {r["id"]: r["value"] for r in spec["releases"]}
+values = [archive[key] for key in direct["release_ids"]]
+x = [[values[i] for i in row] for row in direct["features"]]
+y = [values[i] for i in direct["labels"]]
+current = [values[i] for i in direct["current"]]
+assert len(x) == len(y) == fit["observations"]
+assert len(current) == len(fit["terms"]) - 1  # The intercept is implicit.
+```
+
 ## Move one fit across three languages
 
 Use matching local builds from one Quant checkout. The steps below work

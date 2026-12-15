@@ -348,13 +348,33 @@
       "additionalProperties": false,
       "description": "One frozen point prediction or an explicit failed attempt.",
       "properties": {
+        "base_id": {
+          "description": "ID of the issuer and target release already available at issue.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_period": {
+          "description": "Fiscal ordinal of that base. Supply together with `base_id` and `steps`.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "crossed": {
+          "default": false,
+          "description": "True if the submitted quantiles crossed, including when the endpoints were\nsuppressed. Defaults to false. Raw inverted levels are also counted.",
+          "type": "boolean"
+        },
         "issued": {
           "description": "Issue day since 1970-01-01, at or before the common cutoff.",
           "format": "int32",
           "type": "integer"
         },
         "lower": {
-          "description": "Inclusive finite lower interval endpoint. Supply both endpoints or neither.",
+          "description": "Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.",
           "format": "double",
           "type": [
             "number",
@@ -401,7 +421,7 @@
           "type": "string"
         },
         "steps": {
-          "description": "Steps from the latest observed base to target. Withheld if unknown.",
+          "description": "Fiscal steps from the observable reporting base at issue to the target.\nA count alone does not establish eligibility for inference.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -464,6 +484,11 @@
           "format": "int32",
           "type": "integer"
         },
+        "origin_end": {
+          "description": "Last day of the origin period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
         "period": {
           "description": "Target fiscal ordinal on the calendar specified by frequency.",
           "format": "int32",
@@ -500,6 +525,7 @@
         "scenario",
         "cohort",
         "origin",
+        "origin_end",
         "period",
         "period_end",
         "decision",

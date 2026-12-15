@@ -30,12 +30,14 @@ pub struct DidSpec {
 pub struct DidEstimate {
     /// Estimated contrast relative to the last period before adoption.
     pub estimate: f64,
-    /// Standard error from independent entity influence contributions.
-    pub std_error: f64,
-    /// Lower pointwise confidence limit.
-    pub lower: f64,
-    /// Upper pointwise confidence limit.
-    pub upper: f64,
+    /// Standard error across independent entities, absent for unsupported contrasts.
+    pub std_error: Option<f64>,
+    /// Lower pointwise confidence limit, absent with the standard error.
+    pub lower: Option<f64>,
+    /// Upper pointwise confidence limit, absent with the standard error.
+    pub upper: Option<f64>,
+    /// Reason uncertainty is withheld. The normalized reference has known zero bounds.
+    pub unavailable: Option<String>,
 }
 
 /// One cohort's change from its baseline minus the never-treated change.
@@ -85,7 +87,8 @@ pub struct DidFit {
     pub events: Vec<DidEvent>,
     /// Average effect across all treated observations, weighted by cohort size.
     pub simple: DidEstimate,
-    /// Joint covariance in squared outcome units, indexed by `labels` on both axes.
+    /// Raw influence covariance in squared outcome units, indexed by `labels` on both axes.
+    /// Retained for diagnostics even when singleton groups preclude inference.
     pub covariance: Vec<Vec<f64>>,
     /// Ordered axis names for all cells, followed by events and the simple effect.
     pub labels: Vec<String>,
@@ -106,6 +109,8 @@ pub struct DidFit {
 /// and parallel untreated outcome trends between each adoption cohort and the
 /// never-treated controls. Inference treats entities as independent and allows
 /// arbitrary within-entity dependence. Each interval has pointwise coverage.
+/// Except at the deterministic reference (event time −1), uncertainty requires
+/// at least two controls and two entities in each contributing adoption cohort.
 ///
 /// # Arguments
 ///
@@ -142,15 +147,25 @@ pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
         .collect::<Result<Vec<_>>>()?;
     aggregates.push(Aggregate::new(&post, &cells)?);
     let covariance = panel.covariance(&cells, &aggregates)?;
-    let interval = |i: usize, value: f64| -> Result<DidEstimate> {
+    let interval = |i: usize, value: f64, members: &[usize]| -> Result<DidEstimate> {
+        if let Some(reason) = support_gap(members, &cells, panel.controls.len()) {
+            return Ok(DidEstimate {
+                estimate: value,
+                std_error: None,
+                lower: None,
+                upper: None,
+                unavailable: Some(reason.into()),
+            });
+        }
         let std_error = covariance[i][i].sqrt();
         let lower = finite(value - critical * std_error)?;
         let upper = finite(value + critical * std_error)?;
         Ok(DidEstimate {
             estimate: value,
-            std_error,
-            lower,
-            upper,
+            std_error: Some(std_error),
+            lower: Some(lower),
+            upper: Some(upper),
+            unavailable: None,
         })
     };
     let mut labels = Vec::with_capacity(dim);
@@ -172,7 +187,7 @@ pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
             } else {
                 0.0
             },
-            effect: interval(i, cell.effect)?,
+            effect: interval(i, cell.effect, &[i])?,
         });
     }
     let mut events = Vec::with_capacity(by_event.len());
@@ -186,14 +201,14 @@ pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
             event_time,
             units: aggregate.units,
             cohorts: members.len(),
-            effect: interval(count + i, aggregate.effect)?,
+            effect: interval(count + i, aggregate.effect, members)?,
         });
     }
     labels.push("simple".into());
     Ok(DidFit {
         cells: results,
         events,
-        simple: interval(dim - 1, aggregates[by_event.len()].effect)?,
+        simple: interval(dim - 1, aggregates[by_event.len()].effect, &post)?,
         covariance,
         labels,
         observations: y.len(),
@@ -203,12 +218,28 @@ pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
     })
 }
 
+// All members have positive weight. Cohort-share variation can contribute
+// positive raw variance even when within-group variation cannot be estimated.
+fn support_gap(members: &[usize], cells: &[Contrast], controls: usize) -> Option<&'static str> {
+    if members.iter().all(|&j| cells[j].horizon == -1) {
+        return None;
+    }
+    let singleton = members.iter().any(|&j| cells[j].units == 1);
+    match (singleton, controls == 1) {
+        (true, true) => Some("Only one never-treated control and a single-entity adoption cohort"),
+        (true, false) => Some("A contributing adoption cohort contains only one entity"),
+        (false, true) => Some("Only one never-treated control"),
+        (false, false) => None,
+    }
+}
+
 // Conservative bound on sorted row indices, group lists, temporary changes,
-// labels, cell and event records, one influence vector, and the dense output.
+// labels, cell and event records with support reasons, one influence vector,
+// and the dense output.
 // Estimate in u128 so unsupported dimensions fail before allocation on wasm32.
 fn check_budget(rows: usize, dim: usize, units: usize) -> Result<()> {
     let d = dim as u128;
-    let bytes = 128 * rows as u128 + 512 * d + 8 * d * d;
+    let bytes = 128 * rows as u128 + 640 * d + 8 * d * d;
     let products = units as u128 * d * (d + 1) / 2;
     if bytes > MAX_WORKSPACE_BYTES as u128 || products > 1_000_000_000 {
         return Err(Error::Internal(format!(

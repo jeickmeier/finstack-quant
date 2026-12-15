@@ -23,7 +23,6 @@ from finstack_quant._wire.econ import (
     LogitFit,
     LogitSpec,
     PanelDependence,
-    PanelIndex,
     Prediction,
     QuantileFit,
     QuantilePrediction,
@@ -61,18 +60,22 @@ def linear(
     -------
     LinearFit
         Dictionary with the intercept first when present, followed by slopes. Names label both
-        covariance axes. Residuals and row indices follow input order. Undefined coefficient
-        tests and unavailable Cook's distances use None. The fit also records rank, reference
-        degrees of freedom and warnings. Two-way fits report both cluster counts, their
-        intersection count and a reference degree count of the smaller group count minus one.
+        covariance axes. Residuals and row indices follow input order. For each term with
+        zero or numerically unresolved variance, statistics, p_values, lower and upper
+        contain None and a warning identifies the term. Estimates, covariance and standard
+        errors remain available. Unavailable Cook's distances use None. The fit records rank,
+        reference degrees of freedom and warnings. Two-way fits report both cluster counts,
+        their intersection count and a reference degree count of the smaller group count
+        minus one.
 
     Raises
     ------
     TypeError
-        An argument has an incompatible container or element type.
+        The specification is not a dictionary or the data have incompatible types.
     ValueError
-        The sample, names, weights or covariance choice are invalid, the design loses rank,
-        the requested leverage adjustment is undefined or the two-way estimate is indefinite.
+        An observation is masked, the sample, names, weights or covariance choice are invalid,
+        the design loses rank, the requested leverage adjustment is undefined or the two-way
+        estimate is indefinite.
     RuntimeError
         The solve fails to converge or a numerical result exceeds finite range.
 
@@ -88,6 +91,9 @@ def linear(
     >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
     >>> round(fit["covariance"][0][1], 3)
     -0.016
+    >>> exact = econ.linear([[-1], [0], [1]], [1, 2, 3], spec)
+    >>> exact["lower"], exact["upper"]
+    ([None, None], [None, None])
     """
     ...
 
@@ -287,10 +293,10 @@ def predict(
     Raises
     ------
     TypeError
-        The matrix or labels have incompatible types.
+        The fit is not a dictionary or the matrix or labels have incompatible types.
     ValueError
         The fitted model is unsupported or malformed, the columns or names disagree
-        with the model or an observation is invalid.
+        with the model or an observation is masked or invalid.
     RuntimeError
         A numerical result cannot be represented.
 
@@ -458,7 +464,8 @@ def coefficient_table(fit: LinearFit) -> TableEnvelope:
     TableEnvelope
         Dictionary with row_count and ordered columns for term, estimate, std_error,
         statistic, p_value, lower, upper and level. Each column has a name and typed
-        data with a values array. Unavailable statistics and probabilities remain None.
+        data with a values array. When a term lacks support for inference, its statistic,
+        p-value and both confidence bounds are None.
 
     Raises
     ------
@@ -507,7 +514,8 @@ def fixed_effects(
     FeFit
         Dictionary containing the within regression under "fit" and a "panel" record with
         retained and recursively pruned singleton row indices, absorbed rank and convergence
-        diagnostics. Residuals preserve retained row order.
+        diagnostics. The "entities", "periods" and "residual_tolerances" arrays match
+        retained residual order. Tolerances are in the units of y.
 
     Raises
     ------
@@ -535,16 +543,16 @@ def fixed_effects(
     """
     ...
 
-def panel_dependence(fit: FeFit, panel: PanelIndex) -> PanelDependence:
+def panel_dependence(fit: FeFit) -> PanelDependence:
     """Measure cross-sectional dependence among fixed-effect residuals.
 
     Parameters
     ----------
     fit : FeFit
-        Complete fixed_effects result, including the retained row positions.
-    panel : PanelIndex
-        The original entity and period codes and time_effects setting used for fitting.
-        Keep all rows, including pruned singletons, in the original order.
+        Complete fixed_effects result, including retained entity and period keys
+        and the absolute residual tolerances in outcome units. The diagnostic
+        excludes pairs whose variation on shared dates is indistinguishable
+        from roundoff.
 
     Returns
     -------
@@ -573,7 +581,7 @@ def panel_dependence(fit: FeFit, panel: PanelIndex) -> PanelDependence:
     >>> panel = {"entities": [10] * 3 + [20] * 3, "periods": [1, 2, 3] * 2, "time_effects": False}
     >>> spec = {"names": ["x"], "panel": panel, "covariance": "classical", "level": 0.95}
     >>> fit = econ.fixed_effects([[1], [-2], [1]] * 2, [0, -2, 2] * 2, spec)
-    >>> round(econ.panel_dependence(fit, panel)["cd"], 4)
+    >>> round(econ.panel_dependence(fit)["cd"], 4)
     1.7321
     """
     ...
@@ -858,16 +866,19 @@ def did(
     DidFit
         Dictionary with cohort-period effects relative to the last pre-treatment period,
         event-time averages, the treated-cell average under "simple" and joint covariance
-        indexed by "labels". Only supported horizons appear. Causal interpretation requires
-        parallel trends and no anticipation.
+        indexed by "labels". Only supported horizons appear. With one control or a
+        single-entity contributing cohort, "std_error", "lower" and "upper" are None
+        and "unavailable" gives the reason. The normalized reference at event time
+        -1 retains known zero bounds. Raw influence covariance remains available for
+        diagnostics. Causal interpretation requires parallel trends and no anticipation.
 
     Raises
     ------
     TypeError
         An argument has an incompatible container or element type.
     ValueError
-        The panel is unbalanced, a key repeats, no control or treated cohort exists, exposure
-        reverses, or a baseline is missing.
+        An outcome or treatment flag is masked, the panel is unbalanced, a key repeats,
+        no control or treated cohort exists, exposure reverses, or a baseline is missing.
     RuntimeError
         A contrast or its uncertainty cannot be represented.
 
@@ -882,6 +893,8 @@ def did(
     >>> fit = econ.did([0, 4, 1, 2], [False, True, False, False], spec)
     >>> fit["simple"]["estimate"]
     3.0
+    >>> fit["simple"]["std_error"] is None and bool(fit["simple"]["unavailable"])
+    True
     """
     ...
 

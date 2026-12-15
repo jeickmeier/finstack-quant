@@ -26,6 +26,10 @@ df$cohort <- ave(seq_len(nrow(df)), df$entity, FUN = function(i) {
     if (any(df$treated[i])) min(df$period[i][df$treated[i]]) else 0L
 })
 stopifnot(all(df$treated == (df$cohort > 0 & df$period >= df$cohort)))
+# Every non-reference interval in this fixture requires replicated controls
+# and replicated adoption cohorts. Count entities once, regardless of periods.
+groups <- df$cohort[!duplicated(df$entity)]
+stopifnot(any(groups == 0), all(table(groups) >= 2))
 alpha <- 1 - case$spec$level
 m <- did::att_gt(yname = "y", tname = "period", idname = "entity",
                  gname = "cohort", xformla = ~1, data = df,

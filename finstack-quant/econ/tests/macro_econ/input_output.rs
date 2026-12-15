@@ -256,6 +256,48 @@ fn extraction_scales_self_input_once() {
 }
 
 #[test]
+fn inconsistent_ill_conditioned_baseline_is_rejected_before_extraction() {
+    let spec = IoSpec {
+        sectors: vec!["A".into(), "B".into()],
+        transactions: vec![vec![1. - 1e-10, 0.], vec![0., 0.]],
+        final_demand: vec![1e-10, 0.001],
+        output: Some(vec![1. - 8e-11, 0.001]),
+        extraction: Some(Extraction {
+            sectors: vec!["B".into()],
+            mode: ExtractionMode::Complete,
+            share: 1.,
+        }),
+        ..IoSpec::default()
+    };
+    // Reported margins pass at 1e-10, but A's implied output is about 5.
+    let error = leontief(&spec).unwrap_err();
+    assert!(error.to_string().contains("baseline output"), "{error}");
+}
+
+#[test]
+fn extraction_preserves_small_losses_and_disconnected_industries() {
+    // A has nearly unit own demand but its output is exactly representable.
+    // The attenuation of B is smaller than one unit in its last place.
+    let leakage = 2.0_f64.powi(-36);
+    let mut spec = IoSpec {
+        sectors: vec!["A".into(), "B".into(), "inactive".into()],
+        transactions: vec![vec![1. - leakage, 0., 0.], vec![0.; 3], vec![0.; 3]],
+        final_demand: vec![leakage, 0.001, 0.],
+        extraction: Some(Extraction {
+            sectors: vec!["B".into()],
+            mode: ExtractionMode::Partial,
+            share: 1e-20,
+        }),
+        ..IoSpec::default()
+    };
+    let loss = leontief(&spec).unwrap().extraction.unwrap();
+    assert_eq!(loss.sector_loss, [0., 0.001 * 1e-20, 0.]);
+    spec.extraction.as_mut().unwrap().share = 1.;
+    let loss = leontief(&spec).unwrap().extraction.unwrap();
+    assert_eq!(loss.sector_loss, [0., 0.001, 0.]);
+}
+
+#[test]
 fn inactive_sector_is_excluded_from_averages() {
     let mut spec = IoSpec {
         sectors: vec!["active".into(), "dormant".into()],

@@ -16,11 +16,14 @@ forecast horizon and economic assumptions. See the
 
 Freeze the latest membership for each issuer at the decision cutoff.
 Use that sector classification throughout the estimation sample. Exclude
-inactive and held-out names from training. Use pre-origin observations
-with contemporaneous macro drivers and issuer exposures from exactly the
-preceding quarter. Projection holds the last disclosed local exposure
-fixed. The panel uses the declared driver names, independently of the
-lag grid used by the individual borrower equation.
+inactive and held-out names from training. Pooled and within models share
+the same initial sample from the frozen decision snapshot. Outcomes must
+precede the origin. Each outcome, contemporaneous macro driver and local
+exposure from exactly the preceding quarter must fall inside the training
+window. For example, a window starting at quarter 8086 can first use debt
+from 8086 to estimate interest for 8087. Projection holds the last
+disclosed local exposure fixed. The panel uses the declared driver names,
+independently of the lag grid used by the individual borrower equation.
 
 - The pooled design includes a constant, common driver slopes, indicators
   for all sectors after the first in lexical order, and the requested

@@ -243,10 +243,13 @@
       ]
     },
     "lower": {
-      "description": "Lower endpoints of the pointwise intervals.",
+      "description": "Lower pointwise bounds in coefficient units, absent for unsupported inference.",
       "items": {
         "format": "double",
-        "type": "number"
+        "type": [
+          "number",
+          "null"
+        ]
       },
       "type": "array"
     },
@@ -351,10 +354,13 @@
       "type": "array"
     },
     "upper": {
-      "description": "Upper endpoints of the pointwise intervals.",
+      "description": "Upper pointwise bounds in coefficient units, absent with the lower bound.",
       "items": {
         "format": "double",
-        "type": "number"
+        "type": [
+          "number",
+          "null"
+        ]
       },
       "type": "array"
     },

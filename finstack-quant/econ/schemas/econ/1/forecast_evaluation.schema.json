@@ -26,7 +26,7 @@
           "type": "integer"
         },
         "dates": {
-          "description": "Number of distinct fiscal decision periods contributing to this comparison.",
+          "description": "Number of distinct physical origin closing dates contributing to this comparison.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -205,7 +205,7 @@
           "type": "object"
         },
         "dates": {
-          "description": "Distinct fiscal decision periods on the matched point sample.",
+          "description": "Distinct physical origin closing dates on the matched point sample.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -615,6 +615,11 @@
           "format": "int32",
           "type": "integer"
         },
+        "origin_end": {
+          "description": "Last day of the origin period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
         "period": {
           "description": "Target fiscal ordinal on the calendar specified by frequency.",
           "format": "int32",
@@ -676,6 +681,7 @@
         "scenario",
         "cohort",
         "origin",
+        "origin_end",
         "period",
         "period_end",
         "decision",
@@ -776,7 +782,7 @@
           "description": "Predictive 80% interval accuracy, absent without valid quantile pairs."
         },
         "intervals": {
-          "description": "Matched predictions for this model that also supplied interval bounds.",
+          "description": "Matched predictions with explicit bounds or a valid central decile interval.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -849,7 +855,7 @@
           "type": "string"
         },
         "lag_pairs": {
-          "description": "Exact pair counts from lag zero through horizon minus one, empty when matched count does not exceed horizon.",
+          "description": "Exact pair counts from lag zero through tested depth minus one, empty without eligible tests.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -889,6 +895,15 @@
         "target": {
           "description": "Series identifier. Scores never pool dissimilar targets or units.",
           "type": "string"
+        },
+        "tested_depth": {
+          "description": "Verified common reporting depth used for testing, absent when unsupported.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "unit": {
           "description": "Unit of forecast and actual on this reporting basis.",
@@ -1084,6 +1099,7 @@
           ],
           "issuer": "issuer",
           "origin": 2,
+          "origin_end": 20,
           "period": 3,
           "period_end": 30,
           "post_close": false,
@@ -1112,7 +1128,7 @@
               "relative_improvement": 0.9,
               "second": "management",
               "statistic": null,
-              "unavailable": "Reporting delays extend dependence beyond the fiscal horizon"
+              "unavailable": "Reporting depth at issue is unverified"
             },
             {
               "adjustment": "hln",
@@ -1122,7 +1138,7 @@
               "relative_improvement": 0.75,
               "second": "seasonal",
               "statistic": null,
-              "unavailable": "Reporting delays extend dependence beyond the fiscal horizon"
+              "unavailable": "Reporting depth at issue is unverified"
             },
             {
               "adjustment": "hln",
@@ -1132,12 +1148,12 @@
               "relative_improvement": -1.5,
               "second": "seasonal",
               "statistic": null,
-              "unavailable": "Reporting delays extend dependence beyond the fiscal horizon"
+              "unavailable": "Reporting depth at issue is unverified"
             }
           ],
           "excluded": 0,
           "horizon": 1,
-          "inference_unavailable": "Reporting delays extend dependence beyond the fiscal horizon",
+          "inference_unavailable": "Reporting depth at issue is unverified",
           "issuer": "issuer",
           "lag_pairs": [],
           "matched": 1,
@@ -1152,7 +1168,7 @@
                 "p_value": null,
                 "slope": null,
                 "statistic": null,
-                "unavailable": "Reporting delays extend dependence beyond the fiscal horizon"
+                "unavailable": "Calibration needs at least three matched forecasts"
               },
               "coverage": 1.0,
               "crossings": 0,
@@ -1199,7 +1215,7 @@
                 "p_value": null,
                 "slope": null,
                 "statistic": null,
-                "unavailable": "Reporting delays extend dependence beyond the fiscal horizon"
+                "unavailable": "Calibration needs at least three matched forecasts"
               },
               "coverage": null,
               "crossings": 0,
@@ -1216,7 +1232,7 @@
                 "p_value": null,
                 "slope": null,
                 "statistic": null,
-                "unavailable": "Reporting delays extend dependence beyond the fiscal horizon"
+                "unavailable": "Calibration needs at least three matched forecasts"
               },
               "coverage": null,
               "crossings": 0,
@@ -1229,6 +1245,7 @@
           },
           "slot": "quarter_end",
           "target": "revenue",
+          "tested_depth": null,
           "unit": "USD"
         }
       ]

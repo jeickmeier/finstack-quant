@@ -1,0 +1,52 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/adf_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Lagged differences and deterministic terms for a Dickey–Fuller test.",
+  "examples": [
+    {
+      "lags": 1,
+      "regression": "constant"
+    }
+  ],
+  "properties": {
+    "lags": {
+      "description": "Number of lagged first differences. Zero gives ordinary Dickey–Fuller.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Deterministic terms to include alongside the lagged level."
+    }
+  },
+  "required": [
+    "lags",
+    "regression"
+  ],
+  "title": "AdfSpec",
+  "type": "object"
+}

@@ -14,16 +14,22 @@ import {
   type PairwiseOp,
   type TimeSeriesOp,
   type HorizonReport,
+  type AdfSpec,
+  type AdfTest,
   type BootstrapSpec,
   type ExplanationSpec,
   type ForecastEvaluation,
   type ForecastExplanation,
   type ForecastRun,
+  type HurstFit,
   type QuarterlyForecastSpec,
   type LinearFit,
   type LinearSpec,
   type LogitFit,
   type LogitSpec,
+  type MeanReversion,
+  type MetricSpec,
+  type MetricTest,
   type PanelDependence,
   type PanelIndex,
   type PcaFit,
@@ -31,6 +37,8 @@ import {
   type QuantileFit,
   type QuantilePrediction,
   type RobustFit,
+  type SharpeSpec,
+  type SharpeTest,
   type PnlBucketShare,
   type MaterializationPhases,
   type MaterializationReport,
@@ -45,7 +53,11 @@ const typedValues = new Float64Array(numberValues);
 const predictorSpec: LinearSpec = { names: ['x'], intercept: true, covariance: 'hc0', level: 0.95 };
 const linearFit: LinearFit = econ.linear(typedValues, numberValues, predictorSpec);
 linearFit.covariance[0][1] satisfies number;
+linearFit.lower[0] satisfies number | null;
+// @ts-expect-error A term can lack support for a coefficient interval.
+linearFit.upper[0] satisfies number;
 econ.predict(linearFit, typedValues, ['x']) satisfies Prediction;
+econ.predict(linearFit, typedValues, ['x']).lower[0] satisfies number;
 econ.coefficientTable(linearFit).columns[0].name satisfies string;
 // @ts-expect-error Prediction must use the ordered string labels from estimation.
 econ.predict(linearFit, typedValues, [1]);
@@ -69,6 +81,9 @@ const forecastSpec: QuarterlyForecastSpec = {
   models: ['seasonal'],
 };
 const run: ForecastRun = econ.forecast(forecastSpec);
+run.rows[0].point.schedule_id satisfies string;
+// @ts-expect-error Forecast rows own the only copy of each submitted point.
+run.forecasts satisfies unknown;
 const explanationSpec: ExplanationSpec = {
   target: 'sales',
   period: 4,
@@ -92,6 +107,7 @@ const evaluation: ForecastEvaluation = econ.evaluateForecasts({
       target: 'sales',
       unit: 'USD',
       origin: 1,
+      origin_end: 10,
       period: 2,
       period_end: 20,
       decision: 10,
@@ -121,7 +137,10 @@ const withinFit = econ.fixedEffects([1, -2, 1, 1, -2, 1], [0, -2, 2, 0, -2, 2], 
   covariance: 'cr0_two_way',
   level: 0.95,
 });
-econ.panelDependence(withinFit, panel) satisfies PanelDependence;
+withinFit.entities satisfies number[];
+withinFit.periods satisfies number[];
+withinFit.residual_tolerances satisfies number[];
+econ.panelDependence(withinFit) satisfies PanelDependence;
 econ.linear(typedValues, numberValues, {
   ...predictorSpec,
   covariance: 'cr1_two_way',
@@ -164,18 +183,39 @@ econ.predictRobust(linearFit, typedValues, ['x']);
 econ.projectPca(pcaFit, typedValues);
 econ.linear([[1], [2], [3], [4]], typedValues, predictorSpec).residuals satisfies number[];
 econ.transform(numberValues, 2) satisfies Float64Array;
+const metricSpec: MetricSpec = { seed: 42, block_length: 1 };
+const mean = (sample: Float64Array) => sample.reduce((sum, x) => sum + x, 0) / sample.length;
+econ.metricTest(typedValues, null, mean, metricSpec) satisfies MetricTest;
+econ.metricTest(typedValues, [1, 3, 2, 4], mean, metricSpec).p_value satisfies number;
+// @ts-expect-error A metric must return its result synchronously.
+econ.metricTest(typedValues, null, async () => 1, metricSpec);
+const sharpeSpec: SharpeSpec = { periods_per_year: 12, bandwidth: 1, level: 0.95 };
+econ.sharpeTest(typedValues, [0.1, -0.1, 0.2, 0.05], sharpeSpec) satisfies SharpeTest;
+const adfSpec: AdfSpec = { lags: 0, regression: 'constant' };
+econ.adf(typedValues, adfSpec) satisfies AdfTest;
+// @ts-expect-error Regression must use a supported deterministic term.
+econ.adf(typedValues, { ...adfSpec, regression: 'quadratic' });
+econ.hurst(typedValues, 2) satisfies HurstFit;
+const reversion: MeanReversion = econ.meanReversion(numberValues);
+// @ts-expect-error Nonstationary AR coefficients have no finite reversion half-life.
+reversion.half_life satisfies number;
 econ.selectLags(typedValues, { names: ['x'], lags: 1, intercept: false, horizon: 1 }).scores[0]
   .bic satisfies number;
 // @ts-expect-error Required outcome rows cannot contain nulls.
 econ.linear(typedValues, [1, 2, null, 3], predictorSpec);
 // @ts-expect-error Covariance must use a supported wire label.
 econ.linear(typedValues, numberValues, { ...predictorSpec, covariance: 'unknown' });
-// @ts-expect-error Treatment status is a boolean indicator.
-econ.did(numberValues, [0, 1, 0, 0], {
+const adoptionSpec = {
   entities: [0, 0, 1, 1],
   periods: [0, 1, 0, 1],
   level: 0.95,
-});
+};
+const adoption = econ.did(numberValues, [false, true, false, false], adoptionSpec);
+adoption.simple.unavailable satisfies string | null | undefined;
+// @ts-expect-error A singleton comparison can lack inferential support.
+adoption.simple.lower satisfies number;
+// @ts-expect-error Treatment status is a boolean indicator.
+econ.did(numberValues, [0, 1, 0, 0], adoptionSpec);
 
 declare const materializationReport: MaterializationReport;
 const materializationPhases: MaterializationPhases = materializationReport.phase_nanos;

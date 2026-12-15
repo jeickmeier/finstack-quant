@@ -1945,6 +1945,7 @@
   "econ": {
     "kind": "namespace",
     "keys": [
+      "adf",
       "andersonRubin",
       "arima",
       "balance",
@@ -1960,12 +1961,15 @@
       "fixedEffects",
       "forecast",
       "gmm",
+      "hurst",
       "inverseTransform",
       "iv",
       "kalman",
       "leontief",
       "linear",
       "logit",
+      "meanReversion",
+      "metricTest",
       "panelDependence",
       "panelIv",
       "pca",
@@ -1981,6 +1985,7 @@
       "sample",
       "schema",
       "selectLags",
+      "sharpeTest",
       "transform",
       "var"
     ]
@@ -2074,6 +2079,21 @@
     "kind": "function"
   },
   "econ.correlogram": {
+    "kind": "function"
+  },
+  "econ.metricTest": {
+    "kind": "function"
+  },
+  "econ.sharpeTest": {
+    "kind": "function"
+  },
+  "econ.adf": {
+    "kind": "function"
+  },
+  "econ.hurst": {
+    "kind": "function"
+  },
+  "econ.meanReversion": {
     "kind": "function"
   },
   "econ.var": {

@@ -1,0 +1,180 @@
+//! Paired Sharpe ratio inference using the delta method and Bartlett HAC.
+//!
+//! Adapted from [Ledoit and Wolf (2008), §3.1](https://doi.org/10.1016/j.jempfin.2008.03.002).
+//! Use sample standard deviations for reporting and the same unadjusted
+//! long-run covariance convention as the Econ correlogram.
+
+use super::correlogram::bartlett_hac;
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        special_functions::norm_cdf,
+        stats::{mean, population_std},
+    },
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Reporting frequency and paired inference settings for two excess return series.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SharpeSpec {
+    /// Positive finite observations per year. Use one to report per-period ratios.
+    pub periods_per_year: f64,
+    /// Largest included Bartlett HAC lag, from zero through N − 1.
+    /// Zero accounts only for contemporaneous dependence within a pair.
+    pub bandwidth: usize,
+    /// Two-sided confidence level strictly between zero and one, e.g. 0.95.
+    pub level: f64,
+}
+
+/// Paired test of equal Sharpe ratios with a normal interval for their difference.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SharpeTest {
+    /// Number of matched return periods.
+    pub n_obs: usize,
+    /// Observations per year used for square-root annualization.
+    pub periods_per_year: f64,
+    /// Maximum included Bartlett lag in observation periods.
+    pub bandwidth: usize,
+    /// Two-sided confidence level for the difference.
+    pub level: f64,
+    /// Annualized arithmetic mean excess return divided by sample risk for A.
+    pub sharpe_a: f64,
+    /// Annualized arithmetic mean excess return divided by sample risk for B.
+    pub sharpe_b: f64,
+    /// Annualized Sharpe of A minus that of B.
+    pub difference: f64,
+    /// Paired HAC standard error in annualized Sharpe units.
+    pub std_error: f64,
+    /// Signed difference divided by its standard error.
+    pub statistic: f64,
+    /// Two-sided asymptotic normal probability under equal population Sharpe ratios.
+    pub p_value: f64,
+    /// Lower confidence bound for the annualized difference.
+    pub lower: f64,
+    /// Upper confidence bound for the annualized difference.
+    pub upper: f64,
+}
+
+/// Test equality of two Sharpe ratios on the same consecutive periods.
+///
+/// Each ratio uses the arithmetic mean and sample standard deviation (N − 1).
+/// The square-root frequency factor scales both estimates and the standard
+/// error. It does not correct the reported ratios for serial correlation.
+/// Bartlett HAC operates on the paired difference of the influence scores
+/// with divisor N and no prewhitening or degrees-of-freedom adjustment.
+/// Inference assumes a jointly stationary, weakly dependent pair with finite
+/// fourth moments and can overreject in small samples.
+///
+/// # Arguments
+///
+/// * `a` - At least three consecutive finite decimal excess returns for the
+///   first strategy, oldest first. Subtract the matching per-period cash return
+///   before calling.
+/// * `b` - Second strategy's decimal excess returns for exactly the same
+///   periods and in the same order as `a`.
+/// * `spec` - Annualization frequency, maximum included lag and interval coverage.
+///
+/// # Errors
+///
+/// Rejects invalid samples or settings, constant returns, unresolved paired
+/// variation, excessive lag work or workspace and unrepresentable results.
+pub fn sharpe_test(a: &[f64], b: &[f64], spec: &SharpeSpec) -> Result<SharpeTest> {
+    let n = a.len();
+    if n < 3 || n != b.len() || a.iter().chain(b).any(|x| !x.is_finite()) {
+        return Err(Error::Validation(
+            "Sharpe test requires at least three matched finite excess returns".into(),
+        ));
+    }
+    if !spec.periods_per_year.is_finite() || spec.periods_per_year <= 0.0 || spec.bandwidth >= n {
+        return Err(Error::Validation(
+            "Require positive finite periods_per_year and bandwidth below the sample size".into(),
+        ));
+    }
+    let critical = crate::normal_critical(spec.level)?;
+    let horizon = spec.bandwidth + 1;
+    if n.saturating_mul(horizon) > 1_000_000_000 {
+        return Err(Error::Validation(
+            "Sharpe test exceeds the lag work limit".into(),
+        ));
+    }
+    // Scores, consecutive dates, HAC permutation and standardized data, lag products.
+    crate::check_workspace(
+        n.saturating_mul(5)
+            .saturating_add(horizon.saturating_mul(5)),
+    )?;
+    let (ratio_a, mut scores) = influence(a)?;
+    let (ratio_b, other) = influence(b)?;
+    let mut scale = 1.0_f64;
+    for (left, right) in scores.iter_mut().zip(other) {
+        scale = scale.max(left.abs()).max(right.abs());
+        *left -= right;
+    }
+    // Proportional returns can differ by a few ulps after standardization.
+    if scores
+        .iter()
+        .all(|s| s.abs() <= 64.0 * f64::EPSILON * scale)
+    {
+        return Err(Error::Validation(
+            "Paired Sharpe difference has no resolvable variation".into(),
+        ));
+    }
+    let dates: Vec<_> = (0..n as i64).collect();
+    let variance = bartlett_hac(&dates, horizon, &scores, None, true)?[0][0];
+    let factor = spec.periods_per_year.sqrt() * ((n - 1) as f64 / n as f64).sqrt();
+    let sharpe_a = factor * ratio_a;
+    let sharpe_b = factor * ratio_b;
+    let difference = factor * (ratio_a - ratio_b);
+    let std_error = factor * (variance / n as f64).sqrt();
+    let statistic = difference / std_error;
+    let lower = difference - critical * std_error;
+    let upper = difference + critical * std_error;
+    if !statistic.is_finite() || !lower.is_finite() || !upper.is_finite() || std_error <= 0.0 {
+        return Err(Error::Internal(
+            "Sharpe inference cannot be represented".into(),
+        ));
+    }
+    Ok(SharpeTest {
+        n_obs: n,
+        periods_per_year: spec.periods_per_year,
+        bandwidth: spec.bandwidth,
+        level: spec.level,
+        sharpe_a,
+        sharpe_b,
+        difference,
+        std_error,
+        statistic,
+        p_value: 2.0 * norm_cdf(-statistic.abs())?,
+        lower,
+        upper,
+    })
+}
+
+// Work in population-moment units. The reporting factor converts both the
+// ratio and its influence to sample-SD units after differencing the scores.
+fn influence(returns: &[f64]) -> Result<(f64, Vec<f64>)> {
+    let lo = returns.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = returns.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // Keep small deviations around a large common level and avoid subtracting
+    // opposite extremes. Normalization also handles subnormal return units.
+    let origin = 0.0_f64.clamp(lo, hi);
+    let scale = (hi - origin).max(origin - lo);
+    if scale == 0.0 {
+        return Err(Error::Validation(
+            "Sharpe test requires nonconstant returns".into(),
+        ));
+    }
+    let mut scores: Vec<_> = returns.iter().map(|r| (r - origin) / scale).collect();
+    let center = mean(&scores)?.ok_or_else(|| Error::Validation("Empty return series".into()))?;
+    let sigma = population_std(&scores)?
+        .filter(|&s| s > 0.0)
+        .ok_or_else(|| Error::Validation("Sharpe test requires positive volatility".into()))?;
+    let ratio = (origin / scale + center) / sigma;
+    for value in &mut scores {
+        let z = (*value - center) / sigma;
+        *value = z - 0.5 * ratio * (z * z - 1.0);
+    }
+    Ok((ratio, scores))
+}

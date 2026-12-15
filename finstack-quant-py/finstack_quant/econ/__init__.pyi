@@ -2,8 +2,13 @@
 
 Supply design matrices with observations in rows. All arrays are paired by
 position. A dataframe's index does not realign a separate outcome vector.
-Use an explicit specification dictionary and read fitted values by name.
-The schema namespace describes each specification and result.
+Pass specifications and saved fits as dictionaries with the field names
+in the schema namespace. Positional sequences and JSON strings in their
+place raise TypeError. Unknown fields raise ValueError.
+
+An active NumPy mask on a vector, matrix or individual matrix row raises
+ValueError. Resolve missing observations explicitly before calling Econ.
+All-false masks are accepted. Use None for missing Kalman observations.
 
 Examples
 --------
@@ -17,6 +22,13 @@ Examples
 from __future__ import annotations
 
 from finstack_quant.econ import schema as schema
+from finstack_quant.econ._diagnostics import (
+    adf as adf,
+    hurst as hurst,
+    mean_reversion as mean_reversion,
+    metric_test as metric_test,
+    sharpe_test as sharpe_test,
+)
 from finstack_quant.econ._estimators import (
     anderson_rubin as anderson_rubin,
     coefficient_table as coefficient_table,
@@ -62,6 +74,7 @@ from finstack_quant.econ._models import (
 )
 
 __all__ = [
+    "adf",
     "anderson_rubin",
     "arima",
     "balance",
@@ -77,12 +90,15 @@ __all__ = [
     "fixed_effects",
     "forecast",
     "gmm",
+    "hurst",
     "inverse_transform",
     "iv",
     "kalman",
     "leontief",
     "linear",
     "logit",
+    "mean_reversion",
+    "metric_test",
     "panel_dependence",
     "panel_iv",
     "pca",
@@ -98,6 +114,7 @@ __all__ = [
     "sample",
     "schema",
     "select_lags",
+    "sharpe_test",
     "transform",
     "var",
 ]

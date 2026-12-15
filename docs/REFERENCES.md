@@ -3102,6 +3102,55 @@ each implementation. The sources below describe the underlying methods.
   Consistent Covariance Matrix Estimation](https://personal.utdallas.edu/~d.sul/Econo2/andrews91.pdf).
   Long-run covariance estimators with a lag window.
 
+<a id="econ-metric-test"></a>
+
+### Custom performance statistics
+
+- Politis, D. N. and J. P. Romano (1992).
+  [A Circular Block-Resampling Procedure for Stationary Data](https://statistics.stanford.edu/technical-reports/circular-block-resampling-procedure-stationary-data).
+  Resample consecutive blocks with wraparound. Econ uses common starts
+  for matched series.
+- Geyer, C. J. [Bootstrap hypothesis tests](https://www.stat.umn.edu/geyer/s06/5601/examp/tests.html).
+  Center bootstrap errors for a test of a specified null. The symmetric
+  interval and finite simulation rule are specified in
+  [ECON-030](decisions/financial/econ/30-performance-tests.md).
+
+<a id="econ-sharpe-test"></a>
+
+### Comparisons of Sharpe ratios
+
+- Ledoit, O. and M. Wolf (2008).
+  [Robust performance hypothesis testing with the Sharpe ratio](https://doi.org/10.1016/j.jempfin.2008.03.002).
+  Section 3.1 covers joint delta-method inference with long-run covariance.
+  Econ uses the Bartlett window and the sample standard deviation convention.
+
+<a id="econ-adf"></a>
+
+### Dickey–Fuller inference
+
+- MacKinnon, J. G. (1994). [Approximate Asymptotic Distribution Functions
+  for Unit-Root and Cointegration Tests](https://www.jstor.org/stable/1391481).
+  Piecewise normal approximations for the univariate tau statistics.
+- MacKinnon, J. G. (2010). [Critical Values for Cointegration Tests](https://www.econ.queensu.ca/sites/econ.queensu.ca/files/wpaper/qed_wp_1227.pdf).
+  Tables 2 and 3 give the finite-sample critical value coefficients for
+  one observed series under each supported choice of deterministic terms.
+
+<a id="econ-hurst"></a>
+
+### Scaling of increments
+
+- Di Sciorio, F., L. Molero González and J. E. Trinidad-Segovia (2026).
+  [Identifying market dynamics through the Hurst exponent](https://doi.org/10.3934/DSFE.2026004).
+  Variance scaling across lag lengths.
+
+<a id="econ-mean-reversion"></a>
+
+### Shock half-life
+
+- [Non-linearities in international prices](https://doi.org/10.1111/caje.12672)
+  (2023), Canadian Journal of Economics. Continuous interpolation of
+  the magnitude of an AR(1) impulse response.
+
 <a id="econ-arima"></a>
 
 ### Conditional ARIMA estimation

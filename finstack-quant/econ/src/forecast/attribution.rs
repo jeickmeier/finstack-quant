@@ -329,7 +329,7 @@ impl ProjectionPath {
             }
             x.insert(t, row.clone());
         }
-        let path = project(fit, &y, &x, end, None)?;
+        let path = project(fit, &y, &x, end)?;
         path.get(&end)
             .copied()
             .ok_or_else(|| Error::Internal("Projection omitted the target quarter".into()))
