@@ -88,4 +88,3 @@ Logic in Python or WASM bindings is a parity bug unless it is strictly host-lang
 - `references/parity-contract.md` - finstack parity contract and sync surfaces.
 - `reference.md` - PyO3 wrapper and conversion patterns.
 - `examples.md` - binding anti-patterns and fixes.
-- `outputs/binding-drift-review.md` - example completed parity review.
