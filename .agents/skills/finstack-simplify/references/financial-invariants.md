@@ -106,7 +106,7 @@ When in doubt, keep the old behavior and flag the invariant in the audit. **Neve
 - Collapsing two calendar implementations where one had a subtle policy difference.
 
 **What to do:**
-- Any refactor in `finstack-quant/core/src/time/` or anywhere touching `DayCount`, `BusinessDayConvention`, `Calendar`, `Holiday` must be flagged "day-count-sensitive." Read the existing tests carefully — they exist for a reason.
+- Any refactor in `finstack-quant/core/src/dates/` or anywhere touching `DayCount`, `BusinessDayConvention`, `Calendar`, `Holiday` must be flagged "day-count-sensitive." Read the existing tests carefully — they exist for a reason.
 
 ---
 
