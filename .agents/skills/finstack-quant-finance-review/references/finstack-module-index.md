@@ -22,7 +22,7 @@ Use this map to connect quant review concerns to source locations.
 - Portfolio attribution and aggregation: `finstack-quant/portfolio/src/`
 - Scenario specs and engines: `finstack-quant/scenarios/src/`
 - SIMM and margin calculators: `finstack-quant/margin/src/`
-- Monte Carlo engines and payoffs: `finstack-quant/monte_carlo/src/`
+- Monte Carlo engines and payoffs: `finstack-quant/models/src/monte_carlo/`
 
 ## Binding Exposure
 
