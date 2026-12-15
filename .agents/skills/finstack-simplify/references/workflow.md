@@ -163,7 +163,7 @@ mise run python-test, mise run wasm-lint, mise run wasm-test. All green.
 
 Per `.agents/rules/project-rules.md`: **if you change the Rust library, you will need to rebuild the Python and WASM bindings before using in python/wasm.**
 
-- Rebuild Python: `mise run python-build` (release).
+- Rebuild Python: `mise run python-build`.
 - Rebuild WASM: `mise run wasm-build`.
 
 If your slice touched `finstack-quant/*` but not the binding crates, you still need to rebuild **if you want the binding tests to pick up the change.** Always rebuild before running `mise run python-test` or `mise run wasm-test`.
