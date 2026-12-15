@@ -240,7 +240,7 @@ pub fn evaluate<T: Numeric>(input: &[T]) -> T { ... }
 
 **Fix:** One config type per capability. Pick the most complete and delete the others. If sub-configs are needed for different phases, they should be composable (struct-of-substructs) not parallel.
 
-**Exception:** `RoundingContext` is metadata about an executed operation (stamped into results) — that's distinct from `RoundingConfig` which is an input. That distinction is load-bearing. Don't collapse it without checking with the user.
+**Exception:** `RoundingContext` is metadata about an executed operation (stamped into results) — that's distinct from `RoundingPolicy` which is an input. That distinction is load-bearing. Don't collapse it without checking with the user.
 
 ---
 
