@@ -31,8 +31,7 @@ Not everything doc-shaped is under `docs/`:
   binding-change checklist.
 - [`../.agents/rules/`](../.agents/rules/) — per-language standards
   (`rust/`, `python/`, `wasm/`), `project-description.md`, `project-rules.md`,
-  and two Cursor-format `.mdc` rules. `.claude/rules` and `.cursor/rules` are
-  both symlinks to this directory.
+  and two Cursor-format `.mdc` rules.
 - [`../benchmarks/`](../benchmarks/) — the materialization benchmark record and
   its checked-in baselines.
 - [`../finstack-quant-py/README.md`](../finstack-quant-py/README.md) and
