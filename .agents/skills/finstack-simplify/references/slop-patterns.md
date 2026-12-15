@@ -236,7 +236,7 @@ pub fn evaluate<T: Numeric>(input: &[T]) -> T { ... }
 - Grep for `Config`, `Options`, `Settings`, `Params` suffixes on structs in the same module.
 - Multiple `Default` impls that produce subtly different defaults.
 
-**Finstack Quant-specific shape:** `ScenarioConfig` vs `ScenarioOptions` in `scenarios/`. `RoundingConfig` vs `RoundingContext`.
+**Finstack Quant-specific shape:** `ScenarioConfig` vs `ScenarioOptions` in `scenarios/`. `RoundingPolicy` vs `RoundingContext`.
 
 **Fix:** One config type per capability. Pick the most complete and delete the others. If sub-configs are needed for different phases, they should be composable (struct-of-substructs) not parallel.
 
