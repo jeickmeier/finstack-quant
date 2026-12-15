@@ -62,7 +62,6 @@ Reference of patterns observed across the finstack-quant codebase. When reviewin
 
 | Pattern | Where Used | Notes |
 |---------|-----------|-------|
-| `prelude.rs` | core, valuations | Common imports for downstream users |
 | Root `pub use` | core `lib.rs` | `HashMap`, `HashSet`, error types |
 | No re-exports | Some internal crates | Access via full module path |
 
