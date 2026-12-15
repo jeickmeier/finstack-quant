@@ -37,6 +37,8 @@ Prefer repo tasks from `AGENTS.md` and `mise.toml`:
 - The gate (equals CI): `mise run all`; `mise run all --full` for the nightly tier
 - Pre-commit: `mise pre-commit-run` when the user is already running that gate
 
+For Python pre-commit failures, inspect untracked source files in the hooks' scan paths even when the staged snapshot passes.
+
 Use targeted checks while iterating. Reserve broad checks for broad changes or final verification.
 
 ## Bug-Hunting Mode
