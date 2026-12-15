@@ -3,14 +3,82 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import init, { analytics, econ } from '../../index.js';
 import { econCases } from './econ_cases.mjs';
+import { financeCases } from './econ_finance.mjs';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-for (const [name, check] of Object.entries(econCases)) {
+for (const [name, check] of Object.entries({ ...econCases, ...financeCases })) {
   test(`econ: ${name}`, () => check(econ));
 }
+
+test('econ: joint resampling retains row alignment and callback isolation', () => {
+  const original = new Float64Array([0, 1, 1, 3, 2, 5, 3, 7, 4, 9]);
+  const spec = { names: ['x', 'y'], seed: 42, block_length: 2, replications: 99 };
+  const metric = (rows) => {
+    const total = rows.reduce((sum, [x, y]) => {
+      assert.equal(y, 2 * x + 1);
+      return sum + x;
+    }, 0);
+    rows[0].fill(NaN);
+    return { ['__proto__']: total };
+  };
+  const result = econ.jointMetricTest(original, metric, {
+    ...spec,
+    null_values: { ['__proto__']: 3 },
+  });
+  assert.equal(result.metrics[0].estimate, 10);
+  assert.equal(result.spec.null_values['__proto__'], 3);
+  assert.deepEqual([...original], [0, 1, 1, 3, 2, 5, 3, 7, 4, 9]);
+  const failure = new RangeError('failed joint draw');
+  let calls = 0;
+  assert.throws(
+    () =>
+      econ.jointMetricTest(
+        original,
+        (rows) => {
+          if (++calls === 2) throw failure;
+          return metric(rows);
+        },
+        spec
+      ),
+    (error) => error === failure
+  );
+  assert.equal(calls, 2);
+  assert.throws(() => econ.jointMetricTest(original, async () => 1, spec), {
+    kind: 'invalid_type',
+  });
+  assert.throws(
+    () => econ.jointMetricTest(original, (rows) => ({ ...metric(rows), y: undefined }), spec),
+    {
+      kind: 'invalid_type',
+    }
+  );
+  assert.throws(() => econ.jointMetricTest([[1], [1, 2, 3]], metric, spec), { kind: 'validation' });
+  assert.throws(() => econ.jointMetricTest(original, () => ({ [`k${calls++}`]: 1 }), spec), {
+    kind: 'validation',
+  });
+});
+
+test('econ: invalid arguments cannot be coerced to durations or signed tail forecasts', () => {
+  const levels = [2, 4, 6, 5, 3, 4, 5, 2];
+  assert.throws(() => econ.varianceRatio(levels, [2.5]), { kind: 'invalid_type' });
+  assert.throws(() => econ.ouFit(levels, '1'), { kind: 'invalid_type' });
+  assert.throws(() => econ.riskBacktest([0.1], [-0.03], [0.05], { confidence: 0.95 }), {
+    kind: 'validation',
+  });
+  assert.throws(
+    () =>
+      econ.riskReplay([0.1], {
+        periods: [1],
+        window: 0,
+        confidence: 0.95,
+        model: { external: [{ issued: 1, period: 1, var: -0.03 }] },
+      }),
+    { kind: 'validation' }
+  );
+});
 
 test('econ: bootstrap a metric from analytics against a volatility target', () => {
   const monthly = [0.01, -0.01, 0.03, 0.02, 0.01, 0.02];

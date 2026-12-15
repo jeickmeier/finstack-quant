@@ -14,6 +14,10 @@ export type AdfRegression = "none" | "constant" | "trend";
  */
 export type Aggregation = "sum" | "last" | "average";
 /**
+ * Evidence counted against the specified null for all members of a family.
+ */
+export type Alternative = "two_sided" | "greater" | "less";
+/**
  * Reference distribution of a joint excluded-instrument test.
  */
 export type TestLaw = "f" | "chi_squared";
@@ -36,7 +40,28 @@ export type HacKernel = "bartlett" | "parzen";
 /**
  * Sampling covariance of the coefficient vector.
  */
-export type Covariance = "classical" | "hc0" | "hc1" | "hc2" | "hc3" | "cr0" | "cr1" | "cr0_two_way" | "cr1_two_way";
+export type Covariance =
+  | "classical"
+  | "hc0"
+  | "hc1"
+  | "hc2"
+  | "hc3"
+  | {
+      hac: {
+        /**
+         * Largest included calendar lag, from zero through the sample size minus one.
+         */
+        bandwidth: number;
+        /**
+         * Bartlett for Newey–West, or the cubic Parzen lag window.
+         */
+        kernel: HacKernel;
+      };
+    }
+  | "cr0"
+  | "cr1"
+  | "cr0_two_way"
+  | "cr1_two_way";
 /**
  * Why a historical origin was left out of one direct forecast fit.
  */
@@ -54,6 +79,10 @@ export type OutputDecomposition = "additive" | "multiplicative";
  * Which links to attenuate when measuring hypothetical extraction losses.
  */
 export type ExtractionMode = "complete" | "backward" | "forward" | "partial";
+/**
+ * Continuous location-scale families estimated by maximum likelihood.
+ */
+export type DistributionFamily = "normal" | "student_t";
 /**
  * Design used to estimate a vector of coefficients.
  */
@@ -79,6 +108,18 @@ export type ReleasePolicy = "first" | "latest";
  */
 export type ForecastExclusion = "incomplete" | "failed" | "superseded" | "unmatured" | "actual_unavailable";
 /**
+ * Unit-variance shock density used for fitting and prediction.
+ */
+export type VolatilityDistribution = "normal" | "student_t";
+/**
+ * Location of the conditional return distribution.
+ */
+export type VolatilityMean = "zero" | "constant";
+/**
+ * Variance recursion driven by the last standardized shock and variance.
+ */
+export type GarchModel = "garch" | "egarch";
+/**
  * Weight on the vector of sample mean moments.
  */
 export type GmmWeighting = "identity" | "two_stage" | "two_step";
@@ -86,6 +127,34 @@ export type GmmWeighting = "identity" | "two_stage" | "two_step";
  * Position relative to the mean backward and forward linkage among active sectors.
  */
 export type Linkage = "key" | "backward" | "forward" | "independent" | "inactive";
+/**
+ * Error control across a prespecified family of hypotheses.
+ */
+export type PValueAdjustment = "romano_wolf" | "holm" | "bonferroni" | "benjamini_hochberg" | "benjamini_yekutieli";
+/**
+ * Relationship of the true tail probability to a published table endpoint.
+ */
+export type KpssBound = "below" | "above";
+/**
+ * Deterministic component permitted by the stationary null.
+ */
+export type KpssRegression = "constant" | "trend";
+/**
+ * Joint interpretation of the ADF unit-root and KPSS stationarity nulls.
+ */
+export type StationarityEvidence =
+  "level_stationary" | "trend_stationary" | "nonstationary" | "conflicting" | "inconclusive";
+/**
+ * Estimator or frozen forecasts for a replay.
+ */
+export type RiskModel =
+  | "historical"
+  | {
+      garch: GarchSpec;
+    }
+  | {
+      external: RiskForecast[];
+    };
 /**
  * Row exclusion or cell-level unavailability in a dated sample.
  */
@@ -184,6 +253,48 @@ export interface ArTest {
    * Reason a valid design has no estimable test statistic or p-value.
    */
   unavailable?: string | null;
+}
+/**
+ * Lag count and fitted degrees of freedom for the ARCH diagnostic.
+ */
+export interface ArchLmSpec {
+  /**
+   * Parameters fitted in the model that generated the residuals. Defaults to zero.
+   */
+  fit_df?: number;
+  /**
+   * Number of consecutive squared residual lags, at least one.
+   */
+  lags: number;
+}
+/**
+ * Test for predictable conditional variance using lagged squared residuals.
+ */
+export interface ArchLmTest {
+  /**
+   * First-stage parameter count subtracted from the LM multiplier.
+   */
+  fit_df: number;
+  /**
+   * Lag count and chi-squared reference degrees of freedom.
+   */
+  lags: number;
+  /**
+   * Auxiliary regression rows after removing the lagged prefix.
+   */
+  n_obs: number;
+  /**
+   * Upper-tail chi-squared probability under no ARCH effects.
+   */
+  p_value: number;
+  /**
+   * Fraction of variation in squared residuals explained by their lags.
+   */
+  r_squared: number;
+  /**
+   * Auxiliary R² times the adjusted observation count.
+   */
+  statistic: number;
 }
 /**
  * Prior out-of-sample predictions for single-date combination weighting.
@@ -944,6 +1055,35 @@ export interface BridgeRule {
   weights?: number[] | null;
 }
 /**
+ * Classical test of regression stability across a specified split.
+ */
+export interface ChowTest {
+  /**
+   * Residual degrees of freedom across both separate fits.
+   */
+  denominator_df: number;
+  /**
+   * Number of tested coefficients, including the intercept if fitted.
+   */
+  df: number;
+  /**
+   * Number of observations in the pooled fit.
+   */
+  n_obs: number;
+  /**
+   * Upper-tail probability under coefficient stability.
+   */
+  p_value: number;
+  /**
+   * First zero-based row in the second segment.
+   */
+  split: number;
+  /**
+   * Classical F statistic comparing the pooled and separate regressions.
+   */
+  statistic: number;
+}
+/**
  * Evidence available when the combination weights were frozen.
  */
 export interface CombinationFit {
@@ -1069,6 +1209,69 @@ export interface CorrelogramSpec {
    * Unique signed integer dates in input order. Omit for consecutive rows.
    */
   periods?: number[] | null;
+}
+/**
+ * Stability test from cumulative regression residuals.
+ */
+export interface CusumTest {
+  /**
+   * Number of observations in the fitted regression.
+   */
+  n_obs: number;
+  /**
+   * Asymptotic upper-tail probability for a two-sided Brownian bridge.
+   */
+  p_value: number;
+  /**
+   * Maximum absolute cumulative residual divided by the residual
+   * standard error times the square root of the sample size.
+   */
+  statistic: number;
+}
+/**
+ * Equally weighted mean across valid dates and a pointwise test of zero.
+ */
+export interface DateMean {
+  /**
+   * Mean divided by sample deviation without annualization, when resolved.
+   */
+  information_ratio?: number | null;
+  /**
+   * Lower normal confidence bound in mean units.
+   */
+  lower?: number | null;
+  /**
+   * Mean in the original units, absent if there were no valid dates.
+   */
+  mean?: number | null;
+  /**
+   * Count of decision dates with a valid estimate.
+   */
+  n_dates: number;
+  /**
+   * Asymptotic two-sided standard normal probability.
+   */
+  p_value?: number | null;
+  /**
+   * Mean divided by HAC standard error, when supported.
+   */
+  statistic?: number | null;
+  /**
+   * Sample standard deviation over dates, absent with fewer than two.
+   */
+  std_dev?: number | null;
+  /**
+   * Bartlett HAC standard error of the mean with no degrees-of-freedom correction.
+   */
+  std_error?: number | null;
+  /**
+   * Reason for withholding inference, absent when the test is supported.
+   */
+  unavailable?: string | null;
+  /**
+   * Upper normal confidence bound in mean units.
+   */
+  upper?: number | null;
 }
 /**
  * A decision and the information available to it.
@@ -1671,6 +1874,64 @@ export interface DemandBreakdown {
   destinations: string[];
 }
 /**
+ * Selection-adjusted evidence for a strategy’s Sharpe ratio.
+ */
+export interface DeflatedSharpe {
+  /**
+   * Standardized fourth central moment using divisor N, with Gaussian reference three.
+   */
+  kurtosis: number;
+  /**
+   * Number of consecutive excess returns.
+   */
+  n_obs: number;
+  /**
+   * Upper-tail normal probability under the selection-adjusted threshold.
+   */
+  p_value: number;
+  /**
+   * Deflated Sharpe ratio, the standard normal CDF at the test statistic.
+   */
+  probability: number;
+  /**
+   * Sample mean excess return divided by the sample standard deviation (N − 1).
+   */
+  sharpe: number;
+  /**
+   * Standardized third central moment using divisor N.
+   */
+  skewness: number;
+  /**
+   * Assumed search size and trial dispersion.
+   */
+  spec: DeflatedSharpeSpec;
+  /**
+   * Selected Sharpe less threshold in estimated standard errors.
+   */
+  statistic: number;
+  /**
+   * Estimated sampling error of the selected per-period Sharpe ratio.
+   */
+  std_error: number;
+  /**
+   * Approximate expected maximum per-period Sharpe under the search null.
+   */
+  threshold: number;
+}
+/**
+ * Search history used to estimate the Sharpe threshold under the zero-skill null.
+ */
+export interface DeflatedSharpeSpec {
+  /**
+   * Positive number of independent trials, accounting for similarity across strategies.
+   */
+  effective_trials: number;
+  /**
+   * Nonnegative cross-trial standard deviation of Sharpe ratios in per-period units.
+   */
+  trial_std_dev: number;
+}
+/**
  * One cohort's change from its baseline minus the never-treated change.
  */
 export interface DidCell {
@@ -1814,6 +2075,80 @@ export interface DidSpec {
   periods: number[];
 }
 /**
+ * Estimated distribution, model selection criteria and fit diagnostics.
+ */
+export interface DistributionFit {
+  /**
+   * Anderson–Darling statistic without a small-sample multiplier.
+   */
+  ad: number;
+  /**
+   * Refitted-bootstrap upper-tail probability for the AD statistic.
+   */
+  ad_p_value: number;
+  /**
+   * Akaike information criterion, counting all estimated parameters.
+   */
+  aic: number;
+  /**
+   * Bayesian information criterion using the same likelihood and parameter count.
+   */
+  bic: number;
+  /**
+   * Estimated Student-t degrees of freedom. Absent for a Normal fit.
+   */
+  df?: number | null;
+  /**
+   * True when the degrees of freedom estimate reached a constraint.
+   */
+  df_at_boundary: boolean;
+  /**
+   * Two-sided Kolmogorov–Smirnov distance from the fitted CDF.
+   */
+  ks: number;
+  /**
+   * Refitted-bootstrap upper-tail probability for the KS distance.
+   */
+  ks_p_value: number;
+  /**
+   * Fitted center in the original observation units.
+   */
+  location: number;
+  /**
+   * Sum of fitted log densities in the units supplied.
+   */
+  log_likelihood: number;
+  /**
+   * Number of observations in the likelihood and each replicate.
+   */
+  n_obs: number;
+  /**
+   * Scale in original units. Student-t standard deviation is scale times sqrt(df/(df−2)).
+   */
+  scale: number;
+  /**
+   * Family and parametric resampling controls used in the fit.
+   */
+  spec: DistributionSpec;
+}
+/**
+ * Distribution to fit and reproducibility settings for goodness-of-fit tests.
+ */
+export interface DistributionSpec {
+  /**
+   * Null family. Fit each family on the same sample to compare AIC or BIC.
+   */
+  family: DistributionFamily;
+  /**
+   * Number of full parametric refits, at least two. Defaults to 999.
+   */
+  replications?: number;
+  /**
+   * PCG seed for independent draws from the estimated null distribution.
+   */
+  seed: number;
+}
+/**
  * A common quarterly economic driver, in VAR column order.
  */
 export interface Driver {
@@ -1866,6 +2201,73 @@ export interface EconomySpec {
    * Nonempty, unique names for the n endogenous variables in column order.
    */
   variables: string[];
+}
+/**
+ * Deterministic terms and lag order for a two-series residual unit-root test.
+ */
+export interface EngleGrangerSpec {
+  /**
+   * Fixed number of lagged residual changes in the second step.
+   */
+  lags: number;
+  /**
+   * First-step constant or constant and linear trend. Both are excluded
+   * from the second step. The no-intercept case has no tabulated cutoffs here.
+   */
+  regression: AdfRegression;
+}
+/**
+ * Hedge coefficients, residuals and Engle–Granger cointegration test.
+ */
+export interface EngleGrangerTest {
+  /**
+   * Reject below this value at 10%.
+   */
+  critical_10pct: number;
+  /**
+   * Reject below this value at 1%, using the first-step sample size minus one.
+   */
+  critical_1pct: number;
+  /**
+   * Reject below this value at 5%.
+   */
+  critical_5pct: number;
+  /**
+   * Slope on the second series in units of the first per unit of the second.
+   */
+  hedge_ratio: number;
+  /**
+   * Fitted intercept in dependent-series units.
+   */
+  intercept: number;
+  /**
+   * Number of lagged changes included in the residual regression.
+   */
+  lags: number;
+  /**
+   * Second-step observations after differencing and lagging the residuals.
+   */
+  n_obs: number;
+  /**
+   * MacKinnon asymptotic left-tail probability for two integrated series.
+   */
+  p_value: number;
+  /**
+   * Deterministic terms of the first step and the reference distribution.
+   */
+  regression: AdfRegression;
+  /**
+   * Full sample of y minus the fitted intercept, time term and hedged x.
+   */
+  residuals: number[];
+  /**
+   * Lagged-residual coefficient divided by its classical standard error.
+   */
+  statistic: number;
+  /**
+   * Slope on one-based time in dependent units per period, zero without a trend.
+   */
+  trend: number;
 }
 /**
  * Solved equilibrium values and convergence diagnostics.
@@ -2368,6 +2770,87 @@ export interface ExtractionLoss {
    * Sum of displaced gross output.
    */
   total_loss: number;
+}
+/**
+ * One cross-sectional regression using the available entities at a date.
+ */
+export interface FamaMacBethDate {
+  /**
+   * Intercept followed by slopes in panel order, absent for unsupported fits.
+   */
+  coefficients?: number[] | null;
+  /**
+   * Number of entities in the decision universe.
+   */
+  eligible: number;
+  /**
+   * Number with observed returns and complete characteristics.
+   */
+  matched: number;
+  /**
+   * Historical decision period.
+   */
+  period: number;
+  /**
+   * Reason this date was excluded from cross-date inference.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Date-weighted estimates and their joint covariance at a single entry delay.
+ */
+export interface FamaMacBethDelay {
+  /**
+   * Average intercept and premia in decimal return per predictor unit.
+   */
+  coefficients: DateMean[];
+  /**
+   * Bartlett HAC covariance of mean coefficients in the same order on both axes.
+   * Absent if fewer than two dates support estimation or bandwidth exceeds N−1.
+   */
+  covariance?: number[][] | null;
+  /**
+   * Time-ordered coefficient estimates, including failed dates.
+   */
+  dates: FamaMacBethDate[];
+  /**
+   * Waiting periods before the holding window begins.
+   */
+  delay: number;
+}
+/**
+ * Cross-sectional coefficient histories, average risk premia and joint covariance.
+ */
+export interface FamaMacBethFit {
+  /**
+   * Results sorted by entry delay.
+   */
+  delays: FamaMacBethDelay[];
+  /**
+   * Number of periods held after each delay.
+   */
+  horizon: number;
+  /**
+   * Labels for coefficients and both covariance axes. Intercept first.
+   */
+  names: string[];
+  /**
+   * Bandwidth and interval coverage.
+   */
+  spec: FamaMacBethSpec;
+}
+/**
+ * Cross-sectional regression inference settings.
+ */
+export interface FamaMacBethSpec {
+  /**
+   * Bartlett bandwidth in decision periods, at least the holding horizon minus one.
+   */
+  bandwidth: number;
+  /**
+   * Two-sided pointwise confidence level in (0, 1), default 0.95.
+   */
+  level?: number;
 }
 /**
  * Fixed-effects estimates, covariance and panel support diagnostics.
@@ -3559,6 +4042,231 @@ export interface ForecastRun {
   schedule: ForecastSchedule[];
 }
 /**
+ * Aligned signal observations and realized forward returns by entity, period and delay.
+ */
+export interface ForwardReturns {
+  /**
+   * Excluded decision releases. Defaults to empty for caller-prepared panels.
+   */
+  exclusions?: SignalExclusion[];
+  /**
+   * Number of periods held for every observation.
+   */
+  horizon: number;
+  /**
+   * Labels for predictors, excluding the regression intercept.
+   */
+  names: string[];
+  /**
+   * One row per entity, decision and delay. Retain rows with missing outcomes.
+   */
+  rows: ForwardRow[];
+}
+/**
+ * A decision snapshot excluded before forming forward returns.
+ */
+export interface SignalExclusion {
+  /**
+   * Reason for exclusion from the decision universe.
+   */
+  reason: string;
+  /**
+   * Index in the original signal release list.
+   */
+  source_row: number;
+}
+/**
+ * A characteristic vector fixed at the decision, paired with a later outcome.
+ */
+export interface ForwardRow {
+  /**
+   * Waiting periods between the decision and start of the holding window.
+   */
+  delay: number;
+  /**
+   * Universe member at the decision, including any subsequent delisting.
+   */
+  entity: string;
+  /**
+   * Compounded decimal return over the holding window, absent when not fully observed.
+   */
+  outcome?: number | null;
+  /**
+   * Decision period, the date used for inference.
+   */
+  period: number;
+  /**
+   * Reason for a missing outcome, optional for caller-prepared panels.
+   */
+  unavailable?: string | null;
+  /**
+   * Decision-time characteristic values in panel column order, including missing cells.
+   */
+  values: (number | null)[];
+}
+/**
+ * Dated signal vintages, returns, execution delays and holding horizon.
+ */
+export interface ForwardSpec {
+  /**
+   * Inclusive scoring period. Later realizations and revisions remain hidden.
+   */
+  as_of: number;
+  /**
+   * Distinct nonnegative waiting periods before entry. Use `[0]` for immediate entry.
+   */
+  delays: number[];
+  /**
+   * Number of consecutive investment periods per holding window, at least one.
+   */
+  horizon: number;
+  /**
+   * Unique nonempty characteristic names in signal column order.
+   */
+  names: string[];
+  /**
+   * One-period realized returns with publication dates.
+   */
+  returns: ReturnRelease[];
+  /**
+   * Decision snapshots, possibly including multiple vintages at different availability dates.
+   */
+  signals: SignalRelease[];
+}
+/**
+ * Realized total return over a single period, including any distributions.
+ */
+export interface ReturnRelease {
+  /**
+   * First observable period, at or after the end of the return interval.
+   */
+  available: number;
+  /**
+   * Security identifier, matched exactly to the investment universe.
+   */
+  entity: string;
+  /**
+   * Period ending the return interval, on the decision grid.
+   */
+  period: number;
+  /**
+   * Simple decimal return of at least −1, or an explicit missing value.
+   */
+  value?: number | null;
+}
+/**
+ * Characteristic snapshot and universe membership for one investment decision.
+ */
+export interface SignalRelease {
+  /**
+   * First observable period. A release after t cannot revise the historical decision.
+   */
+  available: number;
+  /**
+   * Security identifier, matched exactly to realized returns.
+   */
+  entity: string;
+  /**
+   * Membership at this release, defaulting to true.
+   */
+  member?: boolean;
+  /**
+   * Decision period t, on the common consecutive integer grid.
+   */
+  period: number;
+  /**
+   * One finite value or explicit missing observation per characteristic in declared order.
+   */
+  values: (number | null)[];
+}
+/**
+ * Fitted conditional volatility model with residuals and estimation diagnostics.
+ */
+export interface GarchFit {
+  /**
+   * Coefficient on squared residuals or centered absolute standardized shocks.
+   */
+  alpha: number;
+  /**
+   * Loading on lagged conditional variance or log variance.
+   */
+  beta: number;
+  /**
+   * Signed standardized shock loading, present only for EGARCH.
+   */
+  gamma?: number | null;
+  /**
+   * Iterations of the best converged deterministic start.
+   */
+  iterations: number;
+  /**
+   * Sum of log densities in original units, conditional on the initial variance.
+   */
+  log_likelihood: number;
+  /**
+   * One-period expected return, zero for a fixed mean.
+   */
+  mean: number;
+  /**
+   * Number of observations including the initialization row.
+   */
+  n_obs: number;
+  /**
+   * Names of estimated parameters in standard-error order.
+   */
+  names: string[];
+  /**
+   * One-step conditional variance after the final observation.
+   */
+  next_variance: number;
+  /**
+   * Fitted Student-t degrees of freedom, absent for normal draws.
+   */
+  nu?: number | null;
+  /**
+   * Intercept in variance units for GARCH, in log variance for EGARCH.
+   */
+  omega: number;
+  /**
+   * Sum of alpha and beta for GARCH, log-variance coefficient beta for EGARCH.
+   */
+  persistence: number;
+  /**
+   * Model used in the conditional likelihood.
+   */
+  spec: GarchSpec;
+  /**
+   * Mean-adjusted returns divided by conditional standard deviations.
+   */
+  standardized_residuals: number[];
+  /**
+   * Model-based standard errors from observed information, absent near a
+   * boundary or if curvature is numerically unresolved.
+   */
+  std_errors?: number[] | null;
+  /**
+   * Conditional variances at the observations, including the fixed initialization.
+   */
+  variance: number[];
+}
+/**
+ * Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.
+ */
+export interface GarchSpec {
+  /**
+   * Distribution of the independent standardized innovations.
+   */
+  distribution?: VolatilityDistribution;
+  /**
+   * Fixed zero or estimated constant mean.
+   */
+  mean?: VolatilityMean;
+  /**
+   * Equation for the conditional variance.
+   */
+  model?: GarchModel;
+}
+/**
  * Linear moment estimates with covariance and overidentification diagnostics.
  */
 export interface GmmFit {
@@ -3702,6 +4410,73 @@ export interface Guidance {
    * Published value in original target units.
    */
   value: number;
+}
+/**
+ * Persistence confidence set and estimated bounds on shock half-life.
+ */
+export interface HalfLifeInterval {
+  /**
+   * Estimated shock magnitude half-life in periods, absent for |phi| ≥ 1.
+   */
+  half_life?: number | null;
+  /**
+   * Inverted coverage probability for the autoregressive coefficient.
+   */
+  level: number;
+  /**
+   * Lower endpoint in periods, zero if the hull contains zero and
+   * absent if the only accepted coefficient is a unit root.
+   */
+  lower?: number | null;
+  /**
+   * Number of observed one-step transitions.
+   */
+  n_obs: number;
+  /**
+   * Unrestricted AR(1) persistence point estimate.
+   */
+  phi: number;
+  /**
+   * Lower endpoint of the accepted persistence hull on [−1, 1].
+   */
+  phi_lower: number;
+  /**
+   * Upper endpoint of the accepted persistence hull on [−1, 1].
+   */
+  phi_upper: number;
+  /**
+   * Number of simulated paths at each grid point.
+   */
+  replications: number;
+  /**
+   * Common seed used to reproduce all resampled innovation paths.
+   */
+  seed: number;
+  /**
+   * True if no finite upper bound on the half-life can be established.
+   */
+  unbounded: boolean;
+  /**
+   * Upper endpoint in periods, absent when a unit root is accepted.
+   */
+  upper?: number | null;
+}
+/**
+ * Seed, replication count and coverage for autoregressive grid inference.
+ */
+export interface HalfLifeSpec {
+  /**
+   * Equal-tail coverage in (0, 1 − 2/(B+1)], default 0.95.
+   */
+  level?: number;
+  /**
+   * Number B of resampled paths per candidate, default 999.
+   */
+  replications?: number;
+  /**
+   * PCG seed for the innovation indices shared across candidate coefficients.
+   */
+  seed: number;
 }
 /**
  * Hurst exponent and dispersion of changes by lag.
@@ -3920,6 +4695,198 @@ export interface IvSpec {
   treatment: string;
 }
 /**
+ * Rank tests using the upper tails of the asymptotic null distributions.
+ */
+export interface JohansenRank {
+  /**
+   * Largest remaining eigenvalue statistic comparing r with r + 1.
+   */
+  max_eigen: number;
+  /**
+   * Maximum eigenvalue critical values at 10%, 5% and 1%, in that order.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  max_eigen_critical: [number, number, number];
+  /**
+   * Null rank r, from zero through the number of series minus one.
+   */
+  rank: number;
+  /**
+   * Trace statistic testing rank at most r against higher ranks.
+   */
+  trace: number;
+  /**
+   * Trace critical values at significance levels 10%, 5% and 1%, in that order.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  trace_critical: [number, number, number];
+}
+/**
+ * Series labels, VAR order and deterministic terms for a cointegration rank test.
+ */
+export interface JohansenSpec {
+  /**
+   * Positive order p of the levels VAR. The test partials out p − 1 lagged changes.
+   */
+  lags: number;
+  /**
+   * Two to twelve unique labels, in input column and hedge order.
+   */
+  names: string[];
+  /**
+   * Unrestricted terms in the change equations. None, a constant alone or
+   * a constant and time trend correspond to Johansen cases I, III and V.
+   */
+  regression: AdfRegression;
+}
+/**
+ * Estimated cointegrating vectors and trace and maximum-eigenvalue rank tests.
+ */
+export interface JohansenTest {
+  /**
+   * Squared canonical correlations in descending order.
+   */
+  eigenvalues: number[];
+  /**
+   * First rank retained by the sequential 5% maximum eigenvalue tests, or full rank.
+   */
+  max_eigen_rank: number;
+  /**
+   * Common rows after excluding the first p observations.
+   */
+  n_obs: number;
+  /**
+   * Series order, level lags and deterministic specification.
+   */
+  spec: JohansenSpec;
+  /**
+   * Tests in increasing order of the null rank.
+   */
+  tests: JohansenRank[];
+  /**
+   * First rank retained by the sequential 5% trace tests, or full rank.
+   */
+  trace_rank: number;
+  /**
+   * One vector per eigenvalue, in original column order. The largest
+   * absolute entry is scaled to +1. Use the leading r rows for rank r.
+   */
+  vectors: number[][];
+}
+/**
+ * One component's bootstrap test, with unbounded endpoints represented by null.
+ */
+export interface JointMetric {
+  /**
+   * Probability adjusted across all returned metrics.
+   */
+  adjusted_p_value: number;
+  /**
+   * Estimate on the full original sample.
+   */
+  estimate: number;
+  /**
+   * Pointwise lower confidence bound, absent for a less-than alternative.
+   */
+  lower?: number | null;
+  /**
+   * Callback output key, or `value` for a scalar.
+   */
+  name: string;
+  /**
+   * Hypothesized value in metric units.
+   */
+  null_value: number;
+  /**
+   * Unadjusted bootstrap probability, including ties and the plus-one correction.
+   */
+  p_value: number;
+  /**
+   * Single-step maximum-statistic lower bound, absent for a less-than alternative.
+   */
+  simultaneous_lower?: number | null;
+  /**
+   * Single-step maximum-statistic upper bound, absent for a greater-than alternative.
+   */
+  simultaneous_upper?: number | null;
+  /**
+   * Signed difference from the null divided by the bootstrap standard error.
+   */
+  statistic: number;
+  /**
+   * Sample standard deviation across bootstrap estimates.
+   */
+  std_error: number;
+  /**
+   * Pointwise upper confidence bound, absent for a greater-than alternative.
+   */
+  upper?: number | null;
+}
+/**
+ * Resampling controls, column labels and nulls for simultaneous metric inference.
+ */
+export interface JointMetricSpec {
+  /**
+   * Correction for the p-values. Defaults to Romano–Wolf.
+   */
+  adjustment?: PValueAdjustment;
+  /**
+   * Common alternative for all metrics. Defaults to two-sided.
+   */
+  alternative?: Alternative;
+  /**
+   * Consecutive observations per block, from one to half the row count.
+   */
+  block_length: number;
+  /**
+   * Pointwise and simultaneous confidence level in (0, B/(B+1)]. Defaults to 0.95.
+   */
+  level?: number;
+  /**
+   * Unique nonblank input names in matrix column order.
+   */
+  names: string[];
+  /**
+   * Finite nulls in metric units keyed by every output label, or empty for all zeros.
+   */
+  null_values?: {
+    [k: string]: number;
+  };
+  /**
+   * Number of bootstrap replications B, at least two. Defaults to 999.
+   */
+  replications?: number;
+  /**
+   * PCG seed for the common draw stream.
+   */
+  seed: number;
+}
+/**
+ * Joint metric estimates, adjusted probabilities, intervals and bootstrap covariance.
+ */
+export interface JointMetricTest {
+  /**
+   * Bootstrap sample covariance matrix in the same order on both axes.
+   */
+  covariance: number[][];
+  /**
+   * Tests in lexicographic order of output labels.
+   */
+  metrics: JointMetric[];
+  /**
+   * Number of aligned dates.
+   */
+  n_obs: number;
+  /**
+   * Input labels, resampling settings and requested hypotheses.
+   */
+  spec: JointMetricSpec;
+}
+/**
  * State-space filtered and smoothed estimates with likelihood diagnostics.
  */
 export interface KalmanFit {
@@ -4018,6 +4985,64 @@ export interface KalmanSpec {
   transition: number[];
 }
 /**
+ * Deterministic terms and bandwidth for the stationarity null.
+ */
+export interface KpssSpec {
+  /**
+   * Largest included Bartlett lag, between zero and N − 1.
+   */
+  bandwidth: number;
+  /**
+   * Deterministic terms removed before calculating partial sums.
+   */
+  regression: KpssRegression;
+}
+/**
+ * KPSS statistic and stationarity test with tabulated tail bounds.
+ */
+export interface KpssTest {
+  /**
+   * Largest included Bartlett lag.
+   */
+  bandwidth: number;
+  /**
+   * Critical value at 10% significance.
+   */
+  critical_10pct: number;
+  /**
+   * Critical value at 1% significance.
+   */
+  critical_1pct: number;
+  /**
+   * Critical value at 2.5% significance.
+   */
+  critical_2_5pct: number;
+  /**
+   * Critical value at 5% significance.
+   */
+  critical_5pct: number;
+  /**
+   * Number of levels in the series.
+   */
+  n_obs: number;
+  /**
+   * Direction beyond the table, absent for an in-range statistic.
+   */
+  p_bound?: KpssBound | null;
+  /**
+   * Interpolated asymptotic probability, clipped to the published 1–10% range.
+   */
+  p_value: number;
+  /**
+   * Fitted deterministic component under the null hypothesis.
+   */
+  regression: KpssRegression;
+  /**
+   * Sum of squared partial sums divided by N² and the long-run variance.
+   */
+  statistic: number;
+}
+/**
  * Gaussian system information criteria on a fixed estimation window.
  */
 export interface LagScore {
@@ -4092,6 +5117,11 @@ export interface LinearSpec {
    */
   other_clusters?: number[] | null;
   /**
+   * Strictly increasing integer ordinals for HAC. Gaps preserve their length.
+   * Omit for consecutive observations or any other covariance estimator.
+   */
+  periods?: number[] | null;
+  /**
    * Positive finite inverse-variance weights, one per row. None gives OLS.
    */
   weights?: number[] | null;
@@ -4154,6 +5184,59 @@ export interface LogitSpec {
    * log likelihood. Defaults to zero. Predictors are not standardized.
    */
   ridge?: number;
+}
+/**
+ * Regime parameters, transition probabilities and filtered and smoothed state probabilities.
+ */
+export interface MarkovFit {
+  /**
+   * Expected uninterrupted spell lengths in observation periods.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  durations: [number, number];
+  /**
+   * State probabilities conditional on observations through each row and the fitted parameters.
+   */
+  filtered: [number, number][];
+  /**
+   * Number of BFGS refinement iterations after the EM initialization.
+   */
+  iterations: number;
+  /**
+   * Stationary-initialized log likelihood in original units.
+   */
+  log_likelihood: number;
+  /**
+   * Conditional means in input units, one per state.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  means: [number, number];
+  /**
+   * Number of consecutive observations in the fitted path.
+   */
+  n_obs: number;
+  /**
+   * Retrospective state probabilities conditional on the entire supplied path.
+   */
+  smoothed: [number, number][];
+  /**
+   * Transition probabilities from state i (row) to state j (column).
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  transition: [[number, number], [number, number]];
+  /**
+   * Conditional innovation variances in squared input units.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  variances: [number, number];
 }
 /**
  * AR(1) parameters with equilibrium and shock half-life for stable fits.
@@ -4345,6 +5428,43 @@ export interface NowcastSpec {
    * Distinct target and indicator pairs. Each eligible equation gets one vote.
    */
   rules: BridgeRule[];
+}
+/**
+ * Ornstein–Uhlenbeck parameters calibrated from equally spaced observations.
+ */
+export interface OuFit {
+  /**
+   * Instantaneous diffusion in level units per square root of time.
+   */
+  diffusion: number;
+  /**
+   * Estimated long-run mean in level units.
+   */
+  equilibrium: number;
+  /**
+   * Time for the conditional mean deviation to halve, in time units.
+   */
+  half_life: number;
+  /**
+   * Number of one-step transitions.
+   */
+  n_obs: number;
+  /**
+   * Fitted one-step persistence, strictly between zero and one.
+   */
+  phi: number;
+  /**
+   * Positive speed of reversion per time unit.
+   */
+  speed: number;
+  /**
+   * Long-run marginal standard deviation in level units.
+   */
+  stationary_volatility: number;
+  /**
+   * Elapsed time per sample, in the caller's chosen unit.
+   */
+  time_step: number;
 }
 /**
  * Cross-sectional residual dependence with pairwise overlap and Pesaran CD diagnostics.
@@ -4912,6 +6032,339 @@ export interface RdSpec {
   level: number;
 }
 /**
+ * Stationarity evidence, shock decay, deviation from equilibrium and stability diagnostics.
+ */
+export interface ReversionReport {
+  /**
+   * Unit-root test including finite-sample cutoffs.
+   */
+  adf: AdfTest;
+  /**
+   * Whether CUSUM rejects stability at the specified significance level.
+   */
+  break_detected?: boolean | null;
+  /**
+   * Last observed spread in the original units.
+   */
+  current: number;
+  /**
+   * OLS residual CUSUM for the stable AR(1) with an intercept.
+   */
+  cusum?: CusumTest | null;
+  /**
+   * Joint reading of ADF and KPSS at the selected cutoffs.
+   */
+  evidence: StationarityEvidence;
+  /**
+   * Half-life uncertainty in observation periods for stable, fixed-mean fits.
+   */
+  half_life_interval?: HalfLifeInterval | null;
+  /**
+   * Increment scaling on the original levels.
+   */
+  hurst: HurstFit;
+  /**
+   * Stationarity test with the corresponding deterministic terms.
+   */
+  kpss: KpssTest;
+  /**
+   * Common coverage of the interval and test cutoffs.
+   */
+  level: number;
+  /**
+   * Number of input levels, before lags.
+   */
+  n_obs: number;
+  /**
+   * Conditional AR(1) fit, omitted for trend stationarity.
+   */
+  reversion?: MeanReversion | null;
+  /**
+   * Fitted stationary standard deviation in spread units, when defined.
+   */
+  stationary_std?: number | null;
+  /**
+   * Reason that fixed-mean diagnostics are unavailable, if applicable.
+   */
+  unavailable?: string | null;
+  /**
+   * Random-walk diagnostics at the requested holding periods.
+   */
+  variance_ratio: VarianceRatioTest;
+  /**
+   * Last deviation from fitted equilibrium in stationary standard deviations.
+   */
+  z_score?: number | null;
+}
+/**
+ * Jointly reported variance ratios with multiplicity correction.
+ */
+export interface VarianceRatioTest {
+  /**
+   * Number of original levels, one more than the number of increments.
+   */
+  n_obs: number;
+  /**
+   * Results in the supplied horizon order.
+   */
+  tests: VarianceRatio[];
+}
+/**
+ * One overlapping variance ratio and its random-walk test.
+ */
+export interface VarianceRatio {
+  /**
+   * Holm-adjusted probability over the requested horizons.
+   */
+  adjusted_p_value: number;
+  /**
+   * Number of periods per overlapping difference.
+   */
+  horizon: number;
+  /**
+   * Unadjusted two-sided asymptotic normal probability.
+   */
+  p_value: number;
+  /**
+   * Debiased horizon variance divided by horizon times one-period variance.
+   */
+  ratio: number;
+  /**
+   * Signed heteroskedasticity-robust normal statistic against a ratio of one.
+   */
+  statistic: number;
+}
+/**
+ * Lag choices, variance-ratio horizons and interval settings for a spread.
+ */
+export interface ReversionSpec {
+  /**
+   * Largest autocovariance lag in the KPSS long-run variance estimate.
+   */
+  bandwidth: number;
+  /**
+   * Holding periods at which to test variance ratios, each at least two.
+   */
+  horizons: number[];
+  /**
+   * Seed, draw count and common coverage level (0.90, 0.95 or 0.99).
+   * The coverage sets the rejection thresholds even in trend mode.
+   */
+  interval: HalfLifeSpec;
+  /**
+   * Lagged changes in the ADF regression. Zero gives ordinary Dickey–Fuller.
+   */
+  lags: number;
+  /**
+   * Largest increment lag in periods for Hurst estimation, at least two.
+   */
+  max_lag: number;
+  /**
+   * Constant or linear trend. Both stationarity tests use this same choice.
+   */
+  regression: AdfRegression;
+}
+/**
+ * A scheduled risk forecast together with the subsequently realized outcome.
+ */
+export interface RiskAttempt {
+  /**
+   * Signed decimal return or P&L over the target period.
+   */
+  actual: number;
+  /**
+   * True when the realized outcome falls strictly below VaR. Ties are
+   * false and failed or missing forecasts have no classification.
+   */
+  breached?: boolean | null;
+  /**
+   * Signed forecast tail mean if supplied or successfully estimated.
+   */
+  es?: number | null;
+  /**
+   * Reason for a missing forecast. A failed date is never bridged for transitions.
+   */
+  failure?: string | null;
+  /**
+   * Last training date or external issue period, absent for a missing submission.
+   */
+  issued?: number | null;
+  /**
+   * Target period ordinal.
+   */
+  period: number;
+  /**
+   * Earliest inclusive training period for replayed fits, absent for external forecasts.
+   */
+  training_start?: number | null;
+  /**
+   * Signed forecast quantile when available.
+   */
+  var?: number | null;
+}
+/**
+ * Coverage, breach independence and joint expected-shortfall calibration diagnostics.
+ */
+export interface RiskBacktest {
+  /**
+   * Count of outcomes strictly below the forecast quantile.
+   */
+  breaches: number;
+  /**
+   * Joint test of unconditional coverage and independence.
+   */
+  conditional_coverage: RiskTest;
+  /**
+   * Expected count under correct conditional coverage.
+   */
+  expected_breaches: number;
+  /**
+   * First-order Markov alternative against independent breach indicators.
+   */
+  independence: RiskTest;
+  /**
+   * Joint test of zero mean quantile and expected shortfall identification scores.
+   */
+  joint_calibration: RiskTest;
+  /**
+   * Unconditional coverage test of a breach frequency of one minus confidence.
+   */
+  kupiec: RiskTest;
+  /**
+   * Mean signed outcome on breach dates, absent without a breach.
+   */
+  mean_breach_actual?: number | null;
+  /**
+   * Mean of VaR minus actual over breaches in original units, absent without a breach.
+   */
+  mean_exceedance?: number | null;
+  /**
+   * Number of scored forecasts, excluding any failed replay attempts.
+   */
+  n_obs: number;
+  /**
+   * Confidence and joint test lag policy used.
+   */
+  spec: RiskSpec;
+  /**
+   * Count of exact ties, excluded from breaches.
+   */
+  ties: number;
+  /**
+   * Adjacent transition counts indexed by prior then current status.
+   * Index 0 denotes a nonbreach, index 1 a breach.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  transitions: [[number, number], [number, number]];
+}
+/**
+ * Upper-tail chi-squared inference, with an explicit reason if unidentified.
+ */
+export interface RiskTest {
+  /**
+   * Degrees of freedom of the asymptotic reference distribution.
+   */
+  df: number;
+  /**
+   * Probability of at least this statistic under the null hypothesis.
+   */
+  p_value?: number | null;
+  /**
+   * Likelihood ratio or joint Wald statistic when identified.
+   */
+  statistic?: number | null;
+  /**
+   * Reason the statistic and probability are absent.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Lower-tail confidence and inference choices for matched forecasts.
+ */
+export interface RiskSpec {
+  /**
+   * Largest Bartlett lag for joint VaR and ES scores, below the number
+   * of scheduled observations. Zero (default) uses only the same date.
+   */
+  bandwidth?: number;
+  /**
+   * VaR and ES confidence in (0.5, 1), e.g. 0.99 for the worst 1%.
+   */
+  confidence: number;
+}
+/**
+ * One archived forecast issued before the target observation.
+ */
+export interface RiskForecast {
+  /**
+   * Signed lower-tail expectation at or below VaR. Supply for all
+   * forecasts or omit throughout to evaluate VaR alone.
+   */
+  es?: number | null;
+  /**
+   * Period when forecasts were frozen, strictly before `period`.
+   */
+  issued: number;
+  /**
+   * Period ordinal of the realized return or P&L.
+   */
+  period: number;
+  /**
+   * Signed lower quantile in the same units as the observations.
+   */
+  var: number;
+}
+/**
+ * Dated risk forecasts, evaluation sample and coverage diagnostics.
+ */
+export interface RiskReplay {
+  /**
+   * Backtest on successful forecasts, absent if none succeeded.
+   */
+  backtest?: RiskBacktest | null;
+  /**
+   * Number of missing or failed forecasts.
+   */
+  failed: number;
+  /**
+   * Chronological target records including failures.
+   */
+  forecasts: RiskAttempt[];
+}
+/**
+ * Observation periods, forecast source, estimation window and risk confidence.
+ */
+export interface RiskReplaySpec {
+  /**
+   * Maximum Bartlett lag for the joint VaR and ES test. Defaults to zero.
+   */
+  bandwidth?: number;
+  /**
+   * Common confidence in (0.5, 1) for all forecasts.
+   */
+  confidence: number;
+  /**
+   * Grow the initial training set after each observation. False (default)
+   * rolls a fixed window. External forecasts require false.
+   */
+  expanding?: boolean;
+  /**
+   * Method used for all scheduled forecasts.
+   */
+  model: RiskModel;
+  /**
+   * Consecutive period ordinals, oldest first, one per realization.
+   */
+  periods: number[];
+  /**
+   * Initial training size. At least one observation for historical estimates,
+   * twelve for GARCH and zero or more for an external evaluation warm-up.
+   */
+  window: number;
+}
+/**
  * Huber coefficients, final observation weights, residual scale and optional uncertainty.
  */
 export interface RobustFit {
@@ -4984,6 +6437,72 @@ export interface RobustSpec {
    * Positive clipping threshold in residual scale units. Defaults to 1.345.
    */
   tuning?: number;
+}
+/**
+ * Time-indexed coefficient estimates and pointwise intervals by regression window.
+ */
+export interface RollingFit {
+  /**
+   * Estimated intercept and slopes in original units, by window.
+   */
+  coefficients: number[][];
+  /**
+   * Last observed period of each window, inclusive.
+   */
+  end_periods: number[];
+  /**
+   * Pointwise two-sided coverage probability.
+   */
+  level: number;
+  /**
+   * Lower pointwise confidence limits, null for unresolved variance.
+   */
+  lower: (number | null)[][];
+  /**
+   * Coefficient labels in matrix column order, intercept first when fitted.
+   */
+  names: string[];
+  /**
+   * HAC standard errors by window and coefficient.
+   */
+  std_errors: number[][];
+  /**
+   * Upper pointwise confidence limits, null for unresolved variance.
+   */
+  upper: (number | null)[][];
+}
+/**
+ * Moving regression window, period codes and covariance options.
+ */
+export interface RollingSpec {
+  /**
+   * Largest included calendar lag. Must be smaller than the window.
+   */
+  bandwidth: number;
+  /**
+   * Add a leading constant when true.
+   */
+  intercept: boolean;
+  /**
+   * Symmetric HAC kernel for the coefficient influence scores.
+   */
+  kernel: HacKernel;
+  /**
+   * Pointwise two-sided coverage probability between zero and one.
+   */
+  level: number;
+  /**
+   * Unique nonblank predictor labels in matrix column order.
+   */
+  names: string[];
+  /**
+   * Strictly increasing ordinals, or consecutive zero-based dates if omitted.
+   */
+  periods?: number[] | null;
+  /**
+   * Observations per window, strictly greater than the estimated coefficient count.
+   */
+  window: number;
 }
 /**
  * Selected vintage with original source rows, cell masks, changes and exclusions.
@@ -5134,6 +6653,60 @@ export interface SampleSpec {
   units: string[];
 }
 /**
+ * Candidate names and stationary bootstrap settings for a benchmark comparison.
+ */
+export interface SelectionSpec {
+  /**
+   * Mean geometric block length in periods, from one to the number of observations.
+   */
+  block_length: number;
+  /**
+   * Distinct nonblank candidate names, in loss-column order.
+   */
+  names: string[];
+  /**
+   * Number of joint stationary-bootstrap samples. Minimum two, default 999.
+   */
+  replications?: number;
+  /**
+   * Reproducible seed for the row-index stream shared by all candidates.
+   */
+  seed: number;
+}
+/**
+ * Loss differentials and a joint test of benchmark outperformance.
+ */
+export interface SelectionTest {
+  /**
+   * Mean benchmark loss minus each model's loss in input order. Positive favours the model.
+   */
+  differences: number[];
+  /**
+   * Matched consecutive observations per candidate.
+   */
+  n_obs: number;
+  /**
+   * Global upper-tail probability with a plus-one correction and ties included.
+   */
+  p_value: number;
+  /**
+   * True for candidates centred at zero under the bootstrap null, in input order.
+   */
+  recentered: boolean[];
+  /**
+   * Candidate labels, seed, expected block length and bootstrap count.
+   */
+  spec: SelectionSpec;
+  /**
+   * White's maximum mean difference times √N or Hansen's nonnegative maximum t statistic.
+   */
+  statistic: number;
+  /**
+   * Stationary-bootstrap standard errors of the mean differences for SPA, absent for White.
+   */
+  std_errors?: number[] | null;
+}
+/**
  * Reporting frequency, Bartlett bandwidth and coverage for a paired Sharpe test.
  */
 export interface SharpeSpec {
@@ -5203,6 +6776,182 @@ export interface SharpeTest {
    * Upper confidence bound for the annualized difference.
    */
   upper: number;
+}
+/**
+ * A single cross section of signal and holding-period performance.
+ */
+export interface SignalDate {
+  /**
+   * Number initially assigned to each quantile from low to high.
+   */
+  counts: number[];
+  /**
+   * Members with an observable signal at the decision.
+   */
+  eligible: number;
+  /**
+   * Pearson correlation on matched entities.
+   */
+  ic?: number | null;
+  /**
+   * Members with both signal and realized return.
+   */
+  matched: number;
+  /**
+   * Decision period before waiting and holding.
+   */
+  period: number;
+  /**
+   * Decimal mean returns. Empty and incompletely observed portfolios are absent.
+   */
+  quantiles: (number | null)[];
+  /**
+   * Spearman correlation using average ranks for ties on matched entities.
+   */
+  rank_ic?: number | null;
+  /**
+   * Highest minus lowest portfolio return when both are observed.
+   */
+  spread?: number | null;
+  /**
+   * Reason for missing correlations.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Cross-sectional history and independent date averages at a fixed entry delay.
+ */
+export interface SignalDelay {
+  /**
+   * Each decision cross section, oldest first.
+   */
+  dates: SignalDate[];
+  /**
+   * Number of periods waited before entry.
+   */
+  delay: number;
+  /**
+   * Mean information coefficient across dates.
+   */
+  ic: DateMean;
+  /**
+   * Mean holding-period returns in ascending signal order.
+   */
+  quantiles: DateMean[];
+  /**
+   * Mean rank information coefficient across dates.
+   */
+  rank_ic: DateMean;
+  /**
+   * Mean paired high-minus-low return over dates with both portfolios.
+   */
+  spread: DateMean;
+}
+/**
+ * Signal name, quantile portfolio count and inference settings.
+ */
+export interface SignalSpec {
+  /**
+   * Largest Bartlett lag in decision periods, at least the holding horizon minus one.
+   */
+  bandwidth: number;
+  /**
+   * Two-sided pointwise confidence level in (0, 1), default 0.95.
+   */
+  level?: number;
+  /**
+   * At least two equally weighted portfolios, sorted low to high.
+   */
+  quantiles: number;
+  /**
+   * Exact name of a panel characteristic. Larger scores enter higher portfolios.
+   */
+  signal: string;
+}
+/**
+ * Signal correlations, quantile performance and decay across execution delays.
+ */
+export interface SignalStudy {
+  /**
+   * Signal decay profile, sorted by delay.
+   */
+  delays: SignalDelay[];
+  /**
+   * Number of periods held after each delay.
+   */
+  horizon: number;
+  /**
+   * Characteristic, quantile count, confidence and inference settings.
+   */
+  spec: SignalSpec;
+}
+/**
+ * Training hedge, frozen weights and out-of-sample spread diagnostics.
+ */
+export interface SpreadStudy {
+  /**
+   * Pairwise training test, present for two securities only.
+   */
+  engle_granger?: EngleGrangerTest | null;
+  /**
+   * Retrospective diagnostics estimated exclusively on the holdout window.
+   */
+  holdout: ReversionReport;
+  /**
+   * Levels under the original hedge vector, after the last training period.
+   */
+  holdout_spread: number[];
+  /**
+   * Holdout levels standardized with the frozen training moments only.
+   */
+  holdout_z_scores: number[];
+  /**
+   * System training tests, present for three or more securities only.
+   */
+  johansen?: JohansenTest | null;
+  /**
+   * Fitted column order, evaluation dates, split and settings.
+   */
+  spec: SpreadStudySpec;
+  /**
+   * Arithmetic mean of training spread levels.
+   */
+  training_mean: number;
+  /**
+   * In-sample hedge values in spread units, before centering.
+   */
+  training_spread: number[];
+  /**
+   * Population standard deviation of training spread levels.
+   */
+  training_std: number;
+  /**
+   * Hedge vector in input column order, fixed for the entire study.
+   */
+  weights: number[];
+}
+/**
+ * Prespecified hedge training and holdout windows for one spread.
+ */
+export interface SpreadStudySpec {
+  /**
+   * Two to twelve distinct security labels in matrix order. The first is the dependent
+   * leg of a two-security fit.
+   */
+  names: string[];
+  /**
+   * Consecutive, increasing ordinals aligned to matrix rows.
+   */
+  periods: number[];
+  /**
+   * Holdout diagnostics with a constant. Lagged changes also set the
+   * training Engle–Granger lags or Johansen order minus one.
+   */
+  report: ReversionSpec;
+  /**
+   * Last training period inclusive. Holdout begins one period later.
+   */
+  train_end: number;
 }
 /**
  * Vector autoregression coefficients, covariance and stability diagnostics.
@@ -5306,4 +7055,84 @@ export interface VarSpec {
    * Nonempty, unique series labels in observation and Cholesky shock order.
    */
   names: string[];
+}
+/**
+ * Conditional variance and volatility predictions at each forecast horizon.
+ */
+export interface VolatilityForecast {
+  /**
+   * Number of simulated paths, zero for analytic forecasts.
+   */
+  paths: number;
+  /**
+   * Horizon and random stream settings used for the forecast.
+   */
+  spec: VolatilitySpec;
+  /**
+   * Individual period variances starting one period after the fitted sample.
+   */
+  variance: number[];
+  /**
+   * Square root of each expected variance, without annualization.
+   */
+  volatility: number[];
+}
+/**
+ * Variance forecast settings. Horizon is always in observation periods.
+ */
+export interface VolatilitySpec {
+  /**
+   * Number of future one-period variances, at least one.
+   */
+  horizon: number;
+  /**
+   * PCG stream seed for multi-step EGARCH simulation.
+   */
+  seed: number;
+  /**
+   * Independent paths for multi-step EGARCH, at least two. Defaults to 999.
+   */
+  simulations?: number;
+}
+/**
+ * Linear restrictions and their target values in coefficient order.
+ */
+export interface WaldSpec {
+  /**
+   * One independent row of R per hypothesis, with one entry per fitted coefficient.
+   */
+  restrictions: number[][];
+  /**
+   * Right-hand side r in the same order and units as the linear combinations.
+   */
+  targets: number[];
+}
+/**
+ * Joint test of restrictions using the fitted coefficient covariance.
+ */
+export interface WaldTest {
+  /**
+   * Residual degrees of freedom for an F test, otherwise absent.
+   */
+  denominator_df?: number | null;
+  /**
+   * F numerator or chi-squared degrees of freedom.
+   */
+  df: number;
+  /**
+   * Fitted linear combinations minus the supplied targets in restriction order.
+   */
+  differences: number[];
+  /**
+   * Classical F or asymptotic chi-squared reference.
+   */
+  law: TestLaw;
+  /**
+   * Upper-tail probability under the joint null.
+   */
+  p_value: number;
+  /**
+   * Wald quadratic form divided by the number of restrictions for an F test.
+   */
+  statistic: number;
 }

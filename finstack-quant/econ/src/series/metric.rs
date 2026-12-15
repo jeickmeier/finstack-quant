@@ -60,6 +60,45 @@ pub struct MetricTest {
     pub block_length: usize,
 }
 
+/// Validate the shared circular resampling and finite-draw interval settings.
+pub(crate) fn check_blocks(n: usize, length: usize, draws: usize, level: f64) -> Result<()> {
+    crate::check_level(level)?;
+    if length == 0 || length > n / 2 {
+        return Err(Error::Validation(
+            "Require a block length from one through half the sample size".into(),
+        ));
+    }
+    if draws < 2 || level > draws as f64 / (draws as f64 + 1.0) {
+        return Err(Error::Validation(
+            "Metric test needs at least two replications and level <= B/(B+1)".into(),
+        ));
+    }
+    if n.saturating_mul(draws) > 1_000_000_000 {
+        return Err(Error::Validation(
+            "Metric bootstrap exceeds the observation work limit".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Visit the same circular resample for all columns, truncating the final block.
+pub(crate) fn draw_rows(rng: &mut Pcg64Rng, n: usize, length: usize, mut visit: impl FnMut(usize)) {
+    for base in (0..n).step_by(length) {
+        let start = rng.index(n);
+        for offset in 0..length.min(n - base) {
+            visit((start + offset) % n);
+        }
+    }
+}
+
+pub(crate) fn critical_value(errors: &mut [f64], level: f64) -> f64 {
+    let draws = errors.len();
+    let rank = (level * (draws + 1) as f64).ceil() as usize;
+    *errors
+        .select_nth_unstable_by(rank.min(draws) - 1, f64::total_cmp)
+        .1
+}
+
 /// Test a scalar performance metric against a target or compare two matched strategies.
 ///
 /// Each resample concatenates independently selected circular blocks of the
@@ -97,7 +136,7 @@ pub fn metric_test(
 ) -> Result<MetricTest> {
     let n = a.len();
     let draws = spec.replications;
-    crate::check_level(spec.level)?;
+    check_blocks(n, spec.block_length, draws, spec.level)?;
     if b.is_some_and(|x| x.len() != n)
         || n < 2
         || a.iter()
@@ -108,20 +147,8 @@ pub fn metric_test(
             "Metric tests require at least two aligned finite observations".into(),
         ));
     }
-    if !spec.null_value.is_finite() || spec.block_length == 0 || spec.block_length > n / 2 {
-        return Err(Error::Validation(
-            "Require a finite null value and block length from one through half the sample".into(),
-        ));
-    }
-    if draws < 2 || spec.level > draws as f64 / (draws as f64 + 1.0) {
-        return Err(Error::Validation(
-            "Metric test needs at least two replications and level <= B/(B+1)".into(),
-        ));
-    }
-    if n.saturating_mul(draws) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Metric bootstrap exceeds the observation work limit".into(),
-        ));
+    if !spec.null_value.is_finite() {
+        return Err(Error::Validation("Require a finite null value".into()));
     }
     crate::check_workspace(n.saturating_mul(2).saturating_add(draws))?;
 
@@ -152,17 +179,12 @@ pub fn metric_test(
     for _ in 0..draws {
         left.clear();
         right.clear();
-        while left.len() < n {
-            let start = rng.index(n);
-            let count = spec.block_length.min(n - left.len());
-            for offset in 0..count {
-                let i = (start + offset) % n;
-                left.push(a[i]);
-                if let Some(other) = b {
-                    right.push(other[i]);
-                }
+        draw_rows(&mut rng, n, spec.block_length, |i| {
+            left.push(a[i]);
+            if let Some(other) = b {
+                right.push(other[i]);
             }
-        }
+        });
         let first = evaluate(&left)?;
         let second = if b.is_some() { evaluate(&right)? } else { 0.0 };
         scale = scale.max(first.abs()).max(second.abs());
@@ -187,10 +209,7 @@ pub fn metric_test(
         extreme += usize::from(distance - *e <= tie_tolerance);
     }
     // Invert the same finite-draw test. Selection needs no full sort.
-    let rank = (spec.level * (draws + 1) as f64).ceil() as usize;
-    let radius = *errors
-        .select_nth_unstable_by(rank.min(draws) - 1, f64::total_cmp)
-        .1;
+    let radius = critical_value(&mut errors, spec.level);
     let lower = estimate - radius;
     let upper = estimate + radius;
     if !lower.is_finite() || !upper.is_finite() {

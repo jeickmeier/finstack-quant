@@ -690,6 +690,10 @@ lint = [
 notebooks = [
     { name = "ipython" },
     { name = "jupyter" },
+    { name = "matplotlib" },
+]
+plots = [
+    { name = "matplotlib" },
 ]
 test = [
     { name = "hypothesis" },
@@ -749,6 +753,7 @@ lint = [
 notebooks = [
     { name = "ipython" },
     { name = "jupyter" },
+    { name = "matplotlib" },
 ]
 test = [
     { name = "hypothesis" },
@@ -768,6 +773,8 @@ requires-dist = [
     { name = "ipython", marker = "extra == 'notebooks'", specifier = ">=9.8.0" },
     { name = "jsonschema", marker = "extra == 'test'", specifier = ">=4.26.0" },
     { name = "jupyter", marker = "extra == 'notebooks'", specifier = ">=1.1.1" },
+    { name = "matplotlib", marker = "extra == 'notebooks'", specifier = ">=3.11.1" },
+    { name = "matplotlib", marker = "extra == 'plots'", specifier = ">=3.11.1" },
     { name = "maturin", marker = "extra == 'build'", specifier = ">=1.10.2,<2.0" },
     { name = "numpy", specifier = ">=2.3.5" },
     { name = "pandas", specifier = ">=2.3.3" },
@@ -785,7 +792,7 @@ requires-dist = [
     { name = "ty", marker = "extra == 'lint'", specifier = ">=0.0.18" },
     { name = "types-python-dateutil", marker = "extra == 'lint'", specifier = ">=2.9.0.20251115" },
 ]
-provides-extras = ["arrow", "build", "goldens", "lint", "notebooks", "test"]
+provides-extras = ["arrow", "build", "goldens", "lint", "notebooks", "plots", "test"]
 
 [package.metadata.requires-dev]
 arrow = [
@@ -828,6 +835,7 @@ lint = [
 notebooks = [
     { name = "ipython", specifier = ">=9.8.0" },
     { name = "jupyter", specifier = ">=1.1.1" },
+    { name = "matplotlib", specifier = ">=3.11.1" },
 ]
 test = [
     { name = "hypothesis", specifier = ">=6.122.4" },

@@ -114,7 +114,7 @@ pub fn coefficient_table(fit: &LinearFit) -> Result<TableEnvelope> {
     )
 }
 
-fn correlations(fit: &LinearFit) -> Result<Vec<f64>> {
+pub(super) fn correlations(fit: &LinearFit) -> Result<Vec<f64>> {
     let k = fit.names.len();
     let cov = &fit.covariance;
     if cov.len() != k || cov.iter().any(|row| row.len() != k) {

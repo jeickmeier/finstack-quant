@@ -1,7 +1,9 @@
 //! Linear inference from the derivative of the checked least-squares fit.
 //! The same derivative maps structural residuals to IV scores.
 
-use crate::{check_level, check_names, check_workspace, regression::covariance::calculation_error};
+use crate::{
+    HacKernel, check_level, check_names, check_workspace, regression::covariance::calculation_error,
+};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -15,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 /// Sampling covariance of the coefficient vector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Covariance {
     /// Independent errors with common variance after whitening.
     Classical,
@@ -27,6 +29,13 @@ pub enum Covariance {
     Hc2,
     /// Use leave-one-out residuals in the independent score products.
     Hc3,
+    /// Serially robust covariance without prewhitening or finite-sample correction.
+    Hac {
+        /// Largest included calendar lag, from zero through the sample size minus one.
+        bandwidth: usize,
+        /// Bartlett for Newey–West, or the cubic Parzen lag window.
+        kernel: HacKernel,
+    },
     /// Sum score vectors within cluster before taking outer products.
     Cr0,
     /// CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.
@@ -61,6 +70,10 @@ pub struct LinearSpec {
     pub level: f64,
     /// Positive finite inverse-variance weights, one per row. None gives OLS.
     pub weights: Option<Vec<f64>>,
+    /// Strictly increasing integer ordinals for HAC. Gaps preserve their length.
+    /// Omit for consecutive observations or any other covariance estimator.
+    #[serde(default)]
+    pub periods: Option<Vec<i32>>,
     /// First grouping dimension, one code per observation for all clustered methods.
     pub clusters: Option<Vec<i32>>,
     /// Second grouping dimension, one code per observation for two-way clustering only.
@@ -153,6 +166,8 @@ pub struct LinearFit {
 /// * `y` - Finite responses aligned with design rows, weights and any clusters.
 /// * `spec` - Column labels, explicit intercept, coverage, weights and covariance policy.
 ///   Each requested cluster dimension must contain at least two distinct groups.
+///   HAC uses chronological influence vectors and exactly matched period lags,
+///   with residual degrees of freedom for pointwise t tests and intervals.
 ///
 /// # Errors
 ///

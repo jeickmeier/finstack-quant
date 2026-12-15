@@ -1,0 +1,452 @@
+//! Simultaneous inference for statistics sharing the same dated observations.
+//! See [Romano and Wolf (2005)](https://doi.org/10.1111/j.1468-0262.2005.00615.x).
+
+use crate::{
+    check_names, check_workspace,
+    regression::bootstrap::{default_level, default_replications},
+    series::metric::{check_blocks, critical_value, draw_rows},
+};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        random::Pcg64Rng,
+        stats::{covariance, variance},
+        summation::neumaier_sum,
+    },
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Evidence counted against the specified null for all members of a family.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Alternative {
+    /// Test differences of either sign.
+    #[default]
+    TwoSided,
+    /// Test whether the metric exceeds the null value.
+    Greater,
+    /// Test whether the metric is below the null value.
+    Less,
+}
+
+impl Alternative {
+    fn score(self, value: f64) -> f64 {
+        match self {
+            Self::TwoSided => value.abs(),
+            Self::Greater => value,
+            Self::Less => -value,
+        }
+    }
+}
+
+/// Error control across a prespecified family of hypotheses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PValueAdjustment {
+    /// Joint stepdown maximum of standardized bootstrap errors. Requires shared resamples.
+    #[default]
+    RomanoWolf,
+    /// Stepdown family-wise error control for arbitrary dependence.
+    Holm,
+    /// Single-step family-wise error control for arbitrary dependence.
+    Bonferroni,
+    /// False discovery rate control for independent or positively dependent tests.
+    BenjaminiHochberg,
+    /// False discovery rate control for arbitrary dependence.
+    BenjaminiYekutieli,
+}
+
+/// Adjust the p-values of a family of hypotheses and restore their input order.
+///
+/// # Arguments
+///
+/// * `p_values` - Nonempty set of finite, unadjusted probabilities in [0, 1],
+///   including every hypothesis in the family.
+/// * `adjustment` - Holm or Bonferroni for family-wise error, Benjamini–Hochberg
+///   or Benjamini–Yekutieli for false discovery rate.
+///
+/// # Errors
+///
+/// Rejects invalid probabilities, excessive workspace and Romano–Wolf, which
+/// requires the original observations supplied to [`joint_metric_test`].
+pub fn adjust_p_values(p_values: &[f64], adjustment: PValueAdjustment) -> Result<Vec<f64>> {
+    let n = p_values.len();
+    if n == 0 || p_values.iter().any(|p| !(0.0..=1.0).contains(p)) {
+        return Err(Error::Validation(
+            "Expected at least one probability and all values in [0, 1]".into(),
+        ));
+    }
+    check_workspace(n.saturating_mul(2))?;
+    if adjustment == PValueAdjustment::RomanoWolf {
+        return Err(Error::Validation(
+            "Romano-Wolf requires shared draws from joint_metric_test".into(),
+        ));
+    }
+    if adjustment == PValueAdjustment::Bonferroni {
+        return Ok(p_values.iter().map(|p| (p * n as f64).min(1.0)).collect());
+    }
+    let mut order: Vec<_> = (0..n).collect();
+    order.sort_unstable_by(|&i, &j| p_values[i].total_cmp(&p_values[j]));
+    let mut adjusted = vec![0.0; n];
+    if adjustment == PValueAdjustment::Holm {
+        let mut largest = 0.0_f64;
+        for (rank, i) in order.into_iter().enumerate() {
+            largest = largest.max(p_values[i] * (n - rank) as f64);
+            adjusted[i] = largest.min(1.0);
+        }
+    } else {
+        let correction = if adjustment == PValueAdjustment::BenjaminiYekutieli {
+            neumaier_sum((1..=n).map(|r| 1.0 / r as f64))?
+        } else {
+            1.0
+        };
+        let mut smallest = 1.0_f64;
+        for (rank, i) in order.into_iter().enumerate().rev() {
+            smallest = smallest.min(p_values[i] * (n as f64 / (rank + 1) as f64) * correction);
+            adjusted[i] = smallest;
+        }
+    }
+    Ok(adjusted)
+}
+
+/// Values returned by a metric calculation on the joint matrix of observations.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MetricValues {
+    /// A single statistic. Its result and null-value key is `value`.
+    Scalar(f64),
+    /// Nonempty family of statistics with distinct, stable, nonblank labels.
+    Named(BTreeMap<String, f64>),
+}
+
+/// Hypotheses and circular resampling settings for aligned, consecutive observations.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JointMetricSpec {
+    /// Unique nonblank input names in matrix column order.
+    pub names: Vec<String>,
+    /// PCG seed for the common draw stream.
+    pub seed: u32,
+    /// Consecutive observations per block, from one to half the row count.
+    pub block_length: usize,
+    /// Number of bootstrap replications B, at least two. Defaults to 999.
+    #[serde(default = "default_replications")]
+    pub replications: usize,
+    /// Pointwise and simultaneous confidence level in (0, B/(B+1)]. Defaults to 0.95.
+    #[serde(default = "default_level")]
+    pub level: f64,
+    /// Finite nulls in metric units keyed by every output label, or empty for all zeros.
+    #[serde(default)]
+    pub null_values: BTreeMap<String, f64>,
+    /// Common alternative for all metrics. Defaults to two-sided.
+    #[serde(default)]
+    pub alternative: Alternative,
+    /// Correction for the p-values. Defaults to Romano–Wolf.
+    #[serde(default)]
+    pub adjustment: PValueAdjustment,
+}
+
+/// One component's bootstrap test, with unbounded endpoints represented by null.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JointMetric {
+    /// Callback output key, or `value` for a scalar.
+    pub name: String,
+    /// Estimate on the full original sample.
+    pub estimate: f64,
+    /// Hypothesized value in metric units.
+    pub null_value: f64,
+    /// Sample standard deviation across bootstrap estimates.
+    pub std_error: f64,
+    /// Signed difference from the null divided by the bootstrap standard error.
+    pub statistic: f64,
+    /// Unadjusted bootstrap probability, including ties and the plus-one correction.
+    pub p_value: f64,
+    /// Probability adjusted across all returned metrics.
+    pub adjusted_p_value: f64,
+    /// Pointwise lower confidence bound, absent for a less-than alternative.
+    pub lower: Option<f64>,
+    /// Pointwise upper confidence bound, absent for a greater-than alternative.
+    pub upper: Option<f64>,
+    /// Single-step maximum-statistic lower bound, absent for a less-than alternative.
+    pub simultaneous_lower: Option<f64>,
+    /// Single-step maximum-statistic upper bound, absent for a greater-than alternative.
+    pub simultaneous_upper: Option<f64>,
+}
+
+/// Inference for an entire family of jointly resampled metrics.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JointMetricTest {
+    /// Number of aligned dates.
+    pub n_obs: usize,
+    /// Input labels, resampling settings and requested hypotheses.
+    pub spec: JointMetricSpec,
+    /// Tests in lexicographic order of output labels.
+    pub metrics: Vec<JointMetric>,
+    /// Bootstrap sample covariance matrix in the same order on both axes.
+    pub covariance: Vec<Vec<f64>>,
+}
+
+impl MetricValues {
+    fn checked(self) -> Result<BTreeMap<String, f64>> {
+        let values = match self {
+            Self::Scalar(x) => BTreeMap::from([("value".to_owned(), x)]),
+            Self::Named(values) => values,
+        };
+        if values.is_empty()
+            || values
+                .iter()
+                .any(|(k, v)| k.trim().is_empty() || !v.is_finite())
+        {
+            return Err(Error::Validation(
+                "Metrics require nonblank labels and finite values on every sample".into(),
+            ));
+        }
+        Ok(values)
+    }
+}
+
+fn finite(value: f64) -> Result<f64> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(Error::Internal(
+            "Joint metric arithmetic exceeded the finite range".into(),
+        ))
+    }
+}
+
+fn bounds(
+    estimate: f64,
+    radius: f64,
+    alternative: Alternative,
+) -> Result<(Option<f64>, Option<f64>)> {
+    let lower = (alternative != Alternative::Less)
+        .then(|| finite(estimate - radius))
+        .transpose()?;
+    let upper = (alternative != Alternative::Greater)
+        .then(|| finite(estimate + radius))
+        .transpose()?;
+    Ok((lower, upper))
+}
+
+// Build the covariance before converting each draw to a directional test score.
+// A singular *joint* covariance (e.g. identical strategies) is valid because
+// the maximum-statistic method only divides by marginal standard errors.
+fn summarize(
+    observed: BTreeMap<String, f64>,
+    errors: &[Vec<f64>],
+    spec: &JointMetricSpec,
+    n_obs: usize,
+) -> Result<JointMetricTest> {
+    let count = observed.len();
+    let mut matrix = vec![vec![0.0; count]; count];
+    let mut metrics = Vec::with_capacity(count);
+    for (i, (name, estimate)) in observed.into_iter().enumerate() {
+        let null_value = spec.null_values.get(&name).copied().unwrap_or_default();
+        let var = variance(&errors[i])?.unwrap_or_default();
+        let std_error = var.sqrt();
+        if std_error <= 16.0 * f64::EPSILON * estimate.abs() {
+            return Err(Error::Validation(format!(
+                "No resolvable bootstrap variation for metric {name}"
+            )));
+        }
+        matrix[i][i] = var;
+        for j in 0..i {
+            let cross = covariance(&errors[i], &errors[j])?
+                .ok_or_else(|| Error::Internal("Missing joint metric covariance".into()))?;
+            matrix[j][i] = cross;
+            matrix[i][j] = cross;
+        }
+        metrics.push(JointMetric {
+            name,
+            estimate,
+            null_value,
+            std_error,
+            statistic: finite((estimate - null_value) / std_error)?,
+            p_value: 0.0,
+            adjusted_p_value: 0.0,
+            lower: None,
+            upper: None,
+            simultaneous_lower: None,
+            simultaneous_upper: None,
+        });
+    }
+    Ok(JointMetricTest {
+        n_obs,
+        spec: spec.clone(),
+        metrics,
+        covariance: matrix,
+    })
+}
+
+fn infer(
+    metrics: &mut [JointMetric],
+    errors: &mut [Vec<f64>],
+    spec: &JointMetricSpec,
+) -> Result<()> {
+    let direction = spec.alternative;
+    let mut order: Vec<_> = (0..metrics.len()).collect();
+    order.sort_unstable_by(|&i, &j| {
+        direction
+            .score(metrics[i].statistic)
+            .total_cmp(&direction.score(metrics[j].statistic))
+    });
+    let prob = |count: usize| (count + 1) as f64 / (spec.replications + 1) as f64;
+    let mut maxima = vec![f64::NEG_INFINITY; spec.replications];
+    // Visit least to most extreme. At each step the running maximum for a
+    // bootstrap draw is over precisely the hypotheses still under test.
+    for &i in &order {
+        let test = &mut metrics[i];
+        let observed = direction.score(test.statistic);
+        let tolerance =
+            8.0 * f64::EPSILON * observed.abs().max(test.estimate.abs() / test.std_error);
+        let mut raw = 0;
+        let mut joint = 0;
+        for (error, maximum) in errors[i].iter_mut().zip(&mut maxima) {
+            *error = direction.score(*error / test.std_error);
+            *maximum = maximum.max(*error);
+            raw += usize::from(observed - *error <= tolerance);
+            joint += usize::from(observed - *maximum <= tolerance);
+        }
+        test.p_value = prob(raw);
+        test.adjusted_p_value = prob(joint);
+        let pointwise = critical_value(&mut errors[i], spec.level);
+        (test.lower, test.upper) = bounds(test.estimate, test.std_error * pointwise, direction)?;
+    }
+    if spec.adjustment == PValueAdjustment::RomanoWolf {
+        // Enforce monotonicity from the strongest to the weakest hypothesis.
+        let mut largest = 0.0_f64;
+        for i in order.into_iter().rev() {
+            largest = largest.max(metrics[i].adjusted_p_value);
+            metrics[i].adjusted_p_value = largest;
+        }
+    } else {
+        let raw: Vec<_> = metrics.iter().map(|m| m.p_value).collect();
+        for (m, p) in metrics
+            .iter_mut()
+            .zip(adjust_p_values(&raw, spec.adjustment)?)
+        {
+            m.adjusted_p_value = p;
+        }
+    }
+    let simultaneous = critical_value(&mut maxima, spec.level);
+    for test in metrics {
+        (test.simultaneous_lower, test.simultaneous_upper) =
+            bounds(test.estimate, test.std_error * simultaneous, direction)?;
+    }
+    Ok(())
+}
+
+/// Test one statistic or a family of statistics on jointly resampled observations.
+///
+/// Resample circular blocks of complete rows. Each centered bootstrap error
+/// is divided by the corresponding sample standard deviation across draws.
+/// The maximum of the absolute (two-sided) or directed (one-sided) errors
+/// gives simultaneous intervals. Romano–Wolf p-values use stepdown maxima.
+/// Other corrections use only marginal p-values and leave the simultaneous
+/// intervals unchanged. All probabilities include ties and a plus-one correction.
+///
+/// Use regular statistics of stationary, weakly dependent observations. Very
+/// small denominators, extremes, path-dependent metrics and changing regimes
+/// can invalidate bootstrap inference. Include the full prespecified family.
+///
+/// # Arguments
+///
+/// * `data` - Flat row-major matrix of at least two consecutive, equally spaced
+///   dates, oldest first, with one finite value per named input series per date.
+///   Use the units the metric expects, for example per-period decimal returns.
+/// * `metric` - Synchronous deterministic callback on a full matrix in the same
+///   layout as `data`. Return a scalar or the same named set each time. Carry
+///   out any benchmark adjustment or annualization inside this calculation.
+/// * `spec` - Ordered series labels, nulls in output units, test direction,
+///   adjustment, seed, coverage, number of draws and block length in periods.
+///
+/// # Errors
+///
+/// Rejects invalid data or settings, changing or nonfinite callback outputs,
+/// mismatched nulls, unresolved variation, unrepresentable arithmetic and
+/// excess work or memory. A callback failure stops the test without retries.
+pub fn joint_metric_test(
+    data: &[f64],
+    mut metric: impl FnMut(&[f64]) -> Result<MetricValues>,
+    spec: &JointMetricSpec,
+) -> Result<JointMetricTest> {
+    let width = spec.names.len();
+    if width == 0 || !data.len().is_multiple_of(width) || data.iter().any(|x| !x.is_finite()) {
+        return Err(Error::Validation(
+            "Supply complete finite rows in the named series order".into(),
+        ));
+    }
+    let n_obs = data.len() / width;
+    let draws = spec.replications;
+    check_blocks(n_obs, spec.block_length, draws, spec.level)?;
+    if data.len().saturating_mul(draws) > 1_000_000_000 {
+        return Err(Error::Validation(
+            "Joint metric bootstrap exceeds the data work limit".into(),
+        ));
+    }
+    check_workspace(data.len().saturating_add(width.saturating_mul(8)))?;
+    check_names(&spec.names, false)?;
+    if spec
+        .null_values
+        .iter()
+        .any(|(name, v)| name.trim().is_empty() || !v.is_finite())
+    {
+        return Err(Error::Validation(
+            "Null values require nonblank labels and finite targets".into(),
+        ));
+    }
+    let original = metric(data)?;
+    let scalar = matches!(original, MetricValues::Scalar(_));
+    let observed = original.checked()?;
+    if !spec.null_values.is_empty() && spec.null_values.keys().ne(observed.keys()) {
+        return Err(Error::Validation(
+            "Supply a finite null for every metric or omit all null values".into(),
+        ));
+    }
+    let count = observed.len();
+    let square = count.saturating_mul(count);
+    if square.saturating_mul(draws) > 1_000_000_000 {
+        return Err(Error::Validation(
+            "Joint metric covariance exceeds the work limit".into(),
+        ));
+    }
+    // The covariance routine may need exact rational temporaries for a
+    // nearly zero off-diagonal entry.
+    check_workspace(
+        data.len()
+            .saturating_add(square)
+            .saturating_add(count.saturating_mul(32))
+            .saturating_add(draws.saturating_mul(count + if count > 1 { 64 } else { 1 })),
+    )?;
+    let mut sample = Vec::with_capacity(data.len());
+    let mut errors: Vec<_> = (0..count).map(|_| Vec::with_capacity(draws)).collect();
+    let mut rng = Pcg64Rng::new(u64::from(spec.seed), 0);
+    for _ in 0..draws {
+        sample.clear();
+        draw_rows(&mut rng, n_obs, spec.block_length, |i| {
+            sample.extend_from_slice(&data[i * width..(i + 1) * width]);
+        });
+        let values = metric(&sample)?;
+        let same_shape = matches!(values, MetricValues::Scalar(_)) == scalar;
+        let values = values.checked()?;
+        if !same_shape || observed.keys().ne(values.keys()) {
+            return Err(Error::Validation(
+                "Metric output type and labels must be identical on every sample".into(),
+            ));
+        }
+        for ((column, draw), estimate) in errors
+            .iter_mut()
+            .zip(values.values())
+            .zip(observed.values())
+        {
+            column.push(finite(draw - estimate)?);
+        }
+    }
+    let mut result = summarize(observed, &errors, spec, n_obs)?;
+    infer(&mut result.metrics, &mut errors, spec)?;
+    Ok(result)
+}

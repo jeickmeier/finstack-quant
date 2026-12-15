@@ -8,7 +8,7 @@ use wasm_bindgen::prelude::*;
 // The default JS object serializer assigns through inherited setters, which
 // drops "__proto__" in issuer and event dictionaries. JSON.parse defines
 // own data properties for every key, including on nested result objects.
-fn keyed_result(value: &impl serde::Serialize) -> Result<JsValue, JsValue> {
+pub(super) fn keyed_result(value: &impl serde::Serialize) -> Result<JsValue, JsValue> {
     let json = serde_json::to_string(value).map_err(to_js_err)?;
     js_sys::JSON::parse(&json)
 }

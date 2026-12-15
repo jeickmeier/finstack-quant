@@ -1,0 +1,40 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Variance forecast horizon, simulation count and reproducibility seed.",
+  "examples": [
+    {
+      "horizon": 2,
+      "seed": 42,
+      "simulations": 999
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Number of future one-period variances, at least one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "PCG stream seed for multi-step EGARCH simulation.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "simulations": {
+      "default": 999,
+      "description": "Independent paths for multi-step EGARCH, at least two. Defaults to 999.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "horizon",
+    "seed"
+  ],
+  "title": "VolatilitySpec",
+  "type": "object"
+}

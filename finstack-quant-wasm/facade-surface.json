@@ -1946,30 +1946,46 @@
     "kind": "namespace",
     "keys": [
       "adf",
+      "adjustPValues",
       "andersonRubin",
+      "archLm",
       "arima",
       "balance",
       "bellman",
+      "chowTest",
       "coefficientTable",
       "correlogram",
+      "cusumTest",
       "decompose",
+      "deflatedSharpe",
       "did",
+      "distributionFit",
+      "engleGranger",
       "equilibrium",
       "evaluateEvents",
       "evaluateForecasts",
       "explainForecast",
+      "famaMacbeth",
       "fixedEffects",
       "forecast",
+      "forwardReturns",
+      "garch",
       "gmm",
+      "halfLifeInterval",
       "hurst",
       "inverseTransform",
       "iv",
+      "johansen",
+      "jointMetricTest",
       "kalman",
+      "kpss",
       "leontief",
       "linear",
       "logit",
+      "markovSwitching",
       "meanReversion",
       "metricTest",
+      "ouFit",
       "panelDependence",
       "panelIv",
       "pca",
@@ -1980,14 +1996,25 @@
       "projectPca",
       "quantile",
       "rd",
+      "realityCheck",
       "reconstructPca",
+      "reversionReport",
+      "riskBacktest",
+      "riskReplay",
       "robust",
+      "rollingLinear",
       "sample",
       "schema",
       "selectLags",
       "sharpeTest",
+      "signalStudy",
+      "spaTest",
+      "spreadStudy",
       "transform",
-      "var"
+      "var",
+      "varianceRatio",
+      "volatilityForecast",
+      "waldTest"
     ]
   },
   "econ.schema": {
@@ -2019,6 +2046,18 @@
     "kind": "function"
   },
   "econ.linear": {
+    "kind": "function"
+  },
+  "econ.rollingLinear": {
+    "kind": "function"
+  },
+  "econ.waldTest": {
+    "kind": "function"
+  },
+  "econ.chowTest": {
+    "kind": "function"
+  },
+  "econ.cusumTest": {
     "kind": "function"
   },
   "econ.predict": {
@@ -2084,16 +2123,85 @@
   "econ.metricTest": {
     "kind": "function"
   },
+  "econ.jointMetricTest": {
+    "kind": "function"
+  },
+  "econ.adjustPValues": {
+    "kind": "function"
+  },
   "econ.sharpeTest": {
+    "kind": "function"
+  },
+  "econ.deflatedSharpe": {
+    "kind": "function"
+  },
+  "econ.realityCheck": {
+    "kind": "function"
+  },
+  "econ.spaTest": {
+    "kind": "function"
+  },
+  "econ.forwardReturns": {
+    "kind": "function"
+  },
+  "econ.signalStudy": {
+    "kind": "function"
+  },
+  "econ.famaMacbeth": {
     "kind": "function"
   },
   "econ.adf": {
     "kind": "function"
   },
+  "econ.kpss": {
+    "kind": "function"
+  },
   "econ.hurst": {
     "kind": "function"
   },
+  "econ.varianceRatio": {
+    "kind": "function"
+  },
   "econ.meanReversion": {
+    "kind": "function"
+  },
+  "econ.halfLifeInterval": {
+    "kind": "function"
+  },
+  "econ.ouFit": {
+    "kind": "function"
+  },
+  "econ.engleGranger": {
+    "kind": "function"
+  },
+  "econ.johansen": {
+    "kind": "function"
+  },
+  "econ.reversionReport": {
+    "kind": "function"
+  },
+  "econ.spreadStudy": {
+    "kind": "function"
+  },
+  "econ.markovSwitching": {
+    "kind": "function"
+  },
+  "econ.archLm": {
+    "kind": "function"
+  },
+  "econ.distributionFit": {
+    "kind": "function"
+  },
+  "econ.garch": {
+    "kind": "function"
+  },
+  "econ.volatilityForecast": {
+    "kind": "function"
+  },
+  "econ.riskBacktest": {
+    "kind": "function"
+  },
+  "econ.riskReplay": {
     "kind": "function"
   },
   "econ.var": {

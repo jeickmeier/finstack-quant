@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "TestLaw": {
+      "description": "Reference distribution of a joint excluded-instrument test.",
+      "oneOf": [
+        {
+          "const": "f",
+          "description": "Classical finite-sample F statistic under homoskedastic normal errors.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Asymptotic Wald chi-square under robust or clustered covariance.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/wald_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Joint test of restrictions using the fitted coefficient covariance.",
+  "examples": [
+    {
+      "denominator_df": null,
+      "df": 1,
+      "differences": [
+        0.3
+      ],
+      "law": "chi_squared",
+      "p_value": 0.0658537258983,
+      "statistic": 3.38345864662
+    }
+  ],
+  "properties": {
+    "denominator_df": {
+      "description": "Residual degrees of freedom for an F test, otherwise absent.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "df": {
+      "description": "F numerator or chi-squared degrees of freedom.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "differences": {
+      "description": "Fitted linear combinations minus the supplied targets in restriction order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "law": {
+      "$ref": "#/$defs/TestLaw",
+      "description": "Classical F or asymptotic chi-squared reference."
+    },
+    "p_value": {
+      "description": "Upper-tail probability under the joint null.",
+      "format": "double",
+      "type": "number"
+    },
+    "statistic": {
+      "description": "Wald quadratic form divided by the number of restrictions for an F test.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "differences",
+    "law",
+    "df",
+    "statistic",
+    "p_value"
+  ],
+  "title": "WaldTest",
+  "type": "object"
+}

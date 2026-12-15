@@ -11,7 +11,7 @@ use pyo3::types::PyDict;
 
 // Check both axes before passing a flat buffer to Rust. A transpose can
 // have the right element count while pairing each outcome with the wrong row.
-fn design(
+pub(super) fn design(
     x: &Bound<'_, PyAny>,
     label: &str,
     observations: usize,

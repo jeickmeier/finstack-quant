@@ -3115,6 +3115,45 @@ each implementation. The sources below describe the underlying methods.
   interval and finite simulation rule are specified in
   [ECON-030](decisions/financial/econ/30-performance-tests.md).
 
+<a id="econ-finance"></a>
+
+### Investment research and financial inference
+
+The [financial research methods](decisions/financial/econ/32-finance.md)
+describe the sample, null and reporting convention for each calculation.
+
+- Romano and Wolf (2005), [Stepwise Multiple Testing as Formalized Data
+  Snooping](https://www.econ.uzh.ch/dam/jcr%3Affffffff-935a-b0d6-ffff-ffffa286d4d1/etca.pdf).
+  Joint resampling for strategies that share a benchmark. See also the
+  [statsmodels multiple-testing procedures](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html)
+  for marginal adjustments.
+- Bailey and López de Prado (2014), [The Deflated Sharpe Ratio](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf).
+  Use the dispersion of the complete set of trials. For loss differentials,
+  compare [White's Reality Check and Hansen's SPA](https://arch.readthedocs.io/en/stable/multiple-comparison/generated/arch.bootstrap.SPA.html).
+- [HAC covariance](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html),
+  [linear restrictions](https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.RegressionResults.wald_test.html)
+  and [OLS residual CUSUM](https://www.statsmodels.org/stable/generated/statsmodels.stats.diagnostic.breaks_cusumolsresid.html).
+  Match the lag window, small-sample adjustment and reference law before comparing.
+- [KPSS](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.kpss.html)
+  tests the stationarity null. [Lo and MacKinlay](https://www.nber.org/papers/w2168)
+  study the random walk using variance ratios. Hansen (1999),
+  [The Grid Bootstrap and the Autoregressive Model](https://users.ssc.wisc.edu/~behansen/papers/restat_99.pdf),
+  describes test inversion for persistent processes.
+- [Engle–Granger](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.coint.html)
+  and [Johansen](https://www.statsmodels.org/stable/generated/statsmodels.tsa.vector_ar.vecm.coint_johansen.html)
+  give residual and system approaches to cointegration. See also the
+  [two-state switching regression](https://www.statsmodels.org/stable/generated/statsmodels.tsa.regime_switching.markov_regression.MarkovRegression.html).
+- [Alphalens](https://quantopian.github.io/alphalens/alphalens.html) describes
+  rank information coefficients. [Fama–MacBeth estimation](https://bashtage.github.io/linearmodels/panel/panel/linearmodels.panel.model.FamaMacBeth.fit.html)
+  aggregates regressions fitted separately at each date.
+- [ARCH LM](https://www.statsmodels.org/stable/generated/statsmodels.stats.diagnostic.het_arch.html),
+  [variance forecasting](https://arch.readthedocs.io/en/stable/univariate/forecasting.html)
+  and [Monte Carlo goodness of fit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.goodness_of_fit.html)
+  cover residual dependence, conditional forecasts and calibration after fitting.
+- [VaR coverage and independence](https://www.mathworks.com/help/risk/varbacktest.cc.html)
+  and [joint VaR and expected-shortfall calibration](https://search.r-project.org/CRAN/refmans/esback/html/cc_backtest.html)
+  use matched realized outcomes and previously issued forecasts.
+
 <a id="econ-sharpe-test"></a>
 
 ### Comparisons of Sharpe ratios

@@ -1,0 +1,62 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/chow_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Classical test of regression stability across a specified split.",
+  "examples": [
+    {
+      "denominator_df": 4,
+      "df": 2,
+      "n_obs": 8,
+      "p_value": 0.799885635087,
+      "split": 4,
+      "statistic": 0.236227824463
+    }
+  ],
+  "properties": {
+    "denominator_df": {
+      "description": "Residual degrees of freedom across both separate fits.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "df": {
+      "description": "Number of tested coefficients, including the intercept if fitted.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Number of observations in the pooled fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Upper-tail probability under coefficient stability.",
+      "format": "double",
+      "type": "number"
+    },
+    "split": {
+      "description": "First zero-based row in the second segment.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "statistic": {
+      "description": "Classical F statistic comparing the pooled and separate regressions.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "split",
+    "df",
+    "denominator_df",
+    "statistic",
+    "p_value"
+  ],
+  "title": "ChowTest",
+  "type": "object"
+}

@@ -1,0 +1,425 @@
+"""Inspect curve pillars, calibration errors, implied volatility and signed rate risk.
+
+Examples:
+--------
+>>> from matplotlib.figure import Figure
+>>> from finstack_quant.core.market_data import DiscountCurve
+>>> from finstack_quant.reporting import plots
+>>> curve = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
+>>> ax = plots.yield_curve(curve, ax=Figure().subplots())
+>>> round(float(ax.lines[0].get_ydata()[0]), 4)
+0.04
+"""
+
+from __future__ import annotations
+
+from itertools import pairwise
+from typing import TYPE_CHECKING
+
+from finstack_quant.reporting.format import _tenor_years
+from finstack_quant.reporting.theme import INSTITUTIONAL
+
+from ._style import _axes, _heatmap, _legend, _percent
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from matplotlib.axes import Axes
+
+    from finstack_quant.calibration import CalibrationReport
+    from finstack_quant.core.market_data import DiscountCurve, VolSurface
+    from finstack_quant.valuations import ValuationResult
+
+
+def yield_curve(curve: DiscountCurve, *, forwards: bool = True, ax: Axes | None = None) -> Axes:
+    """Compare continuously compounded zero yields with forwards between adjacent pillars.
+
+    Parameters
+    ----------
+    curve : DiscountCurve
+        Discount curve whose positive knot times supply zero-rate maturities
+        in years. The first forward interval starts at the curve anchor.
+    forwards : bool, optional
+        Show the average continuous forward over each knot interval by default.
+        Set to False to show only the pillar zero yields.
+    ax : Axes or None, optional
+        Existing axes to overlay or None to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Rates in decimals formatted as percentages against curve time in years.
+
+    Raises:
+    ------
+    ValueError
+        If the curve rejects a pillar or adjacent forward interval.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import DiscountCurve
+    >>> from finstack_quant.reporting import plots
+    >>> curve = DiscountCurve.from_zero_rates(
+    ...     "USD", "2025-01-15", [(1.0, 0.04), (5.0, 0.03)], "continuous", "act_365f", "log_linear", "extend"
+    ... )
+    >>> ax = plots.yield_curve(curve, ax=Figure().subplots())
+    >>> list(ax.lines[0].get_xdata()) == [1.0, 5.0]
+    True
+    """
+    knots = curve.knots
+    maturities = [t for t in knots if t > 0]
+    zeros = [curve.zero_rate(t, "continuous") for t in maturities]
+    rates = [curve.forward(a, b) for a, b in pairwise(knots)] if forwards else []
+    ax = _axes(ax, title="Yield curve", xlabel="Maturity (years)", ylabel="Continuous rate")
+    label = f"{curve.id} · {curve.base_date}"
+    (line,) = ax.plot(maturities, zeros, marker="o", label=f"Zero · {label}")
+    if rates:
+        ax.step(knots, [*rates, rates[-1]], where="post", color=line.get_color(), ls="--", label=f"Fwd · {label}")
+    ax.margins(y=0.18)
+    _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def discount_factors(curve: DiscountCurve, *, ax: Axes | None = None) -> Axes:
+    """Plot the stored discount factors at their original maturities, including the base date.
+
+    Parameters
+    ----------
+    curve : DiscountCurve
+        Curve supplying year fractions and discount factors in pillar order.
+    ax : Axes or None, optional
+        Existing axes to overlay or None to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Unitless discount factors against maturity in years. The axis allows
+        factors above one when rates are negative.
+
+    Raises:
+    ------
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import DiscountCurve
+    >>> from finstack_quant.reporting import plots
+    >>> curve = DiscountCurve.flat("USD", "2025-01-15", 0.04, "act_365f")
+    >>> ax = plots.discount_factors(curve, ax=Figure().subplots())
+    >>> list(ax.lines[0].get_ydata()) == curve.dfs
+    True
+    """
+    ax = _axes(ax, title="Discount factors", xlabel="Maturity (years)", ylabel="Discount factor")
+    ax.plot(curve.knots, curve.dfs, marker="o", label=f"{curve.id} · {curve.base_date}")
+    _legend(ax)
+    return ax
+
+
+def _sign_colors(values: Sequence[float]) -> list[str]:
+    return [INSTITUTIONAL.neg if value < 0 else INSTITUTIONAL.pos for value in values]
+
+
+def calibration_residuals(report: CalibrationReport, *, max_quotes: int | None = 12, ax: Axes | None = None) -> Axes:
+    """Rank calibration errors by magnitude and mark the fit acceptance threshold.
+
+    Parameters
+    ----------
+    report : CalibrationReport
+        A step report carries signed errors. Plan reports carry absolute
+        residuals divided by each step's tolerance. Use the step report to
+        inspect the sign. The success threshold can differ from solver precision.
+    max_quotes : int or None, optional
+        Show the 12 largest absolute errors by default. Pass None to show all.
+    ax : Axes or None, optional
+        Existing axes to draw on or None to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Horizontal bars in bp of notional for PV residuals, native decimals for
+        upfront fractions and volatility, or multiples of tolerance for plans.
+        Unspecified units remain unscaled. Dashed lines mark known thresholds.
+        If every error is below 5% of tolerance the axis zooms to the errors
+        and reports the off-scale threshold in the label.
+
+    Raises:
+    ------
+    ValueError
+        If the report contains no residuals or max_quotes is not a positive integer or None.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import calibration as cal
+    >>> from finstack_quant.reporting import plots
+    >>> quote = cal.RateQuote.deposit("DEP-1M", "USD-SOFR-OIS", "1M", 0.05)
+    >>> params = cal.DiscountCurveParams(
+    ...     currency="USD",
+    ...     base_date="2025-01-15",
+    ...     interpolation="log_linear",
+    ...     overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+    ... )
+    >>> step = cal.CalibrationStep("USD-OIS", params, quote_set="rates")
+    >>> plan = cal.CalibrationPlan([step], quote_sets={"rates": [quote.id]})
+    >>> result = cal.calibrate(cal.CalibrationEnvelope(plan, [quote]))
+    >>> ax = plots.calibration_residuals(result.step_report("USD-OIS"), ax=Figure().subplots())
+    >>> ax.get_yticklabels()[0].get_text()
+    'DEP-1M'
+    """
+    if max_quotes is not None and (type(max_quotes) is not int or max_quotes <= 0):
+        raise ValueError("max_quotes must be a positive integer or None")
+    residuals = report.residuals
+    if not residuals:
+        raise ValueError("Calibration report has no quote residuals")
+    units = report.residual_units
+    ratio = units == "absolute_residual_over_step_tolerance"
+    xlabel, scale = {
+        "absolute_residual_over_step_tolerance": ("Absolute error / step tolerance", 1.0),
+        "pv_per_unit_notional": ("PV residual (bp of notional)", 10_000.0),
+        "discounted_upfront_fraction": ("Discounted upfront residual (fraction)", 1.0),
+        "quoted_volatility": ("Quoted volatility residual (decimal)", 1.0),
+    }.get(units, ("Residual (units unspecified)", 1.0))
+    quotes = sorted(residuals, key=lambda name: -abs(residuals[name]))[:max_quotes]
+    values = [residuals[name] * scale for name in quotes]
+    verdict = "passed" if report.success and report.validation_passed else "failed"
+    title = f"Calibration · {verdict} · {len(quotes)} of {len(residuals)} residuals"
+    tolerance = 1.0 if ratio else report.success_tolerance
+    peak = max(map(abs, values))
+    zoom = tolerance is not None and 0 < peak < 0.05 * tolerance * scale
+    if zoom and tolerance is not None:
+        xlabel += f" · tolerance {tolerance * scale:g} (off scale)"
+    ax = _axes(ax, title=title, xlabel=xlabel, ylabel="")
+    colors = [INSTITUTIONAL.neg if v > 1 else INSTITUTIONAL.pos for v in values] if ratio else _sign_colors(values)
+    bars = ax.barh(quotes, values, color=colors, height=0.65)
+    ax.yaxis.set_inverted(True)
+    ax.axvline(0, color=INSTITUTIONAL.ink, lw=0.8)
+    if tolerance is not None:
+        for threshold in [tolerance] if ratio else [-tolerance, tolerance]:
+            ax.axvline(threshold * scale, color=INSTITUTIONAL.muted, ls="--", lw=1.2)
+    ax.bar_label(bars, fmt="%.2g", padding=3, fontsize=8)
+    ax.margins(x=0.17)
+    if zoom:
+        ax.set_xlim(0 if ratio else -peak * 1.4, peak * 1.4)
+    return ax
+
+
+def _vol_grid(surface: VolSurface) -> tuple[str, list[list[float]], str]:
+    if surface.is_flat:
+        raise ValueError("A flat surface has no quoted grid. Supply a gridded VolSurface")
+    if surface.quote_type == "normal":
+        if surface.secondary_axis == "tenor":
+            return "Normal (bp)", [[v * 10_000 for v in row] for row in surface.vols], ".1f"
+        return "Normal (underlying units)", surface.vols, ".4g"
+    name = "Shifted Black" if surface.quote_type == "shifted_black_lognormal" else "Black"
+    return f"{name} (%)", surface.vols, ".2%"
+
+
+def volatility_smile(surface: VolSurface, *, expiries: Sequence[float] | None = None, ax: Axes | None = None) -> Axes:
+    """Compare implied volatility smiles across quoted option expiries.
+
+    Parameters
+    ----------
+    surface : VolSurface
+        Gridded strike surface with annualized volatilities in its quote convention.
+    expiries : sequence of float or None, optional
+        Distinct expiry year fractions from the surface in desired legend order.
+        None selects every quoted expiry. No interpolation or clamping is applied.
+    ax : Axes or None, optional
+        Existing axes to draw on or None to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Absolute strikes against implied volatilities. Black and shifted Black
+        quotes display as percentages and normal quotes in underlying units.
+
+    Raises:
+    ------
+    ValueError
+        If the surface is flat, the second axis is not strike, or the selection
+        is empty, repeated or contains an expiry outside the quoted grid.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import VolSurface
+    >>> from finstack_quant.reporting import plots
+    >>> surface = VolSurface(
+    ...     "EQ",
+    ...     [0.5],
+    ...     [90.0, 100.0, 110.0],
+    ...     [[0.25, 0.20, 0.22]],
+    ...     secondary_axis="strike",
+    ...     quote_type="black_lognormal",
+    ...     interpolation_mode="vol",
+    ... )
+    >>> ax = plots.volatility_smile(surface, expiries=[0.5], ax=Figure().subplots())
+    >>> list(ax.lines[0].get_ydata()) == surface.vols[0]
+    True
+    """
+    if surface.secondary_axis != "strike":
+        raise ValueError("A smile needs a strike grid. Use volatility_surface for a tenor grid")
+    label, grid, _ = _vol_grid(surface)
+    quoted = surface.expiries
+    selected = quoted if expiries is None else list(expiries)
+    if not selected or len(set(selected)) != len(selected) or not set(selected).issubset(quoted):
+        raise ValueError("Select one or more distinct quoted expiries in years")
+    ax = _axes(ax, title="Volatility smile", xlabel="Strike", ylabel=label)
+    strikes = surface.secondary_values
+    shifts = surface.displacements
+    for expiry in selected:
+        index = quoted.index(expiry)
+        legend = f"{surface.id} · {expiry:g}y"
+        if shifts is not None:
+            legend += f" · shift {shifts[index]:g}"
+        ax.plot(strikes, grid[index], marker="o", label=legend)
+    if surface.quote_type != "normal":
+        _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def volatility_surface(surface: VolSurface, *, ax: Axes | None = None) -> Axes:
+    """Map implied volatility by expiry and strike or swap tenor on the source grid.
+
+    Parameters
+    ----------
+    surface : VolSurface
+        Gridded surface whose rows are expiry year fractions and columns are
+        absolute strikes or underlying swap tenors in years.
+    ax : Axes or None, optional
+        Existing axes to draw on or None to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Annualized quotes in an expiry-by-coordinate matrix. Black and shifted
+        Black values display as percentages. Normal swaption tenor grids use
+        basis points and normal strike grids use underlying units.
+
+    Raises:
+    ------
+    ValueError
+        If the surface is flat and has no market expiry or coordinate nodes.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import VolSurface
+    >>> from finstack_quant.reporting import plots
+    >>> surface = VolSurface(
+    ...     "USD",
+    ...     [1.0, 2.0],
+    ...     [2.0, 5.0],
+    ...     [[0.008, 0.009], [0.009, 0.010]],
+    ...     secondary_axis="tenor",
+    ...     quote_type="normal",
+    ...     interpolation_mode="vol",
+    ... )
+    >>> ax = plots.volatility_surface(surface, ax=Figure().subplots())
+    >>> ax.get_xlabel()
+    'Swap tenor (years)'
+    """
+    label, grid, fmt = _vol_grid(surface)
+    axis = "Strike" if surface.secondary_axis == "strike" else "Swap tenor (years)"
+    title = f"Implied volatility · {surface.id} · {label}"
+    ax = _axes(ax, title=title, xlabel=axis, ylabel="Expiry (years)")
+    xlabels = [f"{v:g}" for v in surface.secondary_values]
+    ylabels = [f"{t:g}" for t in surface.expiries]
+    return _heatmap(ax, grid, xlabels, ylabels, limit=None, fmt=fmt)
+
+
+def key_rate_dv01(result: ValuationResult, *, curve_id: str | None = None, ax: Axes | None = None) -> Axes:
+    """Show signed DV01 by rate curve and tenor in native currency per basis point.
+
+    Parameters
+    ----------
+    result : ValuationResult
+        Instrument valuation with the bucketed_dv01 metric requested.
+        A negative bucket indicates a loss on a one basis point rate increase.
+    curve_id : str or None, optional
+        Exact decoded curve identifier. None groups all available curves
+        side by side without adding them or filling absent tenors with zeros.
+    ax : Axes or None, optional
+        Existing axes to draw on or None to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Bars ordered by tenor, excluding the scalar aggregate. Curve colors
+        distinguish multiple curves and sign colors distinguish a single curve.
+
+    Raises:
+    ------
+    ValueError
+        If no selected buckets exist or coordinates lack a valid curve and tenor.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from datetime import date
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.currency import Currency
+    >>> from finstack_quant.core.dates import StubKind
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.core.types import Rate
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.valuations.instruments import Bond, price_instrument
+    >>> start = date(2025, 1, 15)
+    >>> bond = Bond.fixed(
+    ...     "B", Money(1_000_000, Currency("USD")), Rate(0.05), start, date(2030, 1, 15), StubKind.NONE, "USD-OIS"
+    ... )
+    >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", start, 0.04, "act_365f"))
+    >>> result = price_instrument(bond, market, start, metrics=["bucketed_dv01"])
+    >>> ax = plots.key_rate_dv01(result, ax=Figure().subplots())
+    >>> ax.get_ylabel()
+    'DV01 (USD / bp)'
+    """
+    curves: dict[str, dict[str, float]] = {}
+    maturities: dict[str, float] = {}
+    for coordinates, value in result.metric_series("bucketed_dv01"):
+        if len(coordinates) != 2 or not coordinates[0]:
+            raise ValueError("Expected bucketed_dv01 coordinates of curve and tenor")
+        name, tenor = coordinates
+        if curve_id is not None and name != curve_id:
+            continue
+        years = _tenor_years(tenor)
+        if years is None:
+            raise ValueError(f"Invalid bucketed_dv01 tenor {tenor!r}")
+        maturities[tenor] = years
+        curves.setdefault(name, {})[tenor] = value
+    if not curves:
+        raise ValueError("No matching rate buckets. Request bucketed_dv01 and check the curve_id")
+    labels = sorted(maturities, key=maturities.__getitem__)
+    positions = {label: i for i, label in enumerate(labels)}
+    title = f"Key rate DV01 · {result.instrument_id}"
+    if len(curves) == 1:
+        title += f" · {next(iter(curves))}"
+    ax = _axes(ax, title=title, xlabel="Tenor", ylabel=f"DV01 ({result.currency} / bp)")
+    width = 0.8 / len(curves)
+    for index, (name, buckets) in enumerate(curves.items()):
+        offset = (index - (len(curves) - 1) / 2) * width
+        tenors = sorted(buckets, key=positions.__getitem__)
+        x = [positions[tenor] + offset for tenor in tenors]
+        values = [buckets[tenor] for tenor in tenors]
+        colors = _sign_colors(values) if len(curves) == 1 else None
+        ax.bar(x, values, width=width, color=colors, label=name)
+    ax.axhline(0, color=INSTITUTIONAL.ink, lw=0.8)
+    ax.set_xticks(range(len(labels)), labels)
+    if len(curves) > 1:
+        _legend(ax)
+    return ax

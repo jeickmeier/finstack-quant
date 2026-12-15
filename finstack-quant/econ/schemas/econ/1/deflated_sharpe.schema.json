@@ -1,0 +1,113 @@
+{
+  "$defs": {
+    "DeflatedSharpeSpec": {
+      "additionalProperties": false,
+      "description": "Search history used to estimate the Sharpe threshold under the zero-skill null.",
+      "properties": {
+        "effective_trials": {
+          "description": "Positive number of independent trials, accounting for similarity across strategies.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trial_std_dev": {
+          "description": "Nonnegative cross-trial standard deviation of Sharpe ratios in per-period units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "effective_trials",
+        "trial_std_dev"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/deflated_sharpe.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Selection-adjusted evidence for a strategy’s Sharpe ratio.",
+  "examples": [
+    {
+      "kurtosis": 1.7919550173,
+      "n_obs": 6,
+      "p_value": 0.27414307052,
+      "probability": 0.72585692948,
+      "sharpe": 0.44280744277,
+      "skewness": -0.20508527117,
+      "spec": {
+        "effective_trials": 10,
+        "trial_std_dev": 0.1
+      },
+      "statistic": 0.600330282144,
+      "std_error": 0.475317706141,
+      "threshold": 0.157459830135
+    }
+  ],
+  "properties": {
+    "kurtosis": {
+      "description": "Standardized fourth central moment using divisor N, with Gaussian reference three.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of consecutive excess returns.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Upper-tail normal probability under the selection-adjusted threshold.",
+      "format": "double",
+      "type": "number"
+    },
+    "probability": {
+      "description": "Deflated Sharpe ratio, the standard normal CDF at the test statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "sharpe": {
+      "description": "Sample mean excess return divided by the sample standard deviation (N − 1).",
+      "format": "double",
+      "type": "number"
+    },
+    "skewness": {
+      "description": "Standardized third central moment using divisor N.",
+      "format": "double",
+      "type": "number"
+    },
+    "spec": {
+      "$ref": "#/$defs/DeflatedSharpeSpec",
+      "description": "Assumed search size and trial dispersion."
+    },
+    "statistic": {
+      "description": "Selected Sharpe less threshold in estimated standard errors.",
+      "format": "double",
+      "type": "number"
+    },
+    "std_error": {
+      "description": "Estimated sampling error of the selected per-period Sharpe ratio.",
+      "format": "double",
+      "type": "number"
+    },
+    "threshold": {
+      "description": "Approximate expected maximum per-period Sharpe under the search null.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "spec",
+    "sharpe",
+    "skewness",
+    "kurtosis",
+    "threshold",
+    "std_error",
+    "statistic",
+    "probability",
+    "p_value"
+  ],
+  "title": "DeflatedSharpe",
+  "type": "object"
+}

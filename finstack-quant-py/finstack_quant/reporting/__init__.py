@@ -7,6 +7,7 @@ Examples:
 'institutional'
 """
 
+from . import plots
 from .attribution import attribution_tearsheet
 from .benchmark import benchmark_tearsheet
 from .credit import credit_tearsheet
@@ -34,6 +35,7 @@ __all__ = [
     "dcf_tearsheet",
     "instrument_tearsheet",
     "performance_tearsheet",
+    "plots",
     "portfolio_risk_tearsheet",
     "portfolio_tearsheet",
     "scenario_tearsheet",

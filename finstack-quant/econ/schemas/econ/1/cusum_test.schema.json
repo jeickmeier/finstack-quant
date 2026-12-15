@@ -1,0 +1,38 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/cusum_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Stability test from cumulative regression residuals.",
+  "examples": [
+    {
+      "n_obs": 5,
+      "p_value": 0.98943176235,
+      "statistic": 0.443129367526
+    }
+  ],
+  "properties": {
+    "n_obs": {
+      "description": "Number of observations in the fitted regression.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Asymptotic upper-tail probability for a two-sided Brownian bridge.",
+      "format": "double",
+      "type": "number"
+    },
+    "statistic": {
+      "description": "Maximum absolute cumulative residual divided by the residual\nstandard error times the square root of the sample size.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "statistic",
+    "p_value"
+  ],
+  "title": "CusumTest",
+  "type": "object"
+}

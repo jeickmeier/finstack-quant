@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/johansen_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Series labels, VAR order and deterministic terms for a cointegration rank test.",
+  "examples": [
+    {
+      "lags": 2,
+      "names": [
+        "a",
+        "b"
+      ],
+      "regression": "constant"
+    }
+  ],
+  "properties": {
+    "lags": {
+      "description": "Positive order p of the levels VAR. The test partials out p − 1 lagged changes.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Two to twelve unique labels, in input column and hedge order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Unrestricted terms in the change equations. None, a constant alone or\na constant and time trend correspond to Johansen cases I, III and V."
+    }
+  },
+  "required": [
+    "names",
+    "lags",
+    "regression"
+  ],
+  "title": "JohansenSpec",
+  "type": "object"
+}

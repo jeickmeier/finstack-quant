@@ -1,0 +1,101 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/half_life_interval.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Persistence confidence set and estimated bounds on shock half-life.",
+  "examples": [
+    {
+      "half_life": 1.29559880408,
+      "level": 0.95,
+      "lower": 0.627407108934,
+      "n_obs": 31,
+      "phi": 0.585668467252,
+      "phi_lower": 0.331283569336,
+      "phi_upper": 1.0,
+      "replications": 99,
+      "seed": 42,
+      "unbounded": true,
+      "upper": null
+    }
+  ],
+  "properties": {
+    "half_life": {
+      "description": "Estimated shock magnitude half-life in periods, absent for |phi| ≥ 1.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "level": {
+      "description": "Inverted coverage probability for the autoregressive coefficient.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Lower endpoint in periods, zero if the hull contains zero and\nabsent if the only accepted coefficient is a unit root.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "n_obs": {
+      "description": "Number of observed one-step transitions.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "phi": {
+      "description": "Unrestricted AR(1) persistence point estimate.",
+      "format": "double",
+      "type": "number"
+    },
+    "phi_lower": {
+      "description": "Lower endpoint of the accepted persistence hull on [−1, 1].",
+      "format": "double",
+      "type": "number"
+    },
+    "phi_upper": {
+      "description": "Upper endpoint of the accepted persistence hull on [−1, 1].",
+      "format": "double",
+      "type": "number"
+    },
+    "replications": {
+      "description": "Number of simulated paths at each grid point.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "Common seed used to reproduce all resampled innovation paths.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unbounded": {
+      "description": "True if no finite upper bound on the half-life can be established.",
+      "type": "boolean"
+    },
+    "upper": {
+      "description": "Upper endpoint in periods, absent when a unit root is accepted.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "n_obs",
+    "phi",
+    "phi_lower",
+    "phi_upper",
+    "unbounded",
+    "level",
+    "seed",
+    "replications"
+  ],
+  "title": "HalfLifeInterval",
+  "type": "object"
+}

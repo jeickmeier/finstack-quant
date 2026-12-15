@@ -7,7 +7,7 @@ translate types, map errors, and hand results back as typed Python objects.
 
 ## Where this sits
 
-The crate depends on all 15 domain crates plus the umbrella crate
+The crate depends on the domain crates plus the umbrella crate
 `finstack-quant` (for `finstack_quant::schema`) and the supporting crate
 `finstack-quant-arrow` (for `core.table`). Nothing in the Rust workspace
 depends on the bindings. Build artifacts land as a single compiled extension
@@ -34,6 +34,7 @@ import or `__version__` access loads the extension and registers its domains.
 | `finstack_quant.core` | `finstack-quant-core` |
 | `finstack_quant.covenants` | `finstack-quant-covenants` |
 | `finstack_quant.curve_fit` | `finstack-quant-curve_fit` |
+| `finstack_quant.econ` | `finstack-quant-econ` |
 | `finstack_quant.features` | `finstack-quant-features` |
 | `finstack_quant.margin` | `finstack-quant-margin` |
 | `finstack_quant.models` (including `.factor`) | `finstack-quant-models`, `finstack-quant-factor` |
@@ -98,12 +99,13 @@ groups are available when you want a slimmer environment:
 uv sync --group test              # pytest, hypothesis, jsonschema
 uv sync --group lint              # ruff, ty, bandit, pre-commit
 uv sync --group goldens           # QuantLib, for golden regeneration only
-uv sync --group notebooks         # IPython / Jupyter
+uv sync --group notebooks         # IPython / Jupyter / Matplotlib
 uv sync --group arrow             # pyarrow / polars interchange tests
 ```
 
 Pip extras mirror the same sets: `pip install .[test]`, `.[goldens]`,
-`.[notebooks]`, `.[arrow]`, `.[lint]`, `.[build]`.
+`.[notebooks]`, `.[arrow]`, `.[lint]`, `.[build]`. Use `.[plots]` for Matplotlib
+with an existing notebook kernel.
 
 The dev profile compiles fast and runs slowly; use `--release` for large
 portfolios, Monte Carlo work, and batch notebook runs. `mise run wheel-local`
@@ -112,6 +114,33 @@ builds a release wheel for the current interpreter into `target/wheels`;
 
 The Python test tasks rebuild the extension with the dev profile first, so
 `mise run python-test` is safe to run directly after a Rust change.
+
+## Notebook plots
+
+Use `from finstack_quant.reporting import plots` for [individual charts](finstack_quant/reporting/README.md#notebook-plots).
+Each function returns a Matplotlib Axes. Omit `ax` to get a new figure, or
+pass a panel to build your own layout. Keep working with the returned axes
+to add reference lines, annotations or another series.
+
+```python
+import matplotlib.pyplot as plt
+from finstack_quant import econ
+from finstack_quant.reporting import plots
+
+fit = econ.linear(
+    [[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5],
+    {"names": ["market"], "intercept": True, "covariance": "hc1", "level": 0.95},
+)
+fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
+plots.coefficients(fit, ax=left)
+plots.influence(fit, ax=right)
+plt.show()
+```
+
+Run [Ad hoc diagnostics](examples/notebooks/03_analytics/diagnostic_plots.ipynb)
+for performance, regression, calibration, pricing and portfolio risk examples.
+The [financial research notebook](examples/notebooks/07_advanced_quant/finance_research.ipynb)
+compares signal decay, holdout spreads and historical versus GARCH risk forecasts.
 
 ## Quick start
 

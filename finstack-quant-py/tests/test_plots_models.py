@@ -1,0 +1,78 @@
+"""Verify model charts preserve fitted quantities and time alignment."""
+
+from __future__ import annotations
+
+import json
+
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+import numpy as np
+import pytest
+
+from finstack_quant import econ
+from finstack_quant.reporting import plots
+
+
+def test_pca_preserves_unrenormalized_shares_and_signed_loading_axes() -> None:
+    fit = econ.pca(
+        [[-2, -1, 0], [-1, 3, 2], [0, 0, -1], [1, 1, 2], [3, 0, -4]],
+        {"names": ["2y", "5y", "10y"], "components": 2, "standardize": True},
+    )
+    fig = Figure()
+    scree, loadings = fig.subplots(1, 2)
+    assert plots.pca_scree(fit, ax=scree) is scree
+    assert plots.pca_loadings(fit, ax=loadings) is loadings
+    assert len(fig.axes) == 2
+    FigureCanvasAgg(fig).draw()
+    assert sum(fit["explained_variance"]) < 1
+    np.testing.assert_array_equal(scree.lines[0].get_xdata(), [1, 2])
+    np.testing.assert_array_equal(scree.lines[0].get_ydata(), fit["explained_variance"])
+    assert "%" in scree.yaxis.get_major_formatter()(0.5)
+    np.testing.assert_array_equal(loadings.images[0].get_array(), fit["loadings"])
+    assert loadings.images[0].get_clim() == (-1, 1)
+    assert [t.get_text() for t in loadings.get_xticklabels()] == ["PC1", "PC2"]
+    assert [t.get_text() for t in loadings.get_yticklabels()] == fit["names"]
+    fit["components"] = 3
+    with pytest.raises(ValueError, match="variance share"):
+        plots.pca_scree(fit, ax=scree)
+    with pytest.raises(ValueError, match="matrix"):
+        plots.pca_loadings(fit, ax=loadings)
+
+
+def test_filtered_state_is_higher_variance_and_smoothing_is_explicit() -> None:
+    y = [-1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9]
+    fit = econ.markov_switching(y)
+    assert fit["variances"][1] > fit["variances"][0]
+    ax = plots.regime_probability(fit, ax=Figure().subplots())
+    assert len(ax.lines) == 1
+    assert ax.get_ylim() == (0, 1)
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(), [row[1] for row in fit["filtered"]])
+    assert "full-window" in ax.get_title()
+    both = plots.regime_probability(fit, smoothed=True, ax=Figure().subplots())
+    np.testing.assert_array_equal(both.lines[1].get_ydata(), [row[1] for row in fit["smoothed"]])
+    assert "retrospective" in both.lines[1].get_label()
+    fit["smoothed"][0].pop()
+    with pytest.raises(ValueError, match="two state"):
+        plots.regime_probability(fit, smoothed=True, ax=ax)
+
+
+@pytest.mark.parametrize("horizon", [1, 4])
+def test_conditional_variance_starts_forecast_after_sample_in_squared_units(horizon: int) -> None:
+    fit = json.loads(econ.schema.get("garch_fit.schema.json"))["examples"][0]
+    forecast = econ.volatility_forecast(fit, {"horizon": horizon, "seed": 42})
+    fig = Figure()
+    history, extended = fig.subplots(2)
+    assert plots.conditional_variance(fit, ax=history) is history
+    assert len(history.lines) == 1
+    assert plots.conditional_variance(fit, forecast=forecast, ax=extended) is extended
+    FigureCanvasAgg(fig).draw()
+    n = fit["n_obs"]
+    fitted, projected = extended.lines
+    np.testing.assert_array_equal(fitted.get_xdata(), range(1, n + 1))
+    np.testing.assert_array_equal(fitted.get_ydata(), fit["variance"])
+    np.testing.assert_array_equal(projected.get_xdata(), range(n + 1, n + 1 + horizon))
+    np.testing.assert_array_equal(projected.get_ydata(), forecast["variance"])
+    assert "squared" in extended.get_ylabel()
+    forecast["variance"].pop()
+    with pytest.raises(ValueError, match="forecast variance"):
+        plots.conditional_variance(fit, forecast=forecast, ax=extended)

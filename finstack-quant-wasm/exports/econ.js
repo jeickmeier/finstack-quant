@@ -24,6 +24,15 @@ import { schema } from './econ/schema.js';
  *   { seed: 42, block_length: 2, null_value: 18 }
  * );
  * console.log(average.estimate, average.p_value);
+ * const family = econ.jointMetricTest(
+ *   spread.map((v, i) => [v, i]),
+ *   rows => ({
+ *     meanSpread: rows.reduce((sum, row) => sum + row[0], 0) / rows.length,
+ *     meanGap: rows.reduce((sum, row) => sum + row[0] - row[1], 0) / rows.length,
+ *   }),
+ *   { names: ["a", "b"], seed: 42, block_length: 2 }
+ * );
+ * console.log(family.metrics.map(test => [test.name, test.adjusted_p_value]));
  * const comparison = econ.sharpeTest(
  *   [0.02, -0.01, 0.01, 0.03, -0.02, 0.01, 0.01, -0.01],
  *   [-0.01, -0.02, 0.01, 0.01, 0.01, 0.02, 0.01, -0.02],
@@ -40,6 +49,10 @@ export const econ = {
   evaluateForecasts: wasm.evaluateForecasts,
   evaluateEvents: wasm.evaluateEvents,
   linear: wasm.linear,
+  rollingLinear: wasm.rollingLinear,
+  waldTest: wasm.waldTest,
+  chowTest: wasm.chowTest,
+  cusumTest: wasm.cusumTest,
   predict: wasm.predict,
   logit: wasm.logit,
   predictLogit: wasm.predictLogit,
@@ -61,10 +74,33 @@ export const econ = {
   reconstructPca: wasm.reconstructPca,
   correlogram: wasm.correlogram,
   metricTest: wasm.metricTest,
+  jointMetricTest: wasm.jointMetricTest,
+  adjustPValues: wasm.adjustPValues,
   sharpeTest: wasm.sharpeTest,
+  deflatedSharpe: wasm.deflatedSharpe,
+  realityCheck: wasm.realityCheck,
+  spaTest: wasm.spaTest,
+  forwardReturns: wasm.forwardReturns,
+  signalStudy: wasm.signalStudy,
+  famaMacbeth: wasm.famaMacbeth,
   adf: wasm.adf,
+  kpss: wasm.kpss,
   hurst: wasm.hurst,
+  varianceRatio: wasm.varianceRatio,
   meanReversion: wasm.meanReversion,
+  halfLifeInterval: wasm.halfLifeInterval,
+  ouFit: wasm.ouFit,
+  engleGranger: wasm.engleGranger,
+  johansen: wasm.johansen,
+  reversionReport: wasm.reversionReport,
+  spreadStudy: wasm.spreadStudy,
+  markovSwitching: wasm.markovSwitching,
+  archLm: wasm.archLm,
+  distributionFit: wasm.distributionFit,
+  garch: wasm.garch,
+  volatilityForecast: wasm.volatilityForecast,
+  riskBacktest: wasm.riskBacktest,
+  riskReplay: wasm.riskReplay,
   var: wasm.econVar,
   selectLags: wasm.selectLags,
   arima: wasm.arima,

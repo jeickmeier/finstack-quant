@@ -1,0 +1,31 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/risk_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Tail confidence and calibration bandwidth for frozen risk forecasts.",
+  "examples": [
+    {
+      "bandwidth": 0,
+      "confidence": 0.95
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "default": 0,
+      "description": "Largest Bartlett lag for joint VaR and ES scores, below the number\nof scheduled observations. Zero (default) uses only the same date.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "confidence": {
+      "description": "VaR and ES confidence in (0.5, 1), e.g. 0.99 for the worst 1%.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "confidence"
+  ],
+  "title": "RiskSpec",
+  "type": "object"
+}

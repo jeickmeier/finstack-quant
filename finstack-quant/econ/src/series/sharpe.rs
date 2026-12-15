@@ -155,6 +155,20 @@ pub fn sharpe_test(a: &[f64], b: &[f64], spec: &SharpeSpec) -> Result<SharpeTest
 // Work in population-moment units. The reporting factor converts both the
 // ratio and its influence to sample-SD units after differencing the scores.
 fn influence(returns: &[f64]) -> Result<(f64, Vec<f64>)> {
+    let (ratio, mut scores) = standardized_returns(returns)?;
+    for value in &mut scores {
+        *value = influence_score(*value, ratio);
+    }
+    Ok((ratio, scores))
+}
+
+pub(crate) fn influence_score(z: f64, ratio: f64) -> f64 {
+    z - 0.5 * ratio * (z * z - 1.0)
+}
+
+// The paired and deflated tests use different ratios in the influence
+// function, but both standardize each observation with population moments.
+pub(crate) fn standardized_returns(returns: &[f64]) -> Result<(f64, Vec<f64>)> {
     let lo = returns.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = returns.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     // Keep small deviations around a large common level and avoid subtracting
@@ -166,15 +180,15 @@ fn influence(returns: &[f64]) -> Result<(f64, Vec<f64>)> {
             "Sharpe test requires nonconstant returns".into(),
         ));
     }
-    let mut scores: Vec<_> = returns.iter().map(|r| (r - origin) / scale).collect();
-    let center = mean(&scores)?.ok_or_else(|| Error::Validation("Empty return series".into()))?;
-    let sigma = population_std(&scores)?
+    let mut residuals: Vec<_> = returns.iter().map(|r| (r - origin) / scale).collect();
+    let center =
+        mean(&residuals)?.ok_or_else(|| Error::Validation("Empty return series".into()))?;
+    let sigma = population_std(&residuals)?
         .filter(|&s| s > 0.0)
         .ok_or_else(|| Error::Validation("Sharpe test requires positive volatility".into()))?;
     let ratio = (origin / scale + center) / sigma;
-    for value in &mut scores {
-        let z = (*value - center) / sigma;
-        *value = z - 0.5 * ratio * (z * z - 1.0);
+    for value in &mut residuals {
+        *value = (*value - center) / sigma;
     }
-    Ok((ratio, scores))
+    Ok((ratio, residuals))
 }

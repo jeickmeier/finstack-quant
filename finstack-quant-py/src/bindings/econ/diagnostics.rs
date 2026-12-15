@@ -47,17 +47,16 @@ pub(super) fn mean_reversion<'py>(
     serde_to_py(py, &fit)
 }
 
-fn call_metric(metric: &Bound<'_, PyAny>, values: &[f64]) -> PyResult<f64> {
-    let result = metric.call1((values,))?;
+pub(super) fn metric_value(result: &Bound<'_, PyAny>) -> PyResult<f64> {
     if !result.is_exact_instance_of::<PyFloat>() && !result.is_exact_instance_of::<PyInt>() {
         if result.is_instance_of::<PyUntypedArray>() {
             return Err(type_error("metric must return a real scalar"));
         }
         if result.hasattr("__await__")? {
-            require_synchronous(&result, "metric")?;
+            require_synchronous(result, "metric")?;
         }
     }
-    extract_real_f64(&result, "metric result")
+    extract_real_f64(result, "metric result")
 }
 
 #[doc = pydoc!("finstack_quant.econ._diagnostics", "metric_test")]
@@ -79,10 +78,13 @@ pub(super) fn metric_test<'py>(
     // Rust stops on the first failure. Retain the Python exception and traceback.
     let mut callback_error = None;
     let evaluate = |values: &[f64]| {
-        call_metric(metric, values).map_err(|error| {
-            callback_error = Some(error);
-            finstack_quant_core::Error::Validation("Python metric failed".into())
-        })
+        metric
+            .call1((values,))
+            .and_then(|result| metric_value(&result))
+            .map_err(|error| {
+                callback_error = Some(error);
+                finstack_quant_core::Error::Validation("Python metric failed".into())
+            })
     };
     let test = econ::metric_test(&a, b.as_deref(), evaluate, &spec)
         .map_err(|error| callback_error.unwrap_or_else(|| core_to_py(error)))?;

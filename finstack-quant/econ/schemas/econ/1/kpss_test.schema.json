@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "KpssBound": {
+      "description": "Relationship of the true tail probability to a published table endpoint.",
+      "oneOf": [
+        {
+          "const": "below",
+          "description": "The right-tail probability is below 0.01.",
+          "type": "string"
+        },
+        {
+          "const": "above",
+          "description": "The right-tail probability exceeds 0.10.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssRegression": {
+      "description": "Deterministic component permitted by the stationary null.",
+      "oneOf": [
+        {
+          "const": "constant",
+          "description": "Fluctuations about a constant level.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Fluctuations about a fitted linear trend.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/kpss_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "KPSS statistic and stationarity test with tabulated tail bounds.",
+  "examples": [
+    {
+      "bandwidth": 2,
+      "critical_10pct": 0.347,
+      "critical_1pct": 0.739,
+      "critical_2_5pct": 0.574,
+      "critical_5pct": 0.463,
+      "n_obs": 32,
+      "p_bound": "above",
+      "p_value": 0.1,
+      "regression": "constant",
+      "statistic": 0.167437860038
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Largest included Bartlett lag.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "critical_10pct": {
+      "description": "Critical value at 10% significance.",
+      "format": "double",
+      "type": "number"
+    },
+    "critical_1pct": {
+      "description": "Critical value at 1% significance.",
+      "format": "double",
+      "type": "number"
+    },
+    "critical_2_5pct": {
+      "description": "Critical value at 2.5% significance.",
+      "format": "double",
+      "type": "number"
+    },
+    "critical_5pct": {
+      "description": "Critical value at 5% significance.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of levels in the series.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_bound": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/KpssBound"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Direction beyond the table, absent for an in-range statistic."
+    },
+    "p_value": {
+      "description": "Interpolated asymptotic probability, clipped to the published 1–10% range.",
+      "format": "double",
+      "type": "number"
+    },
+    "regression": {
+      "$ref": "#/$defs/KpssRegression",
+      "description": "Fitted deterministic component under the null hypothesis."
+    },
+    "statistic": {
+      "description": "Sum of squared partial sums divided by N² and the long-run variance.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "bandwidth",
+    "regression",
+    "statistic",
+    "p_value",
+    "critical_1pct",
+    "critical_2_5pct",
+    "critical_5pct",
+    "critical_10pct"
+  ],
+  "title": "KpssTest",
+  "type": "object"
+}

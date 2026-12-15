@@ -1,0 +1,32 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/arch_lm_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Lag count and fitted degrees of freedom for the ARCH diagnostic.",
+  "examples": [
+    {
+      "fit_df": 0,
+      "lags": 2
+    }
+  ],
+  "properties": {
+    "fit_df": {
+      "default": 0,
+      "description": "Parameters fitted in the model that generated the residuals. Defaults to zero.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lags": {
+      "description": "Number of consecutive squared residual lags, at least one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "lags"
+  ],
+  "title": "ArchLmSpec",
+  "type": "object"
+}

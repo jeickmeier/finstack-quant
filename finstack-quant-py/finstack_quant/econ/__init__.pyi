@@ -1,4 +1,4 @@
-"""Estimate policy effects, regressions, time series and economic systems.
+"""Estimate policy effects and economic models and test investment strategies.
 
 Supply design matrices with observations in rows. All arrays are paired by
 position. A dataframe's index does not realign a separate outcome vector.
@@ -9,6 +9,12 @@ place raise TypeError. Unknown fields raise ValueError.
 An active NumPy mask on a vector, matrix or individual matrix row raises
 ValueError. Resolve missing observations explicitly before calling Econ.
 All-false masks are accepted. Use None for missing Kalman observations.
+
+For financial research, joint_metric_test resamples all series together.
+Use spread_study for a hedge estimated on an earlier training window and
+signal_study for a cross section of securities with forward returns.
+risk_replay evaluates forecasts using only observations available at each
+forecast origin.
 
 Examples
 --------
@@ -73,32 +79,82 @@ from finstack_quant.econ._models import (
     var as var,
 )
 
+from finstack_quant.econ._research import (
+    adjust_p_values as adjust_p_values,
+    chow_test as chow_test,
+    cusum_test as cusum_test,
+    deflated_sharpe as deflated_sharpe,
+    fama_macbeth as fama_macbeth,
+    forward_returns as forward_returns,
+    joint_metric_test as joint_metric_test,
+    reality_check as reality_check,
+    rolling_linear as rolling_linear,
+    signal_study as signal_study,
+    spa_test as spa_test,
+    wald_test as wald_test,
+)
+from finstack_quant.econ._spreads import (
+    engle_granger as engle_granger,
+    half_life_interval as half_life_interval,
+    johansen as johansen,
+    kpss as kpss,
+    ou_fit as ou_fit,
+    reversion_report as reversion_report,
+    spread_study as spread_study,
+    variance_ratio as variance_ratio,
+)
+from finstack_quant.econ._risk import (
+    arch_lm as arch_lm,
+    distribution_fit as distribution_fit,
+    garch as garch,
+    markov_switching as markov_switching,
+    risk_backtest as risk_backtest,
+    risk_replay as risk_replay,
+    volatility_forecast as volatility_forecast,
+)
+
 __all__ = [
     "adf",
+    "adjust_p_values",
     "anderson_rubin",
+    "arch_lm",
     "arima",
     "balance",
     "bellman",
+    "chow_test",
     "coefficient_table",
     "correlogram",
+    "cusum_test",
     "decompose",
+    "deflated_sharpe",
     "did",
+    "distribution_fit",
+    "engle_granger",
     "equilibrium",
     "evaluate_events",
     "evaluate_forecasts",
     "explain_forecast",
+    "fama_macbeth",
     "fixed_effects",
     "forecast",
+    "forward_returns",
+    "garch",
     "gmm",
+    "half_life_interval",
     "hurst",
     "inverse_transform",
     "iv",
+    "johansen",
+    "joint_metric_test",
     "kalman",
+    "kpss",
     "leontief",
     "linear",
     "logit",
+    "markov_switching",
     "mean_reversion",
     "metric_test",
+    "ou_fit",
     "panel_dependence",
     "panel_iv",
     "pca",
@@ -109,12 +165,23 @@ __all__ = [
     "project_pca",
     "quantile",
     "rd",
+    "reality_check",
     "reconstruct_pca",
+    "reversion_report",
+    "risk_backtest",
+    "risk_replay",
     "robust",
+    "rolling_linear",
     "sample",
     "schema",
     "select_lags",
     "sharpe_test",
+    "signal_study",
+    "spa_test",
+    "spread_study",
     "transform",
     "var",
+    "variance_ratio",
+    "volatility_forecast",
+    "wald_test",
 ]

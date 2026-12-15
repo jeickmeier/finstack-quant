@@ -1,0 +1,46 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/wald_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Linear restrictions and their target values in coefficient order.",
+  "examples": [
+    {
+      "restrictions": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "targets": [
+        1.0
+      ]
+    }
+  ],
+  "properties": {
+    "restrictions": {
+      "description": "One independent row of R per hypothesis, with one entry per fitted coefficient.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "targets": {
+      "description": "Right-hand side r in the same order and units as the linear combinations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "restrictions",
+    "targets"
+  ],
+  "title": "WaldSpec",
+  "type": "object"
+}

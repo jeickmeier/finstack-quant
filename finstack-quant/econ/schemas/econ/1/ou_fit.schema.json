@@ -1,0 +1,73 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ou_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ornstein–Uhlenbeck parameters calibrated from equally spaced observations.",
+  "examples": [
+    {
+      "diffusion": 3.33632758809,
+      "equilibrium": 17.1501324099,
+      "half_life": 1.29559880408,
+      "n_obs": 31,
+      "phi": 0.585668467252,
+      "speed": 0.535001405048,
+      "stationary_volatility": 3.22534538353,
+      "time_step": 1.0
+    }
+  ],
+  "properties": {
+    "diffusion": {
+      "description": "Instantaneous diffusion in level units per square root of time.",
+      "format": "double",
+      "type": "number"
+    },
+    "equilibrium": {
+      "description": "Estimated long-run mean in level units.",
+      "format": "double",
+      "type": "number"
+    },
+    "half_life": {
+      "description": "Time for the conditional mean deviation to halve, in time units.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of one-step transitions.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "phi": {
+      "description": "Fitted one-step persistence, strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "speed": {
+      "description": "Positive speed of reversion per time unit.",
+      "format": "double",
+      "type": "number"
+    },
+    "stationary_volatility": {
+      "description": "Long-run marginal standard deviation in level units.",
+      "format": "double",
+      "type": "number"
+    },
+    "time_step": {
+      "description": "Elapsed time per sample, in the caller's chosen unit.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "time_step",
+    "phi",
+    "speed",
+    "equilibrium",
+    "diffusion",
+    "stationary_volatility",
+    "half_life"
+  ],
+  "title": "OuFit",
+  "type": "object"
+}

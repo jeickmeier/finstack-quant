@@ -1,0 +1,61 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/arch_lm_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test for predictable conditional variance using lagged squared residuals.",
+  "examples": [
+    {
+      "fit_df": 0,
+      "lags": 2,
+      "n_obs": 22,
+      "p_value": 0.00200021946315,
+      "r_squared": 0.564954397534,
+      "statistic": 12.4289967457
+    }
+  ],
+  "properties": {
+    "fit_df": {
+      "description": "First-stage parameter count subtracted from the LM multiplier.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lags": {
+      "description": "Lag count and chi-squared reference degrees of freedom.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Auxiliary regression rows after removing the lagged prefix.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Upper-tail chi-squared probability under no ARCH effects.",
+      "format": "double",
+      "type": "number"
+    },
+    "r_squared": {
+      "description": "Fraction of variation in squared residuals explained by their lags.",
+      "format": "double",
+      "type": "number"
+    },
+    "statistic": {
+      "description": "Auxiliary R² times the adjusted observation count.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "lags",
+    "fit_df",
+    "r_squared",
+    "statistic",
+    "p_value"
+  ],
+  "title": "ArchLmTest",
+  "type": "object"
+}

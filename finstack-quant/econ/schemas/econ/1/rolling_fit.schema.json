@@ -1,0 +1,176 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/rolling_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Time-indexed coefficient estimates and pointwise intervals by regression window.",
+  "examples": [
+    {
+      "coefficients": [
+        [
+          -1.0,
+          2.0
+        ],
+        [
+          0.8,
+          1.4
+        ],
+        [
+          0.6,
+          1.4
+        ],
+        [
+          3.0,
+          1.1
+        ]
+      ],
+      "end_periods": [
+        5,
+        6,
+        7,
+        8
+      ],
+      "level": 0.95,
+      "lower": [
+        [
+          -2.62273558116,
+          1.54993412735
+        ],
+        [
+          -2.63468383309,
+          0.53662396016
+        ],
+        [
+          -6.02621699311,
+          0.290243052962
+        ],
+        [
+          -1.79357130184,
+          0.266466339168
+        ]
+      ],
+      "names": [
+        "intercept",
+        "x"
+      ],
+      "std_errors": [
+        [
+          0.509901951359,
+          0.141421356237
+        ],
+        [
+          1.07925900506,
+          0.271293199325
+        ],
+        [
+          2.08211431002,
+          0.348711915483
+        ],
+        [
+          1.5062536307,
+          0.261916017074
+        ]
+      ],
+      "upper": [
+        [
+          0.62273558116,
+          2.45006587265
+        ],
+        [
+          4.23468383309,
+          2.26337603984
+        ],
+        [
+          7.22621699311,
+          2.50975694704
+        ],
+        [
+          7.79357130184,
+          1.93353366083
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Estimated intercept and slopes in original units, by window.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "end_periods": {
+      "description": "Last observed period of each window, inclusive.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "level": {
+      "description": "Pointwise two-sided coverage probability.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Lower pointwise confidence limits, null for unresolved variance.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Coefficient labels in matrix column order, intercept first when fitted.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "HAC standard errors by window and coefficient.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "upper": {
+      "description": "Upper pointwise confidence limits, null for unresolved variance.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "end_periods",
+    "coefficients",
+    "std_errors",
+    "lower",
+    "upper",
+    "level"
+  ],
+  "title": "RollingFit",
+  "type": "object"
+}

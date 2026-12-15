@@ -11,6 +11,7 @@ fn close(a: f64, b: f64) {
 
 fn spec(covariance: Covariance) -> LinearSpec {
     LinearSpec {
+        periods: None,
         names: vec!["x".into()],
         intercept: true,
         level: 0.95,

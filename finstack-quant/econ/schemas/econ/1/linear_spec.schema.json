@@ -29,6 +29,36 @@
           "type": "string"
         },
         {
+          "additionalProperties": false,
+          "description": "Serially robust covariance without prewhitening or finite-sample correction.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Largest included calendar lag, from zero through the sample size minus one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Bartlett for Newey–West, or the cubic Parzen lag window."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
           "const": "cr0",
           "description": "Sum score vectors within cluster before taking outer products.",
           "type": "string"
@@ -49,6 +79,21 @@
           "type": "string"
         }
       ]
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/econ/1/linear_spec.schema.json",
@@ -65,6 +110,7 @@
         "x"
       ],
       "other_clusters": null,
+      "periods": null,
       "weights": null
     }
   ],
@@ -102,6 +148,18 @@
     },
     "other_clusters": {
       "description": "Second grouping dimension, one code per observation for two-way clustering only.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "periods": {
+      "default": null,
+      "description": "Strictly increasing integer ordinals for HAC. Gaps preserve their length.\nOmit for consecutive observations or any other covariance estimator.",
       "items": {
         "format": "int32",
         "type": "integer"

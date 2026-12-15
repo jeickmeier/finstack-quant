@@ -71,6 +71,22 @@ def test_portfolio_risk_tearsheet_honors_section_order() -> None:
     assert [section.title for section in ts.sections] == ["Risk Budget", "ES Contributions", "VaR Contributions"]
 
 
+def test_contribution_tables_show_all_positions_in_signed_loss_order() -> None:
+    """Both tables retain the full book, with the largest losses first and offsets last."""
+    ids = [f"Sleeve-{i:02}" for i in range(15)]
+    decomposition = {
+        f"{metric}_contributions": [{"position_id": name, f"component_{metric}": 1.0 - i} for i, name in enumerate(ids)]
+        for metric in ("var", "es")
+    }
+    sections = portfolio_risk_tearsheet(decomposition).sections
+    assert len(sections) == 2
+    for section in sections:
+        assert "<svg" not in section.body
+        assert section.body.count("Sleeve-") == len(ids)
+        offsets = [section.body.index(name) for name in reversed(ids)]
+        assert offsets == sorted(offsets)
+
+
 def test_portfolio_risk_tearsheet_refuses_json_text() -> None:
     with pytest.raises(TypeError, match="decomposition must be a typed contract or a dict; got str"):
         portfolio_risk_tearsheet(json.dumps(_DECOMP), generated=dt.date(2026, 6, 23))

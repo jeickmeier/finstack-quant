@@ -7,7 +7,6 @@
 use crate::regression::linear::{self, negligible_residual, residual_tolerance};
 use crate::{Covariance, LinearFit, LinearSpec, PanelIndex, PanelSummary, panel};
 use finstack_quant_core::math::{
-    linalg::{CholeskyError, cholesky_pivoted, solve_lower_triangular},
     special_functions::{chi_squared_survival, f_survival},
     stats::LeastSquares,
     summation::neumaier_sum,
@@ -290,6 +289,7 @@ impl Sample {
             .as_ref()
             .map(|index| rows.iter().map(|&i| index.entities[i]).collect());
         let reduced = LinearSpec {
+            periods: None,
             names,
             intercept: spec.intercept,
             covariance: spec.covariance,
@@ -526,44 +526,12 @@ fn partial_r2(restricted: &[f64], full: &[f64], scale: f64) -> Result<f64> {
 // treatment and instrument units do not determine whether a test exists.
 fn joint_wald(fit: &LinearFit, q: usize) -> Result<Option<f64>> {
     let start = fit.coefficients.len() - q;
-    let se = &fit.std_errors[start..];
     if fit.statistics[start..].iter().any(Option::is_none) {
         return Ok(None);
     }
-    let mut correlation = Vec::with_capacity(q * q);
-    for (i, row) in fit.covariance[start..].iter().enumerate() {
-        for (j, &value) in row[start..].iter().enumerate() {
-            correlation.push(value / se[i] / se[j]);
-        }
-    }
-    let factor = match cholesky_pivoted(&correlation, q) {
-        Ok(factor) => factor,
-        Err(CholeskyError::NotPositiveDefinite { .. } | CholeskyError::Singular { .. }) => {
-            return Ok(None);
-        }
-        Err(err) => {
-            return Err(Error::Internal(format!(
-                "IV covariance factorization failed: {err}"
-            )));
-        }
-    };
-    if factor.rank < q
-        || factor
-            .pivots
-            .iter()
-            .any(|&p| p <= 8.0 * f64::EPSILON * q as f64)
-    {
-        return Ok(None);
-    }
-    let ordered: Vec<_> = factor
-        .order
+    let covariance: Vec<_> = fit.covariance[start..]
         .iter()
-        .map(|&i| fit.coefficients[start + i] / se[i])
+        .map(|row| row[start..].to_vec())
         .collect();
-    let mut standardized = vec![0.0; q];
-    solve_lower_triangular(&factor.factor, &ordered, &mut standardized)
-        .map_err(|err| Error::Internal(format!("IV joint test failed: {err}")))?;
-    let wald = neumaier_sum(standardized.iter().map(|x| x * x))
-        .map_err(|_| Error::Internal("IV joint statistic overflowed".into()))?;
-    Ok(Some(wald))
+    crate::regression::inference::quadratic(&fit.coefficients[start..], &covariance)
 }

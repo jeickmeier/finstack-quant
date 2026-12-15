@@ -1,0 +1,157 @@
+{
+  "$defs": {
+    "DistributionFamily": {
+      "description": "Continuous location-scale families estimated by maximum likelihood.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Gaussian with unrestricted location and positive standard deviation.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Student t with positive scale and fitted degrees of freedom in [2.01, 200].",
+          "type": "string"
+        }
+      ]
+    },
+    "DistributionSpec": {
+      "additionalProperties": false,
+      "description": "Distribution to fit and reproducibility settings for goodness-of-fit tests.",
+      "properties": {
+        "family": {
+          "$ref": "#/$defs/DistributionFamily",
+          "description": "Null family. Fit each family on the same sample to compare AIC or BIC."
+        },
+        "replications": {
+          "default": 999,
+          "description": "Number of full parametric refits, at least two. Defaults to 999.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG seed for independent draws from the estimated null distribution.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "family",
+        "seed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/distribution_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimated distribution, model selection criteria and fit diagnostics.",
+  "examples": [
+    {
+      "ad": 0.92019893135,
+      "ad_p_value": 0.02,
+      "aic": 162.609291001,
+      "bic": 164.965398662,
+      "df": null,
+      "df_at_boundary": false,
+      "ks": 0.189686125507,
+      "ks_p_value": 0.03,
+      "location": 0.0,
+      "log_likelihood": -79.3046455005,
+      "n_obs": 24,
+      "scale": 6.58913246692,
+      "spec": {
+        "family": "normal",
+        "replications": 99,
+        "seed": 42
+      }
+    }
+  ],
+  "properties": {
+    "ad": {
+      "description": "Anderson–Darling statistic without a small-sample multiplier.",
+      "format": "double",
+      "type": "number"
+    },
+    "ad_p_value": {
+      "description": "Refitted-bootstrap upper-tail probability for the AD statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "aic": {
+      "description": "Akaike information criterion, counting all estimated parameters.",
+      "format": "double",
+      "type": "number"
+    },
+    "bic": {
+      "description": "Bayesian information criterion using the same likelihood and parameter count.",
+      "format": "double",
+      "type": "number"
+    },
+    "df": {
+      "description": "Estimated Student-t degrees of freedom. Absent for a Normal fit.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "df_at_boundary": {
+      "description": "True when the degrees of freedom estimate reached a constraint.",
+      "type": "boolean"
+    },
+    "ks": {
+      "description": "Two-sided Kolmogorov–Smirnov distance from the fitted CDF.",
+      "format": "double",
+      "type": "number"
+    },
+    "ks_p_value": {
+      "description": "Refitted-bootstrap upper-tail probability for the KS distance.",
+      "format": "double",
+      "type": "number"
+    },
+    "location": {
+      "description": "Fitted center in the original observation units.",
+      "format": "double",
+      "type": "number"
+    },
+    "log_likelihood": {
+      "description": "Sum of fitted log densities in the units supplied.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of observations in the likelihood and each replicate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "scale": {
+      "description": "Scale in original units. Student-t standard deviation is scale times sqrt(df/(df−2)).",
+      "format": "double",
+      "type": "number"
+    },
+    "spec": {
+      "$ref": "#/$defs/DistributionSpec",
+      "description": "Family and parametric resampling controls used in the fit."
+    }
+  },
+  "required": [
+    "spec",
+    "n_obs",
+    "location",
+    "scale",
+    "df_at_boundary",
+    "log_likelihood",
+    "aic",
+    "bic",
+    "ks",
+    "ks_p_value",
+    "ad",
+    "ad_p_value"
+  ],
+  "title": "DistributionFit",
+  "type": "object"
+}

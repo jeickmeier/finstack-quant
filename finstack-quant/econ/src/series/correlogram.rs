@@ -211,8 +211,20 @@ struct Series {
 
 impl Series {
     fn new(raw: &[f64], order: &[usize], demean: bool) -> Result<Self> {
+        let series = Self::scaled(raw, order, demean)?;
+        if series.scale == 0.0 {
+            return Err(Error::Validation(
+                "Correlation requires positive lag-zero energy".into(),
+            ));
+        }
+        Ok(series)
+    }
+
+    // A constant score gives a valid zero row of the covariance matrix.
+    // Only correlation needs a strictly positive denominator.
+    fn scaled(raw: &[f64], order: &[usize], demean: bool) -> Result<Self> {
         if raw.iter().any(|v| !v.is_finite()) {
-            return Err(Error::Validation("Correlogram requires finite data".into()));
+            return Err(Error::Validation("Lag moments require finite data".into()));
         }
         let mut values: Vec<_> = order.iter().map(|&i| raw[i]).collect();
         if demean {
@@ -235,13 +247,10 @@ impl Series {
                 "Centering overflowed the range of a series".into(),
             ));
         }
-        if scale == 0.0 {
-            return Err(Error::Validation(
-                "Correlation requires positive lag-zero energy".into(),
-            ));
-        }
-        for v in &mut values {
-            *v /= scale;
+        if scale > 0.0 {
+            for v in &mut values {
+                *v /= scale;
+            }
         }
         Ok(Self { values, scale })
     }
@@ -312,13 +321,75 @@ pub(crate) fn bartlett_hac(
     other: Option<&[f64]>,
     demean: bool,
 ) -> Result<Vec<Vec<f64>>> {
-    let order: Vec<_> = (0..dates.len()).collect();
-    let y = Series::new(primary, &order, demean)?;
-    let x = other.map(|s| Series::new(s, &order, demean)).transpose()?;
-    let lags = (0..horizon)
-        .map(|h| products(dates, &y, x.as_ref(), h))
+    let bandwidth = horizon
+        .checked_sub(1)
+        .ok_or_else(|| Error::Validation("HAC needs a positive horizon".into()))?;
+    let columns = [primary, other.unwrap_or_default()];
+    long_run(
+        dates,
+        &columns[..1 + usize::from(other.is_some())],
+        bandwidth,
+        HacKernel::Bartlett,
+        demean,
+    )
+}
+
+// Long-run covariance of k aligned score columns, with one common divisor n.
+// Form the upper triangle directly. Exact integer offsets preserve missing
+// periods and all callers share the lag convention used in correlograms.
+pub(crate) fn long_run(
+    dates: &[i64],
+    columns: &[&[f64]],
+    bandwidth: usize,
+    kernel: HacKernel,
+    demean: bool,
+) -> Result<Vec<Vec<f64>>> {
+    let n = dates.len();
+    let k = columns.len();
+    if n == 0
+        || k == 0
+        || columns.iter().any(|x| x.len() != n)
+        || dates.windows(2).any(|w| w[0] >= w[1])
+        || dates[n - 1].checked_sub(dates[0]).is_none()
+    {
+        return Err(Error::Validation(
+            "HAC requires aligned scores and strictly increasing periods".into(),
+        ));
+    }
+    let cells = k.saturating_mul(k);
+    if n.saturating_mul(cells)
+        .saturating_mul(bandwidth.saturating_add(1))
+        > 1_000_000_000
+    {
+        return Err(Error::Validation("HAC exceeds the lag work limit".into()));
+    }
+    crate::check_workspace(n * (k + 1) + cells + 4 * k)?;
+    let order: Vec<_> = (0..n).collect();
+    let scaled = columns
+        .iter()
+        .map(|x| Series::scaled(x, &order, demean))
         .collect::<Result<Vec<_>>>()?;
-    hac(&lags, &y, x.as_ref(), HacKernel::Bartlett)
+    let mut cov = vec![vec![0.0; k]; k];
+    for (a, left) in scaled.iter().enumerate() {
+        for (b, right) in scaled.iter().enumerate().skip(a) {
+            let mut total = NeumaierAccumulator::new();
+            for h in 0..=bandwidth {
+                let weight = kernel.weight(h as f64 / (bandwidth + 1) as f64);
+                let mut sum = NeumaierAccumulator::new();
+                for (i, j) in pairs(dates, h) {
+                    sum.add(left.values[i] * right.values[j])?;
+                    if h > 0 {
+                        sum.add(left.values[j] * right.values[i])?;
+                    }
+                }
+                total.add(weight * sum.get_total()?)?;
+            }
+            let entry = rescale(total.get_total()?, n, left, right)?;
+            cov[a][b] = entry;
+            cov[b][a] = entry;
+        }
+    }
+    Ok(cov)
 }
 
 fn hac(lags: &[Lag], y: &Series, x: Option<&Series>, kernel: HacKernel) -> Result<Vec<Vec<f64>>> {
@@ -365,4 +436,45 @@ fn partial_correlations(acf: &[f64]) -> Result<Vec<f64>> {
         variance *= (1.0 - r) * (1.0 + r);
     }
     Ok(pacf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scores_match_dense_calendar_weights_including_zero_columns() -> Result<()> {
+        let dates = [0_i64, 1, 3, 4];
+        let x = [2., 1., -1., -2.];
+        let y = [4., 8., 12., 24.];
+        let z = [1.; 4];
+        let columns: [&[f64]; 3] = [&x, &y, &z];
+        for kernel in [HacKernel::Bartlett, HacKernel::Parzen] {
+            let covariance = long_run(&dates, &columns, 2, kernel, true)?;
+            for (a, left) in columns.iter().enumerate() {
+                for (b, right) in columns.iter().enumerate() {
+                    let mut expected = 0.;
+                    for (i, &t) in dates.iter().enumerate() {
+                        for (j, &s) in dates.iter().enumerate() {
+                            let w = match (kernel, (t - s).abs()) {
+                                (_, 0) => 1.,
+                                (HacKernel::Bartlett, 1) => 2. / 3.,
+                                (HacKernel::Bartlett, 2) => 1. / 3.,
+                                (HacKernel::Parzen, 1) => 5. / 9.,
+                                (HacKernel::Parzen, 2) => 2. / 27.,
+                                _ => 0.,
+                            };
+                            expected += w
+                                * (left[i] - left.iter().sum::<f64>() / 4.)
+                                * (right[j] - right.iter().sum::<f64>() / 4.)
+                                / 4.;
+                        }
+                    }
+                    assert!((covariance[a][b] - expected).abs() < 1e-12);
+                }
+            }
+        }
+        assert!(long_run(&[0, 2, 1, 3], &columns, 1, HacKernel::Bartlett, true).is_err());
+        Ok(())
+    }
 }

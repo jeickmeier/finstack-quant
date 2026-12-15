@@ -1,0 +1,139 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/engle_granger_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Hedge coefficients, residuals and Engle–Granger cointegration test.",
+  "examples": [
+    {
+      "critical_10pct": -3.45249297521,
+      "critical_1pct": -5.16914991736,
+      "critical_5pct": -3.94798206612,
+      "hedge_ratio": 1.06486486486,
+      "intercept": 0.0252252252252,
+      "lags": 0,
+      "n_obs": 11,
+      "p_value": 0.00385826021486,
+      "regression": "constant",
+      "residuals": [
+        -2.21981981982,
+        0.845045045045,
+        -2.28468468468,
+        -0.154954954955,
+        1.78018018018,
+        0.585585585586,
+        -1.47927927928,
+        0.520720720721,
+        -0.414414414414,
+        0.715315315315,
+        1.65045045045,
+        0.455855855856
+      ],
+      "statistic": -4.18388906846,
+      "trend": 0.0
+    }
+  ],
+  "properties": {
+    "critical_10pct": {
+      "description": "Reject below this value at 10%.",
+      "format": "double",
+      "type": "number"
+    },
+    "critical_1pct": {
+      "description": "Reject below this value at 1%, using the first-step sample size minus one.",
+      "format": "double",
+      "type": "number"
+    },
+    "critical_5pct": {
+      "description": "Reject below this value at 5%.",
+      "format": "double",
+      "type": "number"
+    },
+    "hedge_ratio": {
+      "description": "Slope on the second series in units of the first per unit of the second.",
+      "format": "double",
+      "type": "number"
+    },
+    "intercept": {
+      "description": "Fitted intercept in dependent-series units.",
+      "format": "double",
+      "type": "number"
+    },
+    "lags": {
+      "description": "Number of lagged changes included in the residual regression.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Second-step observations after differencing and lagging the residuals.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "MacKinnon asymptotic left-tail probability for two integrated series.",
+      "format": "double",
+      "type": "number"
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Deterministic terms of the first step and the reference distribution."
+    },
+    "residuals": {
+      "description": "Full sample of y minus the fitted intercept, time term and hedged x.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "statistic": {
+      "description": "Lagged-residual coefficient divided by its classical standard error.",
+      "format": "double",
+      "type": "number"
+    },
+    "trend": {
+      "description": "Slope on one-based time in dependent units per period, zero without a trend.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "lags",
+    "regression",
+    "intercept",
+    "trend",
+    "hedge_ratio",
+    "residuals",
+    "statistic",
+    "p_value",
+    "critical_1pct",
+    "critical_5pct",
+    "critical_10pct"
+  ],
+  "title": "EngleGrangerTest",
+  "type": "object"
+}

@@ -1,0 +1,334 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/markov_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Regime parameters, transition probabilities and filtered and smoothed state probabilities.",
+  "examples": [
+    {
+      "durations": [
+        7.05935197465,
+        7.81404177846
+      ],
+      "filtered": [
+        [
+          0.830913421783,
+          0.169086578217
+        ],
+        [
+          0.96864234825,
+          0.0313576517498
+        ],
+        [
+          0.962456538131,
+          0.0375434618695
+        ],
+        [
+          0.982071289008,
+          0.0179287109921
+        ],
+        [
+          0.967437844637,
+          0.0325621553628
+        ],
+        [
+          0.962225128045,
+          0.037774871955
+        ],
+        [
+          6.38774426522e-32,
+          1.0
+        ],
+        [
+          5.47326957577e-40,
+          1.0
+        ],
+        [
+          1.29099266447e-21,
+          1.0
+        ],
+        [
+          6.52257822649e-27,
+          1.0
+        ],
+        [
+          1.90979901517e-33,
+          1.0
+        ],
+        [
+          3.25835695628e-12,
+          0.999999999997
+        ],
+        [
+          0.425633670676,
+          0.574366329324
+        ],
+        [
+          0.809664360075,
+          0.190335639925
+        ],
+        [
+          0.966177099658,
+          0.0338229003423
+        ],
+        [
+          0.961982509232,
+          0.0380174907675
+        ],
+        [
+          0.963855160664,
+          0.0361448393363
+        ],
+        [
+          0.982199172186,
+          0.017800827814
+        ],
+        [
+          4.80829555347e-20,
+          1.0
+        ],
+        [
+          5.47326957577e-40,
+          1.0
+        ],
+        [
+          2.41481433792e-40,
+          1.0
+        ],
+        [
+          6.52257822649e-27,
+          1.0
+        ],
+        [
+          1.29099266447e-21,
+          1.0
+        ],
+        [
+          6.52257822649e-27,
+          1.0
+        ]
+      ],
+      "iterations": 16,
+      "log_likelihood": -67.3758373814,
+      "means": [
+        -0.0242718132442,
+        0.0217477816509
+      ],
+      "n_obs": 24,
+      "smoothed": [
+        [
+          0.967430209255,
+          0.0325697907447
+        ],
+        [
+          0.994069680814,
+          0.00593031918573
+        ],
+        [
+          0.99301660071,
+          0.00698339928993
+        ],
+        [
+          0.993605890907,
+          0.00639410909288
+        ],
+        [
+          0.962572961616,
+          0.0374270383839
+        ],
+        [
+          0.80536788082,
+          0.19463211918
+        ],
+        [
+          1.03765652548e-32,
+          1.0
+        ],
+        [
+          8.89104769258e-41,
+          1.0
+        ],
+        [
+          2.09715183799e-22,
+          1.0
+        ],
+        [
+          1.05955961583e-27,
+          1.0
+        ],
+        [
+          3.10237124339e-34,
+          1.0
+        ],
+        [
+          1.76986839376e-11,
+          0.999999999982
+        ],
+        [
+          0.80513156141,
+          0.19486843859
+        ],
+        [
+          0.962247030457,
+          0.0377529695426
+        ],
+        [
+          0.993021257354,
+          0.00697874264585
+        ],
+        [
+          0.98961956879,
+          0.0103804312099
+        ],
+        [
+          0.976173574515,
+          0.0238264254852
+        ],
+        [
+          0.899631135199,
+          0.100368864801
+        ],
+        [
+          7.81083125802e-21,
+          1.0
+        ],
+        [
+          8.89104769258e-41,
+          1.0
+        ],
+        [
+          3.92274291445e-41,
+          1.0
+        ],
+        [
+          1.05955961583e-27,
+          1.0
+        ],
+        [
+          2.09715183799e-22,
+          1.0
+        ],
+        [
+          6.52257822649e-27,
+          1.0
+        ]
+      ],
+      "transition": [
+        [
+          0.858343938142,
+          0.141656061858
+        ],
+        [
+          0.127974744486,
+          0.872025255514
+        ]
+      ],
+      "variances": [
+        0.657287216773,
+        81.7288078731
+      ]
+    }
+  ],
+  "properties": {
+    "durations": {
+      "description": "Expected uninterrupted spell lengths in observation periods.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "filtered": {
+      "description": "State probabilities conditional on observations through each row and the fitted parameters.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of BFGS refinement iterations after the EM initialization.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Stationary-initialized log likelihood in original units.",
+      "format": "double",
+      "type": "number"
+    },
+    "means": {
+      "description": "Conditional means in input units, one per state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number of consecutive observations in the fitted path.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "smoothed": {
+      "description": "Retrospective state probabilities conditional on the entire supplied path.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "transition": {
+      "description": "Transition probabilities from state i (row) to state j (column).",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "variances": {
+      "description": "Conditional innovation variances in squared input units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "means",
+    "variances",
+    "transition",
+    "durations",
+    "filtered",
+    "smoothed",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "MarkovFit",
+  "type": "object"
+}

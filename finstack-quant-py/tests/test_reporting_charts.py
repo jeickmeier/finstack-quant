@@ -111,19 +111,6 @@ def test_bar_chart_value_label_respects_y_pct() -> None:
     assert "12%" in svg2
 
 
-def test_line_chart_numeric_x_axis() -> None:
-    from xml.dom import minidom
-
-    spots = [4000.0, 4500.0, 5000.0, 5500.0, 6000.0]
-    payoff = [0.0, 0.0, 0.0, 500.0, 1000.0]
-    svg = charts.line_chart(spots, payoff, theme=INSTITUTIONAL, x_numeric=True, zero=True)
-    minidom.parseString(svg)  # noqa: S318
-    # numeric x tick labels appear (e.g. 5000), and no year label like "2026"
-    assert "5000" in svg
-    # hover band labels use the numeric x value, not a date
-    assert 'data-label="5000"' in svg or 'data-label="5000.0"' in svg
-
-
 def test_cashflow_ladder_wellformed() -> None:
     from xml.dom import minidom
 

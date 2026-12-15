@@ -1,0 +1,229 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "JohansenRank": {
+      "additionalProperties": false,
+      "description": "Rank tests using the upper tails of the asymptotic null distributions.",
+      "properties": {
+        "max_eigen": {
+          "description": "Largest remaining eigenvalue statistic comparing r with r + 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_eigen_critical": {
+          "description": "Maximum eigenvalue critical values at 10%, 5% and 1%, in that order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "rank": {
+          "description": "Null rank r, from zero through the number of series minus one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trace": {
+          "description": "Trace statistic testing rank at most r against higher ranks.",
+          "format": "double",
+          "type": "number"
+        },
+        "trace_critical": {
+          "description": "Trace critical values at significance levels 10%, 5% and 1%, in that order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "rank",
+        "trace",
+        "max_eigen",
+        "trace_critical",
+        "max_eigen_critical"
+      ],
+      "type": "object"
+    },
+    "JohansenSpec": {
+      "additionalProperties": false,
+      "description": "Gaussian vector error-correction system with a common levels order.",
+      "properties": {
+        "lags": {
+          "description": "Positive order p of the levels VAR. The test partials out p − 1 lagged changes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Unrestricted terms in the change equations. None, a constant alone or\na constant and time trend correspond to Johansen cases I, III and V."
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "regression"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/johansen_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimated cointegrating vectors and trace and maximum-eigenvalue rank tests.",
+  "examples": [
+    {
+      "eigenvalues": [
+        0.549577154651,
+        0.0684363498443
+      ],
+      "max_eigen_rank": 0,
+      "n_obs": 10,
+      "spec": {
+        "lags": 2,
+        "names": [
+          "a",
+          "b"
+        ],
+        "regression": "constant"
+      },
+      "tests": [
+        {
+          "max_eigen": 7.97568481088,
+          "max_eigen_critical": [
+            12.2971,
+            14.2639,
+            18.52
+          ],
+          "rank": 0,
+          "trace": 8.68459241547,
+          "trace_critical": [
+            13.4294,
+            15.4943,
+            19.9349
+          ]
+        },
+        {
+          "max_eigen": 0.708907604583,
+          "max_eigen_critical": [
+            2.7055,
+            3.8415,
+            6.6349
+          ],
+          "rank": 1,
+          "trace": 0.708907604583,
+          "trace_critical": [
+            2.7055,
+            3.8415,
+            6.6349
+          ]
+        }
+      ],
+      "trace_rank": 0,
+      "vectors": [
+        [
+          -0.735362366162,
+          1.0
+        ],
+        [
+          1.0,
+          -0.277082305944
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "eigenvalues": {
+      "description": "Squared canonical correlations in descending order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "max_eigen_rank": {
+      "description": "First rank retained by the sequential 5% maximum eigenvalue tests, or full rank.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Common rows after excluding the first p observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec": {
+      "$ref": "#/$defs/JohansenSpec",
+      "description": "Series order, level lags and deterministic specification."
+    },
+    "tests": {
+      "description": "Tests in increasing order of the null rank.",
+      "items": {
+        "$ref": "#/$defs/JohansenRank"
+      },
+      "type": "array"
+    },
+    "trace_rank": {
+      "description": "First rank retained by the sequential 5% trace tests, or full rank.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "vectors": {
+      "description": "One vector per eigenvalue, in original column order. The largest\nabsolute entry is scaled to +1. Use the leading r rows for rank r.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "spec",
+    "eigenvalues",
+    "vectors",
+    "tests",
+    "trace_rank",
+    "max_eigen_rank"
+  ],
+  "title": "JohansenTest",
+  "type": "object"
+}

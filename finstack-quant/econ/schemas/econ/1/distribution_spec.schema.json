@@ -1,0 +1,55 @@
+{
+  "$defs": {
+    "DistributionFamily": {
+      "description": "Continuous location-scale families estimated by maximum likelihood.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Gaussian with unrestricted location and positive standard deviation.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Student t with positive scale and fitted degrees of freedom in [2.01, 200].",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/distribution_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Return distribution and simulation settings for fitted-distribution tests.",
+  "examples": [
+    {
+      "family": "normal",
+      "replications": 99,
+      "seed": 42
+    }
+  ],
+  "properties": {
+    "family": {
+      "$ref": "#/$defs/DistributionFamily",
+      "description": "Null family. Fit each family on the same sample to compare AIC or BIC."
+    },
+    "replications": {
+      "default": 999,
+      "description": "Number of full parametric refits, at least two. Defaults to 999.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "PCG seed for independent draws from the estimated null distribution.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "family",
+    "seed"
+  ],
+  "title": "DistributionSpec",
+  "type": "object"
+}

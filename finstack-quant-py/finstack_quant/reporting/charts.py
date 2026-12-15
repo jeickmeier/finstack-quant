@@ -314,29 +314,11 @@ def _tip_val(v: float, y_pct: bool) -> str:
     return f"{v:.2f}%" if y_pct else f"{v:.2f}"
 
 
-def _x_label_numeric(v: float) -> str:
-    return f"{v:.0f}" if abs(v - round(v)) < 1e-9 else f"{v:.1f}"
-
-
 def _x_tick(xx: float, bottom: int, label: str, theme: Theme) -> list[str]:
     return [
         f'<line x1="{xx:.1f}" y1="{bottom}" x2="{xx:.1f}" y2="{bottom + 4}" stroke="{theme.muted}"/>',
         _svg_text(xx, bottom + 15, label, anchor="middle", size=10, fill=theme.muted, font=theme.font_num),
     ]
-
-
-def _x_ticks_numeric(dates: list[Any], n: int, bottom: int, theme: Theme, x: Callable[[int], float]) -> list[str]:
-    """Return SVG tick + label elements for a numeric x-axis (5 evenly-spaced ticks)."""
-    parts: list[str] = []
-    n_ticks = 5
-    seen: set[int] = set()
-    for k in range(n_ticks):
-        i = round(k * (n - 1) / (n_ticks - 1)) if n > 1 else 0
-        if i in seen:
-            continue
-        seen.add(i)
-        parts.extend(_x_tick(x(i), bottom, _x_label_numeric(float(dates[i])), theme))
-    return parts
 
 
 def _x_ticks_date(dates: list[Any], bottom: int, theme: Theme, x: Callable[[int], float]) -> list[str]:
@@ -378,15 +360,13 @@ def line_chart(
     color: str | None = None,
     fill: str | None = None,
     height: int = 190,
-    x_numeric: bool = False,
 ) -> str:
-    """Render a line or area SVG chart with date or numeric x-axis.
+    """Render a line or area SVG chart with date or period labels.
 
     Parameters
     ----------
     dates : list[Any]
-        X-axis values aligned one-for-one with ``values``; dates may be date-like
-        objects or strings, while numeric axes use numeric values.
+        Date-like objects or period labels aligned one-for-one with ``values``.
     values : list[Any]
         Y-axis values aligned with ``dates``; ``None`` and ``NaN`` are skipped.
     theme : Theme
@@ -407,8 +387,6 @@ def line_chart(
         Optional CSS area-fill color; ``None`` derives a translucent stroke color.
     height : int
         SVG viewbox height in pixels; defaults to ``190``.
-    x_numeric : bool
-        Whether to render ``dates`` as numeric rather than calendar x-axis labels.
 
     Returns:
     -------
@@ -444,11 +422,7 @@ def line_chart(
 
     y = frame.y_scale(lo, hi)
     parts = _y_gridlines(frame, ticks, y, theme, lambda tick: _tick_label(tick, y_pct))
-    # x ticks
-    if x_numeric:
-        parts.extend(_x_ticks_numeric(dates, n, frame.bottom, theme, x))
-    else:
-        parts.extend(_x_ticks_date(dates, frame.bottom, theme, x))
+    parts.extend(_x_ticks_date(dates, frame.bottom, theme, x))
     pts = " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in valid)
     if area:
         base = y(0.0 if zero else lo)
@@ -467,7 +441,7 @@ def line_chart(
     for i, v in valid_for_bands:
         cx, cy = x(i), y(v)
         bx, bw = _hover_span(frame, cx, band_w, len(valid_for_bands))
-        label = _x_label_numeric(float(dates[i])) if x_numeric else fmt.fmt_date(dates[i])
+        label = fmt.fmt_date(dates[i])
         parts.append(
             _hover_rect(
                 x=bx,

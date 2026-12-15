@@ -374,6 +374,7 @@ pub(crate) fn fit(
             &x,
             &y,
             &LinearSpec {
+                periods: None,
                 names,
                 intercept: true,
                 covariance,
@@ -823,6 +824,7 @@ mod tests {
             &explicit,
             &y,
             &LinearSpec {
+                periods: None,
                 names: ["x", "A", "B", "C"].map(str::to_owned).to_vec(),
                 intercept: false,
                 covariance: Covariance::Cr1,

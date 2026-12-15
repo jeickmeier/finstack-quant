@@ -1,0 +1,355 @@
+{
+  "$defs": {
+    "RiskAttempt": {
+      "additionalProperties": false,
+      "description": "A scheduled risk forecast together with the subsequently realized outcome.",
+      "properties": {
+        "actual": {
+          "description": "Signed decimal return or P&L over the target period.",
+          "format": "double",
+          "type": "number"
+        },
+        "breached": {
+          "description": "True when the realized outcome falls strictly below VaR. Ties are\nfalse and failed or missing forecasts have no classification.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "es": {
+          "description": "Signed forecast tail mean if supplied or successfully estimated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "failure": {
+          "description": "Reason for a missing forecast. A failed date is never bridged for transitions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issued": {
+          "description": "Last training date or external issue period, absent for a missing submission.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Target period ordinal.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "training_start": {
+          "description": "Earliest inclusive training period for replayed fits, absent for external forecasts.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "var": {
+          "description": "Signed forecast quantile when available.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "period",
+        "actual"
+      ],
+      "type": "object"
+    },
+    "RiskBacktest": {
+      "additionalProperties": false,
+      "description": "VaR breach frequency, clustering, severity and joint ES calibration.",
+      "properties": {
+        "breaches": {
+          "description": "Count of outcomes strictly below the forecast quantile.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conditional_coverage": {
+          "$ref": "#/$defs/RiskTest",
+          "description": "Joint test of unconditional coverage and independence."
+        },
+        "expected_breaches": {
+          "description": "Expected count under correct conditional coverage.",
+          "format": "double",
+          "type": "number"
+        },
+        "independence": {
+          "$ref": "#/$defs/RiskTest",
+          "description": "First-order Markov alternative against independent breach indicators."
+        },
+        "joint_calibration": {
+          "$ref": "#/$defs/RiskTest",
+          "description": "Joint test of zero mean quantile and expected shortfall identification scores."
+        },
+        "kupiec": {
+          "$ref": "#/$defs/RiskTest",
+          "description": "Unconditional coverage test of a breach frequency of one minus confidence."
+        },
+        "mean_breach_actual": {
+          "description": "Mean signed outcome on breach dates, absent without a breach.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_exceedance": {
+          "description": "Mean of VaR minus actual over breaches in original units, absent without a breach.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_obs": {
+          "description": "Number of scored forecasts, excluding any failed replay attempts.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/RiskSpec",
+          "description": "Confidence and joint test lag policy used."
+        },
+        "ties": {
+          "description": "Count of exact ties, excluded from breaches.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transitions": {
+          "description": "Adjacent transition counts indexed by prior then current status.\nIndex 0 denotes a nonbreach, index 1 a breach.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "n_obs",
+        "spec",
+        "breaches",
+        "expected_breaches",
+        "ties",
+        "transitions",
+        "kupiec",
+        "independence",
+        "conditional_coverage",
+        "joint_calibration"
+      ],
+      "type": "object"
+    },
+    "RiskSpec": {
+      "additionalProperties": false,
+      "description": "Lower-tail confidence and inference choices for matched forecasts.",
+      "properties": {
+        "bandwidth": {
+          "default": 0,
+          "description": "Largest Bartlett lag for joint VaR and ES scores, below the number\nof scheduled observations. Zero (default) uses only the same date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "confidence": {
+          "description": "VaR and ES confidence in (0.5, 1), e.g. 0.99 for the worst 1%.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "confidence"
+      ],
+      "type": "object"
+    },
+    "RiskTest": {
+      "additionalProperties": false,
+      "description": "Upper-tail chi-squared inference, with an explicit reason if unidentified.",
+      "properties": {
+        "df": {
+          "description": "Degrees of freedom of the asymptotic reference distribution.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Probability of at least this statistic under the null hypothesis.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Likelihood ratio or joint Wald statistic when identified.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason the statistic and probability are absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "df"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/risk_replay.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated risk forecasts, evaluation sample and coverage diagnostics.",
+  "examples": [
+    {
+      "backtest": {
+        "breaches": 1,
+        "conditional_coverage": {
+          "df": 2,
+          "p_value": null,
+          "statistic": null,
+          "unavailable": "Both breach states are required as transition origins and destinations"
+        },
+        "expected_breaches": 0.2,
+        "independence": {
+          "df": 1,
+          "p_value": null,
+          "statistic": null,
+          "unavailable": "Both breach states are required as transition origins and destinations"
+        },
+        "joint_calibration": {
+          "df": 2,
+          "p_value": 0.151672898188,
+          "statistic": 3.77205812518,
+          "unavailable": null
+        },
+        "kupiec": {
+          "df": 1,
+          "p_value": 0.179646843777,
+          "statistic": 1.80054315648,
+          "unavailable": null
+        },
+        "mean_breach_actual": -0.06,
+        "mean_exceedance": 0.019,
+        "n_obs": 4,
+        "spec": {
+          "bandwidth": 0,
+          "confidence": 0.95
+        },
+        "ties": 0,
+        "transitions": [
+          [
+            2,
+            1
+          ],
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "failed": 0,
+      "forecasts": [
+        {
+          "actual": 0.01,
+          "breached": false,
+          "es": -0.05,
+          "failure": null,
+          "issued": 4,
+          "period": 5,
+          "training_start": 1,
+          "var": -0.0485
+        },
+        {
+          "actual": 0.02,
+          "breached": false,
+          "es": -0.05,
+          "failure": null,
+          "issued": 5,
+          "period": 6,
+          "training_start": 2,
+          "var": -0.041
+        },
+        {
+          "actual": 0.03,
+          "breached": false,
+          "es": -0.05,
+          "failure": null,
+          "issued": 6,
+          "period": 7,
+          "training_start": 3,
+          "var": -0.041
+        },
+        {
+          "actual": -0.06,
+          "breached": true,
+          "es": -0.05,
+          "failure": null,
+          "issued": 7,
+          "period": 8,
+          "training_start": 4,
+          "var": -0.041
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "backtest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RiskBacktest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Backtest on successful forecasts, absent if none succeeded."
+    },
+    "failed": {
+      "description": "Number of missing or failed forecasts.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "forecasts": {
+      "description": "Chronological target records including failures.",
+      "items": {
+        "$ref": "#/$defs/RiskAttempt"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "forecasts",
+    "failed"
+  ],
+  "title": "RiskReplay",
+  "type": "object"
+}

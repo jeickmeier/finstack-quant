@@ -18,8 +18,25 @@ type _Value = dict[str, _Value] | list[_Value] | float | int | bool | str | None
 def _reshape(name: str, args: list[Any]) -> None:
     """Restore observation rows for flat JS buffers passed to Python matrix inputs."""
     columns = {}
-    if name in {"linear", "logit", "fixed_effects", "var", "select_lags", "gmm", "quantile", "robust", "pca"}:
+    if name in {
+        "linear",
+        "logit",
+        "fixed_effects",
+        "var",
+        "select_lags",
+        "gmm",
+        "quantile",
+        "robust",
+        "pca",
+        "joint_metric_test",
+        "rolling_linear",
+        "chow_test",
+        "johansen",
+        "spread_study",
+    }:
         columns[0] = len(args[-1]["names"])
+    if name in {"reality_check", "spa_test"}:
+        columns[1] = len(args[-1]["names"])
     if name in {"predict", "predict_logit", "predict_quantile", "predict_robust", "project_pca"}:
         columns[1] = len(args[2])
     if name == "reconstruct_pca":
@@ -35,6 +52,15 @@ def _reshape(name: str, args: list[Any]) -> None:
             if not width or len(values) % width:
                 raise ValueError(f"{name} received a partial matrix row in argument {position}")
             args[position] = [values[i : i + width] for i in range(0, len(values), width)]
+
+
+def _joint_mean(rows: list[list[float]]) -> dict[str, float]:
+    """Replay the two statistics in econ_finance.mjs in the same summation order."""
+    x = xy = 0.0
+    for first, second in rows:
+        x += first
+        xy += first * second
+    return {"x": x / len(rows), "xy": xy / len(rows)}
 
 
 def _compare(actual: _Value, expected: _Value, path: str) -> float:
@@ -69,6 +95,8 @@ def main() -> None:
         if name == "metric_test" and args[2] == "mean":
             # JSON carries the name of the shared test statistic, never executable code.
             args[2] = lambda values: sum(values) / len(values)
+        if name == "joint_metric_test":
+            args[1] = {"joint_mean": _joint_mean, "joint_scalar": lambda rows: _joint_mean(rows)["xy"]}[args[1]]
         result = operations[name](*args)
         peak = max(peak, _compare(result, call["result"], f"{name} call {index}"))
         seen.add(name)

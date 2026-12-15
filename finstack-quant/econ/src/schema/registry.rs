@@ -7,7 +7,18 @@
 use finstack_quant_core::Result;
 use finstack_quant_core::schema::{SchemaArtifact, example};
 
-use super::{causal, forecast, macro_econ, regression, series};
+use super::{causal, finance, forecast, macro_econ, regression, series};
+
+use crate::{
+    ArchLmSpec, ArchLmTest, ChowTest, CusumTest, DeflatedSharpe, DeflatedSharpeSpec,
+    DistributionFit, DistributionSpec, EngleGrangerSpec, EngleGrangerTest, FamaMacBethFit,
+    FamaMacBethSpec, ForwardReturns, ForwardSpec, GarchFit, GarchSpec, HalfLifeInterval,
+    HalfLifeSpec, JohansenSpec, JohansenTest, JointMetricSpec, JointMetricTest, KpssSpec, KpssTest,
+    MarkovFit, OuFit, ReversionReport, ReversionSpec, RiskBacktest, RiskReplay, RiskReplaySpec,
+    RiskSpec, RollingFit, RollingSpec, SelectionSpec, SelectionTest, SignalSpec, SignalStudy,
+    SpreadStudy, SpreadStudySpec, VarianceRatioTest, VolatilityForecast, VolatilitySpec, WaldSpec,
+    WaldTest,
+};
 
 use crate::{
     AdfSpec, AdfTest, HurstFit, MeanReversion, MetricSpec, MetricTest, SharpeSpec, SharpeTest,
@@ -41,6 +52,7 @@ fn linear_spec() -> LinearSpec {
         intercept: true,
         covariance: Covariance::Hc0,
         level: 0.95,
+        periods: None,
         weights: None,
         clusters: None,
         other_clusters: None,
@@ -229,6 +241,405 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Paired Sharpe ratios, their difference, confidence interval and test of equality."
     )
     .with_examples(|| example(&series::sharpe_comparison()?)),
+    finstack_quant_core::schema_artifact!(
+        JointMetricSpec,
+        "econ",
+        "joint_metric_spec",
+        Input,
+        "Resampling controls, column labels and nulls for simultaneous metric inference."
+    )
+    .with_examples(|| example(&finance::joint_spec())),
+    finstack_quant_core::schema_artifact!(
+        JointMetricTest,
+        "econ",
+        "joint_metric_test",
+        Output,
+        "Joint metric estimates, adjusted probabilities, intervals and bootstrap covariance."
+    )
+    .with_examples(|| example(&finance::joint_fit()?)),
+    finstack_quant_core::schema_artifact!(
+        WaldSpec,
+        "econ",
+        "wald_spec",
+        Input,
+        "Linear restrictions and their target values in coefficient order."
+    )
+    .with_examples(|| example(&finance::wald_spec())),
+    finstack_quant_core::schema_artifact!(
+        WaldTest,
+        "econ",
+        "wald_test",
+        Output,
+        "Joint test of restrictions using the fitted coefficient covariance."
+    )
+    .with_examples(|| example(&crate::wald_test(&linear_fit()?, &finance::wald_spec())?)),
+    finstack_quant_core::schema_artifact!(
+        RollingSpec,
+        "econ",
+        "rolling_spec",
+        Input,
+        "Moving regression window, period codes and covariance options."
+    )
+    .with_examples(|| example(&finance::rolling_spec())),
+    finstack_quant_core::schema_artifact!(
+        RollingFit,
+        "econ",
+        "rolling_fit",
+        Output,
+        "Time-indexed coefficient estimates and pointwise intervals by regression window."
+    )
+    .with_examples(|| example(&crate::rolling_linear(
+        &finance::X,
+        &finance::Y,
+        &finance::rolling_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        ChowTest,
+        "econ",
+        "chow_test",
+        Output,
+        "Classical test of regression stability across a specified split."
+    )
+    .with_examples(|| example(&crate::chow_test(
+        &finance::X,
+        &finance::Y,
+        4,
+        &LinearSpec { covariance: Covariance::Classical, ..linear_spec() },
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        CusumTest,
+        "econ",
+        "cusum_test",
+        Output,
+        "Stability test from cumulative regression residuals."
+    )
+    .with_examples(|| example(&crate::cusum_test(&linear_fit()?)?)),
+    finstack_quant_core::schema_artifact!(
+        DeflatedSharpeSpec,
+        "econ",
+        "deflated_sharpe_spec",
+        Input,
+        "Effective independent trial count and dispersion of trial Sharpe ratios."
+    )
+    .with_examples(|| example(&finance::deflated_spec())),
+    finstack_quant_core::schema_artifact!(
+        DeflatedSharpe,
+        "econ",
+        "deflated_sharpe",
+        Output,
+        "Selection-adjusted evidence for a strategy’s Sharpe ratio."
+    )
+    .with_examples(|| example(&crate::deflated_sharpe(
+        &finance::RETURNS,
+        &finance::deflated_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        SelectionSpec,
+        "econ",
+        "selection_spec",
+        Input,
+        "Candidate names and stationary bootstrap settings for a benchmark comparison."
+    )
+    .with_examples(|| example(&finance::selection_spec())),
+    finstack_quant_core::schema_artifact!(
+        SelectionTest,
+        "econ",
+        "selection_test",
+        Output,
+        "Loss differentials and a joint test of benchmark outperformance."
+    )
+    .with_examples(|| example(&finance::selection_test()?)),
+    finstack_quant_core::schema_artifact!(
+        KpssSpec,
+        "econ",
+        "kpss_spec",
+        Input,
+        "Deterministic terms and bandwidth for the stationarity null."
+    )
+    .with_examples(|| example(&finance::kpss_spec())),
+    finstack_quant_core::schema_artifact!(
+        KpssTest,
+        "econ",
+        "kpss_test",
+        Output,
+        "KPSS statistic and stationarity test with tabulated tail bounds."
+    )
+    .with_examples(|| example(&crate::kpss(&series::SPREAD, &finance::kpss_spec())?)),
+    finstack_quant_core::schema_artifact!(
+        VarianceRatioTest,
+        "econ",
+        "variance_ratio_test",
+        Output,
+        "Overlapping variance ratios and multiplicity-adjusted tests across horizons."
+    )
+    .with_examples(|| example(&crate::variance_ratio(
+        &series::SPREAD,
+        &[2, 4],
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        HalfLifeSpec,
+        "econ",
+        "half_life_spec",
+        Input,
+        "Seed, replication count and coverage for autoregressive grid inference."
+    )
+    .with_examples(|| example(&finance::half_life_spec())),
+    finstack_quant_core::schema_artifact!(
+        HalfLifeInterval,
+        "econ",
+        "half_life_interval",
+        Output,
+        "Persistence confidence set and estimated bounds on shock half-life."
+    )
+    .with_examples(|| example(&crate::half_life_interval(
+        &series::SPREAD,
+        &finance::half_life_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        OuFit,
+        "econ",
+        "ou_fit",
+        Output,
+        "Ornstein–Uhlenbeck parameters calibrated from equally spaced observations."
+    )
+    .with_examples(|| example(&crate::ou_fit(&series::SPREAD, 1.0)?)),
+    finstack_quant_core::schema_artifact!(
+        EngleGrangerSpec,
+        "econ",
+        "engle_granger_spec",
+        Input,
+        "Deterministic terms and lag order for a two-series residual unit-root test."
+    )
+    .with_examples(|| example(&finance::engle_granger_spec())),
+    finstack_quant_core::schema_artifact!(
+        EngleGrangerTest,
+        "econ",
+        "engle_granger_test",
+        Output,
+        "Hedge coefficients, residuals and Engle–Granger cointegration test."
+    )
+    .with_examples(|| example(&crate::engle_granger(
+        &finance::LEG_A,
+        &finance::LEG_B,
+        &finance::engle_granger_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        JohansenSpec,
+        "econ",
+        "johansen_spec",
+        Input,
+        "Series labels, VAR order and deterministic terms for a cointegration rank test."
+    )
+    .with_examples(|| example(&finance::johansen_spec())),
+    finstack_quant_core::schema_artifact!(
+        JohansenTest,
+        "econ",
+        "johansen_test",
+        Output,
+        "Estimated cointegrating vectors and trace and maximum-eigenvalue rank tests."
+    )
+    .with_examples(|| example(&finance::johansen_test()?)),
+    finstack_quant_core::schema_artifact!(
+        ReversionSpec,
+        "econ",
+        "reversion_spec",
+        Input,
+        "Lag choices, variance-ratio horizons and interval settings for a spread."
+    )
+    .with_examples(|| example(&finance::reversion_spec())),
+    finstack_quant_core::schema_artifact!(
+        ReversionReport,
+        "econ",
+        "reversion_report",
+        Output,
+        "Stationarity evidence, shock decay, deviation from equilibrium and stability diagnostics."
+    )
+    .with_examples(|| example(&crate::reversion_report(
+        &series::SPREAD,
+        &finance::reversion_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        SpreadStudySpec,
+        "econ",
+        "spread_study_spec",
+        Input,
+        "Dated training boundary, leg names and holdout diagnostic settings."
+    )
+    .with_examples(|| example(&finance::spread_spec())),
+    finstack_quant_core::schema_artifact!(
+        SpreadStudy,
+        "econ",
+        "spread_study",
+        Output,
+        "Training hedge, frozen weights and out-of-sample spread diagnostics."
+    )
+    .with_examples(|| example(&finance::spread_study()?)),
+    finstack_quant_core::schema_artifact!(
+        ForwardSpec,
+        "econ",
+        "forward_spec",
+        Input,
+        "Dated signal vintages, returns, execution delays and holding horizon."
+    )
+    .with_examples(|| example(&finance::forward_spec())),
+    finstack_quant_core::schema_artifact!(
+        ForwardReturns,
+        "econ",
+        "forward_returns",
+        Output,
+        "Aligned signal observations and realized forward returns by entity, period and delay."
+    )
+    .with_examples(|| example(&finance::panel()?)),
+    finstack_quant_core::schema_artifact!(
+        SignalSpec,
+        "econ",
+        "signal_spec",
+        Input,
+        "Signal name, quantile portfolio count and inference settings."
+    )
+    .with_examples(|| example(&finance::signal_spec())),
+    finstack_quant_core::schema_artifact!(
+        SignalStudy,
+        "econ",
+        "signal_study",
+        Output,
+        "Signal correlations, quantile performance and decay across execution delays."
+    )
+    .with_examples(|| example(&crate::signal_study(&finance::panel()?, &finance::signal_spec())?)),
+    finstack_quant_core::schema_artifact!(
+        FamaMacBethSpec,
+        "econ",
+        "fama_mac_beth_spec",
+        Input,
+        "Bandwidth and confidence level for two-pass cross-sectional inference."
+    )
+    .with_examples(|| example(&finance::fama_macbeth_spec())),
+    finstack_quant_core::schema_artifact!(
+        FamaMacBethFit,
+        "econ",
+        "fama_mac_beth_fit",
+        Output,
+        "Cross-sectional coefficient histories, average risk premia and joint covariance."
+    )
+    .with_examples(|| example(&crate::fama_macbeth(
+        &finance::panel()?,
+        &finance::fama_macbeth_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        ArchLmSpec,
+        "econ",
+        "arch_lm_spec",
+        Input,
+        "Lag count and fitted degrees of freedom for the ARCH diagnostic."
+    )
+    .with_examples(|| example(&finance::arch_spec())),
+    finstack_quant_core::schema_artifact!(
+        ArchLmTest,
+        "econ",
+        "arch_lm_test",
+        Output,
+        "Test for predictable conditional variance using lagged squared residuals."
+    )
+    .with_examples(|| example(&crate::arch_lm(&finance::RESIDUALS, &finance::arch_spec())?)),
+    finstack_quant_core::schema_artifact!(
+        DistributionSpec,
+        "econ",
+        "distribution_spec",
+        Input,
+        "Return distribution and simulation settings for fitted-distribution tests."
+    )
+    .with_examples(|| example(&finance::distribution_spec())),
+    finstack_quant_core::schema_artifact!(
+        DistributionFit,
+        "econ",
+        "distribution_fit",
+        Output,
+        "Estimated distribution, model selection criteria and fit diagnostics."
+    )
+    .with_examples(|| example(&crate::distribution_fit(
+        &finance::RESIDUALS,
+        &finance::distribution_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        MarkovFit,
+        "econ",
+        "markov_fit",
+        Output,
+        "Regime parameters, transition probabilities and filtered and smoothed state probabilities."
+    )
+    .with_examples(|| example(&finance::markov_fit()?)),
+    finstack_quant_core::schema_artifact!(
+        GarchSpec,
+        "econ",
+        "garch_spec",
+        Input,
+        "Conditional variance model, innovation distribution and mean specification."
+    )
+    .with_examples(|| example(&GarchSpec::default())),
+    finstack_quant_core::schema_artifact!(
+        GarchFit,
+        "econ",
+        "garch_fit",
+        Output,
+        "Fitted conditional volatility model with residuals and estimation diagnostics."
+    )
+    .with_examples(|| example(&finance::garch_fit()?)),
+    finstack_quant_core::schema_artifact!(
+        VolatilitySpec,
+        "econ",
+        "volatility_spec",
+        Input,
+        "Variance forecast horizon, simulation count and reproducibility seed."
+    )
+    .with_examples(|| example(&finance::volatility_spec())),
+    finstack_quant_core::schema_artifact!(
+        VolatilityForecast,
+        "econ",
+        "volatility_forecast",
+        Output,
+        "Conditional variance and volatility predictions at each forecast horizon."
+    )
+    .with_examples(|| example(&crate::volatility_forecast(
+        &finance::garch_fit()?,
+        &finance::volatility_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        RiskSpec,
+        "econ",
+        "risk_spec",
+        Input,
+        "Tail confidence and calibration bandwidth for frozen risk forecasts."
+    )
+    .with_examples(|| example(&finance::risk_spec())),
+    finstack_quant_core::schema_artifact!(
+        RiskBacktest,
+        "econ",
+        "risk_backtest",
+        Output,
+        "Coverage, breach independence and joint expected-shortfall calibration diagnostics."
+    )
+    .with_examples(|| example(&crate::risk_backtest(
+        &finance::PNL,
+        &[-0.03; 8],
+        Some(&[-0.05; 8]),
+        &finance::risk_spec(),
+    )?)),
+    finstack_quant_core::schema_artifact!(
+        RiskReplaySpec,
+        "econ",
+        "risk_replay_spec",
+        Input,
+        "Observation periods, forecast source, estimation window and risk confidence."
+    )
+    .with_examples(|| example(&finance::risk_replay_spec())),
+    finstack_quant_core::schema_artifact!(
+        RiskReplay,
+        "econ",
+        "risk_replay",
+        Output,
+        "Dated risk forecasts, evaluation sample and coverage diagnostics."
+    )
+    .with_examples(|| example(&crate::risk_replay(&finance::PNL, &finance::risk_replay_spec())?)),
     finstack_quant_core::schema_artifact!(
         ArimaSpec,
         "econ",

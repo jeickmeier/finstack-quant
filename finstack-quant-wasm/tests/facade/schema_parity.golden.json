@@ -1570,6 +1570,20 @@
             "bytes": 2621
           },
           {
+            "path": "schemas/econ/1/arch_lm_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/arch_lm_spec.schema.json",
+            "type_name": "ArchLmSpec",
+            "kind": "input",
+            "bytes": 814
+          },
+          {
+            "path": "schemas/econ/1/arch_lm_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/arch_lm_test.schema.json",
+            "type_name": "ArchLmTest",
+            "kind": "output",
+            "bytes": 1630
+          },
+          {
             "path": "schemas/econ/1/arima_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/arima_fit.schema.json",
             "type_name": "ArimaFit",
@@ -1612,6 +1626,13 @@
             "bytes": 3438
           },
           {
+            "path": "schemas/econ/1/chow_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/chow_test.schema.json",
+            "type_name": "ChowTest",
+            "kind": "output",
+            "bytes": 1597
+          },
+          {
             "path": "schemas/econ/1/correlogram_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/correlogram_fit.schema.json",
             "type_name": "CorrelogramFit",
@@ -1624,6 +1645,13 @@
             "type_name": "CorrelogramSpec",
             "kind": "input",
             "bytes": 2529
+          },
+          {
+            "path": "schemas/econ/1/cusum_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/cusum_test.schema.json",
+            "type_name": "CusumTest",
+            "kind": "output",
+            "bytes": 1040
           },
           {
             "path": "schemas/econ/1/decomposition_fit.schema.json",
@@ -1640,6 +1668,20 @@
             "bytes": 13031
           },
           {
+            "path": "schemas/econ/1/deflated_sharpe.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/deflated_sharpe.schema.json",
+            "type_name": "DeflatedSharpe",
+            "kind": "output",
+            "bytes": 3295
+          },
+          {
+            "path": "schemas/econ/1/deflated_sharpe_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/deflated_sharpe_spec.schema.json",
+            "type_name": "DeflatedSharpeSpec",
+            "kind": "input",
+            "bytes": 900
+          },
+          {
             "path": "schemas/econ/1/did_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/did_fit.schema.json",
             "type_name": "DidFit",
@@ -1654,11 +1696,39 @@
             "bytes": 1267
           },
           {
+            "path": "schemas/econ/1/distribution_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/distribution_fit.schema.json",
+            "type_name": "DistributionFit",
+            "kind": "output",
+            "bytes": 4530
+          },
+          {
+            "path": "schemas/econ/1/distribution_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/distribution_spec.schema.json",
+            "type_name": "DistributionSpec",
+            "kind": "input",
+            "bytes": 1576
+          },
+          {
             "path": "schemas/econ/1/economy_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/economy_spec.schema.json",
             "type_name": "EconomySpec",
             "kind": "input",
             "bytes": 2766
+          },
+          {
+            "path": "schemas/econ/1/engle_granger_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/engle_granger_spec.schema.json",
+            "type_name": "EngleGrangerSpec",
+            "kind": "input",
+            "bytes": 1573
+          },
+          {
+            "path": "schemas/econ/1/engle_granger_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/engle_granger_test.schema.json",
+            "type_name": "EngleGrangerTest",
+            "kind": "output",
+            "bytes": 3963
           },
           {
             "path": "schemas/econ/1/equilibrium_fit.schema.json",
@@ -1689,18 +1759,32 @@
             "bytes": 16061
           },
           {
+            "path": "schemas/econ/1/fama_mac_beth_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/fama_mac_beth_fit.schema.json",
+            "type_name": "FamaMacBethFit",
+            "kind": "output",
+            "bytes": 9065
+          },
+          {
+            "path": "schemas/econ/1/fama_mac_beth_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/fama_mac_beth_spec.schema.json",
+            "type_name": "FamaMacBethSpec",
+            "kind": "input",
+            "bytes": 835
+          },
+          {
             "path": "schemas/econ/1/fe_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/fe_fit.schema.json",
             "type_name": "FeFit",
             "kind": "output",
-            "bytes": 15747
+            "bytes": 17231
           },
           {
             "path": "schemas/econ/1/fe_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/fe_spec.schema.json",
             "type_name": "FeSpec",
             "kind": "input",
-            "bytes": 4189
+            "bytes": 5673
           },
           {
             "path": "schemas/econ/1/forecast_evaluation.schema.json",
@@ -1731,6 +1815,34 @@
             "bytes": 54147
           },
           {
+            "path": "schemas/econ/1/forward_returns.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/forward_returns.schema.json",
+            "type_name": "ForwardReturns",
+            "kind": "output",
+            "bytes": 6009
+          },
+          {
+            "path": "schemas/econ/1/forward_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/forward_spec.schema.json",
+            "type_name": "ForwardSpec",
+            "kind": "input",
+            "bytes": 7836
+          },
+          {
+            "path": "schemas/econ/1/garch_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/garch_fit.schema.json",
+            "type_name": "GarchFit",
+            "kind": "output",
+            "bytes": 7772
+          },
+          {
+            "path": "schemas/econ/1/garch_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/garch_spec.schema.json",
+            "type_name": "GarchSpec",
+            "kind": "input",
+            "bytes": 2309
+          },
+          {
             "path": "schemas/econ/1/gmm_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
             "type_name": "GmmFit",
@@ -1743,6 +1855,20 @@
             "type_name": "GmmSpec",
             "kind": "input",
             "bytes": 2032
+          },
+          {
+            "path": "schemas/econ/1/half_life_interval.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/half_life_interval.schema.json",
+            "type_name": "HalfLifeInterval",
+            "kind": "output",
+            "bytes": 2707
+          },
+          {
+            "path": "schemas/econ/1/half_life_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/half_life_spec.schema.json",
+            "type_name": "HalfLifeSpec",
+            "kind": "input",
+            "bytes": 1031
           },
           {
             "path": "schemas/econ/1/hurst_fit.schema.json",
@@ -1770,14 +1896,42 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/iv_fit.schema.json",
             "type_name": "IvFit",
             "kind": "output",
-            "bytes": 17816
+            "bytes": 19300
           },
           {
             "path": "schemas/econ/1/iv_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/iv_spec.schema.json",
             "type_name": "IvSpec",
             "kind": "input",
-            "bytes": 4590
+            "bytes": 6074
+          },
+          {
+            "path": "schemas/econ/1/johansen_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/johansen_spec.schema.json",
+            "type_name": "JohansenSpec",
+            "kind": "input",
+            "bytes": 1831
+          },
+          {
+            "path": "schemas/econ/1/johansen_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/johansen_test.schema.json",
+            "type_name": "JohansenTest",
+            "kind": "output",
+            "bytes": 6224
+          },
+          {
+            "path": "schemas/econ/1/joint_metric_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/joint_metric_spec.schema.json",
+            "type_name": "JointMetricSpec",
+            "kind": "input",
+            "bytes": 3943
+          },
+          {
+            "path": "schemas/econ/1/joint_metric_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/joint_metric_test.schema.json",
+            "type_name": "JointMetricTest",
+            "kind": "output",
+            "bytes": 8890
           },
           {
             "path": "schemas/econ/1/kalman_fit.schema.json",
@@ -1794,6 +1948,20 @@
             "bytes": 2936
           },
           {
+            "path": "schemas/econ/1/kpss_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/kpss_spec.schema.json",
+            "type_name": "KpssSpec",
+            "kind": "input",
+            "bytes": 1230
+          },
+          {
+            "path": "schemas/econ/1/kpss_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/kpss_test.schema.json",
+            "type_name": "KpssTest",
+            "kind": "output",
+            "bytes": 3286
+          },
+          {
             "path": "schemas/econ/1/lag_selection.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/lag_selection.schema.json",
             "type_name": "LagSelection",
@@ -1805,14 +1973,14 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/linear_fit.schema.json",
             "type_name": "LinearFit",
             "kind": "output",
-            "bytes": 10236
+            "bytes": 11720
           },
           {
             "path": "schemas/econ/1/linear_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/linear_spec.schema.json",
             "type_name": "LinearSpec",
             "kind": "input",
-            "bytes": 3777
+            "bytes": 5634
           },
           {
             "path": "schemas/econ/1/logit_fit.schema.json",
@@ -1827,6 +1995,13 @@
             "type_name": "LogitSpec",
             "kind": "input",
             "bytes": 1092
+          },
+          {
+            "path": "schemas/econ/1/markov_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/markov_fit.schema.json",
+            "type_name": "MarkovFit",
+            "kind": "output",
+            "bytes": 6687
           },
           {
             "path": "schemas/econ/1/mean_reversion.schema.json",
@@ -1848,6 +2023,13 @@
             "type_name": "MetricTest",
             "kind": "output",
             "bytes": 3007
+          },
+          {
+            "path": "schemas/econ/1/ou_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/ou_fit.schema.json",
+            "type_name": "OuFit",
+            "kind": "output",
+            "bytes": 1992
           },
           {
             "path": "schemas/econ/1/panel_dependence.schema.json",
@@ -1920,6 +2102,48 @@
             "bytes": 1215
           },
           {
+            "path": "schemas/econ/1/reversion_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_report.schema.json",
+            "type_name": "ReversionReport",
+            "kind": "output",
+            "bytes": 20051
+          },
+          {
+            "path": "schemas/econ/1/reversion_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_spec.schema.json",
+            "type_name": "ReversionSpec",
+            "kind": "input",
+            "bytes": 3450
+          },
+          {
+            "path": "schemas/econ/1/risk_backtest.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/risk_backtest.schema.json",
+            "type_name": "RiskBacktest",
+            "kind": "output",
+            "bytes": 5672
+          },
+          {
+            "path": "schemas/econ/1/risk_replay.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/risk_replay.schema.json",
+            "type_name": "RiskReplay",
+            "kind": "output",
+            "bytes": 9994
+          },
+          {
+            "path": "schemas/econ/1/risk_replay_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/risk_replay_spec.schema.json",
+            "type_name": "RiskReplaySpec",
+            "kind": "input",
+            "bytes": 6195
+          },
+          {
+            "path": "schemas/econ/1/risk_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/risk_spec.schema.json",
+            "type_name": "RiskSpec",
+            "kind": "input",
+            "bytes": 881
+          },
+          {
             "path": "schemas/econ/1/robust_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/robust_fit.schema.json",
             "type_name": "RobustFit",
@@ -1932,6 +2156,20 @@
             "type_name": "RobustSpec",
             "kind": "input",
             "bytes": 3096
+          },
+          {
+            "path": "schemas/econ/1/rolling_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/rolling_fit.schema.json",
+            "type_name": "RollingFit",
+            "kind": "output",
+            "bytes": 3513
+          },
+          {
+            "path": "schemas/econ/1/rolling_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/rolling_spec.schema.json",
+            "type_name": "RollingSpec",
+            "kind": "input",
+            "bytes": 2454
           },
           {
             "path": "schemas/econ/1/sample.schema.json",
@@ -1948,6 +2186,20 @@
             "bytes": 4456
           },
           {
+            "path": "schemas/econ/1/selection_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/selection_spec.schema.json",
+            "type_name": "SelectionSpec",
+            "kind": "input",
+            "bytes": 1329
+          },
+          {
+            "path": "schemas/econ/1/selection_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/selection_test.schema.json",
+            "type_name": "SelectionTest",
+            "kind": "output",
+            "bytes": 3450
+          },
+          {
             "path": "schemas/econ/1/sharpe_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/sharpe_spec.schema.json",
             "type_name": "SharpeSpec",
@@ -1962,6 +2214,34 @@
             "bytes": 2825
           },
           {
+            "path": "schemas/econ/1/signal_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/signal_spec.schema.json",
+            "type_name": "SignalSpec",
+            "kind": "input",
+            "bytes": 1221
+          },
+          {
+            "path": "schemas/econ/1/signal_study.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/signal_study.schema.json",
+            "type_name": "SignalStudy",
+            "kind": "output",
+            "bytes": 11709
+          },
+          {
+            "path": "schemas/econ/1/spread_study.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/spread_study.schema.json",
+            "type_name": "SpreadStudy",
+            "kind": "output",
+            "bytes": 39138
+          },
+          {
+            "path": "schemas/econ/1/spread_study_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/spread_study_spec.schema.json",
+            "type_name": "SpreadStudySpec",
+            "kind": "input",
+            "bytes": 5620
+          },
+          {
             "path": "schemas/econ/1/var_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/var_fit.schema.json",
             "type_name": "VarFit",
@@ -1974,6 +2254,41 @@
             "type_name": "VarSpec",
             "kind": "input",
             "bytes": 1327
+          },
+          {
+            "path": "schemas/econ/1/variance_ratio_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/variance_ratio_test.schema.json",
+            "type_name": "VarianceRatioTest",
+            "kind": "output",
+            "bytes": 2498
+          },
+          {
+            "path": "schemas/econ/1/volatility_forecast.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_forecast.schema.json",
+            "type_name": "VolatilityForecast",
+            "kind": "output",
+            "bytes": 2396
+          },
+          {
+            "path": "schemas/econ/1/volatility_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_spec.schema.json",
+            "type_name": "VolatilitySpec",
+            "kind": "input",
+            "bytes": 1031
+          },
+          {
+            "path": "schemas/econ/1/wald_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/wald_spec.schema.json",
+            "type_name": "WaldSpec",
+            "kind": "input",
+            "bytes": 1048
+          },
+          {
+            "path": "schemas/econ/1/wald_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/wald_test.schema.json",
+            "type_name": "WaldTest",
+            "kind": "output",
+            "bytes": 2174
           }
         ]
       },
@@ -1992,7 +2307,7 @@
           "title",
           "type"
         ],
-        "definitions": ["Covariance", "LinearDesign"]
+        "definitions": ["Covariance", "HacKernel", "LinearDesign"]
       },
       "llm": {
         "id": "https://finstack_quant.dev/schemas/econ/1/linear_fit.schema.json",
@@ -2009,7 +2324,7 @@
           "title",
           "type"
         ],
-        "definitions": ["Covariance", "LinearDesign"]
+        "definitions": ["Covariance", "HacKernel", "LinearDesign"]
       },
       "report": [
         {
@@ -5660,6 +5975,22 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/arch_lm_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/arch_lm_spec.schema.json",
+            "type_name": "ArchLmSpec",
+            "kind": "input",
+            "bytes": 814
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/arch_lm_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/arch_lm_test.schema.json",
+            "type_name": "ArchLmTest",
+            "kind": "output",
+            "bytes": 1630
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/arima_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/arima_fit.schema.json",
             "type_name": "ArimaFit",
@@ -5708,6 +6039,14 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/chow_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/chow_test.schema.json",
+            "type_name": "ChowTest",
+            "kind": "output",
+            "bytes": 1597
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/correlogram_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/correlogram_fit.schema.json",
             "type_name": "CorrelogramFit",
@@ -5721,6 +6060,14 @@
             "type_name": "CorrelogramSpec",
             "kind": "input",
             "bytes": 2529
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/cusum_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/cusum_test.schema.json",
+            "type_name": "CusumTest",
+            "kind": "output",
+            "bytes": 1040
           },
           {
             "domain": "econ",
@@ -5740,6 +6087,22 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/deflated_sharpe.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/deflated_sharpe.schema.json",
+            "type_name": "DeflatedSharpe",
+            "kind": "output",
+            "bytes": 3295
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/deflated_sharpe_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/deflated_sharpe_spec.schema.json",
+            "type_name": "DeflatedSharpeSpec",
+            "kind": "input",
+            "bytes": 900
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/did_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/did_fit.schema.json",
             "type_name": "DidFit",
@@ -5756,11 +6119,43 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/distribution_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/distribution_fit.schema.json",
+            "type_name": "DistributionFit",
+            "kind": "output",
+            "bytes": 4530
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/distribution_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/distribution_spec.schema.json",
+            "type_name": "DistributionSpec",
+            "kind": "input",
+            "bytes": 1576
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/economy_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/economy_spec.schema.json",
             "type_name": "EconomySpec",
             "kind": "input",
             "bytes": 2766
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/engle_granger_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/engle_granger_spec.schema.json",
+            "type_name": "EngleGrangerSpec",
+            "kind": "input",
+            "bytes": 1573
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/engle_granger_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/engle_granger_test.schema.json",
+            "type_name": "EngleGrangerTest",
+            "kind": "output",
+            "bytes": 3963
           },
           {
             "domain": "econ",
@@ -5796,11 +6191,27 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/fama_mac_beth_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/fama_mac_beth_fit.schema.json",
+            "type_name": "FamaMacBethFit",
+            "kind": "output",
+            "bytes": 9065
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/fama_mac_beth_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/fama_mac_beth_spec.schema.json",
+            "type_name": "FamaMacBethSpec",
+            "kind": "input",
+            "bytes": 835
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/fe_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/fe_fit.schema.json",
             "type_name": "FeFit",
             "kind": "output",
-            "bytes": 15747
+            "bytes": 17231
           },
           {
             "domain": "econ",
@@ -5808,7 +6219,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/fe_spec.schema.json",
             "type_name": "FeSpec",
             "kind": "input",
-            "bytes": 4189
+            "bytes": 5673
           },
           {
             "domain": "econ",
@@ -5844,6 +6255,38 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/forward_returns.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/forward_returns.schema.json",
+            "type_name": "ForwardReturns",
+            "kind": "output",
+            "bytes": 6009
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/forward_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/forward_spec.schema.json",
+            "type_name": "ForwardSpec",
+            "kind": "input",
+            "bytes": 7836
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/garch_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/garch_fit.schema.json",
+            "type_name": "GarchFit",
+            "kind": "output",
+            "bytes": 7772
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/garch_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/garch_spec.schema.json",
+            "type_name": "GarchSpec",
+            "kind": "input",
+            "bytes": 2309
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/gmm_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
             "type_name": "GmmFit",
@@ -5857,6 +6300,22 @@
             "type_name": "GmmSpec",
             "kind": "input",
             "bytes": 2032
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/half_life_interval.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/half_life_interval.schema.json",
+            "type_name": "HalfLifeInterval",
+            "kind": "output",
+            "bytes": 2707
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/half_life_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/half_life_spec.schema.json",
+            "type_name": "HalfLifeSpec",
+            "kind": "input",
+            "bytes": 1031
           },
           {
             "domain": "econ",
@@ -5888,7 +6347,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/iv_fit.schema.json",
             "type_name": "IvFit",
             "kind": "output",
-            "bytes": 17816
+            "bytes": 19300
           },
           {
             "domain": "econ",
@@ -5896,7 +6355,39 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/iv_spec.schema.json",
             "type_name": "IvSpec",
             "kind": "input",
-            "bytes": 4590
+            "bytes": 6074
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/johansen_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/johansen_spec.schema.json",
+            "type_name": "JohansenSpec",
+            "kind": "input",
+            "bytes": 1831
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/johansen_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/johansen_test.schema.json",
+            "type_name": "JohansenTest",
+            "kind": "output",
+            "bytes": 6224
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/joint_metric_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/joint_metric_spec.schema.json",
+            "type_name": "JointMetricSpec",
+            "kind": "input",
+            "bytes": 3943
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/joint_metric_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/joint_metric_test.schema.json",
+            "type_name": "JointMetricTest",
+            "kind": "output",
+            "bytes": 8890
           },
           {
             "domain": "econ",
@@ -5916,6 +6407,22 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/kpss_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/kpss_spec.schema.json",
+            "type_name": "KpssSpec",
+            "kind": "input",
+            "bytes": 1230
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/kpss_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/kpss_test.schema.json",
+            "type_name": "KpssTest",
+            "kind": "output",
+            "bytes": 3286
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/lag_selection.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/lag_selection.schema.json",
             "type_name": "LagSelection",
@@ -5928,7 +6435,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/linear_fit.schema.json",
             "type_name": "LinearFit",
             "kind": "output",
-            "bytes": 10236
+            "bytes": 11720
           },
           {
             "domain": "econ",
@@ -5936,7 +6443,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/linear_spec.schema.json",
             "type_name": "LinearSpec",
             "kind": "input",
-            "bytes": 3777
+            "bytes": 5634
           },
           {
             "domain": "econ",
@@ -5953,6 +6460,14 @@
             "type_name": "LogitSpec",
             "kind": "input",
             "bytes": 1092
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/markov_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/markov_fit.schema.json",
+            "type_name": "MarkovFit",
+            "kind": "output",
+            "bytes": 6687
           },
           {
             "domain": "econ",
@@ -5977,6 +6492,14 @@
             "type_name": "MetricTest",
             "kind": "output",
             "bytes": 3007
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/ou_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/ou_fit.schema.json",
+            "type_name": "OuFit",
+            "kind": "output",
+            "bytes": 1992
           },
           {
             "domain": "econ",
@@ -6060,6 +6583,54 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/reversion_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_report.schema.json",
+            "type_name": "ReversionReport",
+            "kind": "output",
+            "bytes": 20051
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/reversion_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_spec.schema.json",
+            "type_name": "ReversionSpec",
+            "kind": "input",
+            "bytes": 3450
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/risk_backtest.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/risk_backtest.schema.json",
+            "type_name": "RiskBacktest",
+            "kind": "output",
+            "bytes": 5672
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/risk_replay.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/risk_replay.schema.json",
+            "type_name": "RiskReplay",
+            "kind": "output",
+            "bytes": 9994
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/risk_replay_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/risk_replay_spec.schema.json",
+            "type_name": "RiskReplaySpec",
+            "kind": "input",
+            "bytes": 6195
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/risk_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/risk_spec.schema.json",
+            "type_name": "RiskSpec",
+            "kind": "input",
+            "bytes": 881
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/robust_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/robust_fit.schema.json",
             "type_name": "RobustFit",
@@ -6073,6 +6644,22 @@
             "type_name": "RobustSpec",
             "kind": "input",
             "bytes": 3096
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/rolling_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/rolling_fit.schema.json",
+            "type_name": "RollingFit",
+            "kind": "output",
+            "bytes": 3513
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/rolling_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/rolling_spec.schema.json",
+            "type_name": "RollingSpec",
+            "kind": "input",
+            "bytes": 2454
           },
           {
             "domain": "econ",
@@ -6092,6 +6679,22 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/selection_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/selection_spec.schema.json",
+            "type_name": "SelectionSpec",
+            "kind": "input",
+            "bytes": 1329
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/selection_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/selection_test.schema.json",
+            "type_name": "SelectionTest",
+            "kind": "output",
+            "bytes": 3450
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/sharpe_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/sharpe_spec.schema.json",
             "type_name": "SharpeSpec",
@@ -6108,6 +6711,38 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/signal_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/signal_spec.schema.json",
+            "type_name": "SignalSpec",
+            "kind": "input",
+            "bytes": 1221
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/signal_study.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/signal_study.schema.json",
+            "type_name": "SignalStudy",
+            "kind": "output",
+            "bytes": 11709
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/spread_study.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/spread_study.schema.json",
+            "type_name": "SpreadStudy",
+            "kind": "output",
+            "bytes": 39138
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/spread_study_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/spread_study_spec.schema.json",
+            "type_name": "SpreadStudySpec",
+            "kind": "input",
+            "bytes": 5620
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/var_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/var_fit.schema.json",
             "type_name": "VarFit",
@@ -6121,6 +6756,46 @@
             "type_name": "VarSpec",
             "kind": "input",
             "bytes": 1327
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/variance_ratio_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/variance_ratio_test.schema.json",
+            "type_name": "VarianceRatioTest",
+            "kind": "output",
+            "bytes": 2498
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/volatility_forecast.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_forecast.schema.json",
+            "type_name": "VolatilityForecast",
+            "kind": "output",
+            "bytes": 2396
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/volatility_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_spec.schema.json",
+            "type_name": "VolatilitySpec",
+            "kind": "input",
+            "bytes": 1031
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/wald_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/wald_spec.schema.json",
+            "type_name": "WaldSpec",
+            "kind": "input",
+            "bytes": 1048
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/wald_test.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/wald_test.schema.json",
+            "type_name": "WaldTest",
+            "kind": "output",
+            "bytes": 2174
           },
           {
             "domain": "factor_model",

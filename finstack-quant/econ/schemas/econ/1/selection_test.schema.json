@@ -1,0 +1,128 @@
+{
+  "$defs": {
+    "SelectionSpec": {
+      "additionalProperties": false,
+      "description": "Aligned strategy names and stationary-bootstrap settings for comparing losses.",
+      "properties": {
+        "block_length": {
+          "description": "Mean geometric block length in periods, from one to the number of observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Distinct nonblank candidate names, in loss-column order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "replications": {
+          "default": 999,
+          "description": "Number of joint stationary-bootstrap samples. Minimum two, default 999.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Reproducible seed for the row-index stream shared by all candidates.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "names",
+        "seed",
+        "block_length"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/selection_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Loss differentials and a joint test of benchmark outperformance.",
+  "examples": [
+    {
+      "differences": [
+        0.0133333333333
+      ],
+      "n_obs": 6,
+      "p_value": 0.08,
+      "recentered": [
+        true
+      ],
+      "spec": {
+        "block_length": 2,
+        "names": [
+          "fund"
+        ],
+        "replications": 99,
+        "seed": 42
+      },
+      "statistic": 1.7380014291,
+      "std_errors": [
+        0.00767164693313
+      ]
+    }
+  ],
+  "properties": {
+    "differences": {
+      "description": "Mean benchmark loss minus each model's loss in input order. Positive favours the model.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Matched consecutive observations per candidate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Global upper-tail probability with a plus-one correction and ties included.",
+      "format": "double",
+      "type": "number"
+    },
+    "recentered": {
+      "description": "True for candidates centred at zero under the bootstrap null, in input order.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    },
+    "spec": {
+      "$ref": "#/$defs/SelectionSpec",
+      "description": "Candidate labels, seed, expected block length and bootstrap count."
+    },
+    "statistic": {
+      "description": "White's maximum mean difference times √N or Hansen's nonnegative maximum t statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "std_errors": {
+      "description": "Stationary-bootstrap standard errors of the mean differences for SPA, absent for White.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "n_obs",
+    "spec",
+    "differences",
+    "recentered",
+    "statistic",
+    "p_value"
+  ],
+  "title": "SelectionTest",
+  "type": "object"
+}

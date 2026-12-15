@@ -1,0 +1,213 @@
+{
+  "$defs": {
+    "GarchModel": {
+      "description": "Variance recursion driven by the last standardized shock and variance.",
+      "oneOf": [
+        {
+          "const": "garch",
+          "description": "Stationary GARCH(1,1) in squared return units.",
+          "type": "string"
+        },
+        {
+          "const": "egarch",
+          "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "GarchSpec": {
+      "additionalProperties": false,
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/VolatilityDistribution",
+          "default": "normal",
+          "description": "Distribution of the independent standardized innovations."
+        },
+        "mean": {
+          "$ref": "#/$defs/VolatilityMean",
+          "default": "zero",
+          "description": "Fixed zero or estimated constant mean."
+        },
+        "model": {
+          "$ref": "#/$defs/GarchModel",
+          "default": "garch",
+          "description": "Equation for the conditional variance."
+        }
+      },
+      "type": "object"
+    },
+    "RiskForecast": {
+      "additionalProperties": false,
+      "description": "One archived forecast issued before the target observation.",
+      "properties": {
+        "es": {
+          "description": "Signed lower-tail expectation at or below VaR. Supply for all\nforecasts or omit throughout to evaluate VaR alone.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "issued": {
+          "description": "Period when forecasts were frozen, strictly before `period`.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period": {
+          "description": "Period ordinal of the realized return or P&L.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "var": {
+          "description": "Signed lower quantile in the same units as the observations.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "period",
+        "issued",
+        "var"
+      ],
+      "type": "object"
+    },
+    "RiskModel": {
+      "description": "Estimator or frozen forecasts for a replay.",
+      "oneOf": [
+        {
+          "const": "historical",
+          "description": "Historical R-7 quantile and mean of the exact fractional tail mass.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One-period conditional quantile and tail mean from a fresh fit at each origin.",
+          "properties": {
+            "garch": {
+              "$ref": "#/$defs/GarchSpec"
+            }
+          },
+          "required": [
+            "garch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Already issued forecasts keyed by target period. Missing dates count as failures.",
+          "properties": {
+            "external": {
+              "items": {
+                "$ref": "#/$defs/RiskForecast"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "external"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VolatilityDistribution": {
+      "description": "Unit-variance shock density used for fitting and prediction.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Standard Gaussian shocks.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Standardized Student t with estimated degrees of freedom in (2, 500].",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityMean": {
+      "description": "Location of the conditional return distribution.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "The supplied series has zero conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Estimate one common mean jointly with volatility.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/risk_replay_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Observation periods, forecast source, estimation window and risk confidence.",
+  "examples": [
+    {
+      "bandwidth": 0,
+      "confidence": 0.95,
+      "expanding": false,
+      "model": "historical",
+      "periods": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "window": 4
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "default": 0,
+      "description": "Maximum Bartlett lag for the joint VaR and ES test. Defaults to zero.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "confidence": {
+      "description": "Common confidence in (0.5, 1) for all forecasts.",
+      "format": "double",
+      "type": "number"
+    },
+    "expanding": {
+      "default": false,
+      "description": "Grow the initial training set after each observation. False (default)\nrolls a fixed window. External forecasts require false.",
+      "type": "boolean"
+    },
+    "model": {
+      "$ref": "#/$defs/RiskModel",
+      "description": "Method used for all scheduled forecasts."
+    },
+    "periods": {
+      "description": "Consecutive period ordinals, oldest first, one per realization.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "window": {
+      "description": "Initial training size. At least one observation for historical estimates,\ntwelve for GARCH and zero or more for an external evaluation warm-up.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "periods",
+    "confidence",
+    "window",
+    "model"
+  ],
+  "title": "RiskReplaySpec",
+  "type": "object"
+}

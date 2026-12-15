@@ -1,0 +1,208 @@
+{
+  "$defs": {
+    "RiskSpec": {
+      "additionalProperties": false,
+      "description": "Lower-tail confidence and inference choices for matched forecasts.",
+      "properties": {
+        "bandwidth": {
+          "default": 0,
+          "description": "Largest Bartlett lag for joint VaR and ES scores, below the number\nof scheduled observations. Zero (default) uses only the same date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "confidence": {
+          "description": "VaR and ES confidence in (0.5, 1), e.g. 0.99 for the worst 1%.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "confidence"
+      ],
+      "type": "object"
+    },
+    "RiskTest": {
+      "additionalProperties": false,
+      "description": "Upper-tail chi-squared inference, with an explicit reason if unidentified.",
+      "properties": {
+        "df": {
+          "description": "Degrees of freedom of the asymptotic reference distribution.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Probability of at least this statistic under the null hypothesis.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Likelihood ratio or joint Wald statistic when identified.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason the statistic and probability are absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "df"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/risk_backtest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Coverage, breach independence and joint expected-shortfall calibration diagnostics.",
+  "examples": [
+    {
+      "breaches": 3,
+      "conditional_coverage": {
+        "df": 2,
+        "p_value": 0.0084466431881,
+        "statistic": 9.54797234477,
+        "unavailable": null
+      },
+      "expected_breaches": 0.4,
+      "independence": {
+        "df": 1,
+        "p_value": 0.199550990994,
+        "statistic": 1.6456575701,
+        "unavailable": null
+      },
+      "joint_calibration": {
+        "df": 2,
+        "p_value": 0.288619213844,
+        "statistic": 2.48529411765,
+        "unavailable": null
+      },
+      "kupiec": {
+        "df": 1,
+        "p_value": 0.00493715767154,
+        "statistic": 7.90231477467,
+        "unavailable": null
+      },
+      "mean_breach_actual": -0.05,
+      "mean_exceedance": 0.02,
+      "n_obs": 8,
+      "spec": {
+        "bandwidth": 0,
+        "confidence": 0.95
+      },
+      "ties": 0,
+      "transitions": [
+        [
+          3,
+          2
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "breaches": {
+      "description": "Count of outcomes strictly below the forecast quantile.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "conditional_coverage": {
+      "$ref": "#/$defs/RiskTest",
+      "description": "Joint test of unconditional coverage and independence."
+    },
+    "expected_breaches": {
+      "description": "Expected count under correct conditional coverage.",
+      "format": "double",
+      "type": "number"
+    },
+    "independence": {
+      "$ref": "#/$defs/RiskTest",
+      "description": "First-order Markov alternative against independent breach indicators."
+    },
+    "joint_calibration": {
+      "$ref": "#/$defs/RiskTest",
+      "description": "Joint test of zero mean quantile and expected shortfall identification scores."
+    },
+    "kupiec": {
+      "$ref": "#/$defs/RiskTest",
+      "description": "Unconditional coverage test of a breach frequency of one minus confidence."
+    },
+    "mean_breach_actual": {
+      "description": "Mean signed outcome on breach dates, absent without a breach.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mean_exceedance": {
+      "description": "Mean of VaR minus actual over breaches in original units, absent without a breach.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "n_obs": {
+      "description": "Number of scored forecasts, excluding any failed replay attempts.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec": {
+      "$ref": "#/$defs/RiskSpec",
+      "description": "Confidence and joint test lag policy used."
+    },
+    "ties": {
+      "description": "Count of exact ties, excluded from breaches.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "transitions": {
+      "description": "Adjacent transition counts indexed by prior then current status.\nIndex 0 denotes a nonbreach, index 1 a breach.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "spec",
+    "breaches",
+    "expected_breaches",
+    "ties",
+    "transitions",
+    "kupiec",
+    "independence",
+    "conditional_coverage",
+    "joint_calibration"
+  ],
+  "title": "RiskBacktest",
+  "type": "object"
+}

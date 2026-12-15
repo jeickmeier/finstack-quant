@@ -1,0 +1,289 @@
+{
+  "$defs": {
+    "GarchModel": {
+      "description": "Variance recursion driven by the last standardized shock and variance.",
+      "oneOf": [
+        {
+          "const": "garch",
+          "description": "Stationary GARCH(1,1) in squared return units.",
+          "type": "string"
+        },
+        {
+          "const": "egarch",
+          "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "GarchSpec": {
+      "additionalProperties": false,
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/VolatilityDistribution",
+          "default": "normal",
+          "description": "Distribution of the independent standardized innovations."
+        },
+        "mean": {
+          "$ref": "#/$defs/VolatilityMean",
+          "default": "zero",
+          "description": "Fixed zero or estimated constant mean."
+        },
+        "model": {
+          "$ref": "#/$defs/GarchModel",
+          "default": "garch",
+          "description": "Equation for the conditional variance."
+        }
+      },
+      "type": "object"
+    },
+    "VolatilityDistribution": {
+      "description": "Unit-variance shock density used for fitting and prediction.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Standard Gaussian shocks.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Standardized Student t with estimated degrees of freedom in (2, 500].",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityMean": {
+      "description": "Location of the conditional return distribution.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "The supplied series has zero conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Estimate one common mean jointly with volatility.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/garch_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fitted conditional volatility model with residuals and estimation diagnostics.",
+  "examples": [
+    {
+      "alpha": 0.563148250556,
+      "beta": 1.37063108531e-11,
+      "gamma": null,
+      "iterations": 157,
+      "log_likelihood": -39.7208036778,
+      "mean": 0.0,
+      "n_obs": 32,
+      "names": [
+        "omega",
+        "alpha",
+        "beta"
+      ],
+      "next_variance": 0.439415039568,
+      "nu": null,
+      "omega": 0.388731697012,
+      "persistence": 0.563148250569,
+      "spec": {
+        "distribution": "normal",
+        "mean": "zero",
+        "model": "garch"
+      },
+      "standardized_residuals": [
+        0.207529854831,
+        -0.15593478914,
+        0.159239872173,
+        -0.477719616518,
+        0.301711967602,
+        -0.311869578282,
+        3.11869578282,
+        -0.922954651286,
+        1.32112217093,
+        -1.33808452943,
+        0.771118912502,
+        -0.912998309754,
+        0.409985882393,
+        -0.433538950495,
+        0.452567951402,
+        -0.301711967601,
+        0.467804367423,
+        -0.301711967601,
+        2.49495662626,
+        -0.960884948465,
+        1.64107310671,
+        -1.02815855,
+        0.960884948457,
+        -0.863722687743,
+        0.307489411795,
+        -0.754279918997,
+        0.274845936379,
+        -0.311869578281,
+        0.467804367423,
+        -0.301711967601,
+        0.311869578282,
+        -0.467804367423
+      ],
+      "std_errors": null,
+      "variance": [
+        0.92875,
+        0.411257627047,
+        0.394363179523,
+        0.394363179523,
+        0.439415039567,
+        0.41125762704,
+        0.41125762704,
+        2.64132469924,
+        1.6558152608,
+        2.01623014114,
+        2.42169688155,
+        1.19966517785,
+        0.951879947584,
+        0.478835417114,
+        0.439415039568,
+        0.439415039568,
+        0.41125762704,
+        0.439415039568,
+        0.41125762704,
+        1.83039121844,
+        1.34045224048,
+        2.42169688154,
+        1.83039121847,
+        1.34045224048,
+        0.951879947586,
+        0.439415039575,
+        0.529518759657,
+        0.411257627041,
+        0.41125762704,
+        0.439415039568,
+        0.41125762704,
+        0.41125762704
+      ]
+    }
+  ],
+  "properties": {
+    "alpha": {
+      "description": "Coefficient on squared residuals or centered absolute standardized shocks.",
+      "format": "double",
+      "type": "number"
+    },
+    "beta": {
+      "description": "Loading on lagged conditional variance or log variance.",
+      "format": "double",
+      "type": "number"
+    },
+    "gamma": {
+      "description": "Signed standardized shock loading, present only for EGARCH.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "iterations": {
+      "description": "Iterations of the best converged deterministic start.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Sum of log densities in original units, conditional on the initial variance.",
+      "format": "double",
+      "type": "number"
+    },
+    "mean": {
+      "description": "One-period expected return, zero for a fixed mean.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of observations including the initialization row.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Names of estimated parameters in standard-error order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "next_variance": {
+      "description": "One-step conditional variance after the final observation.",
+      "format": "double",
+      "type": "number"
+    },
+    "nu": {
+      "description": "Fitted Student-t degrees of freedom, absent for normal draws.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "omega": {
+      "description": "Intercept in variance units for GARCH, in log variance for EGARCH.",
+      "format": "double",
+      "type": "number"
+    },
+    "persistence": {
+      "description": "Sum of alpha and beta for GARCH, log-variance coefficient beta for EGARCH.",
+      "format": "double",
+      "type": "number"
+    },
+    "spec": {
+      "$ref": "#/$defs/GarchSpec",
+      "description": "Model used in the conditional likelihood."
+    },
+    "standardized_residuals": {
+      "description": "Mean-adjusted returns divided by conditional standard deviations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Model-based standard errors from observed information, absent near a\nboundary or if curvature is numerically unresolved.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "variance": {
+      "description": "Conditional variances at the observations, including the fixed initialization.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "spec",
+    "n_obs",
+    "mean",
+    "omega",
+    "alpha",
+    "beta",
+    "persistence",
+    "variance",
+    "standardized_residuals",
+    "next_variance",
+    "log_likelihood",
+    "iterations",
+    "names"
+  ],
+  "title": "GarchFit",
+  "type": "object"
+}

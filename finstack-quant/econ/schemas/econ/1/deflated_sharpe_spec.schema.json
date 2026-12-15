@@ -1,0 +1,31 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/deflated_sharpe_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Effective independent trial count and dispersion of trial Sharpe ratios.",
+  "examples": [
+    {
+      "effective_trials": 10,
+      "trial_std_dev": 0.1
+    }
+  ],
+  "properties": {
+    "effective_trials": {
+      "description": "Positive number of independent trials, accounting for similarity across strategies.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "trial_std_dev": {
+      "description": "Nonnegative cross-trial standard deviation of Sharpe ratios in per-period units.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "effective_trials",
+    "trial_std_dev"
+  ],
+  "title": "DeflatedSharpeSpec",
+  "type": "object"
+}

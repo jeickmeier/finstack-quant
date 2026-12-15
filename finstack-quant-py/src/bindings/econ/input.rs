@@ -25,6 +25,16 @@ pub(super) fn vector(values: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<f64
     extract_f64_vec(values, label)
 }
 
+pub(super) fn model_rows(x: &Bound<'_, PyAny>, label: &str, columns: usize) -> PyResult<Vec<f64>> {
+    let (values, _, width) = matrix(x, label)?;
+    if width != columns {
+        return Err(value_error(format!(
+            "{label} needs one column per variable name"
+        )));
+    }
+    Ok(values)
+}
+
 pub(super) fn matrix(values: &Bound<'_, PyAny>, label: &str) -> PyResult<(Vec<f64>, usize, usize)> {
     check_mask(values, label)?;
     if let Some(matrix) = extract_2d_f64(values, label)? {

@@ -1,0 +1,92 @@
+{
+  "$defs": {
+    "VolatilitySpec": {
+      "additionalProperties": false,
+      "description": "Variance forecast settings. Horizon is always in observation periods.",
+      "properties": {
+        "horizon": {
+          "description": "Number of future one-period variances, at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG stream seed for multi-step EGARCH simulation.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simulations": {
+          "default": 999,
+          "description": "Independent paths for multi-step EGARCH, at least two. Defaults to 999.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "horizon",
+        "seed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_forecast.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conditional variance and volatility predictions at each forecast horizon.",
+  "examples": [
+    {
+      "paths": 0,
+      "spec": {
+        "horizon": 2,
+        "seed": 42,
+        "simulations": 999
+      },
+      "variance": [
+        0.439415039568,
+        0.636187507818
+      ],
+      "volatility": [
+        0.662883880908,
+        0.79761363317
+      ]
+    }
+  ],
+  "properties": {
+    "paths": {
+      "description": "Number of simulated paths, zero for analytic forecasts.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec": {
+      "$ref": "#/$defs/VolatilitySpec",
+      "description": "Horizon and random stream settings used for the forecast."
+    },
+    "variance": {
+      "description": "Individual period variances starting one period after the fitted sample.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "volatility": {
+      "description": "Square root of each expected variance, without annualization.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "spec",
+    "variance",
+    "volatility",
+    "paths"
+  ],
+  "title": "VolatilityForecast",
+  "type": "object"
+}

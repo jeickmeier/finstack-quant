@@ -347,7 +347,7 @@ def _cashflow_blocks(
     return ladders, schedule
 
 
-ALL_SECTIONS = ["definition", "valuation", "survival", "keyrate", "payoff", "cashflows", "schedule"]
+ALL_SECTIONS = ["definition", "valuation", "survival", "keyrate", "cashflows", "schedule"]
 
 # Headline KPI metric ids per type (label comes from _metric_cell).
 # Reconciliation: "default_probability" replaced with "default01" for CDS.
@@ -471,41 +471,6 @@ def _cashflow_sections(
     return sections
 
 
-def _payoff_section(definition: Any, theme: Theme) -> Section | None:
-    if definition is None:
-        return None
-    if definition.get("type") != "equity_option":
-        return None
-    spec = definition.get("spec", {})
-    strike_term = spec.get("strike")
-    option_type = spec.get("option_type")
-    if fmt._missing(strike_term) or option_type is None:
-        return None
-    strike = float(strike_term)
-    kind = str(option_type).lower()
-    if kind not in {"call", "put"}:
-        raise ValueError("expiry payoff requires an option type of call or put")
-
-    from finstack_quant.models import vanilla_expiry_payoff_curve
-
-    curve = vanilla_expiry_payoff_curve(strike, kind == "call")
-    spots = [spot for spot, _ in curve]
-    payoff = [value for _, value in curve]
-    return Section(
-        "Payoff at Expiry",
-        charts.line_chart(
-            spots,
-            payoff,
-            theme=theme,
-            x_numeric=True,
-            zero=True,
-            color=theme.ink,
-            fill=charts.rgba(theme.accent, 0.12),
-            area=True,
-        ),
-    )
-
-
 def _survival_section(df: Any, theme: Theme) -> Section | None:
     if df is None or "survival_probability" not in getattr(df, "columns", []):
         return None
@@ -547,7 +512,6 @@ def _build_sections(
         "valuation": lambda: _analytics_section(result, itype),
         "survival": lambda: _survival_section(cashflow_frame, theme),
         "keyrate": lambda: _keyrate_section(result, itype, theme),
-        "payoff": lambda: _payoff_section(definition, theme),
     }
     cashflow_sections: dict[str, list[Section]] | None = None
     sections: list[Section] = []
@@ -614,14 +578,14 @@ def instrument_tearsheet(
     ------
     ValueError
         If a section name is unknown, a cashflow row lacks an explicit currency,
-        tabular data lacks an amount or native PV required for the cashflow
-        chart, or an equity option payoff has invalid terms.
+        or tabular data lacks an amount or native PV required for the cashflow
+        chart.
     TypeError
         If ``result`` is a string or mapping instead of a precomputed
         valuation result, or cashflows cannot supply a DataFrame.
     AttributeError
-        If a requested definition or payoff section receives a definition that
-        is not a mapping (a string included: it is not read as JSON text).
+        If the definition section receives a non-mapping value, including
+        JSON text.
 
     Examples:
     --------

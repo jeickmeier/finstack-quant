@@ -18,7 +18,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from . import charts, format as fmt, tables
+from . import format as fmt, tables
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
 from .statements_common import _normalize_record
 from .theme import INSTITUTIONAL, Theme
@@ -29,20 +29,15 @@ __all__ = [
 ]
 
 ALL_SECTIONS = ["contributions", "es", "budget"]
-_TOP_N = 12
 
 
-def _section_contributions(decomp: dict[str, Any], theme: Theme) -> Section | None:
+def _section_contributions(decomp: dict[str, Any]) -> Section | None:
     contribs = [c for c in (decomp.get("var_contributions") or []) if isinstance(c, dict)]
     if not contribs:
         return None
     # Loss convention: component VaR follows the P&L sign, so the largest
     # risk contributor is the most negative value — sort ascending.
     contribs = sorted(contribs, key=lambda c: c.get("component_var") or 0.0)
-    top = contribs[:_TOP_N]
-    chart = charts.bar_chart(
-        [(c.get("position_id") or "·") for c in top], [c.get("component_var") for c in top], theme=theme
-    )
     rows = [
         {
             "Position": c.get("position_id") or "·",
@@ -54,12 +49,7 @@ def _section_contributions(decomp: dict[str, Any], theme: Theme) -> Section | No
         for c in contribs
     ]
     table = tables.data_table(rows, columns=["Position", "Component VaR", "% of Total", "Marginal", "Incremental"])
-    sub = (
-        f"Chart shows the {len(top)} largest of {len(contribs)} positions by component VaR."
-        if len(contribs) > len(top)
-        else None
-    )
-    return Section("VaR Contributions", f"{chart}{table}", subtitle=sub)
+    return Section("VaR Contributions", table)
 
 
 def _section_es(es: dict[str, Any] | None) -> Section | None:
@@ -194,7 +184,7 @@ def portfolio_risk_tearsheet(
     secs = _render_sections(
         wanted,
         {
-            "contributions": lambda: _section_contributions(decomp, theme),
+            "contributions": lambda: _section_contributions(decomp),
             "es": lambda: _section_es(decomp),
             "budget": lambda: _section_budget(budget_doc),
         },

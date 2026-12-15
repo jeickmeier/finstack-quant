@@ -63,7 +63,8 @@ Roughly one module per binding area. The recurring groups:
 | `test_statements*`, `test_statements_analytics_*` | model graph, DCF/ECL, capital structure |
 | `test_margin_*`, `models/test_monte_carlo`, `test_features_*`, `test_scenario_resolution_mode` | margin/IM/MVA, Monte Carlo, panel feature transforms, scenario resolution mode |
 | `test_structured_credit_bindings`, `test_recovery_waterfall`, `test_envelope_diagnostics` | tranche analytics, recovery waterfalls, calibration-envelope diagnostics |
-| `test_reporting_*` | the pure-Python `finstack_quant.reporting` presentation layer |
+| `test_plots_*` | Matplotlib notebook plots, including overlays, missing observations and agreement with engine results |
+| `test_reporting_*` | the pure-Python `finstack_quant.reporting` tear sheets and tables |
 | `test_*_dataframes`, `test_leaf_dataframes`, `test_to_arrow_producers`, `test_arrow_interchange` | pandas/Arrow exits from result wrappers |
 | `test_namespace`, `test_schema_access`, `test_schema_registry` | package topology, `__all__`, and the per-domain `finstack_quant.<domain>.schema` and workspace-wide `finstack_quant.schema` registries |
 | `test_error_handling`, `test_error_hierarchy` | Rust error → Python exception mapping |

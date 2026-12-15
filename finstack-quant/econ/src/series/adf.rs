@@ -75,6 +75,23 @@ pub struct AdfTest {
 /// Rejects nonfinite or constant inputs, insufficient rows, rank loss,
 /// unresolved residual variance, excess work or workspace, and numerical failure.
 pub fn adf(y: &[f64], spec: &AdfSpec) -> Result<AdfTest> {
+    let (n_obs, statistic) = tau_statistic(y, spec)?;
+    let [critical_1pct, critical_5pct, critical_10pct] = critical_values(spec.regression, n_obs);
+    Ok(AdfTest {
+        n_obs,
+        lags: spec.lags,
+        regression: spec.regression,
+        statistic,
+        p_value: probability(spec.regression, statistic)?,
+        critical_1pct,
+        critical_5pct,
+        critical_10pct,
+    })
+}
+
+// The residual-based Engle–Granger test shares the regression but has
+// different reference distributions and a different critical-value sample.
+pub(crate) fn tau_statistic(y: &[f64], spec: &AdfSpec) -> Result<(usize, f64)> {
     let intercept = spec.regression != AdfRegression::None;
     let trend = spec.regression == AdfRegression::Trend;
     let n = y.len().saturating_sub(1).saturating_sub(spec.lags);
@@ -120,17 +137,7 @@ pub fn adf(y: &[f64], spec: &AdfSpec) -> Result<AdfTest> {
     if !statistic.is_finite() {
         return Err(Error::Internal("ADF statistic is unrepresentable".into()));
     }
-    let [critical_1pct, critical_5pct, critical_10pct] = critical_values(spec.regression, n);
-    Ok(AdfTest {
-        n_obs: n,
-        lags: spec.lags,
-        regression: spec.regression,
-        statistic,
-        p_value: probability(spec.regression, statistic)?,
-        critical_1pct,
-        critical_5pct,
-        critical_10pct,
-    })
+    Ok((n, statistic))
 }
 
 // MacKinnon (1994), univariate tau approximations. Use the quadratic
@@ -160,6 +167,17 @@ fn probability(regression: AdfRegression, t: f64) -> Result<f64> {
             [2.5261, 0.61654, -0.37956, -0.060285],
         ),
     };
+    tau_probability(t, min, split, max, left, right)
+}
+
+pub(crate) fn tau_probability(
+    t: f64,
+    min: f64,
+    split: f64,
+    max: f64,
+    left: [f64; 3],
+    right: [f64; 4],
+) -> Result<f64> {
     if t < min {
         return Ok(0.0);
     }
@@ -194,6 +212,10 @@ fn critical_values(regression: AdfRegression, n: usize) -> [f64; 3] {
             [-3.12705, -2.5856, -3.925, -22.380],
         ],
     };
+    tau_critical_values(n, rows)
+}
+
+pub(crate) fn tau_critical_values(n: usize, rows: [[f64; 4]; 3]) -> [f64; 3] {
     let x = 1.0 / n as f64;
     rows.map(|[a, b, c, d]| a + x * (b + x * (c + x * d)))
 }

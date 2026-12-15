@@ -1,7 +1,7 @@
 //! Regression, panel, instrumental variable and policy study bindings.
 
 use super::input::{check_size, matrix, numbers, object, prediction_inputs, specification};
-use crate::utils::input::{invalid_type, js_bool, js_f64};
+use crate::utils::input::{invalid_type, js_bool, js_f64, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_econ as econ;
 use js_sys::Array;
@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 /// Estimate ordinary or analytically weighted least squares with coefficient inference.
 /// @param x - Finite predictor rows or a flat row-major buffer. Supply one column per name and omit the intercept.
 /// @param y - Finite outcomes in predictor row order, one per observation.
-/// @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way.
+/// @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way. For HAC use {hac: {bandwidth: 1, kernel: "bartlett"}} or the "parzen" kernel. Optional strictly increasing HAC period ordinals preserve calendar gaps.
 /// @returns Named estimates, covariance, tests, residuals and diagnostics, including marginal and intersection counts for two-way clustering. For each term with zero or numerically unresolved variance, statistics, p_values, lower and upper contain null and a warning identifies the term. The estimate and standard error remain available.
 /// @throws Error - Throws for invalid types, mismatched or nonfinite inputs, rank loss, invalid inference options or numerical failure.
 #[wasm_bindgen(js_name = linear, unchecked_return_type = "generated.econ.LinearFit")]
@@ -387,4 +387,66 @@ pub fn rd(
     to_js_value(
         &econ::rd(&score, &y, treatment.as_deref(), &specification(&spec)?).map_err(to_js_err)?,
     )
+}
+
+/// Test one or more joint linear restrictions on a fitted coefficient vector.
+/// @param fit - Stored linear result with coefficient names and covariance in the same order.
+/// @param spec - Independent restriction rows in coefficient order and a target for each row. Include the intercept column first if present in the fit.
+/// @returns Wald statistic, reference degrees of freedom and p-value under classical F or robust chi-squared inference.
+/// @throws Error - Throws for a malformed fit, incompatible or redundant restrictions, unsupported covariance or numerical failure.
+#[wasm_bindgen(js_name = waldTest, unchecked_return_type = "generated.econ.WaldTest")]
+pub fn wald_test(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.LinearFit")] fit: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.WaldSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::wald_test(&object(&fit, "fit")?, &specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Estimate time-varying exposures with trailing regressions and HAC uncertainty.
+/// @param x - Finite predictor rows or a flat row-major buffer in chronological order with one column per slope label.
+/// @param y - Finite observed outcomes aligned to the predictor rows in the original outcome units.
+/// @param spec - Slope labels, intercept flag, observation window, confidence level, lag bandwidth and kernel. Optional strictly increasing period ordinals preserve gaps.
+/// @returns Coefficients and pointwise intervals in each complete window, labelled by its last period.
+/// @throws Error - Throws for invalid dimensions, dates, window or covariance settings, loss of rank or numerical failure.
+#[wasm_bindgen(js_name = rollingLinear, unchecked_return_type = "generated.econ.RollingFit")]
+pub fn rolling_linear(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] x: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.RollingSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec: econ::RollingSpec = specification(&spec)?;
+    let y = numbers(&y, "y")?;
+    let x = matrix(&x, "x", spec.names.len(), Some(y.len()))?;
+    to_js_value(&econ::rolling_linear(&x, &y, &spec).map_err(to_js_err)?)
+}
+
+/// Test equality of regression coefficients before and after one prespecified date.
+/// @param x - Finite chronological predictor rows or a flat row-major buffer, omitting the intercept.
+/// @param y - One finite observed outcome per predictor row in the same order.
+/// @param split - Predetermined zero-based row at which the second segment begins. Leave residual degrees of freedom in each segment.
+/// @param spec - Column labels, intercept flag, confidence level and classical covariance for unweighted least squares.
+/// @returns Chow F statistic and upper-tail probability for a joint change in the fitted coefficients.
+/// @throws Error - Throws for invalid observations, unsupported fit settings, invalid split, unidentified regressions or numerical failure.
+#[wasm_bindgen(js_name = chowTest, unchecked_return_type = "generated.econ.ChowTest")]
+pub fn chow_test(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] x: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] split: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.LinearSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec: econ::LinearSpec = specification(&spec)?;
+    let y = numbers(&y, "y")?;
+    let x = matrix(&x, "x", spec.names.len(), Some(y.len()))?;
+    to_js_value(&econ::chow_test(&x, &y, js_uint(&split, "split")?, &spec).map_err(to_js_err)?)
+}
+
+/// Assess regression stability from the cumulative sum of OLS residuals.
+/// @param fit - Unweighted ordinary least-squares fit with an intercept and residuals in chronological order.
+/// @returns Maximum absolute standardized cumulative deviation and its asymptotic probability under parameter stability.
+/// @throws Error - Throws for invalid or unsupported fits, unresolved residual variance or numerical failure.
+#[wasm_bindgen(js_name = cusumTest, unchecked_return_type = "generated.econ.CusumTest")]
+pub fn cusum_test(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.LinearFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::cusum_test(&object(&fit, "fit")?).map_err(to_js_err)?)
 }

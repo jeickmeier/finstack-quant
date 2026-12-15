@@ -1,0 +1,47 @@
+{
+  "$defs": {
+    "KpssRegression": {
+      "description": "Deterministic component permitted by the stationary null.",
+      "oneOf": [
+        {
+          "const": "constant",
+          "description": "Fluctuations about a constant level.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Fluctuations about a fitted linear trend.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/kpss_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Deterministic terms and bandwidth for the stationarity null.",
+  "examples": [
+    {
+      "bandwidth": 2,
+      "regression": "constant"
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Largest included Bartlett lag, between zero and N − 1.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "regression": {
+      "$ref": "#/$defs/KpssRegression",
+      "description": "Deterministic terms removed before calculating partial sums."
+    }
+  },
+  "required": [
+    "bandwidth",
+    "regression"
+  ],
+  "title": "KpssSpec",
+  "type": "object"
+}

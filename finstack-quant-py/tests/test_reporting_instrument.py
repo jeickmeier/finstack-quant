@@ -267,7 +267,7 @@ def test_instrument_tearsheet_unknown_section_raises_before_the_definition_is_re
 
     assert str(exc_info.value) == (
         "unknown section(s): ['aaa', 'zzz']; valid: "
-        "['definition', 'valuation', 'survival', 'keyrate', 'payoff', 'cashflows', 'schedule']"
+        "['definition', 'valuation', 'survival', 'keyrate', 'cashflows', 'schedule']"
     )
 
 
@@ -324,10 +324,9 @@ def test_non_mapping_definitions_preserve_attribute_error_matrix(definition: obj
             _fake_bond_result(), definition=definition, sections=sections, generated=generated
         ).to_html()
         assert actual == expected
-    for sections in (["definition"], ["payoff"], ["payoff", "definition"]):
-        with pytest.raises(AttributeError) as exc_info:
-            instrument_tearsheet(_fake_bond_result(), definition=definition, sections=sections, generated=generated)
-        assert str(exc_info.value) == f"'{type_name}' object has no attribute 'get'"
+    with pytest.raises(AttributeError) as exc_info:
+        instrument_tearsheet(_fake_bond_result(), definition=definition, sections=["definition"], generated=generated)
+    assert str(exc_info.value) == f"'{type_name}' object has no attribute 'get'"
     with pytest.raises(AttributeError):
         instrument_tearsheet(_fake_bond_result(), definition=definition, generated=generated)
 
@@ -340,11 +339,10 @@ def test_none_definition_is_missing() -> None:
     html = instrument_tearsheet(
         _fake_bond_result(),
         definition=None,
-        sections=["definition", "payoff"],
+        sections=["definition"],
         generated=dt.date(2026, 6, 19),
     ).to_html()
     assert "Definition" not in html
-    assert "Payoff at Expiry" not in html
 
 
 def test_generic_kpis_skip_composite_keys() -> None:
@@ -422,7 +420,7 @@ def test_incomplete_instrument_definition_omits_missing_numeric_terms() -> None:
     option = {"type": "equity_option", "spec": {"option_type": "call"}}
     terms = dict(term for column in ins._definition_terms(option) for term in column)
     assert terms["Strike"] == terms["Quantity"] == "·"
-    sheet = ins.instrument_tearsheet(_fake_bond_result(), definition=option, sections=["payoff", "definition"])
+    sheet = ins.instrument_tearsheet(_fake_bond_result(), definition=option, sections=["definition"])
     assert [section.title for section in sheet.sections] == ["Definition"]
 
 
@@ -602,7 +600,7 @@ def test_instrument_cds_renders_credit_blocks() -> None:
     assert "Par Spread" in html
 
 
-def test_instrument_option_renders_payoff() -> None:
+def test_instrument_option_renders_terms_and_greeks() -> None:
     import datetime as dt
 
     from finstack_quant.reporting import instrument_tearsheet
@@ -636,7 +634,9 @@ def test_instrument_option_renders_payoff() -> None:
         },
     }
     html = instrument_tearsheet(opt, definition=defn, generated=dt.date(2026, 6, 19)).to_html()
-    assert "Payoff at Expiry" in html
+    assert "Strike" in html
+    assert "SPX-VOL" in html
+    assert "<svg" not in html
     assert "Delta" in html
     assert "Gamma" in html  # gamma KPI replaces the quote-gated implied_vol slot
 

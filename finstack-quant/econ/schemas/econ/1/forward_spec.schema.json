@@ -1,0 +1,334 @@
+{
+  "$defs": {
+    "ReturnRelease": {
+      "additionalProperties": false,
+      "description": "Realized total return over a single period, including any distributions.",
+      "properties": {
+        "available": {
+          "description": "First observable period, at or after the end of the return interval.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Security identifier, matched exactly to the investment universe.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Period ending the return interval, on the decision grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "value": {
+          "description": "Simple decimal return of at least −1, or an explicit missing value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "available"
+      ],
+      "type": "object"
+    },
+    "SignalRelease": {
+      "additionalProperties": false,
+      "description": "Characteristic snapshot and universe membership for one investment decision.",
+      "properties": {
+        "available": {
+          "description": "First observable period. A release after t cannot revise the historical decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Security identifier, matched exactly to realized returns.",
+          "type": "string"
+        },
+        "member": {
+          "default": true,
+          "description": "Membership at this release, defaulting to true.",
+          "type": "boolean"
+        },
+        "period": {
+          "description": "Decision period t, on the common consecutive integer grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "values": {
+          "description": "One finite value or explicit missing observation per characteristic in declared order.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "available",
+        "values"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/forward_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated signal vintages, returns, execution delays and holding horizon.",
+  "examples": [
+    {
+      "as_of": 4,
+      "delays": [
+        0
+      ],
+      "horizon": 1,
+      "names": [
+        "score"
+      ],
+      "returns": [
+        {
+          "available": 2,
+          "entity": "fund_0",
+          "period": 2,
+          "value": 0.01
+        },
+        {
+          "available": 2,
+          "entity": "fund_1",
+          "period": 2,
+          "value": -0.01
+        },
+        {
+          "available": 2,
+          "entity": "fund_2",
+          "period": 2,
+          "value": 0.03
+        },
+        {
+          "available": 2,
+          "entity": "fund_3",
+          "period": 2,
+          "value": 0.05
+        },
+        {
+          "available": 3,
+          "entity": "fund_0",
+          "period": 3,
+          "value": -0.02
+        },
+        {
+          "available": 3,
+          "entity": "fund_1",
+          "period": 3,
+          "value": 0.02
+        },
+        {
+          "available": 3,
+          "entity": "fund_2",
+          "period": 3,
+          "value": 0.01
+        },
+        {
+          "available": 3,
+          "entity": "fund_3",
+          "period": 3,
+          "value": 0.03
+        },
+        {
+          "available": 4,
+          "entity": "fund_0",
+          "period": 4,
+          "value": 0.01
+        },
+        {
+          "available": 4,
+          "entity": "fund_1",
+          "period": 4,
+          "value": 0.03
+        },
+        {
+          "available": 4,
+          "entity": "fund_2",
+          "period": 4,
+          "value": 0.05
+        },
+        {
+          "available": 4,
+          "entity": "fund_3",
+          "period": 4,
+          "value": 0.02
+        }
+      ],
+      "signals": [
+        {
+          "available": 1,
+          "entity": "fund_0",
+          "member": true,
+          "period": 1,
+          "values": [
+            0.0
+          ]
+        },
+        {
+          "available": 1,
+          "entity": "fund_1",
+          "member": true,
+          "period": 1,
+          "values": [
+            1.0
+          ]
+        },
+        {
+          "available": 1,
+          "entity": "fund_2",
+          "member": true,
+          "period": 1,
+          "values": [
+            2.0
+          ]
+        },
+        {
+          "available": 1,
+          "entity": "fund_3",
+          "member": true,
+          "period": 1,
+          "values": [
+            3.0
+          ]
+        },
+        {
+          "available": 2,
+          "entity": "fund_0",
+          "member": true,
+          "period": 2,
+          "values": [
+            0.0
+          ]
+        },
+        {
+          "available": 2,
+          "entity": "fund_1",
+          "member": true,
+          "period": 2,
+          "values": [
+            1.0
+          ]
+        },
+        {
+          "available": 2,
+          "entity": "fund_2",
+          "member": true,
+          "period": 2,
+          "values": [
+            2.0
+          ]
+        },
+        {
+          "available": 2,
+          "entity": "fund_3",
+          "member": true,
+          "period": 2,
+          "values": [
+            3.0
+          ]
+        },
+        {
+          "available": 3,
+          "entity": "fund_0",
+          "member": true,
+          "period": 3,
+          "values": [
+            0.0
+          ]
+        },
+        {
+          "available": 3,
+          "entity": "fund_1",
+          "member": true,
+          "period": 3,
+          "values": [
+            1.0
+          ]
+        },
+        {
+          "available": 3,
+          "entity": "fund_2",
+          "member": true,
+          "period": 3,
+          "values": [
+            2.0
+          ]
+        },
+        {
+          "available": 3,
+          "entity": "fund_3",
+          "member": true,
+          "period": 3,
+          "values": [
+            3.0
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Inclusive scoring period. Later realizations and revisions remain hidden.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "delays": {
+      "description": "Distinct nonnegative waiting periods before entry. Use `[0]` for immediate entry.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "horizon": {
+      "description": "Number of consecutive investment periods per holding window, at least one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Unique nonempty characteristic names in signal column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "returns": {
+      "description": "One-period realized returns with publication dates.",
+      "items": {
+        "$ref": "#/$defs/ReturnRelease"
+      },
+      "type": "array"
+    },
+    "signals": {
+      "description": "Decision snapshots, possibly including multiple vintages at different availability dates.",
+      "items": {
+        "$ref": "#/$defs/SignalRelease"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "horizon",
+    "delays",
+    "as_of",
+    "signals",
+    "returns"
+  ],
+  "title": "ForwardSpec",
+  "type": "object"
+}

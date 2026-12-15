@@ -1,0 +1,51 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/selection_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Candidate names and stationary bootstrap settings for a benchmark comparison.",
+  "examples": [
+    {
+      "block_length": 2,
+      "names": [
+        "fund"
+      ],
+      "replications": 99,
+      "seed": 42
+    }
+  ],
+  "properties": {
+    "block_length": {
+      "description": "Mean geometric block length in periods, from one to the number of observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Distinct nonblank candidate names, in loss-column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "replications": {
+      "default": 999,
+      "description": "Number of joint stationary-bootstrap samples. Minimum two, default 999.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "Reproducible seed for the row-index stream shared by all candidates.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "names",
+    "seed",
+    "block_length"
+  ],
+  "title": "SelectionSpec",
+  "type": "object"
+}

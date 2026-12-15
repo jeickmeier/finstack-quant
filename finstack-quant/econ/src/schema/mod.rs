@@ -1,6 +1,7 @@
 //! Published econometric specifications, results and examples.
 
 mod causal;
+mod finance;
 mod forecast;
 mod macro_econ;
 mod registry;

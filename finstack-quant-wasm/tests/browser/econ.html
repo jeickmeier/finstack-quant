@@ -11,9 +11,10 @@
       try {
         const { default: init, econ } = await import('../../index.js');
         const { econCases } = await import('../facade/econ_cases.mjs');
+        const { financeCases } = await import('../facade/econ_finance.mjs');
         await init();
         results.textContent = '';
-        for (const [name, check] of Object.entries(econCases)) {
+        for (const [name, check] of Object.entries({ ...econCases, ...financeCases })) {
           results.textContent += `${name} … `;
           check(econ);
           results.textContent += 'passed\n';

@@ -133,10 +133,26 @@ half-life.
 | Rust and Python | WebAssembly | Specification | Result |
 | --- | --- | --- | --- |
 | `metric_test` | `metricTest` | `metric_spec` | `metric_test` |
+| `joint_metric_test` | `jointMetricTest` | `joint_metric_spec` | `joint_metric_test` |
+| `adjust_p_values` | `adjustPValues` | Adjustment name | Probabilities in input order |
 | `sharpe_test` | `sharpeTest` | `sharpe_spec` | `sharpe_test` |
+| `deflated_sharpe` | `deflatedSharpe` | `deflated_sharpe_spec` | `deflated_sharpe` |
+| `reality_check`, `spa_test` | `realityCheck`, `spaTest` | `selection_spec` | `selection_test` |
+| `wald_test` | `waldTest` | `linear_fit`, `wald_spec` | `wald_test` |
+| `rolling_linear` | `rollingLinear` | `rolling_spec` | `rolling_fit` |
+| `chow_test` | `chowTest` | Split and `linear_spec` | `chow_test` |
+| `cusum_test` | `cusumTest` | `linear_fit` | `cusum_test` |
 | `adf` | `adf` | `adf_spec` | `adf_test` |
+| `kpss` | `kpss` | `kpss_spec` | `kpss_test` |
+| `variance_ratio` | `varianceRatio` | Integer horizons | `variance_ratio_test` |
 | `hurst` | `hurst` | Integer maximum lag | `hurst_fit` |
 | `mean_reversion` | `meanReversion` | Levels alone | `mean_reversion` |
+| `half_life_interval` | `halfLifeInterval` | `half_life_spec` | `half_life_interval` |
+| `ou_fit` | `ouFit` | Sampling time step | `ou_fit` |
+| `engle_granger` | `engleGranger` | `engle_granger_spec` | `engle_granger_test` |
+| `johansen` | `johansen` | `johansen_spec` | `johansen_test` |
+| `reversion_report` | `reversionReport` | `reversion_spec` | `reversion_report` |
+| `spread_study` | `spreadStudy` | `spread_study_spec` | `spread_study` |
 
 For `metric_test`, keep the metric function and its parameters alongside
 the inputs for reproducibility. Only the resampling options and numerical
@@ -145,6 +161,35 @@ slice in Rust, a fresh list in Python or a fresh `Float64Array` in JS.
 An absent second series requests a one-sample test. Its wire
 `estimate_b` is null. Unstable AR(1) fits similarly return null for
 `equilibrium` and `half_life`.
+
+For `joint_metric_test` the callback receives the entire sample in row-major
+order, flat in Rust, a list of rows in Python or an array of Float64Array
+rows in JS. A scalar result uses the label `value`. A named result uses
+stable labels on every draw. Both covariance axes follow the output
+metric order. An absent endpoint denotes an unbounded side. In a half-life
+interval consult `unbounded` to distinguish this from a failed calculation.
+
+#### Investment signals and risk
+
+| Rust and Python | WebAssembly | Input | Result |
+| --- | --- | --- | --- |
+| `forward_returns` | `forwardReturns` | `forward_spec` | `forward_returns` |
+| `signal_study` | `signalStudy` | `forward_returns`, `signal_spec` | `signal_study` |
+| `fama_macbeth` | `famaMacbeth` | `forward_returns`, `fama_mac_beth_spec` | `fama_mac_beth_fit` |
+| `arch_lm` | `archLm` | `arch_lm_spec` | `arch_lm_test` |
+| `distribution_fit` | `distributionFit` | `distribution_spec` | `distribution_fit` |
+| `markov_switching` | `markovSwitching` | Observations alone | `markov_fit` |
+| `garch` | `garch` | `garch_spec` | `garch_fit` |
+| `volatility_forecast` | `volatilityForecast` | `garch_fit`, `volatility_spec` | `volatility_forecast` |
+| `risk_backtest` | `riskBacktest` | `risk_spec` | `risk_backtest` |
+| `risk_replay` | `riskReplay` | `risk_replay_spec` | `risk_replay` |
+
+Use one integer period grid for release dates, decision dates and returns
+within each signal study. Keep missing outcomes in the prepared panel
+to preserve the original portfolio assignments. Replay targets use
+nonoverlapping one-period outcomes with signed lower-tail VaR and ES.
+See [ECON-032](decisions/financial/econ/32-finance.md) for eligibility
+rules and the difference between filtered and retrospective estimates.
 
 #### Dated forecasts
 

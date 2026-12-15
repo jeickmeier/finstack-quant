@@ -1,0 +1,251 @@
+{
+  "$defs": {
+    "ForwardRow": {
+      "additionalProperties": false,
+      "description": "A characteristic vector fixed at the decision, paired with a later outcome.",
+      "properties": {
+        "delay": {
+          "description": "Waiting periods between the decision and start of the holding window.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Universe member at the decision, including any subsequent delisting.",
+          "type": "string"
+        },
+        "outcome": {
+          "description": "Compounded decimal return over the holding window, absent when not fully observed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Decision period, the date used for inference.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "unavailable": {
+          "description": "Reason for a missing outcome, optional for caller-prepared panels.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "values": {
+          "description": "Decision-time characteristic values in panel column order, including missing cells.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "delay",
+        "values"
+      ],
+      "type": "object"
+    },
+    "SignalExclusion": {
+      "additionalProperties": false,
+      "description": "A decision snapshot excluded before forming forward returns.",
+      "properties": {
+        "reason": {
+          "description": "Reason for exclusion from the decision universe.",
+          "type": "string"
+        },
+        "source_row": {
+          "description": "Index in the original signal release list.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source_row",
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/forward_returns.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Aligned signal observations and realized forward returns by entity, period and delay.",
+  "examples": [
+    {
+      "exclusions": [],
+      "horizon": 1,
+      "names": [
+        "score"
+      ],
+      "rows": [
+        {
+          "delay": 0,
+          "entity": "fund_0",
+          "outcome": 0.01,
+          "period": 1,
+          "unavailable": null,
+          "values": [
+            0.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_1",
+          "outcome": -0.01,
+          "period": 1,
+          "unavailable": null,
+          "values": [
+            1.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_2",
+          "outcome": 0.03,
+          "period": 1,
+          "unavailable": null,
+          "values": [
+            2.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_3",
+          "outcome": 0.05,
+          "period": 1,
+          "unavailable": null,
+          "values": [
+            3.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_0",
+          "outcome": -0.02,
+          "period": 2,
+          "unavailable": null,
+          "values": [
+            0.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_1",
+          "outcome": 0.02,
+          "period": 2,
+          "unavailable": null,
+          "values": [
+            1.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_2",
+          "outcome": 0.01,
+          "period": 2,
+          "unavailable": null,
+          "values": [
+            2.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_3",
+          "outcome": 0.03,
+          "period": 2,
+          "unavailable": null,
+          "values": [
+            3.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_0",
+          "outcome": 0.01,
+          "period": 3,
+          "unavailable": null,
+          "values": [
+            0.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_1",
+          "outcome": 0.03,
+          "period": 3,
+          "unavailable": null,
+          "values": [
+            1.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_2",
+          "outcome": 0.05,
+          "period": 3,
+          "unavailable": null,
+          "values": [
+            2.0
+          ]
+        },
+        {
+          "delay": 0,
+          "entity": "fund_3",
+          "outcome": 0.02,
+          "period": 3,
+          "unavailable": null,
+          "values": [
+            3.0
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "exclusions": {
+      "default": [],
+      "description": "Excluded decision releases. Defaults to empty for caller-prepared panels.",
+      "items": {
+        "$ref": "#/$defs/SignalExclusion"
+      },
+      "type": "array"
+    },
+    "horizon": {
+      "description": "Number of periods held for every observation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Labels for predictors, excluding the regression intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "One row per entity, decision and delay. Retain rows with missing outcomes.",
+      "items": {
+        "$ref": "#/$defs/ForwardRow"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "horizon",
+    "rows"
+  ],
+  "title": "ForwardReturns",
+  "type": "object"
+}

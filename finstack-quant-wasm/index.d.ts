@@ -3788,6 +3788,15 @@ export interface EconSchemaNamespace {
  *   { seed: 42, block_length: 2, null_value: 18 }
  * );
  * console.log(average.estimate, average.p_value);
+ * const family = econ.jointMetricTest(
+ *   spread.map((v, i) => [v, i]),
+ *   rows => ({
+ *     meanSpread: rows.reduce((sum, row) => sum + row[0], 0) / rows.length,
+ *     meanGap: rows.reduce((sum, row) => sum + row[0] - row[1], 0) / rows.length,
+ *   }),
+ *   { names: ["a", "b"], seed: 42, block_length: 2 }
+ * );
+ * console.log(family.metrics.map(test => [test.name, test.adjusted_p_value]));
  * const comparison = econ.sharpeTest(
  *   [0.02, -0.01, 0.01, 0.03, -0.02, 0.01, 0.01, -0.01],
  *   [-0.01, -0.02, 0.01, 0.01, 0.01, 0.02, 0.01, -0.02],
@@ -3841,11 +3850,45 @@ export interface EconNamespace {
    * Estimate ordinary or analytically weighted least squares with coefficient inference.
    * @param x - Finite predictor rows or a flat row-major buffer. Supply one column per name and omit the intercept.
    * @param y - Finite outcomes in predictor row order, one per observation.
-   * @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way.
+   * @param spec - Ordered predictor names, intercept flag, covariance rule, confidence level in (0, 1) and optional positive weights. Supply signed 32-bit codes in clusters for cr0 or cr1 and in both clusters and other_clusters for cr0_two_way or cr1_two_way. For HAC use {hac: {bandwidth: 1, kernel: "bartlett"}} or the "parzen" kernel. Optional strictly increasing HAC period ordinals preserve calendar gaps.
    * @returns Named estimates, covariance, tests, residuals and diagnostics, including marginal and intersection counts for two-way clustering. For each term with zero or numerically unresolved variance, statistics, p_values, lower and upper contain null and a warning identifies the term. The estimate and standard error remain available.
    * @throws Error - Throws for invalid types, mismatched or nonfinite inputs, rank loss, invalid inference options or numerical failure.
    */
   readonly linear: typeof wasm.linear;
+  /**
+   * Estimate time-varying exposures with trailing regressions and HAC uncertainty.
+   * @param x - Finite predictor rows or a flat row-major buffer in chronological order with one column per slope label.
+   * @param y - Finite observed outcomes aligned to the predictor rows in the original outcome units.
+   * @param spec - Slope labels, intercept flag, observation window, confidence level, lag bandwidth and kernel. Optional strictly increasing period ordinals preserve gaps.
+   * @returns Coefficients and pointwise intervals in each complete window, labelled by its last period.
+   * @throws Error - Throws for invalid dimensions, dates, window or covariance settings, loss of rank or numerical failure.
+   */
+  readonly rollingLinear: typeof wasm.rollingLinear;
+  /**
+   * Test one or more joint linear restrictions on a fitted coefficient vector.
+   * @param fit - Stored linear result with coefficient names and covariance in the same order.
+   * @param spec - Independent restriction rows in coefficient order and a target for each row. Include the intercept column first if present in the fit.
+   * @returns Wald statistic, reference degrees of freedom and p-value under classical F or robust chi-squared inference.
+   * @throws Error - Throws for a malformed fit, incompatible or redundant restrictions, unsupported covariance or numerical failure.
+   */
+  readonly waldTest: typeof wasm.waldTest;
+  /**
+   * Test equality of regression coefficients before and after one prespecified date.
+   * @param x - Finite chronological predictor rows or a flat row-major buffer, omitting the intercept.
+   * @param y - One finite observed outcome per predictor row in the same order.
+   * @param split - Predetermined zero-based row at which the second segment begins. Leave residual degrees of freedom in each segment.
+   * @param spec - Column labels, intercept flag, confidence level and classical covariance for unweighted least squares.
+   * @returns Chow F statistic and upper-tail probability for a joint change in the fitted coefficients.
+   * @throws Error - Throws for invalid observations, unsupported fit settings, invalid split, unidentified regressions or numerical failure.
+   */
+  readonly chowTest: typeof wasm.chowTest;
+  /**
+   * Assess regression stability from the cumulative sum of OLS residuals.
+   * @param fit - Unweighted ordinary least-squares fit with an intercept and residuals in chronological order.
+   * @returns Maximum absolute standardized cumulative deviation and its asymptotic probability under parameter stability.
+   * @throws Error - Throws for invalid or unsupported fits, unresolved residual variance or numerical failure.
+   */
+  readonly cusumTest: typeof wasm.cusumTest;
   /**
    * Predict conditional means and pointwise confidence intervals from an ordinary or weighted linear fit.
    * @param fit - Result of linear. The fitted covariance, reference degrees of freedom and confidence level determine interval widths.
@@ -4039,6 +4082,23 @@ export interface EconNamespace {
    */
   readonly metricTest: typeof wasm.metricTest;
   /**
+   * Test one statistic or an entire family with the same circular blocks of dates.
+   * @param data - Consecutive observations, oldest first, as rows or a flat row-major buffer with one column per name. Keep the same dates for all input series.
+   * @param metric - Synchronous function of fresh Float64Array rows. Return one finite number (key "value") or a nonempty object with the same names and finite values on every draw. Apply any annualization consistently.
+   * @param spec - Ordered input names, unsigned 32-bit seed, block_length from 1 through half the row count, optional replications (999), level (0.95), null_values (zero for all by default), alternative ("two_sided", "greater", "less") and p-value adjustment (default "romano_wolf").
+   * @returns Tests sorted by output label with estimates, pointwise and simultaneous bounds, raw and adjusted probabilities, and the covariance matrix in the same order. Unbounded endpoints are null.
+   * @throws Error - Throws for invalid data, settings, changing callback shape, nonfinite outputs, unresolvable variation, excessive work or numerical failure. Async callbacks are rejected. Exceptions raised by the callback propagate unchanged.
+   */
+  readonly jointMetricTest: typeof wasm.jointMetricTest;
+  /**
+   * Correct raw probabilities for multiple testing over a declared family.
+   * @param pValues - Nonempty vector of finite, unadjusted probabilities from zero through one, in reporting order.
+   * @param adjustment - "holm" or "bonferroni" for family-wise control, "benjamini_hochberg" or "benjamini_yekutieli" for false discovery rate control. Use jointMetricTest for Romano–Wolf.
+   * @returns A Float64Array of adjusted probabilities in the same order as the inputs.
+   * @throws Error - Throws for unsupported adjustments, invalid probabilities, an empty family or excessive workspace.
+   */
+  readonly adjustPValues: typeof wasm.adjustPValues;
+  /**
    * Test equality of two Sharpe ratios using paired returns and a Bartlett HAC standard error.
    * @param a - At least three finite decimal excess returns in consecutive periods, oldest first.
    * @param b - Second strategy's finite decimal excess returns for exactly the same periods as a.
@@ -4048,6 +4108,55 @@ export interface EconNamespace {
    */
   readonly sharpeTest: typeof wasm.sharpeTest;
   /**
+   * Evaluate selection-adjusted Sharpe significance using skewness and kurtosis.
+   * @param returns - At least four finite nonconstant per-period decimal excess returns, with cash returns already subtracted.
+   * @param spec - Effective number of independent trials (at least one) and nonnegative trial_std_dev of their Sharpe estimates on the same per-period scale.
+   * @returns Deflated Sharpe probability, corresponding upper-tail p-value, selection threshold and sample moments.
+   * @throws Error - Throws for invalid settings, insufficient data, constant returns or an unresolved statistic.
+   */
+  readonly deflatedSharpe: typeof wasm.deflatedSharpe;
+  /**
+   * Apply White's Reality Check to the null that no candidate beats the benchmark in expected loss.
+   * @param benchmark - At least three consecutive benchmark losses in chronological order, lower is better.
+   * @param losses - Candidate loss rows or a flat row-major buffer in benchmark dates and units, with one column per named strategy.
+   * @param spec - Ordered strategy names, unsigned 32-bit seed, mean stationary-bootstrap block length in periods and optional replication count (default 999).
+   * @returns Global bootstrap p-value and mean benchmark-minus-candidate differences. Positive differences favour the candidate.
+   * @throws Error - Throws for incompatible data, invalid resampling settings, degenerate comparisons or numerical failure.
+   */
+  readonly realityCheck: typeof wasm.realityCheck;
+  /**
+   * Test for superior predictive ability with Hansen's studentized comparison.
+   * @param benchmark - At least three consecutive benchmark losses in chronological order, lower is better.
+   * @param losses - Candidate loss rows or a flat row-major buffer in benchmark dates and units, with one column per named strategy.
+   * @param spec - Ordered strategy names, unsigned 32-bit seed, mean stationary-bootstrap block length in periods and optional replication count (default 999).
+   * @returns Global SPA p-value and mean benchmark-minus-candidate differences in loss units, positive for better candidates.
+   * @throws Error - Throws for incompatible data, invalid settings, unsupported long-run variances or numerical failure.
+   */
+  readonly spaTest: typeof wasm.spaTest;
+  /**
+   * Align each point-in-time signal with compounded forward returns at specified execution delays.
+   * @param spec - Signal names, entity releases and decimal simple returns with signed period ordinals and availability, positive holding horizon, nonnegative delays and inclusive as_of period.
+   * @returns Dated characteristics with forward outcomes for each delay. Missing periods stay missing and unavailable observations retain their exclusion information.
+   * @throws Error - Throws for invalid labels, inconsistent dates, duplicate observations, malformed rows, invalid horizons or numerical failure.
+   */
+  readonly forwardReturns: typeof wasm.forwardReturns;
+  /**
+   * Evaluate signal strength, decay and quantile returns at each execution delay.
+   * @param panel - ForwardReturns from forwardReturns or a prepared panel of dated signals with aligned decimal forward returns and the holding horizon.
+   * @param spec - Signal label, at least two quantile portfolios, Bartlett bandwidth in periods of at least horizon minus one and optional confidence level (default 0.95).
+   * @returns Cross-sectional Pearson and rank information coefficients, quantile returns, high-minus-low spreads and date-level inference by delay. Unsupported observations carry reasons.
+   * @throws Error - Throws for invalid panels, unknown signals, unsupported quantile counts or bandwidths and numerical failure.
+   */
+  readonly signalStudy: typeof wasm.signalStudy;
+  /**
+   * Estimate Fama–MacBeth risk premia from dated cross-sectional regressions.
+   * @param panel - ForwardReturns or a prepared panel with named characteristics and aligned decimal forward outcomes per entity, period and delay.
+   * @param spec - Bartlett bandwidth in periods of at least horizon minus one and optional confidence level (default 0.95).
+   * @returns Per-date regressions, equally date-weighted mean coefficients, joint HAC covariance and supported inference for each execution delay.
+   * @throws Error - Throws for malformed observations, invalid horizons, confidence or bandwidth, or numerical failure.
+   */
+  readonly famaMacbeth: typeof wasm.famaMacbeth;
+  /**
    * Test the unit-root null with a fixed-order augmented Dickey–Fuller regression.
    * @param y - Finite, equally spaced levels in chronological order without gaps.
    * @param spec - Number of lagged differences (zero for plain Dickey–Fuller) and a regression choice of "none", "constant" or "trend" (constant and linear trend).
@@ -4055,6 +4164,14 @@ export interface EconNamespace {
    * @throws Error - Throws for invalid settings, insufficient observations, a degenerate regression or numerical failure.
    */
   readonly adf: typeof wasm.adf;
+  /**
+   * Test the null of stationarity around a level or linear trend.
+   * @param y - Finite equally spaced consecutive levels, oldest first, in common units.
+   * @param spec - Regression "constant" for level stationarity or "trend" for trend stationarity and the Bartlett bandwidth in periods.
+   * @returns KPSS statistic, critical values and interpolated probability with a bound indicator outside the reference table.
+   * @throws Error - Throws for nonfinite values, invalid settings, inadequate variation or numerical failure.
+   */
+  readonly kpss: typeof wasm.kpss;
   /**
    * Estimate the Hurst exponent from the scaling of level differences across lags.
    * @param y - Finite, equally spaced levels in chronological order without gaps.
@@ -4064,12 +4181,126 @@ export interface EconNamespace {
    */
   readonly hurst: typeof wasm.hurst;
   /**
+   * Test variance scaling under a random walk using overlapping changes.
+   * @param y - Chronological levels, such as log prices, at consecutive equally spaced periods.
+   * @param horizons - Distinct integer holding periods greater than one and shorter than the number of one-period changes.
+   * @returns Debiased variance ratios and heteroskedasticity-robust tests with raw and Holm-adjusted p-values across horizons.
+   * @throws Error - Throws for invalid horizons, missing variation, nonfinite levels or unsupported inference.
+   */
+  readonly varianceRatio: typeof wasm.varianceRatio;
+  /**
    * Estimate mean reversion by fitting an AR(1) with an intercept.
    * @param y - At least three finite, equally spaced levels in chronological order without gaps.
    * @returns Transition count, intercept, slope phi, equilibrium level and half-life of the deviation magnitude in observation periods. Half-life is zero for phi equal to zero. Both equilibrium and half-life are null when the magnitude of phi is at least one.
    * @throws Error - Throws for insufficient observations, constant lagged levels or numerical failure.
    */
   readonly meanReversion: typeof wasm.meanReversion;
+  /**
+   * Invert a seeded AR(1) grid bootstrap to estimate persistence and shock half-life uncertainty.
+   * @param y - Finite consecutive observations of the level process in chronological order at one frequency.
+   * @param spec - Unsigned 32-bit seed, confidence level (default 0.95) and replications per candidate (default 999). The level must be positive and at most 1 − 2/(replications + 1).
+   * @returns Fitted persistence and interval, half-life and bounds in sampling periods. Check unbounded when a unit root is compatible with the data.
+   * @throws Error - Throws for insufficient data, unsupported bootstrap choices, degenerate resamples, excessive work or numerical failure.
+   */
+  readonly halfLifeInterval: typeof wasm.halfLifeInterval;
+  /**
+   * Calibrate a scalar Ornstein–Uhlenbeck process from its exact Gaussian transition.
+   * @param y - Finite chronological levels in consistent units without gaps.
+   * @param timeStep - Positive time between observations in the desired time unit, such as 1 for periods or 1/252 for trading years.
+   * @returns Equilibrium and stationary volatility in level units, reversion speed per time unit, diffusion per square-root time and half-life in the supplied time units.
+   * @throws Error - Throws for invalid data or spacing, nonpositive or unstable fitted persistence, unresolved innovation variance or numerical failure.
+   */
+  readonly ouFit: typeof wasm.ouFit;
+  /**
+   * Test the no-cointegration null with an Engle–Granger residual regression.
+   * @param y - Dependent level series in chronological order, assumed integrated of order one.
+   * @param x - Explanatory level series aligned to y, also assumed integrated of order one.
+   * @param spec - Fixed number of lagged residual differences and first-stage regression "constant" or "trend".
+   * @returns Estimated hedge ratio, deterministic terms, residuals and residual-specific unit-root statistic, p-value and critical values.
+   * @throws Error - Throws for inconsistent samples, insufficient observations, unsupported deterministic terms, rank loss or numerical failure.
+   */
+  readonly engleGranger: typeof wasm.engleGranger;
+  /**
+   * Estimate cointegrating vectors and test rank using Johansen's reduced-rank system.
+   * @param x - Aligned levels as consecutive observation rows or a flat row-major buffer with one column per series.
+   * @param spec - Ordered series names, positive VAR order in levels and deterministic regression "none", "constant" or "trend".
+   * @returns Normalized vectors by row, eigenvalues, trace and maximum-eigenvalue tests and rank estimates at 5%.
+   * @throws Error - Throws for invalid dimensions, unsupported system size, insufficient history, singular covariance or numerical failure.
+   */
+  readonly johansen: typeof wasm.johansen;
+  /**
+   * Summarize stationarity, reversion speed, increment scaling and stability on a single observed spread.
+   * @param y - Equally spaced consecutive spread levels, oldest first, in consistent units such as basis points. Freeze any estimated weights before this window.
+   * @param spec - ADF lags, KPSS bandwidth, Hurst maximum lag, variance-ratio horizons, matched regression ("constant" or "trend") and seeded interval settings at 90%, 95% (default) or 99% coverage.
+   * @returns ADF and KPSS evidence, Hurst and variance ratios plus supported stability and reversion estimates. Trend stationarity does not imply reversion to a fixed equilibrium.
+   * @throws Error - Throws for invalid data, settings, insufficient history, excessive work or numerical failure.
+   */
+  readonly reversionReport: typeof wasm.reversionReport;
+  /**
+   * Estimate hedge weights in a training window and test the frozen spread in a later holdout.
+   * @param data - Equally spaced security levels in ordered columns as rows or a flat row-major buffer, with the dependent leg first for a pair.
+   * @param spec - Series names, consecutive period ordinals, inclusive train_end ordinal and constant-mean reversion report settings.
+   * @returns Training weights, cointegration tests and spread normalization, holdout spreads and training-relative Z-scores, and separate holdout diagnostics.
+   * @throws Error - Throws for invalid periods, split, dimensions or settings, unidentified weights, unsupported samples or numerical failure.
+   */
+  readonly spreadStudy: typeof wasm.spreadStudy;
+  /**
+   * Fit two Gaussian regimes with distinct means and variances.
+   * @param y - At least eight consecutive finite observations in chronological order. For a historical decision, fit only through the information cutoff and take the last filtered probability.
+   * @returns Regime parameters in increasing variance order, transition probabilities, expected durations in periods, filtered probabilities and retrospective smoothed probabilities.
+   * @throws Error - Throws for insufficient observations, unidentified regimes, nonconvergence or numerical failure.
+   */
+  readonly markovSwitching: typeof wasm.markovSwitching;
+  /**
+   * Test for serial dependence of squared innovations using Engle's ARCH LM statistic.
+   * @param residuals - Finite residuals at consecutive equally spaced periods, oldest first.
+   * @param spec - Positive lag order and the fitted parameter count fit_df to subtract from the effective sample size (default zero).
+   * @returns Auxiliary regression sample size, LM statistic and upper-tail probability under the null of no ARCH effects.
+   * @throws Error - Throws for invalid lag or degrees-of-freedom settings, insufficient observations, unidentified regressions or numerical failure.
+   */
+  readonly archLm: typeof wasm.archLm;
+  /**
+   * Fit a marginal return distribution and bootstrap its goodness of fit with parameter refitting.
+   * @param y - Finite nonconstant observations in one common unit, treated as independent draws from the fitted family.
+   * @param spec - Distribution family "normal" or "student_t", unsigned 32-bit seed and optional number of parametric refits (default 999).
+   * @returns Location and scale, optional degrees of freedom, log likelihood, AIC, BIC, and Kolmogorov–Smirnov and Anderson–Darling statistics with bootstrap probabilities.
+   * @throws Error - Throws for unsupported samples, invalid settings, failed estimation or refitting, excessive work or numerical failure.
+   */
+  readonly distributionFit: typeof wasm.distributionFit;
+  /**
+   * Estimate a conditional GARCH(1,1) or asymmetric EGARCH(1,1,1) variance model.
+   * @param y - At least twelve nonconstant finite returns or innovations at consecutive periods, oldest first, such as daily decimal returns. Zero-mean GARCH also requires variation in absolute shock sizes.
+   * @param spec - Variance model "garch" (default) or "egarch", shock distribution "normal" (default) or "student_t" and mean "zero" (default) or "constant".
+   * @returns Fitted coefficients and supported standard errors, one-period variance history in squared input units, standardized residuals, likelihood and next-period variance.
+   * @throws Error - Throws for invalid settings, insufficient data, nonfinite observations, failed optimization or numerical failure.
+   */
+  readonly garch: typeof wasm.garch;
+  /**
+   * Forecast expected conditional variance and its square root at fixed fitted parameters.
+   * @param fit - Stored GARCH or EGARCH result through the forecast origin, in the desired observation units.
+   * @param spec - Positive horizon in observation periods and unsigned 32-bit seed. Multi-step EGARCH uses 999 simulated forward paths unless simulations specifies another count of at least two.
+   * @returns One variance and unannualized volatility per future period, with the simulation path count (zero for analytical forecasts).
+   * @throws Error - Throws for inconsistent fits, invalid settings, nonexistent requested moments, excessive work or numerical failure.
+   */
+  readonly volatilityForecast: typeof wasm.volatilityForecast;
+  /**
+   * Test one-period lower-tail VaR coverage, breach independence and joint expected-shortfall calibration.
+   * @param actual - Consecutive nonoverlapping realized decimal returns or currency P&L, oldest first, with losses negative.
+   * @param valueAtRisk - Signed lower quantile forecasts frozen before each corresponding outcome, in the same units. Only outcomes strictly below the forecast count as breaches.
+   * @param es - Matching signed expected shortfalls at or below each VaR, or null to omit joint calibration.
+   * @param spec - Confidence strictly between 0.5 and 1 and optional Bartlett bandwidth in periods for joint calibration (default zero).
+   * @returns Breach and transition counts, severity, Kupiec and Christoffersen tests and joint calibration. Unidentified tests report a reason and null probability.
+   * @throws Error - Throws for nonfinite or mismatched data, inconsistent tail forecasts, invalid settings or numerical failure.
+   */
+  readonly riskBacktest: typeof wasm.riskBacktest;
+  /**
+   * Replay rolling, expanding or externally supplied one-period risk forecasts and backtest them.
+   * @param actual - Signed decimal returns or currency P&L in chronological period order with losses negative, including the initial estimation window.
+   * @param spec - Consecutive period ordinals, initial window size, optional expanding flag (default false), confidence in (0.5, 1), calibration bandwidth (default zero) and historical, GARCH or external forecasts. External issue periods must precede their targets.
+   * @returns Dated attempts with a breached flag (true strictly below VaR, false for ties or higher outcomes, absent or null on failure), failure reasons and backtest results without bridging failed dates.
+   * @throws Error - Throws for invalid calendars, look-ahead forecasts, nonfinite observations, incompatible settings, excessive work or numerical failure.
+   */
+  readonly riskReplay: typeof wasm.riskReplay;
   /**
    * Fit an unrestricted vector autoregression and compute recursive shock responses.
    * @param x - Chronological finite rows or a flat row-major buffer with one column per series in the declared order.

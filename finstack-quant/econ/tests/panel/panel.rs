@@ -147,6 +147,7 @@ fn disconnected_unbalanced_panel_matches_explicit_indicators() {
             &explicit,
             &y,
             &LinearSpec {
+                periods: None,
                 names: (0..11).map(|i| format!("x{i}")).collect(),
                 intercept: false,
                 covariance,
@@ -328,6 +329,7 @@ fn two_way_matches_r_sandwich_for_weighted_repeated_cells_and_explicit_dummies()
                         &case.x,
                         &case.y,
                         &LinearSpec {
+                            periods: None,
                             names: vec!["x".into()],
                             intercept: true,
                             covariance: check.method,

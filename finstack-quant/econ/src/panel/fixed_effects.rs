@@ -146,6 +146,7 @@ pub fn fixed_effects(x: &[f64], y: &[f64], spec: &FeSpec) -> Result<FeFit> {
     drop(columns);
     let codes = |labels: &[i32]| panel.rows.iter().map(|&i| labels[i]).collect();
     let linear_spec = LinearSpec {
+        periods: None,
         names: spec.names.clone(),
         intercept: false,
         covariance: spec.covariance,

@@ -30,6 +30,7 @@ use finstack_quant_econ::{Covariance, LinearSpec, coefficient_table, linear, pre
 
 fn main() -> finstack_quant_core::Result<()> {
     let spec = LinearSpec {
+        periods: None,
         names: vec!["x".into()],
         intercept: true,
         covariance: Covariance::Hc0,
@@ -128,6 +129,93 @@ shocks, so the calculation uses their magnitude. Equilibrium and half-life
 are absent for absolute coefficients of one or more. See the
 [persistence diagnostics](../../docs/decisions/financial/econ/31-persistence.md)
 for the unit-root alternatives and interpretation limits.
+
+To check how well the data pin down that half-life, run the combined
+report on the same spread. It pairs ADF with KPSS, which tests the
+opposite null of stationarity, and estimates a bootstrap interval.
+
+```python
+report = econ.reversion_report(spread, {
+    "lags": 1, "regression": "constant", "bandwidth": 3,
+    "max_lag": 5, "horizons": [2, 4], "interval": {"seed": 42},
+})
+print(report["evidence"], report["half_life_interval"])
+```
+
+Here neither test rejects at 5%, so the evidence is `inconclusive`.
+The 95% interval starts at 0.65 periods and has **no finite upper bound**.
+The point estimate of 1.30 periods alone would hide that uncertainty.
+
+## Investment research
+
+The [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/finance_research.ipynb),
+[Rust example](../examples/finance_research.rs) and
+[TypeScript example](../../finstack-quant-wasm/examples/finance-research.ts)
+run the same four studies with [synthetic data](examples/finance_research.json).
+From the workspace root, run the native example and the TypeScript example
+against a local WASM build.
+
+```sh
+cargo run -p finstack-quant --example finance_research
+node finstack-quant-wasm/examples/run-finance-research.mjs
+```
+
+### Test a family of custom metrics
+
+Use `joint_metric_test` when the calculation needs several series at once.
+Each row below contains a portfolio and benchmark return for the same month.
+The function computes two estimates in one pass, in monthly decimal units.
+
+```python
+from finstack_quant import econ
+
+returns = [
+    [0.04, 0.02], [0.03, 0.01], [0.02, 0.04], [0.08, 0.00],
+    [-0.02, -0.02], [0.01, -0.03], [0.06, 0.02], [0.05, 0.03],
+    [0.01, 0.01], [0.07, 0.04], [-0.03, -0.02], [0.04, 0.00],
+]
+
+def compare(rows):
+    return {
+        "active": sum(r - b for r, b in rows) / len(rows),
+        "downside": sum(min(r - b, 0) for r, b in rows) / len(rows),
+    }
+
+result = econ.joint_metric_test(returns, compare, {
+    "names": ["fund", "benchmark"],
+    "seed": 42, "block_length": 2, "replications": 9999,
+    "null_values": {"active": 0.0, "downside": -0.01},
+})
+for test in result["metrics"]:
+    print(test["name"], test["estimate"], test["p_value"], test["adjusted_p_value"])
+```
+
+The callback receives whole rows in the original column order, including
+on each resample. A scalar return uses the key `value`. A named return
+must have the same keys on every draw. Include the full set of hypotheses
+you examined. The default Romano–Wolf correction uses the dependence
+between estimates. Use `adjust_p_values` for an existing list of probabilities.
+The short history above illustrates the interface and gives little precision.
+
+For a strategy search, `reality_check` and `spa_test` compare every column
+of losses against a benchmark loss. Negate returns if greater returns
+are better. For `deflated_sharpe`, supply per-period excess returns,
+the effective number of independent trials and the cross-trial standard
+deviation of per-period Sharpes.
+
+### Choose a study
+
+| Research question | Call sequence | Interpretation |
+| --- | --- | --- |
+| Has a manager earned alpha with market beta equal to one? | `linear` with `{"hac": {"kernel": "bartlett", "bandwidth": 3}}` as covariance, then `wald_test` | For an intercept and one market column, use identity restrictions and targets [0, 1]. `rolling_linear` tracks individual windows. |
+| Does an observed spread revert? | `reversion_report` combines `adf`, `kpss`, `hurst`, `variance_ratio`, `mean_reversion`, `half_life_interval` and stability diagnostics | Read the stationarity evidence alongside the estimated half-life. An unbounded upper endpoint means the data still admit a unit root. Use `ou_fit` for continuous-time parameters. |
+| Does a fitted hedge persist? | `spread_study` fits `engle_granger` for two legs or `johansen` for a basket | Training weights and moments stay fixed. The holdout report describes the later sample. Check the training test or rank before interpreting the candidate. |
+| Does a ranking predict returns? | `forward_returns` → `signal_study` and `fama_macbeth` | Compare Pearson and rank IC, quantile returns and premia at different entry delays. Allow at least holding horizon minus one HAC lags. |
+| Are exposures or volatility changing? | `chow_test` for a prespecified split, `cusum_test` for stability, `markov_switching` for two regimes | Smoothed probabilities use later observations. Refit through each historical decision before using a filtered probability as a signal. |
+| Do forecasts capture tail risk? | `distribution_fit`, `arch_lm`, `garch`, `volatility_forecast`, then `risk_replay` or `risk_backtest` | Use signed outcomes and signed lower-tail forecasts in the same units. A breach occurs strictly below VaR. ES must be at or below VaR. |
+
+See the [method notes](../../docs/decisions/financial/econ/32-finance.md)
+for assumptions, failure conditions and independent numerical comparisons.
 
 ## Estimate an event probability
 
@@ -333,7 +421,8 @@ records that comparison snapshot, not the current feature list.
 
 | Area | Available in Rust, Python and WebAssembly | Scope and limits |
 | --- | --- | --- |
-| Regression | `linear` with analytic weights, classical, HC0–HC3 and one-way or two-way CR0/CR1 covariance, leverage and Cook's distance; binary logit, quantile and Huber regression | Linear fits require full rank and positive residual degrees of freedom |
+| Regression | `linear` with analytic weights, classical, HC0–HC3, HAC and one-way or two-way CR0/CR1 covariance, leverage and Cook's distance. Binary logit, quantile and Huber regression | Linear fits require full rank and positive residual degrees of freedom |
+| [Investment research](#investment-research) | Joint metric and selection tests, spread diagnostics, factor studies, volatility and risk replay | Dated signals use one period grid. Risk forecasts cover one period. |
 | Panels | `sample` with dated revisions and exact lags; `fixed_effects` with entity and optional time effects, singleton pruning, two-way clustering and residual dependence checks | Unweighted fixed-effect fits, no leverage correction after absorption |
 | Instruments and moments | `iv`, `panel_iv`, `anderson_rubin` with structural residuals and first-stage diagnostics; `gmm` for linear moments | IV takes one endogenous regressor; GMM assumes independent observations |
 | Policy and cutoffs | `did` with group-time, event and treated-cell estimates and joint covariance; `rd` with sharp and fuzzy local-linear estimates and bias correction | DiD uses balanced absorbing adoption, never-treated comparisons and a common pre-adoption baseline per cohort. For RD, supply both bandwidths. |

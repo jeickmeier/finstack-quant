@@ -54,7 +54,12 @@ def linear(
         "cr0" or "cr1", and both clusters and other_clusters for "cr0_two_way" or
         "cr1_two_way". Use one signed 32-bit code per observation and at least two groups
         on each axis. Optional weights are positive inverse variances. Omit weights for
-        ordinary least squares.
+        ordinary least squares. For serial correlation use covariance
+        {"hac": {"bandwidth": 2, "kernel": "bartlett"}} with a maximum lag from
+        zero through sample size minus one and kernel "bartlett" (Newey–West)
+        or "parzen". Only HAC accepts optional strictly increasing integer
+        periods, one per row. Gaps retain their length. Omitting periods assumes
+        consecutive observations. HAC uses no finite-sample correction.
 
     Returns
     -------
@@ -83,6 +88,7 @@ def linear(
     -------
     docs/REFERENCES.md#econ-linear
     docs/REFERENCES.md#econ-two-way
+    docs/REFERENCES.md#econ-finance
 
     Examples
     --------

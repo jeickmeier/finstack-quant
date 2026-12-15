@@ -3,6 +3,7 @@
 pub(crate) mod bootstrap;
 pub(crate) mod covariance;
 mod design;
+pub(crate) mod inference;
 pub(crate) mod linear;
 pub(crate) mod logit;
 pub(crate) mod quantile;

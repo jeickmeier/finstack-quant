@@ -1,0 +1,204 @@
+// Shared by the Node facade suite, browser and Python replay recorder.
+function equal(actual, expected) {
+  if (actual !== expected) throw new Error(`Expected ${expected}, got ${actual}`);
+}
+
+function close(actual, expected) {
+  if (!Number.isFinite(actual) || Math.abs(actual - expected) > 1e-10 + 1e-8 * Math.abs(expected)) {
+    throw new Error(`Expected approximately ${expected}, got ${actual}`);
+  }
+}
+
+export function jointMean(rows) {
+  equal(
+    rows.every((row) => row instanceof Float64Array && row.length === 2),
+    true
+  );
+  return {
+    x: rows.reduce((sum, row) => sum + row[0], 0) / rows.length,
+    xy: rows.reduce((sum, row) => sum + row[0] * row[1], 0) / rows.length,
+  };
+}
+
+export const jointScalar = (rows) => jointMean(rows).xy;
+
+const spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16];
+const report = {
+  regression: 'constant',
+  lags: 1,
+  bandwidth: 2,
+  max_lag: 5,
+  horizons: [2, 4],
+  interval: { seed: 42, replications: 99 },
+};
+
+export const financeCases = {
+  'joint inference preserves common dates and adjusts a family of hypotheses'(econ) {
+    const data = [
+      [0, 1],
+      [1, 4],
+      [2, 1],
+      [3, 2],
+      [4, 5],
+    ];
+    const spec = { names: ['x', 'y'], seed: 42, block_length: 2, replications: 99 };
+    const family = econ.jointMetricTest(data, jointMean, {
+      ...spec,
+      null_values: { x: 1, xy: 6 },
+    });
+    equal(family.metrics[0].name, 'x');
+    close(family.metrics[0].estimate, 2);
+    close(family.metrics[1].estimate, 6.4);
+    close(family.covariance[0][1], family.covariance[1][0]);
+    for (const test of family.metrics) {
+      equal(test.adjusted_p_value >= test.p_value, true);
+      equal(test.simultaneous_lower <= test.lower, true);
+      equal(test.simultaneous_upper >= test.upper, true);
+    }
+    const single = econ.jointMetricTest(Float64Array.from(data.flat()), jointScalar, {
+      ...spec,
+      alternative: 'greater',
+    });
+    close(single.metrics[0].std_error, family.metrics[1].std_error);
+    equal(single.metrics[0].upper, null);
+    const adjusted = econ.adjustPValues([0.03, 0.01, 0.2], 'holm');
+    equal(adjusted instanceof Float64Array, true);
+    close(adjusted[0], 0.06);
+    close(adjusted[1], 0.03);
+    close(adjusted[2], 0.2);
+  },
+
+  'benchmark losses and deflated Sharpe use per-period units'(econ) {
+    const returns = [0.02, -0.01, 0.04, -0.03, 0.05, 0.01];
+    const deflated = econ.deflatedSharpe(returns, { effective_trials: 10, trial_std_dev: 0.1 });
+    close(deflated.p_value + deflated.probability, 1);
+    const spec = { names: ['fund'], seed: 42, block_length: 2, replications: 99 };
+    const losses = returns.map((value) => [-value]);
+    for (const test of [econ.realityCheck, econ.spaTest]) {
+      const result = test(Array(6).fill(0), losses, spec);
+      close(result.differences[0], 0.08 / 6);
+      equal(result.p_value > 0 && result.p_value <= 1, true);
+    }
+  },
+
+  'HAC regression, restrictions, exposure windows and break tests'(econ) {
+    const x = Array.from({ length: 8 }, (_, i) => [i + 1]);
+    const y = [1, 4, 3, 8, 9, 8, 10, 13];
+    const regression = { names: ['x'], intercept: true, level: 0.95 };
+    const periods = [1, 2, 4, 5, 6, 7, 8, 9];
+    const hac = { bandwidth: 1, kernel: 'bartlett' };
+    const fit = econ.linear(x, y, { ...regression, covariance: { hac }, periods });
+    const wald = econ.waldTest(fit, { restrictions: [[0, 1]], targets: [1] });
+    close(wald.statistic, ((fit.coefficients[1] - 1) / fit.std_errors[1]) ** 2);
+    const rolling = econ.rollingLinear(x, y, { ...regression, ...hac, periods, window: 4 });
+    equal(rolling.end_periods.join(','), '5,6,7,8,9');
+    const classical = { ...regression, covariance: 'classical' };
+    equal(econ.chowTest(x, y, 4, classical).denominator_df, 4);
+    equal(econ.cusumTest(econ.linear(x, y, classical)).n_obs, 8);
+  },
+
+  'stationarity, uncertainty and continuous-time calibration agree on levels'(econ) {
+    const study = econ.reversionReport(spread, report);
+    close(
+      study.kpss.statistic,
+      econ.kpss(spread, { bandwidth: 2, regression: 'constant' }).statistic
+    );
+    const vr = econ.varianceRatio(spread, report.horizons);
+    close(study.variance_ratio.tests[1].ratio, vr.tests[1].ratio);
+    const interval = econ.halfLifeInterval(spread, report.interval);
+    close(study.half_life_interval.phi_lower, interval.phi_lower);
+    const ou = econ.ouFit(spread, 0.25);
+    close(ou.half_life, interval.half_life * 0.25);
+    close(Math.exp(-ou.speed * 0.25), interval.phi);
+  },
+
+  'residual critical values, system rank and holdout weights'(econ) {
+    const y = [1, 3, 2, 2, 5, 7, 6, 8, 6, 5, 7, 9];
+    const x = [3, 2, 4, 2, 3, 6, 7, 7, 6, 4, 5, 8];
+    const names = ['y', 'x'];
+    close(
+      econ.engleGranger(y, x, { lags: 0, regression: 'constant' }).p_value,
+      0.00385826021486392
+    );
+    const system = econ.johansen(
+      y.flatMap((v, i) => [v, x[i]]),
+      { names, lags: 2, regression: 'constant' }
+    );
+    close(system.eigenvalues[0], 0.5495771546514379);
+    const periods = Array.from({ length: 64 }, (_, i) => i);
+    const data = periods.map((i) => [2 * i + spread[i % 16], i + ((i * 7) % 3)]);
+    const study = econ.spreadStudy(data, { names, periods, train_end: 31, report });
+    equal(study.holdout.n_obs, 32);
+    close(study.weights[1], -study.engle_granger.hedge_ratio);
+    close(
+      study.holdout_z_scores[0],
+      (study.holdout_spread[0] - study.training_mean) / study.training_std
+    );
+  },
+
+  'forward returns freeze membership before measuring signal strength'(econ) {
+    const ids = ['A', 'B', 'C', 'D'];
+    const signals = ids.map((entity, i) => ({ entity, period: 1, available: 1, values: [i] }));
+    signals.push({ ...signals[0], available: 2, values: [99] });
+    const panel = econ.forwardReturns({
+      names: ['x'],
+      horizon: 1,
+      delays: [0],
+      as_of: 2,
+      signals,
+      returns: ids.map((entity, i) => ({ entity, period: 2, available: 2, value: i * 0.01 })),
+    });
+    equal(panel.rows.length, 4);
+    equal(panel.rows[0].values[0], 0);
+    const study = econ.signalStudy(panel, { signal: 'x', quantiles: 2, bandwidth: 0 });
+    close(study.delays[0].ic.mean, 1);
+    const premia = econ.famaMacbeth(panel, { bandwidth: 0 });
+    close(premia.delays[0].coefficients[1].mean, 0.01);
+  },
+
+  'residual diagnostics, distribution refits and regime filtering'(econ) {
+    const y = [
+      -1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9,
+    ];
+    const lm = econ.archLm(y, { lags: 2 });
+    close(lm.statistic, (y.length - 2) * lm.r_squared);
+    const fit = econ.distributionFit(y, { family: 'normal', seed: 42, replications: 19 });
+    close(fit.location, y.reduce((s, v) => s + v, 0) / y.length);
+    const switching = econ.markovSwitching(y);
+    equal(switching.variances[0] <= switching.variances[1], true);
+    equal(switching.filtered.length, y.length);
+    for (const [a, b] of switching.filtered) close(a + b, 1);
+  },
+
+  'volatility forecasts start with next conditional variance'(econ) {
+    const y = [
+      0.2, -0.1, 0.1, -0.3, 0.2, -0.2, 2, -1.5, 1.7, -1.9, 1.2, -1, 0.4, -0.3, 0.3, -0.2, 0.3, -0.2,
+      1.6, -1.3, 1.9, -1.6, 1.3, -1, 0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3,
+    ];
+    const fit = econ.garch(y, {});
+    const path = econ.volatilityForecast(fit, { horizon: 2, seed: 42 });
+    close(path.variance[0], fit.next_variance);
+    close(path.variance[1], fit.omega + fit.persistence * fit.next_variance);
+    close(path.volatility[1] ** 2, path.variance[1]);
+  },
+
+  'signed VaR and expected shortfall backtest only matured dates'(econ) {
+    const actual = [-0.04, 0.01, 0.02, -0.05, 0.01, 0.02, 0.03, -0.06];
+    const threshold = Array(8).fill(-0.03);
+    const spec = { confidence: 0.95 };
+    const result = econ.riskBacktest(actual, threshold, Array(8).fill(-0.05), spec);
+    equal(result.breaches, 3);
+    close(result.mean_breach_actual, -0.05);
+    const history = econ.riskReplay(actual, {
+      ...spec,
+      periods: [1, 2, 3, 4, 5, 6, 7, 8],
+      window: 4,
+      model: 'historical',
+    });
+    equal(history.backtest.n_obs, 4);
+    equal(history.forecasts[0].issued, 4);
+    equal(history.forecasts[0].breached, false);
+    equal(history.forecasts[3].breached, true);
+    close(history.forecasts[0].es, -0.05);
+  },
+};

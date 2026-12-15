@@ -128,6 +128,9 @@ filterwarnings = [
 ]
 
 [project.optional-dependencies]
+plots = [
+    "matplotlib>=3.11.1",
+]
 build = [
     "maturin>=1.10.2,<2.0",
 ]
@@ -158,6 +161,7 @@ arrow = [
 notebooks = [
     "ipython>=9.8.0",
     "jupyter>=1.1.1",
+    "matplotlib>=3.11.1",
 ]
 
 [dependency-groups]
@@ -191,6 +195,7 @@ arrow = [
 notebooks = [
     "ipython>=9.8.0",
     "jupyter>=1.1.1",
+    "matplotlib>=3.11.1",
 ]
 # Turns the Rust JSON schemas into the Python wire types
 # (scripts/generate_python_wire_types.py). Pinned exactly: `gen-check` compares
@@ -206,7 +211,6 @@ dev = [
     { include-group = "arrow" },
     { include-group = "notebooks" },
     { include-group = "codegen" },
-    "matplotlib>=3.11.1",
 ]
 
 [tool.uv]

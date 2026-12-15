@@ -1,0 +1,300 @@
+{
+  "$defs": {
+    "Alternative": {
+      "description": "Evidence counted against the specified null for all members of a family.",
+      "oneOf": [
+        {
+          "const": "two_sided",
+          "description": "Test differences of either sign.",
+          "type": "string"
+        },
+        {
+          "const": "greater",
+          "description": "Test whether the metric exceeds the null value.",
+          "type": "string"
+        },
+        {
+          "const": "less",
+          "description": "Test whether the metric is below the null value.",
+          "type": "string"
+        }
+      ]
+    },
+    "JointMetric": {
+      "additionalProperties": false,
+      "description": "One component's bootstrap test, with unbounded endpoints represented by null.",
+      "properties": {
+        "adjusted_p_value": {
+          "description": "Probability adjusted across all returned metrics.",
+          "format": "double",
+          "type": "number"
+        },
+        "estimate": {
+          "description": "Estimate on the full original sample.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Pointwise lower confidence bound, absent for a less-than alternative.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Callback output key, or `value` for a scalar.",
+          "type": "string"
+        },
+        "null_value": {
+          "description": "Hypothesized value in metric units.",
+          "format": "double",
+          "type": "number"
+        },
+        "p_value": {
+          "description": "Unadjusted bootstrap probability, including ties and the plus-one correction.",
+          "format": "double",
+          "type": "number"
+        },
+        "simultaneous_lower": {
+          "description": "Single-step maximum-statistic lower bound, absent for a less-than alternative.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "simultaneous_upper": {
+          "description": "Single-step maximum-statistic upper bound, absent for a greater-than alternative.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Signed difference from the null divided by the bootstrap standard error.",
+          "format": "double",
+          "type": "number"
+        },
+        "std_error": {
+          "description": "Sample standard deviation across bootstrap estimates.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Pointwise upper confidence bound, absent for a greater-than alternative.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "estimate",
+        "null_value",
+        "std_error",
+        "statistic",
+        "p_value",
+        "adjusted_p_value"
+      ],
+      "type": "object"
+    },
+    "JointMetricSpec": {
+      "additionalProperties": false,
+      "description": "Hypotheses and circular resampling settings for aligned, consecutive observations.",
+      "properties": {
+        "adjustment": {
+          "$ref": "#/$defs/PValueAdjustment",
+          "default": "romano_wolf",
+          "description": "Correction for the p-values. Defaults to Romano–Wolf."
+        },
+        "alternative": {
+          "$ref": "#/$defs/Alternative",
+          "default": "two_sided",
+          "description": "Common alternative for all metrics. Defaults to two-sided."
+        },
+        "block_length": {
+          "description": "Consecutive observations per block, from one to half the row count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Pointwise and simultaneous confidence level in (0, B/(B+1)]. Defaults to 0.95.",
+          "format": "double",
+          "type": "number"
+        },
+        "names": {
+          "description": "Unique nonblank input names in matrix column order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "null_values": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Finite nulls in metric units keyed by every output label, or empty for all zeros.",
+          "type": "object"
+        },
+        "replications": {
+          "default": 999,
+          "description": "Number of bootstrap replications B, at least two. Defaults to 999.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG seed for the common draw stream.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "names",
+        "seed",
+        "block_length"
+      ],
+      "type": "object"
+    },
+    "PValueAdjustment": {
+      "description": "Error control across a prespecified family of hypotheses.",
+      "oneOf": [
+        {
+          "const": "romano_wolf",
+          "description": "Joint stepdown maximum of standardized bootstrap errors. Requires shared resamples.",
+          "type": "string"
+        },
+        {
+          "const": "holm",
+          "description": "Stepdown family-wise error control for arbitrary dependence.",
+          "type": "string"
+        },
+        {
+          "const": "bonferroni",
+          "description": "Single-step family-wise error control for arbitrary dependence.",
+          "type": "string"
+        },
+        {
+          "const": "benjamini_hochberg",
+          "description": "False discovery rate control for independent or positively dependent tests.",
+          "type": "string"
+        },
+        {
+          "const": "benjamini_yekutieli",
+          "description": "False discovery rate control for arbitrary dependence.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/joint_metric_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Joint metric estimates, adjusted probabilities, intervals and bootstrap covariance.",
+  "examples": [
+    {
+      "covariance": [
+        [
+          0.000168104514533,
+          0.000052558750773
+        ],
+        [
+          0.000052558750773,
+          0.0000265512265512
+        ]
+      ],
+      "metrics": [
+        {
+          "adjusted_p_value": 0.61,
+          "estimate": 0.00666666666667,
+          "lower": -0.0216666666667,
+          "name": "active",
+          "null_value": 0.0,
+          "p_value": 0.61,
+          "simultaneous_lower": -0.0226891511529,
+          "simultaneous_upper": 0.0360224844862,
+          "statistic": 0.514184584974,
+          "std_error": 0.0129655125056,
+          "upper": 0.035
+        },
+        {
+          "adjusted_p_value": 0.03,
+          "estimate": 0.0133333333333,
+          "lower": 0.00333333333333,
+          "name": "fund",
+          "null_value": 0.0,
+          "p_value": 0.01,
+          "simultaneous_lower": 0.00166666666667,
+          "simultaneous_upper": 0.025,
+          "statistic": 2.58759582893,
+          "std_error": 0.00515278823078,
+          "upper": 0.0233333333333
+        }
+      ],
+      "n_obs": 6,
+      "spec": {
+        "adjustment": "romano_wolf",
+        "alternative": "two_sided",
+        "block_length": 2,
+        "level": 0.95,
+        "names": [
+          "fund",
+          "benchmark"
+        ],
+        "null_values": {
+          "active": 0.0,
+          "fund": 0.0
+        },
+        "replications": 99,
+        "seed": 42
+      }
+    }
+  ],
+  "properties": {
+    "covariance": {
+      "description": "Bootstrap sample covariance matrix in the same order on both axes.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "metrics": {
+      "description": "Tests in lexicographic order of output labels.",
+      "items": {
+        "$ref": "#/$defs/JointMetric"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number of aligned dates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec": {
+      "$ref": "#/$defs/JointMetricSpec",
+      "description": "Input labels, resampling settings and requested hypotheses."
+    }
+  },
+  "required": [
+    "n_obs",
+    "spec",
+    "metrics",
+    "covariance"
+  ],
+  "title": "JointMetricTest",
+  "type": "object"
+}

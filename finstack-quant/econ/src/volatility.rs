@@ -1,0 +1,567 @@
+//! Conditional variance models with the innovation variance normalized to one.
+//!
+//! See [Bollerslev (1986)](https://doi.org/10.1016/0304-4076(86)90063-1)
+//! and [Nelson (1991)](https://doi.org/10.2307/2938260). We center absolute
+//! shocks at their expectation under the selected distribution.
+
+use crate::{check_workspace, optimize::minimize, regression::bootstrap::default_replications};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        random::Pcg64Rng,
+        special_functions::{ln_gamma, student_t_inv_cdf},
+        stats::mean,
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
+};
+use libm::{exp, log, log1p};
+use nalgebra::DMatrix;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::f64::consts::{PI, TAU};
+
+/// Variance recursion driven by the last standardized shock and variance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GarchModel {
+    /// Stationary GARCH(1,1) in squared return units.
+    #[default]
+    Garch,
+    /// EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.
+    Egarch,
+}
+
+/// Unit-variance shock density used for fitting and prediction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VolatilityDistribution {
+    /// Standard Gaussian shocks.
+    #[default]
+    Normal,
+    /// Standardized Student t with estimated degrees of freedom in (2, 500].
+    StudentT,
+}
+
+/// Location of the conditional return distribution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VolatilityMean {
+    /// The supplied series has zero conditional mean.
+    #[default]
+    Zero,
+    /// Estimate one common mean jointly with volatility.
+    Constant,
+}
+
+/// Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct GarchSpec {
+    /// Equation for the conditional variance.
+    pub model: GarchModel,
+    /// Distribution of the independent standardized innovations.
+    pub distribution: VolatilityDistribution,
+    /// Fixed zero or estimated constant mean.
+    pub mean: VolatilityMean,
+}
+
+/// Fitted conditional return distribution, in original observation units.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GarchFit {
+    /// Model used in the conditional likelihood.
+    pub spec: GarchSpec,
+    /// Number of observations including the initialization row.
+    pub n_obs: usize,
+    /// One-period expected return, zero for a fixed mean.
+    pub mean: f64,
+    /// Intercept in variance units for GARCH, in log variance for EGARCH.
+    pub omega: f64,
+    /// Coefficient on squared residuals or centered absolute standardized shocks.
+    pub alpha: f64,
+    /// Loading on lagged conditional variance or log variance.
+    pub beta: f64,
+    /// Signed standardized shock loading, present only for EGARCH.
+    pub gamma: Option<f64>,
+    /// Fitted Student-t degrees of freedom, absent for normal draws.
+    pub nu: Option<f64>,
+    /// Sum of alpha and beta for GARCH, log-variance coefficient beta for EGARCH.
+    pub persistence: f64,
+    /// Conditional variances at the observations, including the fixed initialization.
+    pub variance: Vec<f64>,
+    /// Mean-adjusted returns divided by conditional standard deviations.
+    pub standardized_residuals: Vec<f64>,
+    /// One-step conditional variance after the final observation.
+    pub next_variance: f64,
+    /// Sum of log densities in original units, conditional on the initial variance.
+    pub log_likelihood: f64,
+    /// Iterations of the best converged deterministic start.
+    pub iterations: usize,
+    /// Names of estimated parameters in standard-error order.
+    pub names: Vec<String>,
+    /// Model-based standard errors from observed information, absent near a
+    /// boundary or if curvature is numerically unresolved.
+    pub std_errors: Option<Vec<f64>>,
+}
+
+/// Variance forecast settings. Horizon is always in observation periods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VolatilitySpec {
+    /// Number of future one-period variances, at least one.
+    pub horizon: usize,
+    /// PCG stream seed for multi-step EGARCH simulation.
+    pub seed: u32,
+    /// Independent paths for multi-step EGARCH, at least two. Defaults to 999.
+    #[serde(default = "default_replications")]
+    pub simulations: usize,
+}
+
+/// Expected future conditional variances at fixed fitted coefficients.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VolatilityForecast {
+    /// Horizon and random stream settings used for the forecast.
+    pub spec: VolatilitySpec,
+    /// Individual period variances starting one period after the fitted sample.
+    pub variance: Vec<f64>,
+    /// Square root of each expected variance, without annualization.
+    pub volatility: Vec<f64>,
+    /// Number of simulated paths, zero for analytic forecasts.
+    pub paths: usize,
+}
+
+/// Conditional maximum likelihood for GARCH(1,1) or EGARCH(1,1,1).
+///
+/// Initialize the first conditional variance with the full sample second
+/// moment about zero or the sample mean, according to the mean specification.
+/// The initial value stays fixed during fitting. The GARCH equation is
+/// `h' = omega + alpha * residual² + beta * h`. For EGARCH, with standardized
+/// residual z, `log h' = omega + alpha (|z| - E|z|) + gamma z + beta log h`.
+/// Both models constrain persistence to [0, 1). The reported fit is the best
+/// converged local optimum from deterministic starts. Use data available
+/// through the forecast origin only when fitting a historical forecast.
+///
+/// # Arguments
+///
+/// * `y` - At least twelve finite nonconstant returns or innovations in
+///   consecutive periods, oldest first, e.g. daily decimal returns.
+/// * `spec` - Conditional mean, shock density and variance equation. The
+///   Student-t density uses the scale sqrt((nu-2)/nu) for unit variance.
+///
+/// # Errors
+///
+/// Rejects insufficient or constant data, nonfinite values, constant
+/// squared shocks in zero-mean GARCH, and oversized fits. A failure of
+/// every start or unrepresentable output is a computation error.
+pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
+    let n = y.len();
+    if n < 12 || y.iter().any(|v| !v.is_finite()) || y.iter().all(|&v| v == y[0]) {
+        return Err(Error::Validation(
+            "GARCH needs at least 12 finite, nonconstant observations".into(),
+        ));
+    }
+    if spec.model == GarchModel::Garch
+        && spec.mean == VolatilityMean::Zero
+        && y.iter().all(|v| v.abs() == y[0].abs())
+    {
+        return Err(Error::Validation(
+            "Constant squared shocks cannot identify zero-mean GARCH dynamics".into(),
+        ));
+    }
+    check_workspace(n.saturating_mul(4))?;
+    if n > 1_000_000 {
+        return Err(Error::Validation(
+            "GARCH likelihood work limit exceeded".into(),
+        ));
+    }
+    let location = match spec.mean {
+        VolatilityMean::Zero => 0.0,
+        VolatilityMean::Constant => mean(y)?.ok_or_else(numeric)?,
+    };
+    let scale = neumaier_sum(y.iter().map(|&v| (v - location).powi(2)))? / n as f64;
+    if !positive(scale) {
+        return Err(numeric());
+    }
+    let x: Vec<_> = y.iter().map(|&v| (v - location) / scale.sqrt()).collect();
+    let objective = |point: &[f64]| {
+        let Some(p) = Parameters::decode(point, spec) else {
+            return f64::INFINITY;
+        };
+        p.likelihood(&x, |_, _| {})
+            .map_or(f64::INFINITY, |(loss, _)| loss / n as f64)
+    };
+    let best = [false, true]
+        .into_iter()
+        .filter_map(|second| minimize(&start(spec, second), objective).ok())
+        .min_by(|a, b| a.value.total_cmp(&b.value))
+        .ok_or_else(|| {
+            Error::Internal("GARCH likelihood failed to converge at both starts".into())
+        })?;
+    let p = Parameters::decode(&best.point, spec).ok_or_else(numeric)?;
+    let mut variance = Vec::with_capacity(n);
+    let mut standardized_residuals = Vec::with_capacity(n);
+    let (loss, next) = p
+        .likelihood(&x, |h, z| {
+            variance.push(h * scale);
+            standardized_residuals.push(z);
+        })
+        .ok_or_else(numeric)?;
+    let log_likelihood = -loss - 0.5 * n as f64 * log(scale);
+    let next_variance = next * scale;
+    let fitted_mean = p.mean * scale.sqrt() + location;
+    let omega = p.intercept(scale);
+    if variance.iter().any(|&v| !positive(v))
+        || !positive(next_variance)
+        || !log_likelihood.is_finite()
+        || !fitted_mean.is_finite()
+        || !omega.is_finite()
+        || (spec.model == GarchModel::Garch && omega <= 0.)
+    {
+        return Err(numeric());
+    }
+    let mut names = vec!["omega".to_string(), "alpha".into(), "beta".into()];
+    if p.gamma.is_some() {
+        names.push("gamma".into());
+    }
+    if spec.mean == VolatilityMean::Constant {
+        names.push("mean".into());
+    }
+    if p.nu.is_some() {
+        names.push("nu".into());
+    }
+    let std_errors = information(&best.point, spec, scale, n, objective);
+    Ok(GarchFit {
+        spec: *spec,
+        n_obs: n,
+        mean: fitted_mean,
+        omega,
+        alpha: p.alpha,
+        beta: p.beta,
+        gamma: p.gamma,
+        nu: p.nu,
+        persistence: p.persistence(),
+        variance,
+        standardized_residuals,
+        next_variance,
+        log_likelihood,
+        iterations: best.iterations,
+        names,
+        std_errors,
+    })
+}
+
+fn positive(v: f64) -> bool {
+    v > 0. && v.is_finite()
+}
+
+fn numeric() -> Error {
+    Error::Internal("Conditional variance or likelihood outside the finite range".into())
+}
+
+// Optimize in normalized units with unit initial variance. A softmax constrains
+// alpha + beta; EGARCH needs only its lag coefficient bounded.
+fn start(spec: &GarchSpec, second: bool) -> Vec<f64> {
+    let mut point = match (spec.model, second) {
+        (GarchModel::Garch, false) => vec![log(0.05), log(2.), log(17.)],
+        (GarchModel::Garch, true) => vec![log(0.2), log(2.), log(2.)],
+        (GarchModel::Egarch, false) => vec![0., 0.15, log(9.), -0.05],
+        (GarchModel::Egarch, true) => vec![0., 0.4, 0., 0.05],
+    };
+    if spec.mean == VolatilityMean::Constant {
+        point.push(0.);
+    }
+    if spec.distribution == VolatilityDistribution::StudentT {
+        point.push(log(6. / 492.));
+    }
+    point
+}
+
+fn sigmoid(x: f64) -> f64 {
+    1. / (1. + exp(-x))
+}
+
+struct Parameters {
+    omega: f64,
+    alpha: f64,
+    beta: f64,
+    gamma: Option<f64>,
+    mean: f64,
+    nu: Option<f64>,
+}
+
+impl Parameters {
+    fn decode(point: &[f64], spec: &GarchSpec) -> Option<Self> {
+        let (omega, alpha, beta, gamma) = match spec.model {
+            GarchModel::Garch => {
+                let a = exp(point[1]);
+                let b = exp(point[2]);
+                (exp(point[0]), a / (1. + a + b), b / (1. + a + b), None)
+            }
+            GarchModel::Egarch => (point[0], point[1], sigmoid(point[2]), Some(point[3])),
+        };
+        let mean = match spec.mean {
+            VolatilityMean::Zero => 0.,
+            VolatilityMean::Constant => point[3 + usize::from(gamma.is_some())],
+        };
+        let nu = match spec.distribution {
+            VolatilityDistribution::Normal => None,
+            VolatilityDistribution::StudentT => Some(2. + 498. * sigmoid(*point.last()?)),
+        };
+        let p = Self {
+            omega,
+            alpha,
+            beta,
+            gamma,
+            mean,
+            nu,
+        };
+        p.valid().then_some(p)
+    }
+
+    fn valid(&self) -> bool {
+        self.omega.is_finite()
+            && self.mean.is_finite()
+            && self.alpha.is_finite()
+            && (0.0..1.0).contains(&self.beta)
+            && self.nu.is_none_or(|nu| nu > 2. && nu <= 500.)
+            && match self.gamma {
+                None => self.omega > 0. && self.alpha >= 0. && self.persistence() < 1.,
+                Some(g) => g.is_finite(),
+            }
+    }
+
+    fn intercept(&self, scale: f64) -> f64 {
+        match self.gamma {
+            Some(_) => self.omega + (1. - self.beta) * log(scale),
+            None => self.omega * scale,
+        }
+    }
+    fn persistence(&self) -> f64 {
+        if self.gamma.is_some() {
+            self.beta
+        } else {
+            self.alpha + self.beta
+        }
+    }
+    fn advance(&self, h: f64, z: f64, abs_mean: f64) -> f64 {
+        match self.gamma {
+            Some(gamma) => {
+                exp(self.omega + self.alpha * (z.abs() - abs_mean) + gamma * z + self.beta * log(h))
+            }
+            None => self.omega + (self.alpha * z * z + self.beta) * h,
+        }
+    }
+    fn likelihood(&self, x: &[f64], mut record: impl FnMut(f64, f64)) -> Option<(f64, f64)> {
+        let (normalizer, abs_mean) = density(self.nu)?;
+        let mut total = NeumaierAccumulator::default();
+        let mut h: f64 = 1.;
+        for v in x {
+            let z = (v - self.mean) / h.sqrt();
+            let penalty = match self.nu {
+                Some(nu) => (nu + 1.) * log1p(z * z / (nu - 2.)),
+                None => z * z,
+            };
+            total.add(log(h) + penalty).ok()?;
+            record(h, z);
+            h = self.advance(h, z, abs_mean);
+            if !positive(h) {
+                return None;
+            }
+        }
+        let loss = 0.5 * total.get_total().ok()? + normalizer * x.len() as f64;
+        loss.is_finite().then_some((loss, h))
+    }
+}
+
+// Negative log density at zero and mean absolute standardized innovation.
+fn density(nu: Option<f64>) -> Option<(f64, f64)> {
+    if let Some(nu) = nu {
+        let ratio = ln_gamma((nu + 1.) * 0.5).ok()? - ln_gamma(nu * 0.5).ok()?;
+        let abs_mean = 2. * ((nu - 2.) / PI).sqrt() * exp(ratio) / (nu - 1.);
+        Some((0.5 * log(PI * (nu - 2.)) - ratio, abs_mean))
+    } else {
+        Some((0.5 * log(TAU), (2. / PI).sqrt()))
+    }
+}
+
+// Delta method from the observed Hessian in optimizer coordinates. Keep
+// the affine change of log-variance intercept in the Jacobian.
+fn information(
+    point: &[f64],
+    spec: &GarchSpec,
+    scale: f64,
+    n: usize,
+    objective: impl Fn(&[f64]) -> f64,
+) -> Option<Vec<f64>> {
+    let export = |v: &[f64]| -> Option<Vec<f64>> {
+        let p = Parameters::decode(v, spec)?;
+        if p.beta < 1e-6
+            || p.persistence() > 1. - 1e-6
+            || p.gamma.is_none() && p.alpha < 1e-6
+            || p.nu.is_some_and(|nu| !(2.0001..499.99).contains(&nu))
+        {
+            return None;
+        }
+        let mut values = vec![p.intercept(scale), p.alpha, p.beta];
+        values.extend(p.gamma);
+        if spec.mean == VolatilityMean::Constant {
+            values.push(p.mean * scale.sqrt());
+        }
+        values.extend(p.nu);
+        Some(values)
+    };
+    let k = point.len();
+    let mut hessian = DMatrix::zeros(k, k);
+    let mut jac = DMatrix::zeros(k, k);
+    let mut v = point.to_vec();
+    let base = objective(point);
+    let delta = 1e-4;
+    for i in 0..k {
+        v[i] = point[i] + delta;
+        let plus = objective(&v);
+        let upper = export(&v)?;
+        v[i] = point[i] - delta;
+        let minus = objective(&v);
+        let lower = export(&v)?;
+        v[i] = point[i];
+        hessian[(i, i)] = (plus - base + minus - base) / (delta * delta);
+        for j in 0..k {
+            jac[(j, i)] = (upper[j] - lower[j]) / (2. * delta);
+        }
+        for j in 0..i {
+            let mut diff = 0.;
+            for di in [-delta, delta] {
+                v[i] = point[i] + di;
+                v[j] = point[j] + delta;
+                let high = objective(&v);
+                v[j] = point[j] - delta;
+                diff += di * (high - objective(&v));
+            }
+            v[i] = point[i];
+            v[j] = point[j];
+            let cross = diff / (4. * delta.powi(3));
+            hessian[(i, j)] = cross;
+            hessian[(j, i)] = cross;
+        }
+    }
+    if hessian.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let chol = hessian.cholesky()?;
+    let covariance = &jac * chol.solve(&jac.transpose()) / (n as f64);
+    let se: Vec<_> = covariance.diagonal().iter().map(|v| v.sqrt()).collect();
+    se.iter().all(|v| positive(*v)).then_some(se)
+}
+
+/// Forecast one-period variance and volatility at successive future dates.
+///
+/// GARCH uses analytic expectation recursion. EGARCH uses the exact first
+/// variance and simulates later variances with the specified PCG seed.
+/// For Student-t shocks the expectation of the exponential shock term
+/// diverges if alpha + |gamma| is positive. Such a model only supports a
+/// one-step variance forecast.
+///
+/// # Arguments
+///
+/// * `fit` - Fitted GARCH or EGARCH coefficients and terminal variance state
+///   from [`garch`]. Retains the return units of the original series.
+/// * `spec` - Forecast length in periods, simulation count and seed.
+///
+/// # Errors
+///
+/// Rejects invalid or incompatible model parameters, inconsistent terminal
+/// states, a nonpositive horizon, undefined moments, excessive work or
+/// memory, and forecasts outside the finite range.
+pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<VolatilityForecast> {
+    let p = Parameters {
+        omega: fit.omega,
+        alpha: fit.alpha,
+        beta: fit.beta,
+        gamma: fit.gamma,
+        mean: fit.mean,
+        nu: fit.nu,
+    };
+    if !p.valid()
+        || p.gamma.is_some() != (fit.spec.model == GarchModel::Egarch)
+        || p.nu.is_some() != (fit.spec.distribution == VolatilityDistribution::StudentT)
+        || fit.spec.mean == VolatilityMean::Zero && p.mean != 0.
+        || fit.n_obs < 12
+        || fit.variance.len() != fit.n_obs
+        || fit.standardized_residuals.len() != fit.n_obs
+        || !positive(fit.next_variance)
+        || fit.variance.iter().any(|&h| !positive(h))
+        || fit.standardized_residuals.iter().any(|z| !z.is_finite())
+        || spec.horizon == 0
+        || spec.simulations < 2
+    {
+        return Err(Error::Validation(
+            "Invalid GARCH fit, forecast horizon or simulations".into(),
+        ));
+    }
+    let (_, abs_mean) = density(p.nu).ok_or_else(numeric)?;
+    let last = fit.n_obs - 1;
+    let next = p.advance(
+        fit.variance[last],
+        fit.standardized_residuals[last],
+        abs_mean,
+    );
+    if !positive(next) || (next - fit.next_variance).abs() > 1e-8 * next {
+        return Err(Error::Validation(
+            "GARCH terminal variance disagrees with fitted coefficients".into(),
+        ));
+    }
+    let paths = if let Some(gamma) = p.gamma
+        && spec.horizon > 1
+    {
+        if p.nu.is_some() && p.alpha + gamma.abs() > 0. {
+            return Err(Error::Validation(
+                "Multi-step Student-t EGARCH variance is infinite for these shock loadings".into(),
+            ));
+        }
+        spec.simulations
+    } else {
+        0
+    };
+    if spec.horizon.saturating_mul(paths.max(1)) > 100_000_000 {
+        return Err(Error::Validation(
+            "Variance forecast exceeds work budget".into(),
+        ));
+    }
+    check_workspace(spec.horizon.saturating_mul(3))?;
+    let mut variance = vec![0.; spec.horizon];
+    variance[0] = fit.next_variance;
+    if paths == 0 {
+        for i in 1..spec.horizon {
+            variance[i] = p.omega + p.persistence() * variance[i - 1];
+        }
+    } else {
+        let mut rng = Pcg64Rng::new(u64::from(spec.seed), 0);
+        for _ in 0..paths {
+            let mut h = fit.next_variance;
+            for v in &mut variance[1..] {
+                let z = if let Some(nu) = p.nu {
+                    let u = rng.uniform().max(f64::EPSILON / 2.);
+                    student_t_inv_cdf(u, nu)? * ((nu - 2.) / nu).sqrt()
+                } else {
+                    rng.normal(0., 1.)?
+                };
+                h = p.advance(h, z, abs_mean);
+                if !positive(h) {
+                    return Err(numeric());
+                }
+                *v += h / paths as f64;
+            }
+        }
+    }
+    if variance.iter().any(|&v| !positive(v)) {
+        return Err(numeric());
+    }
+    let volatility = variance.iter().map(|v| v.sqrt()).collect();
+    Ok(VolatilityForecast {
+        spec: *spec,
+        variance,
+        volatility,
+        paths,
+    })
+}

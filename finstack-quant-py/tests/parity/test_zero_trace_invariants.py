@@ -390,8 +390,9 @@ import importlib
 import sys
 
 import finstack_quant
-import finstack_quant.reporting
+from finstack_quant.reporting import plots
 
+assert "matplotlib" not in sys.modules
 assert "finstack_quant.finstack_quant" not in sys.modules
 module = importlib.import_module("finstack_quant.models.rates.dtsm")
 native = importlib.import_module("finstack_quant.finstack_quant")

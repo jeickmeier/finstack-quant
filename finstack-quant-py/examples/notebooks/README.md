@@ -12,7 +12,7 @@ one of them.
 - `finstack_quant` built and installed (`mise run python-build` from the
   repository root; add `-- --release` before running the heavier levels)
 - Dev dependencies synced (`mise run python-sync`), which brings in `jupyter`
-  (and therefore `nbclient`/`nbformat`), `pyarrow`, and `polars`; `numpy` and
+  (and therefore `nbclient`/`nbformat`), Matplotlib, `pyarrow`, and `polars`; `numpy` and
   `pandas` are runtime dependencies of the package itself
 
 ## Running
@@ -215,6 +215,7 @@ replication and VIX, commodity curves and spread options.
 | Path | Topics |
 |------|--------|
 | `performance_analytics.ipynb` | `Performance`, CAGR, Sharpe, drawdowns, rolling metrics |
+| [Ad hoc diagnostics](03_analytics/diagnostic_plots.ipynb) | Combine `reporting.plots` charts on shared axes, inspect a fund shock, diagnose an OIS calibration, compare rate sensitivities and overlay option payoffs |
 | `risk_and_factor_analytics.ipynb` | VaR, factor regression, capture ratios, ruin estimation |
 | `factor_sensitivity.ipynb` | Factor sensitivities and risk decomposition for portfolio positions |
 | `feature_transforms.ipynb` | Cross-sectional ranking, time-series transforms, grouped normalization |
@@ -275,6 +276,7 @@ markets, portfolios, reporting, or the capstone workflow.
 | `margin_collateral_and_xva.ipynb` | CSA specs, VM/IM, XVA, collateral analytics |
 | `regulatory_capital.ipynb` | FRTB SA, SA-CCR, initial-margin methodologies |
 | [Policy studies](07_advanced_quant/policy_studies.ipynb) | Panel IV, staggered adoption, cutoff effects and validation of saved estimates |
+| [Financial research](07_advanced_quant/finance_research.ipynb) | Simultaneous strategy tests, frozen credit hedges, signal decay and one-period VaR and ES backtesting |
 | [Forecast vintages](07_advanced_quant/vintage_forecast.ipynb) | Forecast revisions, survey news and a common holdout for ARIMA, VAR and Kalman models |
 | [Quarterly borrower forecasts](07_advanced_quant/quarterly_borrower.ipynb) | Replay dated filings and guidance, compare downside cash flows, and explain changes and misses for Juniper Packaging |
 

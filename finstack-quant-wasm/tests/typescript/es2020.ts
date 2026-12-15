@@ -22,6 +22,11 @@ import {
   type ForecastExplanation,
   type ForecastRun,
   type HurstFit,
+  type JointMetricSpec,
+  type JointMetricTest,
+  type GarchFit,
+  type RiskBacktest,
+  type WaldTest,
   type QuarterlyForecastSpec,
   type LinearFit,
   type LinearSpec,
@@ -189,6 +194,33 @@ econ.metricTest(typedValues, null, mean, metricSpec) satisfies MetricTest;
 econ.metricTest(typedValues, [1, 3, 2, 4], mean, metricSpec).p_value satisfies number;
 // @ts-expect-error A metric must return its result synchronously.
 econ.metricTest(typedValues, null, async () => 1, metricSpec);
+const jointSpec: JointMetricSpec = {
+  names: ['fund', 'benchmark'],
+  seed: 42,
+  block_length: 2,
+  adjustment: 'romano_wolf',
+};
+const jointFit: JointMetricTest = econ.jointMetricTest(
+  typedValues,
+  (rows) => ({ active: rows[0][0] - rows[0][1] }),
+  jointSpec
+);
+jointFit.metrics[0].adjusted_p_value satisfies number;
+// @ts-expect-error A one-sided interval can have an unbounded endpoint.
+jointFit.metrics[0].simultaneous_lower satisfies number;
+// @ts-expect-error A joint metric callback must return finite numbers synchronously.
+econ.jointMetricTest(typedValues, async () => 1, jointSpec);
+econ.adjustPValues([0.02, 0.3], 'holm') satisfies Float64Array;
+// @ts-expect-error Romano–Wolf requires common resamples.
+econ.adjustPValues([0.02, 0.3], 'romano_wolf');
+const hacFit = econ.linear(typedValues, numberValues, {
+  ...predictorSpec,
+  covariance: { hac: { bandwidth: 1, kernel: 'bartlett' } },
+});
+econ.waldTest(hacFit, { restrictions: [[0, 1]], targets: [1] }) satisfies WaldTest;
+const garchFit: GarchFit = econ.garch(typedValues, { model: 'egarch', distribution: 'student_t' });
+econ.volatilityForecast(garchFit, { horizon: 1, seed: 42 }).variance satisfies number[];
+econ.riskBacktest(numberValues, typedValues, null, { confidence: 0.95 }) satisfies RiskBacktest;
 const sharpeSpec: SharpeSpec = { periods_per_year: 12, bandwidth: 1, level: 0.95 };
 econ.sharpeTest(typedValues, [0.1, -0.1, 0.2, 0.05], sharpeSpec) satisfies SharpeTest;
 const adfSpec: AdfSpec = { lags: 0, regression: 'constant' };

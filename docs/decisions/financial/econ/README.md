@@ -47,6 +47,7 @@ and [method references](../../../REFERENCES.md#econometrics).
 | `arima` | Nonseasonal conditional sum of squares, optional AR order selection, forecasts in levels | [ECON-016](16-arima.md) | [Hand forecasts and R fits](../../../../finstack-quant/econ/tests/series/arima.rs) |
 | `correlogram` | Exact lag moments, partial correlations, Ljung–Box and HAC | [ECON-017](17-correlogram.md) | [R lag comparisons and direct kernel matrices](../../../../finstack-quant/econ/tests/series/correlogram.rs) |
 | `metric_test`, `sharpe_test` | Custom statistic with paired circular blocks, paired Sharpe contrast with HAC | [ECON-030](30-performance-tests.md) | [Seeded samples](../../../../finstack-quant/econ/tests/series/metric.rs) and [dense moment covariance](../../../../finstack-quant/econ/tests/series/sharpe.rs) |
+| Financial research | Joint metric tests, strategy selection, HAC and Wald tests, frozen hedge studies, signal decay, volatility and tail-risk calibration | [ECON-032](32-finance.md) | [Qualification designs](../../../../finstack-quant/econ/tests/golden/finance.md), [reference comparisons and simulations](../../../../finstack-quant/econ/tests/qualification.rs) |
 | `adf`, `hurst`, `mean_reversion` | Fixed-lag unit-root test, increment scaling and AR(1) half-life | [ECON-031](31-persistence.md) | [statsmodels comparisons](../../../../finstack-quant/econ/tests/series/adf.rs) and [exact AR coefficients](../../../../finstack-quant/econ/tests/series/reversion.rs) |
 | `kalman` | Supplied parameters, missing observations, filtering, smoothing and forecasting | [ECON-007](07-kalman.md) | [Joint conditioning](../../../../finstack-quant/econ/tests/series/state_space.rs) |
 | `leontief` | National accounts, demand, price, household closure, extraction and sector linkages | [ECON-008](08-accounts.md) | [Analytic sector tables](../../../../finstack-quant/econ/tests/macro_econ/input_output.rs) |
@@ -86,7 +87,7 @@ Observations follow the supplied row order unless a method constructs a
 time index. Row indices are zero-based input positions. Stable source
 identifiers can also link observations across reordered archives. Confidence
 levels are fractions strictly between zero and one. Intervals are
-pointwise. In numerical thresholds ε denotes binary64 machine epsilon.
+pointwise unless labelled simultaneous. In numerical thresholds ε denotes binary64 machine epsilon.
 All methods require finite present values. State-space measurements and
 dated sample cells accept explicit missing observations. A missing forecast
 and a failed model attempt have separate diagnostics. A rejected calculation

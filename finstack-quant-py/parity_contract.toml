@@ -1671,30 +1671,46 @@ rust_lib = "finstack-quant/econ/src/lib.rs"
 python_package = "finstack_quant.econ"
 public = [
     "adf",
+    "adjust_p_values",
     "anderson_rubin",
+    "arch_lm",
     "arima",
     "balance",
     "bellman",
+    "chow_test",
     "coefficient_table",
     "correlogram",
+    "cusum_test",
     "decompose",
+    "deflated_sharpe",
     "did",
+    "distribution_fit",
+    "engle_granger",
     "equilibrium",
     "evaluate_events",
     "evaluate_forecasts",
     "explain_forecast",
+    "fama_macbeth",
     "fixed_effects",
     "forecast",
+    "forward_returns",
+    "garch",
     "gmm",
+    "half_life_interval",
     "hurst",
     "inverse_transform",
     "iv",
+    "johansen",
+    "joint_metric_test",
     "kalman",
+    "kpss",
     "leontief",
     "linear",
     "logit",
+    "markov_switching",
     "mean_reversion",
     "metric_test",
+    "ou_fit",
     "panel_dependence",
     "panel_iv",
     "pca",
@@ -1705,13 +1721,24 @@ public = [
     "project_pca",
     "quantile",
     "rd",
+    "reality_check",
     "reconstruct_pca",
+    "reversion_report",
+    "risk_backtest",
+    "risk_replay",
     "robust",
+    "rolling_linear",
     "sample",
     "select_lags",
     "sharpe_test",
+    "signal_study",
+    "spa_test",
+    "spread_study",
     "transform",
     "var",
+    "variance_ratio",
+    "volatility_forecast",
+    "wald_test",
 ]
 note = "The public estimator functions take typed model specifications and return plain records. Rust owns the estimator, inference and sample. The schema generator supplies the Python and TypeScript record types."
 
@@ -1963,6 +1990,45 @@ public = [
     "statement_tearsheet",
 ]
 note = "Pure-Python presentation layer (tear sheets, tables, charts). No Rust counterpart; exempt from crate-mirroring. Python-only (no WASM parity)."
+
+[crates.reporting.modules]
+plots = { python = "finstack_quant.reporting.plots", status = "exists", note = "Composable Matplotlib views of engine results." }
+
+[crates.reporting.module_symbols.plots]
+public = [
+    "calibration_residuals",
+    "cashflow_ladder",
+    "coefficients",
+    "conditional_variance",
+    "correlation_heatmap",
+    "correlogram",
+    "cumulative_returns",
+    "discount_factors",
+    "drawdown",
+    "event_study",
+    "expiry_payoff",
+    "influence",
+    "information_coefficient",
+    "key_rate_dv01",
+    "pca_loadings",
+    "pca_scree",
+    "pnl_waterfall",
+    "quantile_returns",
+    "regime_probability",
+    "residuals",
+    "return_distribution",
+    "risk_contributions",
+    "rolling_coefficient",
+    "signal_decay",
+    "spread_history",
+    "spread_zscore",
+    "stress_heatmap",
+    "survival_curve",
+    "var_backtest",
+    "volatility_smile",
+    "volatility_surface",
+    "yield_curve",
+]
 
 # ---------------------------------------------------------------------------
 # finstack-quant-scenarios  →  finstack_quant.scenarios
@@ -2465,6 +2531,40 @@ js = "portfolio.schema"
 
 [parity.modules."finstack_quant.reporting"]
 excluded = { "INSTITUTIONAL" = "pure-python", "KPI" = "pure-python", "Section" = "pure-python", "TearSheet" = "pure-python", "data_table" = "pure-python", "Theme" = "pure-python", "attribution_tearsheet" = "pure-python", "benchmark_tearsheet" = "pure-python", "credit_tearsheet" = "pure-python", "dcf_tearsheet" = "pure-python", "instrument_tearsheet" = "pure-python", "performance_tearsheet" = "pure-python", "portfolio_risk_tearsheet" = "pure-python", "portfolio_tearsheet" = "pure-python", "scenario_tearsheet" = "pure-python", "statement_tearsheet" = "pure-python" }
+
+[parity.modules."finstack_quant.reporting.plots".excluded]
+calibration_residuals = "pure-python"
+cashflow_ladder = "pure-python"
+coefficients = "pure-python"
+conditional_variance = "pure-python"
+correlation_heatmap = "pure-python"
+correlogram = "pure-python"
+cumulative_returns = "pure-python"
+discount_factors = "pure-python"
+drawdown = "pure-python"
+event_study = "pure-python"
+expiry_payoff = "pure-python"
+influence = "pure-python"
+information_coefficient = "pure-python"
+key_rate_dv01 = "pure-python"
+pca_loadings = "pure-python"
+pca_scree = "pure-python"
+pnl_waterfall = "pure-python"
+quantile_returns = "pure-python"
+regime_probability = "pure-python"
+residuals = "pure-python"
+return_distribution = "pure-python"
+risk_contributions = "pure-python"
+rolling_coefficient = "pure-python"
+signal_decay = "pure-python"
+spread_history = "pure-python"
+spread_zscore = "pure-python"
+stress_heatmap = "pure-python"
+survival_curve = "pure-python"
+var_backtest = "pure-python"
+volatility_smile = "pure-python"
+volatility_surface = "pure-python"
+yield_curve = "pure-python"
 
 [parity.modules."finstack_quant.scenarios"]
 js = "scenarios"

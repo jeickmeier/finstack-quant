@@ -1,0 +1,681 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "AdfTest": {
+      "additionalProperties": false,
+      "description": "Left-tailed test of a unit root in one observed series.",
+      "properties": {
+        "critical_10pct": {
+          "description": "MacKinnon finite-sample 10% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_1pct": {
+          "description": "MacKinnon finite-sample 1% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_5pct": {
+          "description": "MacKinnon finite-sample 5% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "lags": {
+          "description": "Number of lagged first differences fitted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Regression observations after losing one level and the requested lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Approximate MacKinnon asymptotic left-tail probability under the unit root.",
+          "format": "double",
+          "type": "number"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Deterministic terms used in the fit and both distribution approximations."
+        },
+        "statistic": {
+          "description": "Lagged-level coefficient divided by its classical OLS standard error.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "lags",
+        "regression",
+        "statistic",
+        "p_value",
+        "critical_1pct",
+        "critical_5pct",
+        "critical_10pct"
+      ],
+      "type": "object"
+    },
+    "CusumTest": {
+      "additionalProperties": false,
+      "description": "OLS residual CUSUM test of parameter stability.",
+      "properties": {
+        "n_obs": {
+          "description": "Number of observations in the fitted regression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Asymptotic upper-tail probability for a two-sided Brownian bridge.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Maximum absolute cumulative residual divided by the residual\nstandard error times the square root of the sample size.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "HalfLifeInterval": {
+      "additionalProperties": false,
+      "description": "Confidence interval for the magnitude decay time under nonexplosive AR(1).",
+      "properties": {
+        "half_life": {
+          "description": "Estimated shock magnitude half-life in periods, absent for |phi| ≥ 1.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "level": {
+          "description": "Inverted coverage probability for the autoregressive coefficient.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower endpoint in periods, zero if the hull contains zero and\nabsent if the only accepted coefficient is a unit root.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_obs": {
+          "description": "Number of observed one-step transitions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "phi": {
+          "description": "Unrestricted AR(1) persistence point estimate.",
+          "format": "double",
+          "type": "number"
+        },
+        "phi_lower": {
+          "description": "Lower endpoint of the accepted persistence hull on [−1, 1].",
+          "format": "double",
+          "type": "number"
+        },
+        "phi_upper": {
+          "description": "Upper endpoint of the accepted persistence hull on [−1, 1].",
+          "format": "double",
+          "type": "number"
+        },
+        "replications": {
+          "description": "Number of simulated paths at each grid point.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Common seed used to reproduce all resampled innovation paths.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unbounded": {
+          "description": "True if no finite upper bound on the half-life can be established.",
+          "type": "boolean"
+        },
+        "upper": {
+          "description": "Upper endpoint in periods, absent when a unit root is accepted.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "n_obs",
+        "phi",
+        "phi_lower",
+        "phi_upper",
+        "unbounded",
+        "level",
+        "seed",
+        "replications"
+      ],
+      "type": "object"
+    },
+    "HurstFit": {
+      "additionalProperties": false,
+      "description": "Scaling of the dispersion of overlapping increments across lag lengths.",
+      "properties": {
+        "exponent": {
+          "description": "Slope of log standard deviation on log lag, without clipping.",
+          "format": "double",
+          "type": "number"
+        },
+        "lag_std_dev": {
+          "description": "Population standard deviations in level units for lags one through\n`max_lag`. Lag h uses all n_obs − h overlapping differences.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max_lag": {
+          "description": "Largest lag in observation periods, included in the fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Number of levels in the input series.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n_obs",
+        "max_lag",
+        "exponent",
+        "lag_std_dev"
+      ],
+      "type": "object"
+    },
+    "KpssBound": {
+      "description": "Relationship of the true tail probability to a published table endpoint.",
+      "oneOf": [
+        {
+          "const": "below",
+          "description": "The right-tail probability is below 0.01.",
+          "type": "string"
+        },
+        {
+          "const": "above",
+          "description": "The right-tail probability exceeds 0.10.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssRegression": {
+      "description": "Deterministic component permitted by the stationary null.",
+      "oneOf": [
+        {
+          "const": "constant",
+          "description": "Fluctuations about a constant level.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Fluctuations about a fitted linear trend.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssTest": {
+      "additionalProperties": false,
+      "description": "KPSS right-tailed test. Reject stationarity above the selected critical value.",
+      "properties": {
+        "bandwidth": {
+          "description": "Largest included Bartlett lag.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "critical_10pct": {
+          "description": "Critical value at 10% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_1pct": {
+          "description": "Critical value at 1% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_2_5pct": {
+          "description": "Critical value at 2.5% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_5pct": {
+          "description": "Critical value at 5% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_obs": {
+          "description": "Number of levels in the series.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_bound": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KpssBound"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Direction beyond the table, absent for an in-range statistic."
+        },
+        "p_value": {
+          "description": "Interpolated asymptotic probability, clipped to the published 1–10% range.",
+          "format": "double",
+          "type": "number"
+        },
+        "regression": {
+          "$ref": "#/$defs/KpssRegression",
+          "description": "Fitted deterministic component under the null hypothesis."
+        },
+        "statistic": {
+          "description": "Sum of squared partial sums divided by N² and the long-run variance.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "bandwidth",
+        "regression",
+        "statistic",
+        "p_value",
+        "critical_1pct",
+        "critical_2_5pct",
+        "critical_5pct",
+        "critical_10pct"
+      ],
+      "type": "object"
+    },
+    "MeanReversion": {
+      "additionalProperties": false,
+      "description": "Ordinary least squares fit of `y[t] = intercept + phi × y[t−1] + innovation`.",
+      "properties": {
+        "equilibrium": {
+          "description": "Long-run mean in level units, absent unless |phi| < 1.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "half_life": {
+          "description": "Periods for a shock's magnitude to halve, absent unless |phi| < 1.\nZero denotes no persistence beyond the current observation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "intercept": {
+          "description": "Fitted constant in the original level units.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_obs": {
+          "description": "Number of adjacent transitions, one fewer than the number of levels.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "phi": {
+          "description": "Dimensionless one-period persistence. Negative values imply oscillation.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "phi",
+        "intercept"
+      ],
+      "type": "object"
+    },
+    "StationarityEvidence": {
+      "description": "Joint interpretation of the ADF unit-root and KPSS stationarity nulls.",
+      "oneOf": [
+        {
+          "const": "level_stationary",
+          "description": "ADF rejects and KPSS does not, relative to an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend_stationary",
+          "description": "ADF rejects and KPSS does not, relative to a linear trend.",
+          "type": "string"
+        },
+        {
+          "const": "nonstationary",
+          "description": "Only KPSS rejects.",
+          "type": "string"
+        },
+        {
+          "const": "conflicting",
+          "description": "Both tests reject their respective nulls.",
+          "type": "string"
+        },
+        {
+          "const": "inconclusive",
+          "description": "Neither test rejects its null.",
+          "type": "string"
+        }
+      ]
+    },
+    "VarianceRatio": {
+      "additionalProperties": false,
+      "description": "One overlapping variance ratio and its random-walk test.",
+      "properties": {
+        "adjusted_p_value": {
+          "description": "Holm-adjusted probability over the requested horizons.",
+          "format": "double",
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Number of periods per overlapping difference.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Unadjusted two-sided asymptotic normal probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "ratio": {
+          "description": "Debiased horizon variance divided by horizon times one-period variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Signed heteroskedasticity-robust normal statistic against a ratio of one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "horizon",
+        "ratio",
+        "statistic",
+        "p_value",
+        "adjusted_p_value"
+      ],
+      "type": "object"
+    },
+    "VarianceRatioTest": {
+      "additionalProperties": false,
+      "description": "Jointly reported variance ratios with multiplicity correction.",
+      "properties": {
+        "n_obs": {
+          "description": "Number of original levels, one more than the number of increments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tests": {
+          "description": "Results in the supplied horizon order.",
+          "items": {
+            "$ref": "#/$defs/VarianceRatio"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "n_obs",
+        "tests"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Stationarity evidence, shock decay, deviation from equilibrium and stability diagnostics.",
+  "examples": [
+    {
+      "adf": {
+        "critical_10pct": -2.62117111111,
+        "critical_1pct": -3.66991974074,
+        "critical_5pct": -2.96407074074,
+        "lags": 1,
+        "n_obs": 30,
+        "p_value": 0.105786644836,
+        "regression": "constant",
+        "statistic": -2.54112232897
+      },
+      "break_detected": false,
+      "current": 14.0,
+      "cusum": {
+        "n_obs": 31,
+        "p_value": 0.230891670288,
+        "statistic": 1.03860648599
+      },
+      "evidence": "inconclusive",
+      "half_life_interval": {
+        "half_life": 1.29559880408,
+        "level": 0.95,
+        "lower": 0.627407108934,
+        "n_obs": 31,
+        "phi": 0.585668467252,
+        "phi_lower": 0.331283569336,
+        "phi_upper": 1.0,
+        "replications": 99,
+        "seed": 42,
+        "unbounded": true,
+        "upper": null
+      },
+      "hurst": {
+        "exponent": 0.292853762134,
+        "lag_std_dev": [
+          2.99183766469,
+          3.76769897359,
+          3.9877935036,
+          4.46685640271,
+          4.90009938031
+        ],
+        "max_lag": 5,
+        "n_obs": 32
+      },
+      "kpss": {
+        "bandwidth": 2,
+        "critical_10pct": 0.347,
+        "critical_1pct": 0.739,
+        "critical_2_5pct": 0.574,
+        "critical_5pct": 0.463,
+        "n_obs": 32,
+        "p_bound": "above",
+        "p_value": 0.1,
+        "regression": "constant",
+        "statistic": 0.167437860038
+      },
+      "level": 0.95,
+      "n_obs": 32,
+      "reversion": {
+        "equilibrium": 17.1501324099,
+        "half_life": 1.29559880408,
+        "intercept": 7.10584064821,
+        "n_obs": 31,
+        "phi": 0.585668467252
+      },
+      "stationary_std": 3.22534538353,
+      "unavailable": null,
+      "variance_ratio": {
+        "n_obs": 32,
+        "tests": [
+          {
+            "adjusted_p_value": 0.431030715605,
+            "horizon": 2,
+            "p_value": 0.253555419411,
+            "ratio": 0.820298406946,
+            "statistic": -1.14175608873
+          },
+          {
+            "adjusted_p_value": 0.431030715605,
+            "horizon": 4,
+            "p_value": 0.215515357803,
+            "ratio": 0.619449196016,
+            "statistic": -1.23854146307
+          }
+        ]
+      },
+      "z_score": -0.976680645102
+    }
+  ],
+  "properties": {
+    "adf": {
+      "$ref": "#/$defs/AdfTest",
+      "description": "Unit-root test including finite-sample cutoffs."
+    },
+    "break_detected": {
+      "description": "Whether CUSUM rejects stability at the specified significance level.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "current": {
+      "description": "Last observed spread in the original units.",
+      "format": "double",
+      "type": "number"
+    },
+    "cusum": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CusumTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "OLS residual CUSUM for the stable AR(1) with an intercept."
+    },
+    "evidence": {
+      "$ref": "#/$defs/StationarityEvidence",
+      "description": "Joint reading of ADF and KPSS at the selected cutoffs."
+    },
+    "half_life_interval": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HalfLifeInterval"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Half-life uncertainty in observation periods for stable, fixed-mean fits."
+    },
+    "hurst": {
+      "$ref": "#/$defs/HurstFit",
+      "description": "Increment scaling on the original levels."
+    },
+    "kpss": {
+      "$ref": "#/$defs/KpssTest",
+      "description": "Stationarity test with the corresponding deterministic terms."
+    },
+    "level": {
+      "description": "Common coverage of the interval and test cutoffs.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of input levels, before lags.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "reversion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MeanReversion"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Conditional AR(1) fit, omitted for trend stationarity."
+    },
+    "stationary_std": {
+      "description": "Fitted stationary standard deviation in spread units, when defined.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "unavailable": {
+      "description": "Reason that fixed-mean diagnostics are unavailable, if applicable.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "variance_ratio": {
+      "$ref": "#/$defs/VarianceRatioTest",
+      "description": "Random-walk diagnostics at the requested holding periods."
+    },
+    "z_score": {
+      "description": "Last deviation from fitted equilibrium in stationary standard deviations.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "n_obs",
+    "current",
+    "level",
+    "adf",
+    "kpss",
+    "evidence",
+    "hurst",
+    "variance_ratio"
+  ],
+  "title": "ReversionReport",
+  "type": "object"
+}

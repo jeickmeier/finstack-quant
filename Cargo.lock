@@ -954,6 +954,7 @@ dependencies = [
  "criterion",
  "finstack-quant-core",
  "finstack-quant-test-utils",
+ "libm",
  "nalgebra",
  "schemars",
  "serde",

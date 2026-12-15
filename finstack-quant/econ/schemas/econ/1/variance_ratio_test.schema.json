@@ -1,0 +1,90 @@
+{
+  "$defs": {
+    "VarianceRatio": {
+      "additionalProperties": false,
+      "description": "One overlapping variance ratio and its random-walk test.",
+      "properties": {
+        "adjusted_p_value": {
+          "description": "Holm-adjusted probability over the requested horizons.",
+          "format": "double",
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Number of periods per overlapping difference.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Unadjusted two-sided asymptotic normal probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "ratio": {
+          "description": "Debiased horizon variance divided by horizon times one-period variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Signed heteroskedasticity-robust normal statistic against a ratio of one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "horizon",
+        "ratio",
+        "statistic",
+        "p_value",
+        "adjusted_p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/variance_ratio_test.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Overlapping variance ratios and multiplicity-adjusted tests across horizons.",
+  "examples": [
+    {
+      "n_obs": 32,
+      "tests": [
+        {
+          "adjusted_p_value": 0.431030715605,
+          "horizon": 2,
+          "p_value": 0.253555419411,
+          "ratio": 0.820298406946,
+          "statistic": -1.14175608873
+        },
+        {
+          "adjusted_p_value": 0.431030715605,
+          "horizon": 4,
+          "p_value": 0.215515357803,
+          "ratio": 0.619449196016,
+          "statistic": -1.23854146307
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "n_obs": {
+      "description": "Number of original levels, one more than the number of increments.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tests": {
+      "description": "Results in the supplied horizon order.",
+      "items": {
+        "$ref": "#/$defs/VarianceRatio"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "tests"
+  ],
+  "title": "VarianceRatioTest",
+  "type": "object"
+}

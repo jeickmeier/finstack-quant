@@ -1,6 +1,6 @@
 //! Principal component, time-series, input-output and equilibrium model adapters.
 
-use super::{check_mask, matrix, vector};
+use super::{check_mask, input::model_rows, matrix, vector};
 use crate::bindings::dataframe_utils::integer;
 use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
 use crate::bindings::pydoc::pydoc;
@@ -8,14 +8,6 @@ use crate::errors::{core_to_py, value_error};
 use finstack_quant_econ as econ;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-
-fn model_rows(x: &Bound<'_, PyAny>, columns: usize) -> PyResult<Vec<f64>> {
-    let (x, _, width) = matrix(x, "x")?;
-    if width != columns {
-        return Err(value_error("x needs one column per variable name"));
-    }
-    Ok(x)
-}
 
 #[doc = pydoc!("finstack_quant.econ._models", "pca")]
 #[pyfunction]
@@ -25,7 +17,7 @@ pub(super) fn pca<'py>(
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::PcaSpec = py_to_serde(py, spec, "PcaSpec")?;
-    let x = model_rows(x, spec.names.len())?;
+    let x = model_rows(x, "x", spec.names.len())?;
     let fit = py.detach(|| econ::pca(&x, &spec)).map_err(core_to_py)?;
     serde_to_py(py, &fit)
 }
@@ -39,7 +31,7 @@ pub(super) fn project_pca<'py>(
     names: Vec<String>,
 ) -> PyResult<Vec<Vec<f64>>> {
     let fit: econ::PcaFit = py_to_serde(py, fit, "PcaFit")?;
-    let x = model_rows(x, names.len())?;
+    let x = model_rows(x, "x", names.len())?;
     py.detach(|| econ::project_pca(&fit, &x, &names))
         .map_err(core_to_py)
 }
@@ -67,7 +59,7 @@ fn var_inputs(
     spec: &Bound<'_, PyDict>,
 ) -> PyResult<(Vec<f64>, econ::VarSpec)> {
     let spec: econ::VarSpec = py_to_serde(spec.py(), spec, "VarSpec")?;
-    let x = model_rows(x, spec.names.len())?;
+    let x = model_rows(x, "x", spec.names.len())?;
     Ok((x, spec))
 }
 

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import init, { econ } from 'finstack-quant-wasm';
 import { runQuarterlyBorrower } from '../../examples/quarterly-borrower.mjs';
 import { econCases, mean } from './econ_cases.mjs';
+import { financeCases, jointMean, jointScalar } from './econ_finance.mjs';
 
 const binary = import.meta.resolve('finstack-quant-wasm/pkg/finstack_quant_wasm_bg.wasm');
 await init({ module_or_path: readFileSync(new URL(binary)) });
@@ -15,10 +16,13 @@ for (const [name, operation] of Object.entries(econ)) {
   if (typeof operation !== 'function') continue;
   recorded[name] = (...args) => {
     const result = operation(...args);
-    // Functions do not survive structuredClone. Replay only the known statistic.
+    // Functions do not survive structuredClone. Replay only the known statistics.
     if (name === 'metricTest') {
       assert.equal(args[2], mean);
       args[2] = 'mean';
+    } else if (name === 'jointMetricTest') {
+      assert.ok(args[1] === jointMean || args[1] === jointScalar);
+      args[1] = args[1] === jointMean ? 'joint_mean' : 'joint_scalar';
     }
     // Later cases may change the same spec to exercise a boundary condition.
     calls.push(structuredClone({ name, args, result }));
@@ -26,6 +30,7 @@ for (const [name, operation] of Object.entries(econ)) {
   };
 }
 for (const check of Object.values(econCases)) check(recorded);
+for (const check of Object.values(financeCases)) check(recorded);
 // Compare all rows, including simulated tails under the conditional macro path.
 const borrower = new URL(
   '../../../finstack-quant/econ/examples/quarterly_borrower.json',

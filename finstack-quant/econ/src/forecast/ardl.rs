@@ -257,6 +257,7 @@ pub(crate) fn fit(
             &design,
             &target,
             &LinearSpec {
+                periods: None,
                 names: spec.terms(order).into_iter().skip(1).collect(),
                 intercept: true,
                 covariance: Covariance::Classical,

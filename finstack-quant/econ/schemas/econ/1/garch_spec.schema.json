@@ -1,0 +1,79 @@
+{
+  "$defs": {
+    "GarchModel": {
+      "description": "Variance recursion driven by the last standardized shock and variance.",
+      "oneOf": [
+        {
+          "const": "garch",
+          "description": "Stationary GARCH(1,1) in squared return units.",
+          "type": "string"
+        },
+        {
+          "const": "egarch",
+          "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityDistribution": {
+      "description": "Unit-variance shock density used for fitting and prediction.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Standard Gaussian shocks.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Standardized Student t with estimated degrees of freedom in (2, 500].",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityMean": {
+      "description": "Location of the conditional return distribution.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "The supplied series has zero conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Estimate one common mean jointly with volatility.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/garch_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conditional variance model, innovation distribution and mean specification.",
+  "examples": [
+    {
+      "distribution": "normal",
+      "mean": "zero",
+      "model": "garch"
+    }
+  ],
+  "properties": {
+    "distribution": {
+      "$ref": "#/$defs/VolatilityDistribution",
+      "default": "normal",
+      "description": "Distribution of the independent standardized innovations."
+    },
+    "mean": {
+      "$ref": "#/$defs/VolatilityMean",
+      "default": "zero",
+      "description": "Fixed zero or estimated constant mean."
+    },
+    "model": {
+      "$ref": "#/$defs/GarchModel",
+      "default": "garch",
+      "description": "Equation for the conditional variance."
+    }
+  },
+  "title": "GarchSpec",
+  "type": "object"
+}

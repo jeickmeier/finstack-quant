@@ -1,4 +1,4 @@
-//! Assemble independent and clustered covariances from coefficient influence rows.
+//! Assemble independent, serial and clustered covariances from coefficient influence rows.
 use crate::{Covariance, LinearSpec};
 use finstack_quant_core::{
     Error, Result,
@@ -32,6 +32,15 @@ pub(super) fn estimate(
 ) -> Result<Estimate> {
     let n = multipliers.len();
     let k = scores.len() / n;
+    if let Some(dates) = &spec.periods
+        && (!matches!(spec.covariance, Covariance::Hac { .. })
+            || dates.len() != n
+            || dates.windows(2).any(|p| p[0] >= p[1]))
+    {
+        return Err(Error::Validation(
+            "periods require HAC and one strictly increasing ordinal per row".into(),
+        ));
+    }
     if spec.covariance.clustered() != spec.clusters.is_some()
         || spec.covariance.two_way() != spec.other_clusters.is_some()
     {
@@ -63,6 +72,49 @@ pub(super) fn estimate(
             bounds.push(b.abs() * dm + db * (m.abs() + dm));
             *b *= m;
         }
+    }
+
+    if let Covariance::Hac { bandwidth, kernel } = spec.covariance
+        && bandwidth != 0
+    {
+        if bandwidth >= n {
+            return Err(Error::Validation(
+                "HAC bandwidth must be smaller than the sample".into(),
+            ));
+        }
+        let dates = (0..n)
+            .map(|i| spec.periods.as_ref().map_or(i as i64, |p| i64::from(p[i])))
+            .collect::<Vec<_>>();
+        let columns = scores.chunks_exact(n).collect::<Vec<_>>();
+        // The Jacobian in the influence scores already includes the design
+        // normalization. Undo the HAC estimator's common divisor N.
+        let mut matrix = crate::hac::long_run(&dates, &columns, bandwidth, kernel, false)?;
+        for (i, row) in matrix.iter_mut().enumerate() {
+            for (j, value) in row.iter_mut().enumerate() {
+                *value *= n as f64;
+                if !value.is_finite() || (i == j && *value < 0.) {
+                    return Err(calculation_error());
+                }
+            }
+        }
+        // The symmetric kernel's absolute row sums are at most 2L + 1.
+        // Bound cross-lag sensitivity even if a score cancels at lag zero.
+        let norm = |v: &[f64]| v.iter().fold(0.0_f64, |a, x| a.hypot(*x));
+        let variance_bound = columns
+            .iter()
+            .zip(bounds.chunks_exact(n))
+            .map(|(s, d)| {
+                let delta = norm(d);
+                (2.0 * bandwidth as f64 + 1.0) * delta * (2.0 * norm(s) + delta)
+            })
+            .collect();
+        return Ok(Estimate {
+            matrix,
+            variance_bound,
+            cluster_count: None,
+            other_cluster_count: None,
+            intersection_count: None,
+        });
     }
 
     let Some(first) = &spec.clusters else {
