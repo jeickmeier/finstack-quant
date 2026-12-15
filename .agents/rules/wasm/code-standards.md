@@ -212,7 +212,7 @@ it has no `name` or `kind`. `scripts/check_wasm_boundary.py` (part of
 ## Returning Values
 
 - Handles (`JsCurrency`, `JsMoney`) for stateful Rust types; plain objects for data types (specs, configs, results).
-- Serialize plain objects only with `crate::utils::to_js_value` (or `to_js_value_with_bigints` for payloads that embed a `ValuationResult`). `serde_wasm_bindgen::to_value` emits ES `Map`s that `JSON.stringify` drops silently; `scripts/check_wasm_boundary.py` (part of `wasm-lint`) rejects it.
+- Serialize plain objects only with `crate::utils::to_js_value`. `serde_wasm_bindgen::to_value` emits ES `Map`s that `JSON.stringify` drops silently; `scripts/check_wasm_boundary.py` (part of `wasm-lint`) rejects it.
 - Only `*Json`-suffixed exports return JSON text, and each has a typed twin.
 
 ## JS Facade Pattern
