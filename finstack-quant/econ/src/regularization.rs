@@ -1,0 +1,872 @@
+//! Ordered validation and standardized Gaussian elastic-net paths.
+//! Coordinate updates follow Friedman, Hastie and Tibshirani (2010),
+//! <https://doi.org/10.18637/jss.v033.i01>. We leave y in original units.
+
+use crate::{check_names, check_workspace, fit::Standardized};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        stats::mean,
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// A decision with predictors frozen at issuance and a subsequently measured outcome.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FoldRow {
+    /// Stable issuer or series label, unique in combination with period.
+    pub entity: String,
+    /// Decision period on a consecutive integer grid.
+    pub period: i32,
+    /// Last period covered by the outcome, at or after the decision.
+    pub through: i32,
+    /// First period the supplied vintage could be used, at or after through. Null if pending.
+    pub available: Option<i32>,
+}
+
+/// Walk-forward schedule on one common integer period grid.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FoldsSpec {
+    /// Unsorted decision rows, one per entity and origin.
+    pub rows: Vec<FoldRow>,
+    /// Distinct increasing periods. Each period is scored in its own validation fold.
+    pub origins: Vec<i32>,
+    /// Inclusive cutoff for scoring validation outcomes and fitting the final model.
+    pub as_of: i32,
+    /// Number of calendar periods ending at each training cutoff. Omit to expand.
+    #[serde(default)]
+    pub window: Option<u32>,
+    /// Number of embargo periods between training cutoff and validation, default zero.
+    #[serde(default)]
+    pub gap: u32,
+    /// Distinct issuers in the data reserved for external testing. Excluded from estimation and tuning.
+    #[serde(default)]
+    pub holdouts: Vec<String>,
+}
+
+/// One fold of original zero-based row indices in source order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TimeFold {
+    /// Decision period for all validation rows.
+    pub origin: i32,
+    /// Last allowed training release, equal to origin − 1 − gap.
+    pub cutoff: i32,
+    /// Eligible observations inside the training window.
+    pub training: Vec<usize>,
+    /// Prior rows excluded for embargo, overlapping outcome or late publication, within the window.
+    pub purged: Vec<usize>,
+    /// Rows at origin with labels released by as_of.
+    pub validation: Vec<usize>,
+    /// Rows at origin whose labels remain unavailable at as_of.
+    pub pending: Vec<usize>,
+}
+
+/// Training and scoring partitions with issuer holdouts isolated throughout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FoldsFit {
+    /// Walk-forward partitions in chronological order.
+    pub folds: Vec<TimeFold>,
+    /// Final estimation rows inside the window ending at as_of, without a validation embargo.
+    pub refit: Vec<usize>,
+    /// All reserved issuer rows, regardless of maturity.
+    pub holdout: Vec<usize>,
+}
+
+fn in_window(period: i32, cutoff: i32, window: Option<u32>) -> bool {
+    window.is_none_or(|width| i64::from(cutoff) - i64::from(period) < i64::from(width))
+}
+
+fn fold_space(spec: &FoldsSpec) -> usize {
+    let n = spec.rows.len();
+    // Four vectors per date hold disjoint subsets of the source indices.
+    n.saturating_mul(16).saturating_add(
+        spec.origins
+            .len()
+            .saturating_mul(n.saturating_mul(2).saturating_add(32)),
+    )
+}
+
+/// Partition dated observations into purged validation folds and a final training sample.
+///
+/// # Arguments
+///
+/// * `spec` - Aligned integer periods, validation dates, training window, release
+///   cutoff and issuer holdouts. An empty origin list requests only the final partition.
+///
+/// # Errors
+///
+/// Rejects ambiguous entity-period keys, inconsistent release dates, invalid
+/// windows or cutoffs and excessive workspace. Empty partitions remain visible.
+pub fn folds(spec: &FoldsSpec) -> Result<FoldsFit> {
+    let n = spec.rows.len();
+    check_workspace(fold_space(spec))?;
+    if n == 0
+        || spec.window == Some(0)
+        || spec.holdouts.len() > n
+        || spec.origins.windows(2).any(|w| w[0] >= w[1])
+        || spec.origins.last().is_some_and(|&t| t > spec.as_of)
+    {
+        return Err(Error::Validation(
+            "Require rows, positive window and increasing validation origins through as_of".into(),
+        ));
+    }
+    check_names(&spec.holdouts, false)?;
+    let reserved: BTreeSet<_> = spec.holdouts.iter().collect();
+    let mut seen = BTreeSet::new();
+    let mut holdout = Vec::new();
+    let mut refit = Vec::new();
+    let mut candidates = Vec::new();
+    for (i, row) in spec.rows.iter().enumerate() {
+        if row.entity.trim().is_empty()
+            || !seen.insert((&row.entity, row.period))
+            || row.through < row.period
+            || row.available.is_some_and(|a| a < row.through)
+        {
+            return Err(Error::Validation(
+                "Require unique nonempty entity-period keys and period <= through <= available"
+                    .into(),
+            ));
+        }
+        if reserved.contains(&row.entity) {
+            holdout.push(i);
+        } else {
+            let mature = row.available.is_some_and(|a| a <= spec.as_of);
+            if mature && in_window(row.period, spec.as_of, spec.window) {
+                refit.push(i);
+            }
+            candidates.push((i, row, mature));
+        }
+    }
+    for entity in reserved {
+        if seen
+            .range((entity, i32::MIN)..=(entity, i32::MAX))
+            .next()
+            .is_none()
+        {
+            return Err(Error::Validation(format!(
+                "Holdout issuer {entity} missing from fold rows"
+            )));
+        }
+    }
+    let mut folds = Vec::with_capacity(spec.origins.len());
+    for &origin in &spec.origins {
+        let cutoff = i32::try_from(i64::from(origin) - 1 - i64::from(spec.gap))
+            .map_err(|_| Error::Validation("Fold cutoff precedes the period grid".into()))?;
+        let mut fold = TimeFold {
+            origin,
+            cutoff,
+            training: vec![],
+            purged: vec![],
+            validation: vec![],
+            pending: vec![],
+        };
+        for &(i, row, mature) in &candidates {
+            if row.period == origin {
+                if mature {
+                    fold.validation.push(i);
+                } else {
+                    fold.pending.push(i);
+                }
+            } else if row.period < origin && in_window(row.period, cutoff, spec.window) {
+                if row.available.is_some_and(|a| a <= cutoff) {
+                    fold.training.push(i);
+                } else {
+                    fold.purged.push(i);
+                }
+            }
+        }
+        folds.push(fold);
+    }
+    Ok(FoldsFit {
+        folds,
+        refit,
+        holdout,
+    })
+}
+
+/// Gaussian penalized regression using a descending penalty path.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PenalizedSpec {
+    /// Frozen decision dates and label availability in matrix row order.
+    pub splits: FoldsSpec,
+    /// Predictor labels in column order, excluding the fitted constant.
+    pub names: Vec<String>,
+    /// Decision-time predictors, one row per split record, null for missing values.
+    pub x: Vec<Vec<Option<f64>>>,
+    /// Label for each row in response units. Pending labels can be null.
+    pub y: Vec<Option<f64>>,
+    /// Penalty mixture. Zero gives ridge, one gives lasso, intermediate values give elastic net.
+    pub alpha: f64,
+    /// Strictly decreasing positive penalties on standardized slopes, with unscaled responses.
+    pub lambdas: Vec<f64>,
+    /// Fill missing predictors with each training sample's column means. Defaults to false.
+    #[serde(default)]
+    pub impute: bool,
+}
+
+/// Original-unit coefficients and the optional training-only imputation rule.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PenaltyModel {
+    /// Distinct predictor labels in slope order.
+    pub names: Vec<String>,
+    /// Unpenalized constant in original response units.
+    pub intercept: f64,
+    /// Slopes per original unit of each named predictor.
+    pub coefficients: Vec<f64>,
+    /// Column means in training units, present only when imputation was requested.
+    pub imputation: Option<Vec<f64>>,
+}
+
+/// One point of the penalty path fitted on the final training rows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PenaltyCandidate {
+    /// Positive regularization strength.
+    pub lambda: f64,
+    /// Original-unit slopes on the final training window.
+    pub coefficients: Vec<f64>,
+    /// Original-unit fitted intercept.
+    pub intercept: f64,
+    /// Half training MSE plus the penalty on standardized slopes.
+    pub objective: f64,
+    /// Maximum absolute free intercept or standardized slope optimality violation.
+    pub kkt_error: f64,
+    /// Coordinate sweeps to convergence, warm-started along the path.
+    pub iterations: usize,
+    /// Mean squared error for each validation date, in squared response units.
+    pub fold_mse: Vec<f64>,
+    /// Equal-date average validation error. Absent for a fixed penalty without validation.
+    pub validation_mse: Option<f64>,
+}
+
+/// Cross-validation scores, final coefficients and their exact data partitions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PenalizedFit {
+    /// Final training and tuning row evidence.
+    pub splits: FoldsFit,
+    /// Penalties and estimates in decreasing penalty order.
+    pub path: Vec<PenaltyCandidate>,
+    /// Zero-based path index minimizing validation MSE, preferring stronger penalties on ties.
+    pub selected: usize,
+    /// Selected coefficients for prediction.
+    pub model: PenaltyModel,
+}
+
+/// Apply a fitted penalized model to new observation-major rows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PredictPenalizedSpec {
+    /// Selected model produced by penalized.
+    pub model: PenaltyModel,
+    /// New predictor labels in exactly the training order.
+    pub names: Vec<String>,
+    /// New rows in original predictor units. Nulls require fitted imputation means.
+    pub x: Vec<Vec<Option<f64>>>,
+}
+
+/// Penalized conditional means without post-selection standard errors.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PredictPenalizedFit {
+    /// Predicted responses in original units and input row order.
+    pub mean: Vec<f64>,
+}
+
+fn predict_row(
+    row: &[Option<f64>],
+    intercept: f64,
+    coefficients: &[f64],
+    means: Option<&[f64]>,
+) -> Result<f64> {
+    if row.len() != coefficients.len() {
+        return Err(Error::Validation(
+            "Prediction row must match the fitted column count".into(),
+        ));
+    }
+    let mut value = NeumaierAccumulator::new();
+    value.add(intercept)?;
+    for (j, x) in row.iter().enumerate() {
+        let v = x.or_else(|| means.map(|m| m[j])).ok_or_else(|| {
+            Error::Validation("Missing predictor without fitted imputation".into())
+        })?;
+        value.add(v * coefficients[j])?;
+    }
+    value.get_total()
+}
+
+/// Predict conditional means in the original units from a selected penalized fit.
+///
+/// # Arguments
+///
+/// * `spec` - Selected model and named new rows in training column order.
+///   Only a model fitted with imputation accepts missing predictor cells.
+///
+/// # Errors
+///
+/// Rejects malformed model dimensions, incompatible predictor rows and nonfinite arithmetic.
+pub fn predict_penalized(spec: &PredictPenalizedSpec) -> Result<PredictPenalizedFit> {
+    let m = &spec.model;
+    check_names(&m.names, true)?;
+    check_workspace(spec.x.len())?;
+    if spec.names != m.names
+        || m.names.is_empty()
+        || spec.x.is_empty()
+        || m.coefficients.len() != m.names.len()
+        || !m.intercept.is_finite()
+        || m.coefficients.iter().any(|b| !b.is_finite())
+        || m.imputation
+            .as_ref()
+            .is_some_and(|v| v.len() != m.names.len() || v.iter().any(|x| !x.is_finite()))
+    {
+        return Err(Error::Validation(
+            "Invalid fitted coefficients, prediction names or imputation means".into(),
+        ));
+    }
+    let mean = spec
+        .x
+        .iter()
+        .map(|row| predict_row(row, m.intercept, &m.coefficients, m.imputation.as_deref()))
+        .collect::<Result<_>>()?;
+    Ok(PredictPenalizedFit { mean })
+}
+
+fn label(spec: &PenalizedSpec, i: usize) -> Result<f64> {
+    spec.y[i].ok_or_else(|| Error::Validation(format!("Missing outcome for eligible row {i}")))
+}
+
+struct Column {
+    values: Vec<f64>,
+    center: f64,
+    scale: f64,
+    norm: f64,
+}
+
+fn product_mean(a: &[f64], b: &[f64]) -> Result<f64> {
+    neumaier_sum(a.iter().zip(b).map(|(x, y)| x * y)).map(|sum| sum / a.len() as f64)
+}
+
+impl Column {
+    fn from_rows(spec: &PenalizedSpec, rows: &[usize], j: usize) -> Result<Self> {
+        let mut values: Vec<_> = rows.iter().filter_map(|&i| spec.x[i][j]).collect();
+        let center = mean(&values)?.ok_or_else(|| {
+            Error::Validation(format!(
+                "Training column {} is completely missing",
+                spec.names[j]
+            ))
+        })?;
+        if values.len() < rows.len() {
+            if !spec.impute {
+                return Err(Error::Validation(
+                    "Missing training predictor without imputation".into(),
+                ));
+            }
+            values = rows
+                .iter()
+                .map(|&i| spec.x[i][j].unwrap_or(center))
+                .collect();
+        }
+        // If the extrema overlap at source precision, standardizing would
+        // promote rounding noise (e.g. 0.1 + 0.2 vs 0.3) to a unit signal.
+        let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if hi - lo <= f64::EPSILON * hi.abs() + f64::EPSILON * lo.abs() + f64::from_bits(2) {
+            values.fill(0.0);
+            return Ok(Self {
+                values,
+                center,
+                scale: 1.0,
+                norm: 0.0,
+            });
+        }
+        // This shared kernel subtracts a training anchor before centering.
+        // Retain the original observed-row mean for imputing future rows.
+        let Standardized { values, scale, .. } = Standardized::new(&values)?;
+        let norm = product_mean(&values, &values)?;
+        Ok(Self {
+            values,
+            center,
+            scale,
+            norm,
+        })
+    }
+}
+
+fn convergence_error() -> Error {
+    Error::Internal("Elastic-net path failed to reach a finite optimum".into())
+}
+
+fn export_error() -> Error {
+    Error::Internal(
+        "Elastic-net coefficients cannot reproduce the fitted model in original units".into(),
+    )
+}
+
+// Include the free intercept score alongside the standardized slope KKT
+// conditions. Also evaluate these on errors from the exported raw model.
+fn optimality(columns: &[Column], b: &[f64], residual: &[f64], l1: f64, l2: f64) -> Result<f64> {
+    let mut kkt = mean(residual)?.ok_or_else(convergence_error)?.abs();
+    for (column, &slope) in columns.iter().zip(b.iter()) {
+        let score = product_mean(&column.values, residual)? - l2 * slope;
+        let violation = if slope == 0. {
+            (score.abs() - l1).max(0.)
+        } else {
+            (score - l1 * slope.signum()).abs()
+        };
+        kkt = kkt.max(violation);
+    }
+    Ok(kkt)
+}
+
+// Minimize ||y - Zb||²/(2n) + l1 ||b||₁ + l2 ||b||²/2. Rebuild residuals
+// from the current coefficients for the stopping test to avoid incremental drift.
+fn solve(
+    columns: &[Column],
+    y: &[f64],
+    b: &mut [f64],
+    l1: f64,
+    l2: f64,
+) -> Result<(usize, f64, f64)> {
+    let tolerance = 1e-10 * y.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    let mut residual = vec![0.; y.len()];
+    for iteration in 0..=10_000 {
+        residual.copy_from_slice(y);
+        let mut penalty = 0.;
+        for (column, &slope) in columns.iter().zip(b.iter()) {
+            for (r, &x) in residual.iter_mut().zip(&column.values) {
+                *r -= slope * x;
+            }
+            penalty += l1 * slope.abs() + 0.5 * l2 * slope * slope;
+        }
+        let kkt = optimality(columns, b, &residual, l1, l2)?;
+        if kkt <= tolerance {
+            let objective = 0.5 * product_mean(&residual, &residual)? + penalty;
+            if !objective.is_finite() {
+                return Err(convergence_error());
+            }
+            return Ok((iteration, objective, kkt));
+        }
+        for (column, slope) in columns.iter().zip(b.iter_mut()) {
+            if column.norm == 0. {
+                continue;
+            }
+            let partial = product_mean(&column.values, &residual)? + column.norm * *slope;
+            let next = partial.signum() * (partial.abs() - l1).max(0.) / (column.norm + l2);
+            if !next.is_finite() {
+                return Err(convergence_error());
+            }
+            let change = next - *slope;
+            *slope = next;
+            for (r, &x) in residual.iter_mut().zip(&column.values) {
+                *r -= change * x;
+            }
+        }
+    }
+    Err(convergence_error())
+}
+
+fn path_on_rows(
+    spec: &PenalizedSpec,
+    rows: &[usize],
+) -> Result<(Vec<PenaltyCandidate>, Option<Vec<f64>>)> {
+    if rows.len() < 2 {
+        return Err(Error::Validation(
+            "Each training sample needs at least two outcomes".into(),
+        ));
+    }
+    let columns = (0..spec.names.len())
+        .map(|j| Column::from_rows(spec, rows, j))
+        .collect::<Result<Vec<_>>>()?;
+    let mut y = rows
+        .iter()
+        .map(|&i| label(spec, i))
+        .collect::<Result<Vec<_>>>()?;
+    let anchor = y[0];
+    for v in &mut y {
+        *v -= anchor;
+    }
+    let offset = mean(&y)?.ok_or_else(convergence_error)?;
+    for v in &mut y {
+        *v -= offset;
+    }
+    let center = anchor + offset;
+    let tolerance = 1e-10 * y.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    let imputation = spec
+        .impute
+        .then(|| columns.iter().map(|c| c.center).collect::<Vec<_>>());
+    let mut slopes = vec![0.0; columns.len()];
+    let mut path = Vec::with_capacity(spec.lambdas.len());
+    for &lambda in &spec.lambdas {
+        let l1 = lambda * spec.alpha;
+        let l2 = lambda * (1. - spec.alpha);
+        let (iterations, objective, kkt_error) = solve(&columns, &y, &mut slopes, l1, l2)?;
+        let coefficients: Vec<_> = slopes
+            .iter()
+            .zip(&columns)
+            .map(|(b, c)| b / c.scale)
+            .collect();
+        let intercept = neumaier_sum(
+            std::iter::once(center).chain(
+                coefficients
+                    .iter()
+                    .zip(&columns)
+                    .map(|(b, c)| -b * c.center),
+            ),
+        )?;
+        // A converged standardized model can lose its signal to cancellation
+        // in original units. Verify the very prediction path callers receive.
+        let mut residuals = Vec::with_capacity(rows.len());
+        for (r, &i) in rows.iter().enumerate() {
+            let raw = predict_row(&spec.x[i], intercept, &coefficients, imputation.as_deref())?;
+            let fitted = neumaier_sum(columns.iter().zip(&slopes).map(|(c, b)| c.values[r] * b))?;
+            let residual = label(spec, i)? - raw;
+            if (residual - (y[r] - fitted)).abs() > tolerance {
+                return Err(export_error());
+            }
+            residuals.push(residual);
+        }
+        let kkt_error = kkt_error.max(optimality(&columns, &slopes, &residuals, l1, l2)?);
+        if kkt_error > tolerance {
+            return Err(export_error());
+        }
+        path.push(PenaltyCandidate {
+            lambda,
+            coefficients,
+            intercept,
+            objective,
+            kkt_error,
+            iterations,
+            fold_mse: vec![],
+            validation_mse: None,
+        });
+    }
+    Ok((path, imputation))
+}
+
+/// Fit a Gaussian ridge, lasso or elastic-net path with walk-forward penalty selection.
+///
+/// Center y and standardize predictors by their training population deviation
+/// after optional mean imputation. Each fit minimizes half the mean squared
+/// error plus lambda times alpha times the L1 norm and lambda times (1−alpha)
+/// times half the squared L2 norm of standardized slopes. The constant is free.
+/// Predictors constant at source precision get zero slope. Serial and post-selection uncertainty
+/// are outside this fit.
+///
+/// # Arguments
+///
+/// * `spec` - Frozen rows, label release schedule and descending penalties.
+///   Give validation origins for a path or omit origins for a single fixed penalty.
+///   Each training set needs at least two labels and each validation date needs
+///   at least one matured outcome. Equal-date MSE selects the penalty.
+///
+/// # Errors
+///
+/// Rejects invalid dimensions, labels, missing inputs, empty partitions,
+/// nonpositive penalties, nonconvergence and nonfinite calculations.
+pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
+    let n = spec.splits.rows.len();
+    let p = spec.names.len();
+    let k = spec.lambdas.len();
+    check_names(&spec.names, true)?;
+    if p == 0
+        || spec.x.len() != n
+        || spec.y.len() != n
+        || spec
+            .x
+            .iter()
+            .any(|row| row.len() != p || row.iter().flatten().any(|v| !v.is_finite()))
+        || spec.y.iter().flatten().any(|v| !v.is_finite())
+        || !(0.0..=1.0).contains(&spec.alpha)
+        || k == 0
+        || spec.lambdas.iter().any(|&l| !l.is_finite() || l <= 0.)
+        || spec.lambdas.windows(2).any(|w| w[0] <= w[1])
+        || (k > 1 && spec.splits.origins.is_empty())
+    {
+        return Err(Error::Validation("Require aligned finite data, alpha in [0,1] and decreasing positive lambdas with validation for multiple penalties".into()));
+    }
+    let count = spec.splits.origins.len();
+    check_workspace(
+        fold_space(&spec.splits)
+            .saturating_add(n.saturating_mul(p))
+            .saturating_add(p.saturating_mul(12))
+            .saturating_add(
+                k.saturating_mul(p.saturating_add(count).saturating_mul(2).saturating_add(24)),
+            ),
+    )?;
+    let splits = folds(&spec.splits)?;
+    let (mut path, imputation) = path_on_rows(spec, &splits.refit)?;
+    for fold in &splits.folds {
+        if fold.validation.is_empty() {
+            return Err(Error::Validation(format!(
+                "No matured validation observations at {}",
+                fold.origin
+            )));
+        }
+        let (steps, means) = path_on_rows(spec, &fold.training)?;
+        for (step, score) in steps.into_iter().zip(&mut path) {
+            let mut errors = Vec::with_capacity(fold.validation.len());
+            for &i in &fold.validation {
+                let estimate = predict_row(
+                    &spec.x[i],
+                    step.intercept,
+                    &step.coefficients,
+                    means.as_deref(),
+                )?;
+                let residual = label(spec, i)? - estimate;
+                errors.push(residual * residual);
+            }
+            score
+                .fold_mse
+                .push(mean(&errors)?.ok_or_else(convergence_error)?);
+        }
+    }
+    let mut selected = 0;
+    for i in 0..k {
+        path[i].validation_mse = mean(&path[i].fold_mse)?;
+        if path[i].validation_mse < path[selected].validation_mse {
+            selected = i;
+        }
+    }
+    let model = PenaltyModel {
+        names: spec.names.clone(),
+        intercept: path[selected].intercept,
+        coefficients: path[selected].coefficients.clone(),
+        imputation,
+    };
+    Ok(PenalizedFit {
+        splits,
+        path,
+        selected,
+        model,
+    })
+}
+
+pub(crate) fn folds_example() -> FoldsSpec {
+    FoldsSpec {
+        rows: (0..8)
+            .map(|period| FoldRow {
+                entity: "A".into(),
+                period,
+                through: period + 1,
+                available: Some(period + 1),
+            })
+            .collect(),
+        origins: vec![5, 7],
+        as_of: 8,
+        window: None,
+        gap: 0,
+        holdouts: vec![],
+    }
+}
+
+pub(crate) fn penalized_example() -> PenalizedSpec {
+    let signal = [-1., 1., -1., 1., -1., 1., -1., 1.];
+    PenalizedSpec {
+        splits: folds_example(),
+        names: vec!["signal".into()],
+        x: signal.iter().map(|&v| vec![Some(v)]).collect(),
+        y: signal.iter().map(|&v| Some(2. + 3. * v)).collect(),
+        alpha: 0.5,
+        lambdas: vec![0.8, 0.2],
+        impute: false,
+    }
+}
+
+pub(crate) fn predict_penalized_example() -> PredictPenalizedSpec {
+    let names = vec!["signal".to_string()];
+    PredictPenalizedSpec {
+        model: PenaltyModel {
+            names: names.clone(),
+            intercept: 2.,
+            coefficients: vec![29. / 11.],
+            imputation: None,
+        },
+        names,
+        x: vec![vec![Some(1.)]],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundoff_in_a_constant_does_not_become_a_predictor() -> Result<()> {
+        let mut s = penalized_example();
+        s.splits.origins.clear();
+        s.lambdas = vec![0.01];
+        s.x = (0..8)
+            .map(|i| vec![Some(if i < 4 { 0.1 + 0.2 } else { 0.3 })])
+            .collect();
+        s.y = (0..8).map(|i| Some(f64::from(i >= 4))).collect();
+        for alpha in [0., 0.5, 1.] {
+            s.alpha = alpha;
+            let fit = penalized(&s)?;
+            assert_eq!(fit.model.coefficients, [0.]);
+            assert_eq!(fit.model.intercept, 0.5);
+            let output = predict_penalized(&PredictPenalizedSpec {
+                model: fit.model,
+                names: s.names.clone(),
+                x: s.x.clone(),
+            })?;
+            assert_eq!(output.mean, [0.5; 8]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn tiny_resolved_inputs_and_unrepresentable_export() -> Result<()> {
+        let mut s = penalized_example();
+        s.splits.origins.clear();
+        s.lambdas = vec![0.01];
+        s.impute = true;
+        s.x = [-1., -1., -1., 0., 0., 1., 1., 1.]
+            .into_iter()
+            .map(|x| vec![(x != 0.).then_some(x * 1e-20)])
+            .collect();
+        s.y = [0., 0., 0., 0., 1., 1., 1., 1.]
+            .into_iter()
+            .map(Some)
+            .collect();
+        let fit = penalized(&s)?;
+        let output = predict_penalized(&PredictPenalizedSpec {
+            model: fit.model,
+            names: s.names.clone(),
+            x: s.x.clone(),
+        })?;
+        let amplitude = (0.375 - 0.005 * 0.75_f64.sqrt()) / (0.75 * 1.005);
+        assert!((output.mean[7] - 0.5 - amplitude).abs() < 1e-13);
+        assert_eq!(output.mean[3], 0.5);
+        assert!((mean(&output.mean)?.unwrap() - 0.5).abs() < 1e-14);
+
+        // Resolved in shifted coordinates but the exported raw intercept
+        // and slope lose the entire sub-unit fit on recomposition.
+        for (i, row) in s.x.iter_mut().enumerate() {
+            row[0] = Some(1e16 + 2. * i as f64);
+        }
+        assert!(
+            penalized(&s)
+                .unwrap_err()
+                .to_string()
+                .contains("original units")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn folds_purge_release_delays_and_holdouts_on_calendar_grid() {
+        let mut s = folds_example();
+        s.origins = vec![7];
+        s.gap = 1;
+        s.window = Some(4);
+        s.rows[3].available = Some(8);
+        s.rows[7].available = None;
+        s.rows[4].entity = "held".to_string();
+        s.holdouts = vec!["held".to_string()];
+        let sample = folds(&s).unwrap();
+        let fold = &sample.folds[0];
+        assert_eq!(fold.cutoff, 5);
+        assert_eq!(fold.training, [2]);
+        assert_eq!(fold.purged, [3, 5, 6]);
+        assert_eq!(fold.pending, [7]);
+        assert!(fold.validation.is_empty());
+        assert_eq!(sample.refit, [5, 6]);
+        assert_eq!(sample.holdout, [4]);
+        s.rows.push(s.rows[0].clone());
+        assert!(folds(&s).is_err());
+    }
+
+    #[test]
+    fn matches_independent_active_set_solutions() {
+        // Base R direct solves in tests/golden/regularization.R.
+        let mut s = penalized_example();
+        s.splits.origins.clear();
+        s.lambdas = vec![0.4];
+        s.names.push("control".into());
+        s.x = [0., 1., 2., 2., 5., 4., 2., 7.]
+            .into_iter()
+            .zip([2., 1., 1., 0., 2., 3., 1., 0.])
+            .map(|(x, z)| vec![Some(x), Some(z)])
+            .collect();
+        s.y = [0., 3., 4., 5., 6., 7., 6., 8.]
+            .into_iter()
+            .map(Some)
+            .collect();
+        for (alpha, target) in [
+            (0., [3.1351461038961, 0.6704545454545, -0.1501623376623]),
+            (0.35, [2.9298595221839, 0.6970758643965, -0.0471621058591]),
+            (1., [2.6915769123502, 0.7594515087477, 0.]),
+        ] {
+            s.alpha = alpha;
+            let fit = penalized(&s).unwrap();
+            let m = fit.model;
+            let estimates = [m.intercept, m.coefficients[0], m.coefficients[1]];
+            for (actual, expected) in estimates.into_iter().zip(target) {
+                assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
+            }
+            assert!(fit.path[0].kkt_error < 1e-9);
+            assert_eq!(fit.path[0].validation_mse, None);
+        }
+    }
+
+    #[test]
+    fn selects_on_matured_labels_only_and_predicts_in_input_units() {
+        let mut s = penalized_example();
+        let fit = penalized(&s).unwrap();
+        assert_eq!(fit.selected, 1);
+        assert_eq!(fit.splits.folds[0].training, [0, 1, 2, 3]);
+        assert!((fit.path[1].validation_mse.unwrap() - (4_f64 / 11.).powi(2)).abs() < 1e-12);
+        let mut p = predict_penalized_example();
+        p.model = fit.model;
+        assert!((predict_penalized(&p).unwrap().mean[0] - 51. / 11.).abs() < 1e-12);
+        p.names[0] = "nonmatching".into();
+        assert!(predict_penalized(&p).is_err());
+
+        s.splits.origins = vec![5];
+        s.splits.as_of = 6;
+        s.splits.rows[0].entity = "B".into();
+        s.splits.holdouts.push("B".into());
+        let frozen = penalized(&s).unwrap();
+        for i in [0, 6, 7] {
+            s.y[i] = None;
+            s.x[i][0] = Some(1e30);
+        }
+        assert_eq!(penalized(&s).unwrap(), frozen);
+    }
+
+    #[test]
+    fn imputation_is_fold_local_and_constants_do_not_identify_slopes() {
+        let mut s = penalized_example();
+        s.x[5][0] = None;
+        assert!(penalized(&s).is_err());
+        s.impute = true;
+        s.names.push("constant".into());
+        for row in &mut s.x {
+            row.push(Some(8.));
+        }
+        let first = penalized(&s).unwrap();
+        assert_eq!(first.model.coefficients[1], 0.);
+        // Validation at 5 uses the mean of rows 0..=3, which is zero.
+        assert_eq!(first.path[0].fold_mse[0], 9.);
+        s.x[7][0] = Some(500.);
+        assert_eq!(penalized(&s).unwrap().path[0].fold_mse[0], 9.);
+        let mut p = PredictPenalizedSpec {
+            model: first.model,
+            names: s.names,
+            x: vec![vec![None, None]],
+        };
+        let actual = predict_penalized(&p).unwrap().mean[0];
+        assert!((actual - 2.).abs() < 1e-12);
+        p.model.imputation = Some(vec![]);
+        assert!(predict_penalized(&p).is_err());
+    }
+}

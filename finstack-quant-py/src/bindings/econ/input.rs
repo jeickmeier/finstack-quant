@@ -1,10 +1,44 @@
 //! Mask-aware numeric inputs for econometric estimators.
 
 use crate::bindings::dataframe_utils::{extract_2d_f64, extract_f64_vec, observation_iter};
+use crate::bindings::json_bridge::{json_default, py_to_serde_with_default, serde_to_py};
 use crate::bindings::matrix_input::flatten_rectangular_rows;
-use crate::errors::value_error;
+use crate::errors::{core_to_py, value_error};
 use numpy::PyUntypedArray;
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+// json.dumps calls this for each array, including rows nested inside a
+// specification. An active mask must never become an implicit JSON null.
+#[pyfunction]
+fn econ_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    check_mask(obj, "Econ input")?;
+    json_default(py, obj)
+}
+
+pub(super) fn py_to_serde<T: serde::de::DeserializeOwned + Send>(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+    label: &str,
+) -> PyResult<T> {
+    py_to_serde_with_default(py, obj, label, wrap_pyfunction!(econ_default, py)?)
+}
+
+// Keep schema-based fits on the same JSON and error paths as forecast().
+pub(super) fn estimate<'py, S, F>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyDict>,
+    label: &str,
+    fit: fn(&S) -> finstack_quant_core::Result<F>,
+) -> PyResult<Bound<'py, PyAny>>
+where
+    S: serde::de::DeserializeOwned + Send,
+    F: serde::Serialize + Send + Sync,
+{
+    let input: S = py_to_serde(py, spec, label)?;
+    let result = py.detach(move || fit(&input)).map_err(core_to_py)?;
+    serde_to_py(py, &result)
+}
 
 // A MaskedArray is an ndarray subclass. Checking after dtype conversion or
 // buffer extraction would let a masked observation's backing value into a fit.

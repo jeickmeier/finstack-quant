@@ -223,12 +223,13 @@ pub fn var(x: &[f64], spec: &VarSpec) -> Result<VarFit> {
         .zip(&innovations)
         .map(|(&y, &e)| finite(y - e))
         .collect::<Result<_>>()?;
-    let forecasts = forecast(
+    let forecasts = forecast_path(
         &x[x.len() - width..],
         &coefficients,
         spec,
         spec.horizon,
         true,
+        &[],
     )?;
     let irf = responses(&coefficients, &impact, spec)?;
     let fevd = shares(&irf, spec)?;
@@ -240,9 +241,9 @@ pub fn var(x: &[f64], spec: &VarSpec) -> Result<VarFit> {
         return Err(singular());
     }
     let shocks: Vec<f64> = recovered.data.into();
-    let initial = forecast(&x[..width], &coefficients, spec, nobs, false)?;
+    let initial = forecast_path(&x[..width], &coefficients, spec, nobs, false, &[])?;
     let deterministic = if spec.intercept {
-        forecast(&vec![0.0; width], &coefficients, spec, nobs, true)?
+        forecast_path(&vec![0.0; width], &coefficients, spec, nobs, true, &[])?
     } else {
         vec![0.0; nobs * k]
     };
@@ -300,17 +301,30 @@ pub(crate) fn reduced_form(
     Ok((fit, radius))
 }
 
-fn estimate(x: &[f64], spec: &VarSpec, nobs: usize, tests: bool) -> Result<ReducedForm> {
+/// Build lag blocks before either least squares or Bayesian regularization.
+///
+/// # Arguments
+///
+/// * `x` - Validated consecutive row-major observations, oldest first.
+/// * `spec` - Ordered series and number of lags. The constant is added by each estimator.
+/// * `nobs` - Number of response dates after the conditioning rows.
+pub(crate) fn lag_design(x: &[f64], spec: &VarSpec, nobs: usize) -> Vec<f64> {
     let k = spec.names.len();
     let width = spec.lags * k;
-    let terms = width + usize::from(spec.intercept);
     let mut design = Vec::with_capacity(nobs * width);
     for t in spec.lags..(spec.lags + nobs) {
         for row in x[(t - spec.lags) * k..t * k].chunks_exact(k).rev() {
             design.extend_from_slice(row);
         }
     }
+    design
+}
 
+fn estimate(x: &[f64], spec: &VarSpec, nobs: usize, tests: bool) -> Result<ReducedForm> {
+    let k = spec.names.len();
+    let width = spec.lags * k;
+    let terms = width + usize::from(spec.intercept);
+    let design = lag_design(x, spec, nobs);
     let mut coefficients = Vec::with_capacity(k * terms);
     let mut innovations = vec![0.0; nobs * k];
     let mut weights = Vec::new();
@@ -454,7 +468,14 @@ fn innovation_covariance(y: &[f64], u: &[f64], spec: &VarSpec) -> Result<Vec<f64
     Ok(covariance)
 }
 
-fn companion_radius(beta: &[f64], covariance: &[f64], spec: &VarSpec) -> Result<f64> {
+/// Largest modulus of the eigenvalues of a fitted VAR companion.
+///
+/// # Arguments
+///
+/// * `beta` - Coefficients in equation order, then intercept if used, then lag blocks.
+/// * `covariance` - Positive definite innovation covariance in row-major series order.
+/// * `spec` - Series, lag and deterministic term conventions of this system.
+pub(crate) fn companion_radius(beta: &[f64], covariance: &[f64], spec: &VarSpec) -> Result<f64> {
     let k = spec.names.len();
     let width = k * spec.lags;
     let first = usize::from(spec.intercept);
@@ -492,7 +513,13 @@ pub(crate) fn ar_radius(slopes: &[f64]) -> Result<f64> {
     companion_eigenvalues(companion, 1)
 }
 
-fn companion_eigenvalues(mut companion: DMatrix<f64>, k: usize) -> Result<f64> {
+/// Compute a system's spectral radius after adding the companion shift rows.
+///
+/// # Arguments
+///
+/// * `companion` - Nonempty square matrix of fitted dynamic coefficients.
+/// * `k` - Number of top equations. Pass the full dimension for an already complete matrix.
+pub(crate) fn companion_eigenvalues(mut companion: DMatrix<f64>, k: usize) -> Result<f64> {
     let width = companion.nrows();
     for j in k..width {
         companion[(j, j - k)] = 1.0;
@@ -506,14 +533,30 @@ fn companion_eigenvalues(mut companion: DMatrix<f64>, k: usize) -> Result<f64> {
     Ok(radius)
 }
 
-fn forecast(
+/// Recur over an initial state with either a specified shock path or zero shocks.
+///
+/// # Arguments
+///
+/// * `last` - The last p observed vectors in chronological order.
+/// * `beta` - One coefficient row per equation in VAR design order.
+/// * `spec` - Validated model specifying the lag count, series and intercept.
+/// * `steps` - Number of future observations per series.
+/// * `constant` - Include any fitted intercept in each recursion.
+/// * `shocks` - Empty or one innovation per future date and series, in that order.
+pub(crate) fn forecast_path(
     last: &[f64],
     beta: &[f64],
     spec: &VarSpec,
     steps: usize,
     constant: bool,
+    shocks: &[f64],
 ) -> Result<Vec<f64>> {
     let k = spec.names.len();
+    if !shocks.is_empty() && shocks.len() != k * steps {
+        return Err(Error::Internal(
+            "VAR innovation path has the wrong length".into(),
+        ));
+    }
     let first = usize::from(spec.intercept);
     let offset = usize::from(spec.intercept && constant);
     let mut path = Vec::with_capacity(last.len() + k * steps);
@@ -523,7 +566,9 @@ fn forecast(
         for equation in beta.chunks_exact(last.len() + first) {
             let state = path[step * k..end].chunks_exact(k).rev().flatten();
             let terms = state.zip(&equation[first..]).map(|(&v, &b)| v * b);
-            let prediction = dynamics_sum(equation[..offset].iter().copied().chain(terms))?;
+            let shock = shocks.get(path.len() - last.len()).copied();
+            let prediction =
+                dynamics_sum(equation[..offset].iter().copied().chain(terms).chain(shock))?;
             path.push(prediction);
         }
     }

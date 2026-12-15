@@ -323,83 +323,21 @@ impl Sample {
         )
     }
 
-    fn partial_r2(&self, first: &LeastSquares, p: usize) -> Result<f64> {
-        let intercept = self.reduced.intercept;
-        let width = self.reduced.names.len();
-        let restricted = if p == 0 && !intercept {
-            None
-        } else {
-            let controls: Vec<_> = self
-                .design
-                .chunks_exact(width)
-                .flat_map(|row| row[..p].iter().copied())
-                .collect();
-            Some(LeastSquares::fit(&controls, p, &self.d, intercept, None)?)
-        };
-        let (u, slopes) = match &restricted {
-            Some(fit) => (
-                fit.residuals(),
-                &fit.coefficients()[usize::from(intercept)..],
-            ),
-            None => (self.d.as_slice(), &[][..]),
-        };
-        let scale = u.iter().map(|v| v.abs()).fold(0.0, f64::max);
-        let mut error = residual_tolerance(&self.d, intercept);
-        if scale <= error {
-            return Err(Error::Validation(
-                "IV treatment has no variation after controls".into(),
-            ));
-        }
-
-        // For u = M_X d, (M_X Z)'u = Z'u. Check these moments directly,
-        // before a noisy difference of fitted values can be rescaled into
-        // a full-rank treatment. The bound includes cancellation in Xγ.
-        let mut column = Vec::with_capacity(u.len());
-        for j in 0..width {
-            column.clear();
-            column.extend(self.design.chunks_exact(width).map(|row| row[j]));
-            if let Some(slope) = slopes.get(j) {
-                error += slope.abs() * residual_tolerance(&column, intercept);
-                continue;
-            }
-            if resolved_moment(&mut column, u, scale, error, intercept)? {
-                // Differencing the residuals preserves weak projections that
-                // subtraction of nearly equal sums of squares would erase.
-                return partial_r2(u, first.residuals(), scale);
-            }
-        }
-        Err(Error::Validation(
-            "IV projected treatment loses rank after controls".into(),
-        ))
-    }
-
     fn estimate(mut self, spec: &IvSpec) -> Result<IvFit> {
-        let first = self.reduced_form(&self.d)?;
         let p = spec.controls.len();
         let width = self.reduced.names.len();
-        let partial_r_squared = self.partial_r2(&first, p)?;
+        let (first, partial_r_squared) =
+            first_stage(&self.design, width, p, &self.d, spec.intercept)?;
         let first_stage = self.test(&first, &self.d, spec.instruments.len(), None)?;
-
-        let mut projected = Vec::with_capacity((p + 1) * self.rows.len());
-        for (i, row) in self.design.chunks_exact(width).enumerate() {
-            projected.extend_from_slice(&row[..p]);
-            projected.push(self.d[i] - first.residuals()[i]);
-        }
-        if projected.iter().any(|x| !x.is_finite()) {
-            return Err(Error::Internal("IV projected treatment overflowed".into()));
-        }
-        let second = LeastSquares::fit(&projected, p + 1, &self.y, spec.intercept, None)?;
-        let beta = second.coefficients()[p + usize::from(spec.intercept)];
-        // y - Xb - dθ = (y - Xb - d_hat θ) - (d - d_hat)θ.
-        let structural: Vec<_> = second
-            .residuals()
-            .iter()
-            .zip(first.residuals())
-            .map(|(&e, &v)| (-beta).mul_add(v, e))
-            .collect();
-        if structural.iter().any(|e| !e.is_finite()) {
-            return Err(Error::Internal("IV structural residual overflowed".into()));
-        }
+        let (second, structural) = structural_fit(
+            &self.design,
+            width,
+            p,
+            &self.d,
+            &self.y,
+            spec.intercept,
+            &first,
+        )?;
         self.reduced.names.truncate(p);
         self.reduced.names.push(spec.treatment.clone());
         let fit = linear::inference(
@@ -469,6 +407,95 @@ impl Sample {
         test.p_value = Some(p_value);
         Ok(test)
     }
+}
+
+// Keep identification separate from covariance. Local projections need
+// the same rank checks and structural errors, but use date-level inference.
+pub(crate) fn first_stage(
+    design: &[f64],
+    width: usize,
+    p: usize,
+    d: &[f64],
+    intercept: bool,
+) -> Result<(LeastSquares, f64)> {
+    let first = LeastSquares::fit(design, width, d, intercept, None)?;
+    let restricted = if p == 0 && !intercept {
+        None
+    } else {
+        let controls: Vec<_> = design
+            .chunks_exact(width)
+            .flat_map(|row| row[..p].iter().copied())
+            .collect();
+        Some(LeastSquares::fit(&controls, p, d, intercept, None)?)
+    };
+    let (u, slopes) = match &restricted {
+        Some(fit) => (
+            fit.residuals(),
+            &fit.coefficients()[usize::from(intercept)..],
+        ),
+        None => (d, &[][..]),
+    };
+    let scale = u.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    let mut error = residual_tolerance(d, intercept);
+    if scale <= error {
+        return Err(Error::Validation(
+            "IV treatment has no variation after controls".into(),
+        ));
+    }
+
+    // For u = M_X d, (M_X Z)'u = Z'u. Check these moments directly,
+    // before a noisy difference of fitted values can be rescaled into
+    // a full-rank treatment. The bound includes cancellation in Xγ.
+    let mut column = Vec::with_capacity(u.len());
+    for j in 0..width {
+        column.clear();
+        column.extend(design.chunks_exact(width).map(|row| row[j]));
+        if let Some(slope) = slopes.get(j) {
+            error += slope.abs() * residual_tolerance(&column, intercept);
+            continue;
+        }
+        if resolved_moment(&mut column, u, scale, error, intercept)? {
+            // Differencing the residuals preserves weak projections that
+            // subtraction of nearly equal sums of squares would erase.
+            let partial = partial_r2(u, first.residuals(), scale)?;
+            return Ok((first, partial));
+        }
+    }
+    Err(Error::Validation(
+        "IV projected treatment loses rank after controls".into(),
+    ))
+}
+
+pub(crate) fn structural_fit(
+    design: &[f64],
+    width: usize,
+    p: usize,
+    d: &[f64],
+    y: &[f64],
+    intercept: bool,
+    first: &LeastSquares,
+) -> Result<(LeastSquares, Vec<f64>)> {
+    let mut projected = Vec::with_capacity((p + 1) * d.len());
+    for (i, row) in design.chunks_exact(width).enumerate() {
+        projected.extend_from_slice(&row[..p]);
+        projected.push(d[i] - first.residuals()[i]);
+    }
+    if projected.iter().any(|x| !x.is_finite()) {
+        return Err(Error::Internal("IV projected treatment overflowed".into()));
+    }
+    let second = LeastSquares::fit(&projected, p + 1, y, intercept, None)?;
+    let beta = second.coefficients()[p + usize::from(intercept)];
+    // y - Xb - dθ = (y - Xb - d_hat θ) - (d - d_hat)θ.
+    let structural: Vec<_> = second
+        .residuals()
+        .iter()
+        .zip(first.residuals())
+        .map(|(&e, &v)| (-beta).mul_add(v, e))
+        .collect();
+    if structural.iter().any(|e| !e.is_finite()) {
+        return Err(Error::Internal("IV structural residual overflowed".into()));
+    }
+    Ok((second, structural))
 }
 
 // Compare |z'u| to the error bound on each u_i times the column one-norm.

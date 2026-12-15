@@ -2,7 +2,7 @@
 //! ordinals, including when an issuer skipped a filing or a driver is missing.
 
 use crate::{
-    ArimaSpec, Covariance, LinearSpec, arima, check_names, check_workspace, linear,
+    ArimaSpec, Covariance, LinearFit, LinearSpec, arima, check_names, check_workspace, linear,
     series::var::{ROOT_LIMIT, ar_radius},
 };
 use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
@@ -189,6 +189,47 @@ pub(crate) fn fit(
     x: &BTreeMap<i32, Vec<f64>>,
     start: i32,
 ) -> Result<ArdlFit> {
+    select(spec, y, x, start).map(Selection::into_fit)
+}
+
+// Symmetry tests of a nonlinear ARDL need the selected equation's full
+// coefficient covariance, computed on exactly the common lag-grid sample.
+pub(crate) struct Selection {
+    pub(crate) equation: LinearFit,
+    pub(crate) order: ArdlOrder,
+    spec: ArdlSpec,
+    periods: Vec<i32>,
+    excluded: Vec<i32>,
+    scores: Vec<ArdlScore>,
+    spectral_radius: f64,
+}
+
+impl Selection {
+    pub(crate) fn into_fit(self) -> ArdlFit {
+        ArdlFit {
+            spec: self.spec,
+            order: self.order,
+            terms: self.equation.names,
+            coefficients: self.equation.coefficients,
+            rank: self.equation.rank,
+            residuals: self
+                .periods
+                .into_iter()
+                .zip(self.equation.residuals)
+                .collect(),
+            excluded: self.excluded,
+            scores: self.scores,
+            spectral_radius: self.spectral_radius,
+        }
+    }
+}
+
+pub(crate) fn select(
+    spec: &ArdlSpec,
+    y: &BTreeMap<i32, f64>,
+    x: &BTreeMap<i32, Vec<f64>>,
+    start: i32,
+) -> Result<Selection> {
     spec.validate()?;
     let mut window = y.range(start..);
     let (&first, _) = window
@@ -291,13 +332,11 @@ pub(crate) fn fit(
     let (order, equation, spectral_radius) = best.ok_or_else(|| {
         Error::Validation("all ARDL candidates have unstable outcome dynamics".into())
     })?;
-    Ok(ArdlFit {
+    Ok(Selection {
         spec: spec.clone(),
         order,
-        terms: equation.names,
-        coefficients: equation.coefficients,
-        rank: equation.rank,
-        residuals: periods.into_iter().zip(equation.residuals).collect(),
+        equation,
+        periods,
         excluded,
         scores,
         spectral_radius,

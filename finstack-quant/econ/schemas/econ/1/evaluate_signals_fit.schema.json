@@ -1,0 +1,1114 @@
+{
+  "$defs": {
+    "DateMean": {
+      "additionalProperties": false,
+      "description": "Equally weighted mean across valid dates and a pointwise test of zero.",
+      "properties": {
+        "bandwidth": {
+          "description": "Highest lag in decision periods, regardless of any gaps in the sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disjoint_windows": {
+          "description": "Maximum count of mutually nonoverlapping windows on retained dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "information_ratio": {
+          "description": "Mean divided by sample deviation without annualization, when resolved.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kernel": {
+          "$ref": "#/$defs/HacKernel",
+          "description": "Kernel used to weight calendar lag products of date-level summaries."
+        },
+        "lower": {
+          "description": "Lower pointwise confidence bound in mean units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean": {
+          "description": "Mean in the original units, absent if there were no valid dates.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_dates": {
+          "description": "Count of decision dates with a valid estimate.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Two-sided probability under the reported reference distribution.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reference_df": {
+          "description": "Approximate Student degrees of freedom for automatic Parzen inference.\nAbsent for direct Bartlett studies and unsupported date panels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Mean divided by HAC standard error, when supported.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_dev": {
+          "description": "Sample standard deviation over dates, absent with fewer than two.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_error": {
+          "description": "Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason for withholding inference, absent when the test is supported.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Upper pointwise confidence bound in mean units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kernel",
+        "bandwidth",
+        "disjoint_windows",
+        "n_dates"
+      ],
+      "type": "object"
+    },
+    "FamaMacBethDate": {
+      "additionalProperties": false,
+      "description": "One cross-sectional regression using the available entities at a date.",
+      "properties": {
+        "coefficients": {
+          "description": "Intercept followed by slopes in panel order, absent for unsupported fits.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "eligible": {
+          "description": "Number of entities in the decision universe.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "matched": {
+          "description": "Number with observed returns and complete characteristics.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "period": {
+          "description": "Historical decision period.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "unavailable": {
+          "description": "Reason this date was excluded from cross-date inference.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "period",
+        "eligible",
+        "matched"
+      ],
+      "type": "object"
+    },
+    "FamaMacBethDelay": {
+      "additionalProperties": false,
+      "description": "Date-weighted estimates and their joint covariance at a single entry delay.",
+      "properties": {
+        "coefficients": {
+          "description": "Average intercept and premia in decimal return per predictor unit.",
+          "items": {
+            "$ref": "#/$defs/DateMean"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Calendar HAC covariance of mean coefficients in the same order on both axes.\nAbsent when calendar support is insufficient for inference.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "dates": {
+          "description": "Time-ordered coefficient estimates, including failed dates.",
+          "items": {
+            "$ref": "#/$defs/FamaMacBethDate"
+          },
+          "type": "array"
+        },
+        "delay": {
+          "description": "Waiting periods before the holding window begins.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "delay",
+        "dates",
+        "coefficients"
+      ],
+      "type": "object"
+    },
+    "FamaMacBethFit": {
+      "additionalProperties": false,
+      "description": "Fama–MacBeth cross-sectional results by entry delay.",
+      "properties": {
+        "delays": {
+          "description": "Results sorted by entry delay.",
+          "items": {
+            "$ref": "#/$defs/FamaMacBethDelay"
+          },
+          "type": "array"
+        },
+        "horizon": {
+          "description": "Number of periods held after each delay.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Labels for coefficients and both covariance axes. Intercept first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/FamaMacBethSpec",
+          "description": "Bandwidth and interval coverage."
+        }
+      },
+      "required": [
+        "spec",
+        "names",
+        "horizon",
+        "delays"
+      ],
+      "type": "object"
+    },
+    "FamaMacBethSpec": {
+      "additionalProperties": false,
+      "description": "Cross-sectional regression inference settings.",
+      "properties": {
+        "bandwidth": {
+          "description": "Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Two-sided pointwise confidence level in (0, 1), default 0.95.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bandwidth"
+      ],
+      "type": "object"
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
+    },
+    "SignalDate": {
+      "additionalProperties": false,
+      "description": "A single cross section of signal and holding-period performance.",
+      "properties": {
+        "counts": {
+          "description": "Number initially assigned to each quantile from low to high.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "eligible": {
+          "description": "Members with an observable signal at the decision.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ic": {
+          "description": "Pearson correlation on matched entities.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "matched": {
+          "description": "Members with both signal and realized return.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "period": {
+          "description": "Decision period before waiting and holding.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "quantiles": {
+          "description": "Decimal mean returns. Empty and incompletely observed portfolios are absent.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "rank_ic": {
+          "description": "Spearman correlation using average ranks for ties on matched entities.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "spread": {
+          "description": "Highest minus lowest portfolio return when both are observed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason for missing correlations.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "period",
+        "eligible",
+        "matched",
+        "counts",
+        "quantiles"
+      ],
+      "type": "object"
+    },
+    "SignalDelay": {
+      "additionalProperties": false,
+      "description": "Cross-sectional history and independent date averages at a fixed entry delay.",
+      "properties": {
+        "dates": {
+          "description": "Each decision cross section, oldest first.",
+          "items": {
+            "$ref": "#/$defs/SignalDate"
+          },
+          "type": "array"
+        },
+        "delay": {
+          "description": "Number of periods waited before entry.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ic": {
+          "$ref": "#/$defs/DateMean",
+          "description": "Mean information coefficient across dates."
+        },
+        "quantiles": {
+          "description": "Mean holding-period returns in ascending signal order.",
+          "items": {
+            "$ref": "#/$defs/DateMean"
+          },
+          "type": "array"
+        },
+        "rank_ic": {
+          "$ref": "#/$defs/DateMean",
+          "description": "Mean rank information coefficient across dates."
+        },
+        "spread": {
+          "$ref": "#/$defs/DateMean",
+          "description": "Mean paired high-minus-low return over dates with both portfolios."
+        }
+      },
+      "required": [
+        "delay",
+        "dates",
+        "ic",
+        "rank_ic",
+        "quantiles",
+        "spread"
+      ],
+      "type": "object"
+    },
+    "SignalExclusion": {
+      "additionalProperties": false,
+      "description": "A decision snapshot excluded before forming forward returns.",
+      "properties": {
+        "reason": {
+          "description": "Reason for exclusion from the decision universe.",
+          "type": "string"
+        },
+        "source_row": {
+          "description": "Index in the original signal release list.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source_row",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "SignalExitKind": {
+      "description": "Terminal event for a traded security. The issuer may continue to trade other instruments.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default with realized recovery included in the terminal total return.",
+          "type": "string"
+        },
+        {
+          "const": "delisting",
+          "description": "Delisting, including acquisition proceeds if applicable.",
+          "type": "string"
+        }
+      ]
+    },
+    "SignalHorizon": {
+      "additionalProperties": false,
+      "description": "Signal evidence over one holding period, using all available decisions at that horizon.",
+      "properties": {
+        "horizon": {
+          "description": "Number of periods held after entry.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcomes": {
+          "description": "Outcomes by decision, security and requested delay, including unusable rows.",
+          "items": {
+            "$ref": "#/$defs/SignalOutcome"
+          },
+          "type": "array"
+        },
+        "premia": {
+          "$ref": "#/$defs/FamaMacBethFit",
+          "description": "Intercept and all characteristic slopes on complete excess-return rows."
+        },
+        "study": {
+          "$ref": "#/$defs/SignalStudy",
+          "description": "Correlations and quantile returns based on arithmetic excess returns."
+        }
+      },
+      "required": [
+        "horizon",
+        "outcomes",
+        "study",
+        "premia"
+      ],
+      "type": "object"
+    },
+    "SignalOutcome": {
+      "additionalProperties": false,
+      "description": "Security and benchmark returns over exactly the same investment window.",
+      "properties": {
+        "benchmark": {
+          "description": "Compounded simple decimal return of the benchmark.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "delay": {
+          "description": "Number of waiting periods before entry.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Security identifier from the decision snapshot.",
+          "type": "string"
+        },
+        "excess": {
+          "description": "Total minus benchmark, in decimal units. This can be below −1.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SignalExitKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Terminal event known at scoring through the end of this window, if any."
+        },
+        "period": {
+          "description": "Integer decision period before entry delay.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "total": {
+          "description": "Security total return in decimals, including cash reinvestment after exit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Explanation for a missing excess return.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "delay"
+      ],
+      "type": "object"
+    },
+    "SignalSpec": {
+      "additionalProperties": false,
+      "description": "Characteristics and portfolio choices for signal research.",
+      "properties": {
+        "bandwidth": {
+          "description": "Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Two-sided pointwise confidence level in (0, 1), default 0.95.",
+          "format": "double",
+          "type": "number"
+        },
+        "quantiles": {
+          "description": "At least two equally weighted portfolios, sorted low to high.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "signal": {
+          "description": "Exact name of a panel characteristic. Larger scores enter higher portfolios.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "signal",
+        "quantiles",
+        "bandwidth"
+      ],
+      "type": "object"
+    },
+    "SignalStudy": {
+      "additionalProperties": false,
+      "description": "Signal predictiveness by entry delay, keeping the investment horizon fixed.",
+      "properties": {
+        "delays": {
+          "description": "Signal decay profile, sorted by delay.",
+          "items": {
+            "$ref": "#/$defs/SignalDelay"
+          },
+          "type": "array"
+        },
+        "horizon": {
+          "description": "Number of periods held after each delay.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/SignalSpec",
+          "description": "Characteristic, quantile count, confidence and inference settings."
+        }
+      },
+      "required": [
+        "spec",
+        "horizon",
+        "delays"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_signals_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1.",
+  "examples": [
+    {
+      "as_of": 2,
+      "benchmark": "Index",
+      "cash": "Cash",
+      "exclusions": [],
+      "horizons": [
+        {
+          "horizon": 1,
+          "outcomes": [
+            {
+              "benchmark": 0.02,
+              "delay": 0,
+              "entity": "A",
+              "excess": -1.02,
+              "exit": "default",
+              "period": 0,
+              "total": -1.0,
+              "unavailable": null
+            },
+            {
+              "benchmark": 0.02,
+              "delay": 0,
+              "entity": "B",
+              "excess": -0.32,
+              "exit": "delisting",
+              "period": 0,
+              "total": -0.3,
+              "unavailable": null
+            },
+            {
+              "benchmark": 0.02,
+              "delay": 0,
+              "entity": "C",
+              "excess": 0.08,
+              "exit": null,
+              "period": 0,
+              "total": 0.1,
+              "unavailable": null
+            },
+            {
+              "benchmark": 0.02,
+              "delay": 0,
+              "entity": "D",
+              "excess": 0.01,
+              "exit": null,
+              "period": 0,
+              "total": 0.03,
+              "unavailable": null
+            }
+          ],
+          "premia": {
+            "delays": [
+              {
+                "coefficients": [
+                  {
+                    "bandwidth": 3,
+                    "disjoint_windows": 1,
+                    "information_ratio": null,
+                    "kernel": "parzen",
+                    "lower": null,
+                    "mean": -0.972727272727,
+                    "n_dates": 1,
+                    "p_value": null,
+                    "reference_df": null,
+                    "statistic": null,
+                    "std_dev": null,
+                    "std_error": null,
+                    "unavailable": "Fewer than two usable dates",
+                    "upper": null
+                  },
+                  {
+                    "bandwidth": 3,
+                    "disjoint_windows": 1,
+                    "information_ratio": null,
+                    "kernel": "parzen",
+                    "lower": null,
+                    "mean": 0.377272727273,
+                    "n_dates": 1,
+                    "p_value": null,
+                    "reference_df": null,
+                    "statistic": null,
+                    "std_dev": null,
+                    "std_error": null,
+                    "unavailable": "Fewer than two usable dates",
+                    "upper": null
+                  }
+                ],
+                "covariance": null,
+                "dates": [
+                  {
+                    "coefficients": [
+                      -0.972727272727,
+                      0.377272727273
+                    ],
+                    "eligible": 4,
+                    "matched": 4,
+                    "period": 0,
+                    "unavailable": null
+                  }
+                ],
+                "delay": 0
+              }
+            ],
+            "horizon": 1,
+            "names": [
+              "intercept",
+              "revision"
+            ],
+            "spec": {
+              "bandwidth": 3,
+              "level": 0.95
+            }
+          },
+          "study": {
+            "delays": [
+              {
+                "dates": [
+                  {
+                    "counts": [
+                      2,
+                      2
+                    ],
+                    "eligible": 4,
+                    "ic": 0.71828016178,
+                    "matched": 4,
+                    "period": 0,
+                    "quantiles": [
+                      -0.67,
+                      0.045
+                    ],
+                    "rank_ic": 0.737864787373,
+                    "spread": 0.715,
+                    "unavailable": null
+                  }
+                ],
+                "delay": 0,
+                "ic": {
+                  "bandwidth": 3,
+                  "disjoint_windows": 1,
+                  "information_ratio": null,
+                  "kernel": "parzen",
+                  "lower": null,
+                  "mean": 0.71828016178,
+                  "n_dates": 1,
+                  "p_value": null,
+                  "reference_df": null,
+                  "statistic": null,
+                  "std_dev": null,
+                  "std_error": null,
+                  "unavailable": "Fewer than two usable dates",
+                  "upper": null
+                },
+                "quantiles": [
+                  {
+                    "bandwidth": 3,
+                    "disjoint_windows": 1,
+                    "information_ratio": null,
+                    "kernel": "parzen",
+                    "lower": null,
+                    "mean": -0.67,
+                    "n_dates": 1,
+                    "p_value": null,
+                    "reference_df": null,
+                    "statistic": null,
+                    "std_dev": null,
+                    "std_error": null,
+                    "unavailable": "Fewer than two usable dates",
+                    "upper": null
+                  },
+                  {
+                    "bandwidth": 3,
+                    "disjoint_windows": 1,
+                    "information_ratio": null,
+                    "kernel": "parzen",
+                    "lower": null,
+                    "mean": 0.045,
+                    "n_dates": 1,
+                    "p_value": null,
+                    "reference_df": null,
+                    "statistic": null,
+                    "std_dev": null,
+                    "std_error": null,
+                    "unavailable": "Fewer than two usable dates",
+                    "upper": null
+                  }
+                ],
+                "rank_ic": {
+                  "bandwidth": 3,
+                  "disjoint_windows": 1,
+                  "information_ratio": null,
+                  "kernel": "parzen",
+                  "lower": null,
+                  "mean": 0.737864787373,
+                  "n_dates": 1,
+                  "p_value": null,
+                  "reference_df": null,
+                  "statistic": null,
+                  "std_dev": null,
+                  "std_error": null,
+                  "unavailable": "Fewer than two usable dates",
+                  "upper": null
+                },
+                "spread": {
+                  "bandwidth": 3,
+                  "disjoint_windows": 1,
+                  "information_ratio": null,
+                  "kernel": "parzen",
+                  "lower": null,
+                  "mean": 0.715,
+                  "n_dates": 1,
+                  "p_value": null,
+                  "reference_df": null,
+                  "statistic": null,
+                  "std_dev": null,
+                  "std_error": null,
+                  "unavailable": "Fewer than two usable dates",
+                  "upper": null
+                }
+              }
+            ],
+            "horizon": 1,
+            "spec": {
+              "bandwidth": 3,
+              "level": 0.95,
+              "quantiles": 2,
+              "signal": "revision"
+            }
+          }
+        },
+        {
+          "horizon": 2,
+          "outcomes": [
+            {
+              "benchmark": 0.0302,
+              "delay": 0,
+              "entity": "A",
+              "excess": -1.0302,
+              "exit": "default",
+              "period": 0,
+              "total": -1.0,
+              "unavailable": null
+            },
+            {
+              "benchmark": 0.0302,
+              "delay": 0,
+              "entity": "B",
+              "excess": -0.3267,
+              "exit": "delisting",
+              "period": 0,
+              "total": -0.2965,
+              "unavailable": null
+            },
+            {
+              "benchmark": 0.0302,
+              "delay": 0,
+              "entity": "C",
+              "excess": 0.0478,
+              "exit": null,
+              "period": 0,
+              "total": 0.078,
+              "unavailable": null
+            },
+            {
+              "benchmark": 0.0302,
+              "delay": 0,
+              "entity": "D",
+              "excess": 0.041,
+              "exit": null,
+              "period": 0,
+              "total": 0.0712,
+              "unavailable": null
+            }
+          ],
+          "premia": {
+            "delays": [
+              {
+                "coefficients": [
+                  {
+                    "bandwidth": 7,
+                    "disjoint_windows": 1,
+                    "information_ratio": null,
+                    "kernel": "parzen",
+                    "lower": null,
+                    "mean": -1.00485454545,
+                    "n_dates": 1,
+                    "p_value": null,
+                    "reference_df": null,
+                    "statistic": null,
+                    "std_dev": null,
+                    "std_error": null,
+                    "unavailable": "Fewer than two usable dates",
+                    "upper": null
+                  },
+                  {
+                    "bandwidth": 7,
+                    "disjoint_windows": 1,
+                    "information_ratio": null,
+                    "kernel": "parzen",
+                    "lower": null,
+                    "mean": 0.393045454545,
+                    "n_dates": 1,
+                    "p_value": null,
+                    "reference_df": null,
+                    "statistic": null,
+                    "std_dev": null,
+                    "std_error": null,
+                    "unavailable": "Fewer than two usable dates",
+                    "upper": null
+                  }
+                ],
+                "covariance": null,
+                "dates": [
+                  {
+                    "coefficients": [
+                      -1.00485454545,
+                      0.393045454545
+                    ],
+                    "eligible": 4,
+                    "matched": 4,
+                    "period": 0,
+                    "unavailable": null
+                  }
+                ],
+                "delay": 0
+              }
+            ],
+            "horizon": 2,
+            "names": [
+              "intercept",
+              "revision"
+            ],
+            "spec": {
+              "bandwidth": 7,
+              "level": 0.95
+            }
+          },
+          "study": {
+            "delays": [
+              {
+                "dates": [
+                  {
+                    "counts": [
+                      2,
+                      2
+                    ],
+                    "eligible": 4,
+                    "ic": 0.742790254217,
+                    "matched": 4,
+                    "period": 0,
+                    "quantiles": [
+                      -0.67845,
+                      0.0444
+                    ],
+                    "rank_ic": 0.737864787373,
+                    "spread": 0.72285,
+                    "unavailable": null
+                  }
+                ],
+                "delay": 0,
+                "ic": {
+                  "bandwidth": 7,
+                  "disjoint_windows": 1,
+                  "information_ratio": null,
+                  "kernel": "parzen",
+                  "lower": null,
+                  "mean": 0.742790254217,
+                  "n_dates": 1,
+                  "p_value": null,
+                  "reference_df": null,
+                  "statistic": null,
+                  "std_dev": null,
+                  "std_error": null,
+                  "unavailable": "Fewer than two usable dates",
+                  "upper": null
+                },
+                "quantiles": [
+                  {
+                    "bandwidth": 7,
+                    "disjoint_windows": 1,
+                    "information_ratio": null,
+                    "kernel": "parzen",
+                    "lower": null,
+                    "mean": -0.67845,
+                    "n_dates": 1,
+                    "p_value": null,
+                    "reference_df": null,
+                    "statistic": null,
+                    "std_dev": null,
+                    "std_error": null,
+                    "unavailable": "Fewer than two usable dates",
+                    "upper": null
+                  },
+                  {
+                    "bandwidth": 7,
+                    "disjoint_windows": 1,
+                    "information_ratio": null,
+                    "kernel": "parzen",
+                    "lower": null,
+                    "mean": 0.0444,
+                    "n_dates": 1,
+                    "p_value": null,
+                    "reference_df": null,
+                    "statistic": null,
+                    "std_dev": null,
+                    "std_error": null,
+                    "unavailable": "Fewer than two usable dates",
+                    "upper": null
+                  }
+                ],
+                "rank_ic": {
+                  "bandwidth": 7,
+                  "disjoint_windows": 1,
+                  "information_ratio": null,
+                  "kernel": "parzen",
+                  "lower": null,
+                  "mean": 0.737864787373,
+                  "n_dates": 1,
+                  "p_value": null,
+                  "reference_df": null,
+                  "statistic": null,
+                  "std_dev": null,
+                  "std_error": null,
+                  "unavailable": "Fewer than two usable dates",
+                  "upper": null
+                },
+                "spread": {
+                  "bandwidth": 7,
+                  "disjoint_windows": 1,
+                  "information_ratio": null,
+                  "kernel": "parzen",
+                  "lower": null,
+                  "mean": 0.72285,
+                  "n_dates": 1,
+                  "p_value": null,
+                  "reference_df": null,
+                  "statistic": null,
+                  "std_dev": null,
+                  "std_error": null,
+                  "unavailable": "Fewer than two usable dates",
+                  "upper": null
+                }
+              }
+            ],
+            "horizon": 2,
+            "spec": {
+              "bandwidth": 7,
+              "level": 0.95,
+              "quantiles": 2,
+              "signal": "revision"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Scoring period used to select returns and exits.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "benchmark": {
+      "description": "Benchmark series used throughout.",
+      "type": "string"
+    },
+    "cash": {
+      "description": "Cash series used after terminal proceeds are received.",
+      "type": "string"
+    },
+    "exclusions": {
+      "description": "Unselected signal releases, common to every horizon.",
+      "items": {
+        "$ref": "#/$defs/SignalExclusion"
+      },
+      "type": "array"
+    },
+    "horizons": {
+      "description": "Horizon-specific samples and estimates in requested order.",
+      "items": {
+        "$ref": "#/$defs/SignalHorizon"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "benchmark",
+    "cash",
+    "as_of",
+    "exclusions",
+    "horizons"
+  ],
+  "title": "EvaluateSignalsFit",
+  "type": "object"
+}

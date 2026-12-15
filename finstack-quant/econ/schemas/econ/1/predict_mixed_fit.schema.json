@@ -1,0 +1,39 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/predict_mixed_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Predicted levels in outcome units and evidence of the issuer effect used.",
+  "examples": [
+    {
+      "mean": 2.25,
+      "offset": -1.75,
+      "population": 4.0
+    }
+  ],
+  "properties": {
+    "mean": {
+      "description": "Conditional mean in the training outcome units.",
+      "format": "double",
+      "type": "number"
+    },
+    "offset": {
+      "description": "Estimated issuer offset, absent for an unseen issuer.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "population": {
+      "description": "Sector prediction before applying the issuer adjustment.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "population",
+    "mean"
+  ],
+  "title": "PredictMixedFit",
+  "type": "object"
+}

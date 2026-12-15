@@ -1,0 +1,218 @@
+{
+  "$defs": {
+    "ExitCause": {
+      "description": "Mutually exclusive first exit from the risk set.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default of the entity at risk.",
+          "type": "string"
+        },
+        {
+          "const": "maturity",
+          "description": "Scheduled payoff of a loan.",
+          "type": "string"
+        },
+        {
+          "const": "prepayment",
+          "description": "Early retirement without refinancing.",
+          "type": "string"
+        },
+        {
+          "const": "refinancing",
+          "description": "Replacement of the loan by other funding.",
+          "type": "string"
+        }
+      ]
+    },
+    "RiskPopulation": {
+      "description": "Risk set. Never pool issuer and loan records in one sample.",
+      "oneOf": [
+        {
+          "const": "borrower",
+          "description": "One record per borrower, followed across refinancings.",
+          "type": "string"
+        },
+        {
+          "const": "facility",
+          "description": "Separate spells for each loan of a borrower.",
+          "type": "string"
+        }
+      ]
+    },
+    "SurvivalForecast": {
+      "additionalProperties": false,
+      "description": "One frozen prediction and first-exit follow-up through a common horizon.",
+      "properties": {
+        "available": {
+          "description": "First quarter when this follow-up record was known.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "event": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExitCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "First exit at the end of observed follow-up. Null means no exit was seen."
+        },
+        "facility": {
+          "description": "Required loan key within issuer for facilities, absent for borrowers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issuer": {
+          "description": "Borrower key for ownership and uncertainty clustering.",
+          "type": "string"
+        },
+        "observed": {
+          "description": "Completed quarters after origin up to first exit, censoring or horizon.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "origin": {
+          "description": "Calendar quarter ordinal at whose close the forecast was frozen.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "probability": {
+          "description": "Predicted cumulative probability of the specified cause by the horizon, from zero to one inclusive.",
+          "format": "double",
+          "type": "number"
+        },
+        "trained_through": {
+          "description": "Latest quarter of training information, at or before origin.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "issuer",
+        "origin",
+        "trained_through",
+        "probability",
+        "observed",
+        "available"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_survival_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated probability forecasts and follow-up through the scoring cutoff with issuer identifiers for repeated observations.",
+  "examples": [
+    {
+      "as_of": 12,
+      "cause": "default",
+      "horizon": 2,
+      "population": "facility",
+      "rows": [
+        {
+          "available": 11,
+          "event": "default",
+          "facility": "loan",
+          "issuer": "issuer-0",
+          "observed": 1,
+          "origin": 10,
+          "probability": 0.8,
+          "trained_through": 9
+        },
+        {
+          "available": 11,
+          "event": "prepayment",
+          "facility": "loan",
+          "issuer": "issuer-1",
+          "observed": 1,
+          "origin": 10,
+          "probability": 0.4,
+          "trained_through": 9
+        },
+        {
+          "available": 11,
+          "event": null,
+          "facility": "loan",
+          "issuer": "issuer-2",
+          "observed": 1,
+          "origin": 10,
+          "probability": 0.5,
+          "trained_through": 9
+        },
+        {
+          "available": 12,
+          "event": null,
+          "facility": "loan",
+          "issuer": "issuer-3",
+          "observed": 2,
+          "origin": 10,
+          "probability": 0.2,
+          "trained_through": 9
+        },
+        {
+          "available": 12,
+          "event": "default",
+          "facility": "loan",
+          "issuer": "issuer-4",
+          "observed": 2,
+          "origin": 10,
+          "probability": 0.3,
+          "trained_through": 9
+        },
+        {
+          "available": 12,
+          "event": null,
+          "facility": "loan",
+          "issuer": "issuer-5",
+          "observed": 2,
+          "origin": 10,
+          "probability": 0.1,
+          "trained_through": 9
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Inclusive quarter ordinal through which results may be observed.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "cause": {
+      "$ref": "#/$defs/ExitCause",
+      "description": "Target exit. Other first exits are controls in the probability forecast."
+    },
+    "horizon": {
+      "description": "Positive number of quarters in every forecast window.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "population": {
+      "$ref": "#/$defs/RiskPopulation",
+      "description": "Common risk population of all predictions."
+    },
+    "rows": {
+      "description": "One record per risk entity and origin. Keep censored records.",
+      "items": {
+        "$ref": "#/$defs/SurvivalForecast"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "population",
+    "cause",
+    "horizon",
+    "as_of",
+    "rows"
+  ],
+  "title": "EvaluateSurvivalSpec",
+  "type": "object"
+}

@@ -1,0 +1,710 @@
+//! Scalar dynamic conditional correlation. See [Engle (2002), section 4](https://doi.org/10.1198/073500102288618487).
+//! Estimate the marginal distributions first. The second stage uses the
+//! Gaussian correlation quasi-likelihood on standardized residuals.
+
+use crate::{
+    GarchFit, GarchSpec, VolatilityDistribution, VolatilitySpec, check_names, check_workspace,
+    garch, optimize::minimize, volatility::simplex_optimum,
+};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        linalg::ledoit_wolf_shrinkage, random::Pcg64Rng, special_functions::student_t_inv_cdf,
+        summation::NeumaierAccumulator,
+    },
+};
+use nalgebra::{DMatrix, DVector};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Compare fixed-parameter, updating one-step forecasts on later returns.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DccEvaluationSpec {
+    /// Positive count of final rows excluded from every fitted parameter and initial state.
+    pub holdout: usize,
+    /// Weight of the prior EWMA covariance, strictly between zero and one.
+    pub decay: f64,
+}
+
+/// Dated panel of decimal returns with one common period length.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DccSpec {
+    /// Distinct asset labels, in column order. At least two.
+    pub names: Vec<String>,
+    /// Nonempty period label such as monthly. No annualization is applied.
+    pub frequency: String,
+    /// Consecutive increasing period ordinals, including any held-out observations.
+    pub periods: Vec<i32>,
+    /// One row per period, one finite simple decimal return per asset.
+    pub returns: Vec<Vec<f64>>,
+    /// Common specification fitted separately to each column.
+    pub marginal: GarchSpec,
+    /// Set true for constant correlation (both dynamic coefficients fixed to zero).
+    #[serde(default)]
+    pub constant: bool,
+    /// Positive horizon, path count and PCG seed. Use Gaussian margins beyond one period.
+    pub forecast: VolatilitySpec,
+    /// Exclude and score a trailing panel. Omit to fit through the last return.
+    pub evaluation: Option<DccEvaluationSpec>,
+}
+
+/// Expected one-period covariance conditional on the original training sample.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DccForecast {
+    /// Target period ordinal, starting immediately after the last training period.
+    pub period: i32,
+    /// Row-major asset covariance in squared decimal return units.
+    pub covariance: Vec<f64>,
+    /// Correlation implied by the expected covariance, in the same row-major order.
+    pub correlation: Vec<f64>,
+}
+
+/// One-period loss against the same observed, mean-adjusted return vector.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DccLoss {
+    /// Average over assets of log variance plus squared innovation divided by variance.
+    pub qlike: f64,
+    /// Joint Gaussian negative log density, including the normalizing constant.
+    pub negative_log_score: f64,
+}
+
+/// Matched one-step losses. Lower is better for both scoring rules.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DccScores {
+    /// Period of the withheld observation.
+    pub period: i32,
+    /// Fitted CCC or DCC losses, computed before updating with this period's return.
+    pub model: DccLoss,
+    /// Inclusive central 95% interval hits under each fitted marginal, in asset order.
+    pub covered_95: Vec<bool>,
+    /// Frobenius norm of the one-step covariance change divided by the previous
+    /// forecast's norm. Absent for the first held-out observation.
+    pub covariance_change: Option<f64>,
+    /// Demeaned historical covariance over the preceding training-length window, divisor N.
+    pub historical: DccLoss,
+    /// EWMA initialized at the training covariance, then updated on each realized innovation.
+    pub ewma: DccLoss,
+    /// Rolling Ledoit–Wolf shrinkage toward a scaled identity, using the historical window.
+    pub shrinkage: DccLoss,
+}
+
+/// Two-stage marginal and correlation estimates and dated covariance predictions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DccFit {
+    /// Asset order in every marginal vector and matrix.
+    pub names: Vec<String>,
+    /// Frequency label of each return.
+    pub frequency: String,
+    /// Final training period, excluding the complete holdout.
+    pub origin: i32,
+    /// Fitted univariate volatility models in asset order.
+    pub margins: Vec<GarchFit>,
+    /// Weight on the previous standardized innovation outer product.
+    pub alpha: f64,
+    /// Weight on the previous unnormalized conditional covariance.
+    pub beta: f64,
+    /// Uncentered standardized second moments used as Q target and initial state, row-major.
+    pub target: Vec<f64>,
+    /// Gaussian correlation log likelihood relative to independent margins.
+    pub correlation_log_likelihood: f64,
+    /// Iterations for the best converged deterministic start, zero for CCC.
+    pub iterations: usize,
+    /// Number of simulated paths beyond the analytic one-step forecast, zero at horizon one.
+    pub paths: usize,
+    /// One covariance per future period, with no future realizations incorporated.
+    pub forecasts: Vec<DccForecast>,
+    /// Chronological one-step comparison, empty if no holdout was requested.
+    pub scores: Vec<DccScores>,
+}
+
+fn invalid() -> Error {
+    Error::Validation("Correlation estimation requires finite, positive definite matrices".into())
+}
+
+fn normalize(q: &DMatrix<f64>) -> Result<DMatrix<f64>> {
+    let scale = q.diagonal().map(f64::sqrt);
+    if scale.iter().any(|s| !s.is_finite() || *s <= 0.) {
+        return Err(invalid());
+    }
+    let r = DMatrix::from_fn(q.nrows(), q.ncols(), |i, j| {
+        if i == j {
+            1.
+        } else {
+            q[(i, j)] / (scale[i] * scale[j])
+        }
+    });
+    if r.iter().any(|x| !x.is_finite()) {
+        return Err(invalid());
+    }
+    Ok(r)
+}
+
+fn positive_definite(x: &DMatrix<f64>) -> Result<nalgebra::linalg::Cholesky<f64, nalgebra::Dyn>> {
+    if x.iter().any(|v| !v.is_finite()) {
+        return Err(invalid());
+    }
+    let factor = x.clone().cholesky().ok_or_else(invalid)?;
+    // A rounded pivot on a duplicated asset may be positive by a few ulps.
+    // Compare residual variance with that asset's own scale.
+    let tolerance = 16. * x.nrows() as f64 * f64::EPSILON;
+    for i in 0..x.nrows() {
+        let pivot = factor.l_dirty()[(i, i)];
+        if !pivot.is_finite() || pivot.powi(2) <= tolerance * x[(i, i)] {
+            return Err(invalid());
+        }
+    }
+    Ok(factor)
+}
+
+// Half the Gaussian deviance excluding its normalizing constant.
+fn loss(matrix: &DMatrix<f64>, z: &DVector<f64>) -> Result<f64> {
+    let chol = positive_definite(matrix)?;
+    // Use the same log implementation on native and WASM. The likelihood
+    // gradient is a small difference of these sums.
+    let log_root = (0..z.len())
+        .map(|i| libm::log(chol.l_dirty()[(i, i)]))
+        .sum::<f64>();
+    let value = log_root + 0.5 * z.dot(&chol.solve(z));
+    value.is_finite().then_some(value).ok_or_else(invalid)
+}
+
+struct Equation {
+    target: DMatrix<f64>,
+    alpha: f64,
+    beta: f64,
+}
+
+impl Equation {
+    fn update(&self, q: &mut DMatrix<f64>, innovation: &DVector<f64>) {
+        let weight = 1. - self.alpha - self.beta;
+        for j in 0..q.ncols() {
+            for i in 0..=j {
+                let value = weight * self.target[(i, j)]
+                    + self.beta * q[(i, j)]
+                    + self.alpha * (innovation[i] * innovation[j]);
+                q[(i, j)] = value;
+                q[(j, i)] = value;
+            }
+        }
+    }
+
+    fn filter(&self, z: &DMatrix<f64>) -> Result<(f64, DMatrix<f64>)> {
+        let mut q = self.target.clone();
+        let mut sum = NeumaierAccumulator::default();
+        for obs in z.column_iter() {
+            let shock = obs.into_owned();
+            sum.add(0.5 * shock.norm_squared() - loss(&normalize(&q)?, &shock)?)?;
+            self.update(&mut q, &shock);
+        }
+        Ok((sum.get_total()?, q))
+    }
+
+    fn estimate(z: &DMatrix<f64>, constant: bool) -> Result<(Self, usize)> {
+        let target = (z * z.transpose()) / z.ncols() as f64;
+        positive_definite(&target)?;
+        if constant {
+            return Ok((
+                Self {
+                    target,
+                    alpha: 0.,
+                    beta: 0.,
+                },
+                0,
+            ));
+        }
+        let equation = |x: &[f64]| {
+            let a = libm::exp(x[0]);
+            let b = x.get(1).map_or(0., |&v| libm::exp(v));
+            let alpha = a / (1. + a + b);
+            let beta = b / (1. + a + b);
+            (alpha + beta < 1.).then(|| Self {
+                target: target.clone(),
+                alpha,
+                beta,
+            })
+        };
+        let objective = |x: &[f64]| {
+            equation(x)
+                .and_then(|eq| eq.filter(z).ok())
+                .map_or(f64::INFINITY, |(ll, _)| -ll / z.ncols() as f64)
+        };
+        // At alpha=0 the path is constant for every beta. Test that
+        // representative and refit beta=0 as well as the interior.
+        let starts: [&[f64]; 3] = [&[0., 3.], &[-1., 0.], &[-1.]];
+        let constant = Self {
+            target: target.clone(),
+            alpha: 0.,
+            beta: 0.,
+        };
+        let loss = -constant.filter(z)?.0 / z.ncols() as f64;
+        let fits = starts.into_iter().filter_map(|start| {
+            let fit = minimize(start, objective).ok()?;
+            Some((equation(&fit.point)?, fit.iterations, fit.value))
+        });
+        std::iter::once((constant, 0, loss))
+            .chain(fits)
+            .filter(|(eq, _, cost)| {
+                simplex_optimum([eq.alpha, eq.beta], *cost, |[alpha, beta]| {
+                    let probe = Self {
+                        target: target.clone(),
+                        alpha,
+                        beta,
+                    };
+                    probe.filter(z).ok().map(|(ll, _)| -ll / z.ncols() as f64)
+                })
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(eq, iterations, _)| (eq, iterations))
+            .ok_or_else(|| {
+                Error::Internal("DCC likelihood has no verified feasible optimum".into())
+            })
+    }
+}
+
+#[derive(Clone)]
+struct State {
+    q: DMatrix<f64>,
+    h: DVector<f64>,
+}
+
+impl State {
+    fn covariance(&self) -> Result<DMatrix<f64>> {
+        let sd = self.h.map(f64::sqrt);
+        Ok(normalize(&self.q)?.component_mul(&(&sd * sd.transpose())))
+    }
+
+    fn update(&mut self, eq: &Equation, margins: &[GarchFit], shock: &DVector<f64>) -> Result<()> {
+        eq.update(&mut self.q, shock);
+        for (i, fit) in margins.iter().enumerate() {
+            self.h[i] = fit.advance(self.h[i], shock[i])?;
+        }
+        Ok(())
+    }
+
+    fn forecast(
+        &self,
+        eq: &Equation,
+        margins: &[GarchFit],
+        forecast: &VolatilitySpec,
+        origin: i32,
+    ) -> Result<Vec<DccForecast>> {
+        let k = margins.len();
+        let mut expected = vec![DMatrix::zeros(k, k); forecast.horizon];
+        expected[0] = self.covariance()?;
+        if forecast.horizon > 1 {
+            for path in 0..forecast.simulations {
+                let mut rng = Pcg64Rng::new(u64::from(forecast.seed), path as u64);
+                let mut state = self.clone();
+                let mut draws = DVector::zeros(k);
+                for result in &mut expected[1..] {
+                    for value in draws.iter_mut() {
+                        *value = rng.normal(0., 1.)?;
+                    }
+                    let shock = positive_definite(&normalize(&state.q)?)?.l() * &draws;
+                    state.update(eq, margins, &shock)?;
+                    *result += state.covariance()? / forecast.simulations as f64;
+                }
+            }
+        }
+        expected
+            .into_iter()
+            .enumerate()
+            .map(|(i, covariance)| {
+                positive_definite(&covariance)?;
+                // Symmetric matrices have identical row- and column-major serialization.
+                let correlation = normalize(&covariance)?.as_slice().to_vec();
+                Ok(DccForecast {
+                    period: origin + (i + 1) as i32,
+                    covariance: covariance.as_slice().to_vec(),
+                    correlation,
+                })
+            })
+            .collect()
+    }
+}
+
+fn score(covariance: &DMatrix<f64>, error: &DVector<f64>) -> Result<DccLoss> {
+    let mut sum = NeumaierAccumulator::default();
+    for (h, e) in covariance.diagonal().iter().zip(error.iter()) {
+        sum.add(libm::log(*h) + e * e / h)?;
+    }
+    Ok(DccLoss {
+        qlike: sum.get_total()? / error.len() as f64,
+        negative_log_score: loss(covariance, error)?
+            + 0.5 * error.len() as f64 * libm::log(std::f64::consts::TAU),
+    })
+}
+
+fn evaluate(
+    spec: &DccSpec,
+    eval: &DccEvaluationSpec,
+    eq: &Equation,
+    margins: &[GarchFit],
+    mut state: State,
+) -> Result<Vec<DccScores>> {
+    let n = spec.returns.len() - eval.holdout;
+    let k = margins.len();
+    let mut ewma = DMatrix::zeros(k, k);
+    let mut scores = Vec::with_capacity(eval.holdout);
+    let mut previous: Option<DMatrix<f64>> = None;
+    let critical: Vec<_> = margins
+        .iter()
+        .map(|fit| match fit.nu {
+            Some(nu) => Ok(student_t_inv_cdf(0.975, nu)? * ((nu - 2.) / nu).sqrt()),
+            None => crate::normal_critical(0.95),
+        })
+        .collect::<Result<_>>()?;
+    for i in n..spec.returns.len() {
+        let rows: Vec<_> = spec.returns[i - n..i].iter().flatten().copied().collect();
+        let shrunk = ledoit_wolf_shrinkage(&rows, n, k)?;
+        let mut window = DMatrix::from_row_slice(n, k, &rows);
+        for mut column in window.column_iter_mut() {
+            let mean = column.mean();
+            column.add_scalar_mut(-mean);
+        }
+        let historical = window.transpose() * &window / n as f64;
+        if i == n {
+            ewma.copy_from(&historical);
+        }
+        let error = DVector::from_fn(k, |j, _| spec.returns[i][j] - margins[j].mean);
+        let shock = error.component_div(&state.h.map(f64::sqrt));
+        let covariance = state.covariance()?;
+        let covariance_change = previous.as_ref().map(|prior| {
+            let norm = |m: &DMatrix<f64>| m.iter().fold(0_f64, |acc, &v| acc.hypot(v));
+            norm(&(&covariance - prior)) / norm(prior)
+        });
+        if covariance_change.is_some_and(|value| !value.is_finite()) {
+            return Err(invalid());
+        }
+        scores.push(DccScores {
+            period: spec.periods[i],
+            model: score(&covariance, &error)?,
+            covered_95: shock
+                .iter()
+                .zip(&critical)
+                .map(|(z, &c)| z.abs() <= c)
+                .collect(),
+            covariance_change,
+            historical: score(&historical, &error)?,
+            ewma: score(&ewma, &error)?,
+            shrinkage: score(&DMatrix::from_row_slice(k, k, &shrunk.covariance), &error)?,
+        });
+        previous = Some(covariance);
+        ewma.ger(1. - eval.decay, &error, &error, eval.decay);
+        state.update(eq, margins, &shock)?;
+    }
+    Ok(scores)
+}
+
+/// Estimate constant or dynamic conditional correlations and forecast covariances.
+///
+/// Target the training second moment of the standardized marginal shocks.
+/// The recursion is `Q' = (1-a-b) target + a zz' + b Q`, with nonnegative
+/// weights and `a+b<1`. Normalize Q to correlation before scaling by marginal
+/// volatilities. One step is exact. Later steps average conditional covariances
+/// along joint Gaussian paths. The optional holdout scores condition on
+/// earlier realized returns without re-estimating parameters or revising
+/// the original forecasts.
+///
+/// # Arguments
+///
+/// * `spec` - Consecutive periods and aligned decimal return rows, one per
+///   period, in asset-label order. Supply at least twelve training periods
+///   and more rows than assets. Choose marginal GARCH settings, simulation
+///   horizon and seed, CCC or DCC and an optional out-of-sample comparison.
+///
+/// # Errors
+///
+/// Rejects invalid timing, nonfinite data, singular matrices, infeasible
+/// horizons, unsupported multi-step Student-t margins or excessive work.
+/// Returns a calculation error if a required likelihood does not converge.
+pub fn dcc(spec: &DccSpec) -> Result<DccFit> {
+    let k = spec.names.len();
+    let total = spec.returns.len();
+    let holdout = spec.evaluation.as_ref().map_or(0, |e| e.holdout);
+    let n = total.saturating_sub(holdout);
+    let horizon = spec.forecast.horizon;
+    if k < 2
+        || n < 12
+        || n <= k
+        || spec.frequency.trim().is_empty()
+        || spec.periods.len() != total
+        || spec
+            .periods
+            .windows(2)
+            .any(|t| t[0].checked_add(1) != Some(t[1]))
+        || spec
+            .returns
+            .iter()
+            .any(|row| row.len() != k || row.iter().any(|v| !v.is_finite()))
+        || spec
+            .evaluation
+            .as_ref()
+            .is_some_and(|e| e.holdout == 0 || !(e.decay > 0. && e.decay < 1.))
+        || horizon == 0
+        || spec.forecast.simulations < 2
+        || horizon > i32::MAX as usize
+        || spec.periods[n - 1].checked_add(horizon as i32).is_none()
+    {
+        return Err(Error::Validation(
+            "Invalid DCC labels, return panel, calendar, holdout or forecast settings".into(),
+        ));
+    }
+    if horizon > 1 && spec.marginal.distribution == VolatilityDistribution::StudentT {
+        return Err(Error::Validation(
+            "Multi-step DCC simulation requires Gaussian margins".into(),
+        ));
+    }
+    check_names(&spec.names, false)?;
+    let paths = if horizon > 1 {
+        spec.forecast.simulations
+    } else {
+        0
+    };
+    let square = k.saturating_mul(k);
+    check_workspace(
+        square
+            .saturating_mul(horizon.saturating_mul(4).saturating_add(16))
+            .saturating_add(k.saturating_mul(total).saturating_mul(10))
+            .saturating_add(holdout.saturating_mul(10)),
+    )?;
+    let work = n
+        .saturating_add(paths.saturating_mul(horizon))
+        .saturating_mul(k)
+        .saturating_add(holdout.saturating_mul(n))
+        .saturating_mul(square);
+    if work > 100_000_000 {
+        return Err(Error::Validation("DCC work budget exceeded".into()));
+    }
+    let origin = spec.periods[n - 1];
+    let margins: Vec<_> = (0..k)
+        .map(|j| {
+            let y: Vec<f64> = spec.returns[..n].iter().map(|row| row[j]).collect();
+            garch(&y, &spec.marginal)
+        })
+        .collect::<Result<_>>()?;
+    let z = DMatrix::from_fn(k, n, |i, j| margins[i].standardized_residuals[j]);
+    let (eq, iterations) = Equation::estimate(&z, spec.constant)?;
+    let (correlation_log_likelihood, q) = eq.filter(&z)?;
+    let state = State {
+        q,
+        h: DVector::from_fn(k, |i, _| margins[i].next_variance),
+    };
+    let forecasts = state.forecast(&eq, &margins, &spec.forecast, origin)?;
+    let scores = match &spec.evaluation {
+        Some(eval) => evaluate(spec, eval, &eq, &margins, state)?,
+        None => vec![],
+    };
+    Ok(DccFit {
+        names: spec.names.clone(),
+        frequency: spec.frequency.clone(),
+        origin,
+        margins,
+        alpha: eq.alpha,
+        beta: eq.beta,
+        target: eq.target.as_slice().to_vec(),
+        correlation_log_likelihood,
+        iterations,
+        paths,
+        forecasts,
+        scores,
+    })
+}
+
+pub(crate) fn dcc_example() -> DccSpec {
+    let credit = [
+        2, 1, -2, 4, 3, 5, 2, 1, -3, -4, 1, 3, -2, 2, 1, -1, 5, -2, 2, 1, -2, 5, 4, 3,
+    ];
+    let stocks = [
+        1, 2, -3, 2, 2, 3, 2, 1, 2, 5, -1, -1, 3, -1, -1, 1, -4, -1, 3, 1, -2, 3, 2, -1,
+    ];
+    DccSpec {
+        names: vec!["credit".into(), "stocks".into()],
+        frequency: "monthly".into(),
+        periods: (1..=24).collect(),
+        returns: credit
+            .into_iter()
+            .zip(stocks)
+            .map(|(x, y)| vec![f64::from(x) / 100., f64::from(y) / 100.])
+            .collect(),
+        marginal: GarchSpec::default(),
+        constant: false,
+        forecast: VolatilitySpec {
+            horizon: 1,
+            seed: 42,
+            simulations: 99,
+        },
+        evaluation: Some(DccEvaluationSpec {
+            holdout: 3,
+            decay: 0.94,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{GarchModel, volatility_forecast};
+
+    fn observations() -> Vec<f64> {
+        let case: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/golden/volatility.json")).unwrap();
+        serde_json::from_value(case["cases"][0]["y"].clone()).unwrap()
+    }
+
+    fn close(actual: f64, reference: f64) {
+        assert!(
+            (actual - reference).abs() < 0.00001,
+            "{actual} vs {reference}"
+        );
+    }
+
+    #[test]
+    fn dcc_matches_r_simplex_and_bivariate_log_density() -> Result<()> {
+        // Rscript --vanilla finstack-quant/econ/tests/golden/correlation.R
+        let mut spec = dcc_example();
+        let y = observations();
+        spec.periods = (1..=200).collect();
+        spec.returns = (0..200)
+            .map(|i| {
+                let weight = if i / 16 % 2 == 0 { 0.8 } else { -0.8 };
+                vec![y[i], 0.40 * y[i + 200] + weight * y[i]]
+            })
+            .collect();
+        spec.evaluation = None;
+        let fit = dcc(&spec)?;
+        close(fit.alpha, 0.558617701114);
+        close(fit.beta, 0.320393710869);
+        close(fit.correlation_log_likelihood, 76.103266965476);
+        for (actual, expected) in fit.forecasts[0].covariance.iter().zip([
+            0.381747869768,
+            0.123193632844,
+            0.123193632844,
+            0.337515192143,
+        ]) {
+            close(*actual, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn conditional_volatility_requires_feasible_transfers_and_stable_path_prefixes() -> Result<()> {
+        // Nearly no slack remains. Moving mass between the two coefficients
+        // improves the objective even though neither can increase on its own.
+        let weights = [0.49, 0.51 - 1e-14];
+        assert!(!simplex_optimum(weights, 0., |[a, b]| Some(
+            weights[0] - a + 0.5 * (weights[1] - b)
+        )));
+        let mut spec = dcc_example();
+        spec.forecast.horizon = 2;
+        let short = dcc(&spec)?;
+        spec.forecast.horizon = 4;
+        let long = dcc(&spec)?;
+        assert_eq!(short.forecasts, long.forecasts[..2]);
+        let mut daily = dcc_example();
+        daily.marginal.model = GarchModel::GjrGarch;
+        let fit = dcc(&daily)?;
+        let matrix = &fit.forecasts[0].covariance;
+        assert!(matrix[0] * matrix[3] > matrix[1] * matrix[2]);
+        Ok(())
+    }
+
+    #[test]
+    fn gjr_matches_independent_r_recursion_and_symmetric_expectation() -> Result<()> {
+        let mut spec = dcc_example();
+        spec.marginal.model = GarchModel::GjrGarch;
+        spec.forecast.horizon = 3;
+        let y = observations();
+        let fit = garch(&y, &spec.marginal)?;
+        close(fit.alpha, 0.026967102341);
+        close(fit.beta, 0.74819295918);
+        close(fit.gamma.unwrap(), 0.160332374216);
+        close(fit.omega, 0.074663489962);
+        close(fit.log_likelihood, -396.40028998294);
+        close(fit.next_variance, 0.851197503596);
+        for distribution in [
+            VolatilityDistribution::Normal,
+            VolatilityDistribution::StudentT,
+        ] {
+            spec.marginal.distribution = distribution;
+            let fit = garch(&y, &spec.marginal)?;
+            let forecast = volatility_forecast(&fit, &spec.forecast)?;
+            assert_eq!(forecast.paths, 0);
+            let h = fit.next_variance;
+            close(
+                forecast.variance[1],
+                (fit.advance(h, 1.)? + fit.advance(h, -1.)?) / 2.,
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn holdout_is_strict_and_each_prediction_precedes_the_return() -> Result<()> {
+        let mut spec = dcc_example();
+        let original = dcc(&spec)?;
+        assert_eq!(original.origin, 21);
+        assert_eq!(original.forecasts[0].period, 22);
+        assert!(original.scores[0].covariance_change.is_none());
+        assert!(original.scores[1].covariance_change.is_some());
+        assert_eq!(original.scores[0].historical, original.scores[0].ewma);
+        assert_eq!(original.paths, 0);
+        assert!(original.alpha >= 0. && original.beta >= 0. && original.alpha + original.beta < 1.);
+        spec.returns[23][0] = -0.28;
+        let changed = dcc(&spec)?;
+        assert_eq!(original.forecasts, changed.forecasts);
+        assert_eq!(original.scores[..2], changed.scores[..2]);
+        assert_ne!(original.scores[2].model, changed.scores[2].model);
+        assert_eq!(
+            original.scores[2].covariance_change,
+            changed.scores[2].covariance_change
+        );
+        assert!(!changed.scores[2].covered_95[0]);
+        Ok(())
+    }
+
+    #[test]
+    fn ccc_limit_and_joint_paths_are_reproducible() -> Result<()> {
+        let mut spec = dcc_example();
+        spec.constant = true;
+        let one = dcc(&spec)?;
+        assert_eq!((one.alpha, one.beta), (0., 0.));
+        let r = &one.forecasts[0].correlation;
+        close(r[1], one.target[1] / (one.target[0] * one.target[3]).sqrt());
+        assert_eq!(r[1], r[2]);
+        spec.forecast.horizon = 4;
+        let many = dcc(&spec)?;
+        assert_eq!(many.forecasts[0], one.forecasts[0]);
+        assert_eq!(many.paths, spec.forecast.simulations);
+        assert_eq!(many, dcc(&spec)?);
+        for step in many.forecasts {
+            assert!(step.covariance[0] * step.covariance[3] > step.covariance[1].powi(2));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn singular_panels_timing_and_excessive_budgets_fail() {
+        let mut spec = dcc_example();
+        spec.periods[12] += 1;
+        assert!(dcc(&spec).is_err());
+        let mut spec = dcc_example();
+        spec.forecast.horizon = usize::MAX;
+        assert!(dcc(&spec).is_err());
+        let mut spec = dcc_example();
+        for row in &mut spec.returns {
+            row[1] = row[0];
+        }
+        assert!(dcc(&spec).is_err());
+        let mut spec = dcc_example();
+        spec.forecast.horizon = 3;
+        spec.marginal.distribution = VolatilityDistribution::StudentT;
+        assert!(dcc(&spec).is_err());
+    }
+}

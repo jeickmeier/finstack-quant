@@ -1,0 +1,186 @@
+{
+  "$defs": {
+    "BreakAlarm": {
+      "additionalProperties": false,
+      "description": "First significant change found by monitoring expanding prefixes.",
+      "properties": {
+        "adjusted_p_value": {
+          "description": "Conservative upper bound on a sequential, search-adjusted p-value.",
+          "format": "double",
+          "type": "number"
+        },
+        "detected_on": {
+          "description": "Publication day when the prefix first became available.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "estimated_period": {
+          "description": "First period assigned to the new regime as estimated on this prefix.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "observations": {
+          "description": "Number of chronological observations in this prefix.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "estimated_period",
+        "detected_on",
+        "observations",
+        "adjusted_p_value"
+      ],
+      "type": "object"
+    },
+    "CusumTest": {
+      "additionalProperties": false,
+      "description": "OLS residual CUSUM test of parameter stability.",
+      "properties": {
+        "n_obs": {
+          "description": "Number of observations in the fitted regression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Asymptotic upper-tail probability for a two-sided Brownian bridge.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Maximum absolute cumulative residual divided by the residual\nstandard error times the square root of the sample size.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/breaks_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimated change locations, segment fits and search-adjusted evidence.",
+  "examples": [
+    {
+      "alarm": {
+        "adjusted_p_value": 1.11653524852e-7,
+        "detected_on": 209,
+        "estimated_period": 106,
+        "observations": 10
+      },
+      "bic": [
+        108.693720044,
+        100.987123834,
+        43.4707192426
+      ],
+      "break_periods": [
+        106,
+        112
+      ],
+      "coefficients": [
+        [
+          1.5
+        ],
+        [
+          11.5
+        ],
+        [
+          4.5
+        ]
+      ],
+      "cusum": {
+        "n_obs": 18,
+        "p_value": 0.0372198908547,
+        "statistic": 1.41139163513
+      },
+      "n_obs": 18,
+      "p_value": 0.02,
+      "split_period": 106,
+      "sup_f": 17.8481848185
+    }
+  ],
+  "properties": {
+    "alarm": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BreakAlarm"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "First alert, or null when no prefix clears the repeated-testing threshold."
+    },
+    "bic": {
+      "description": "BIC of the best partition with zero through max_breaks changes.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "break_periods": {
+      "description": "First period of each new segment in the minimum-BIC partition, in chronological order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "coefficients": {
+      "description": "Segment coefficients in chronological order, constant then slopes in the supplied units.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "cusum": {
+      "$ref": "#/$defs/CusumTest",
+      "description": "OLS residual CUSUM for the full dated sample."
+    },
+    "n_obs": {
+      "description": "Observations visible by the cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Bootstrap upper-tail probability accounting for the search over splits at this cutoff.",
+      "format": "double",
+      "type": "number"
+    },
+    "split_period": {
+      "description": "First period after the best single split, irrespective of significance.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "sup_f": {
+      "description": "Largest Chow statistic over all admissible single splits.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "cusum",
+    "split_period",
+    "sup_f",
+    "p_value",
+    "bic",
+    "break_periods",
+    "coefficients"
+  ],
+  "title": "BreaksFit",
+  "type": "object"
+}

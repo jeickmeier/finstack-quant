@@ -1,0 +1,101 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered outcomes and threshold design, with lag and trimming constraints to preserve regime support.",
+  "examples": [
+    {
+      "delays": [],
+      "driver": [
+        1.0,
+        1.0,
+        2.0,
+        2.0,
+        3.0,
+        3.0,
+        4.0,
+        4.0
+      ],
+      "lags": 0,
+      "names": [],
+      "trim": 0.2,
+      "x": [],
+      "y": [
+        1.0,
+        2.0,
+        1.0,
+        2.0,
+        9.0,
+        8.0,
+        9.0,
+        8.0
+      ]
+    }
+  ],
+  "properties": {
+    "delays": {
+      "description": "Distinct positive outcome delays for SETAR. Empty with an external driver.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "driver": {
+      "description": "One known threshold variable per date. If absent, use past outcomes.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "lags": {
+      "description": "Number of outcome lags in both regimes, zero for a static regression.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Predictor labels in column order without the intercept or lag terms.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "trim": {
+      "description": "Minimum fraction of fitted dates in each regime, strictly between zero and one half.",
+      "format": "double",
+      "type": "number"
+    },
+    "x": {
+      "description": "Finite row-major predictors, one row per date including lag history.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Consecutive finite outcomes in chronological order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "names",
+    "x",
+    "lags",
+    "delays",
+    "trim"
+  ],
+  "title": "ThresholdSpec",
+  "type": "object"
+}

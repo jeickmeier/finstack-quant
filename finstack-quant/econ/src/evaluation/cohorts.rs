@@ -3,7 +3,7 @@
 use crate::{
     ForecastBootstrap, ForecastEvaluationSpec, ForecastIntervalScore, ForecastLoss, ForecastMatch,
     ForecastPoint, ForecastQuantileScore,
-    evaluation::scoring::{ReportingDepth, distribution, pinball, point_difference},
+    evaluation::scoring::{ReportingDepth, Variation, distribution, pinball},
 };
 use finstack_quant_core::{
     Error, Result,
@@ -253,7 +253,7 @@ fn paired_losses(
         if !a.is_finite() || !b.is_finite() {
             return Err(Error::Internal("Cohort forecast loss overflowed".into()));
         }
-        Ok([a, b, point_difference(loss, first, second, actual)?])
+        Ok([a, b, Variation::new().loss(loss, first, second, actual)?])
     }
 }
 

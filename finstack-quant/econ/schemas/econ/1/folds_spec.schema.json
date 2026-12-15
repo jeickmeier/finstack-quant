@@ -1,0 +1,158 @@
+{
+  "$defs": {
+    "FoldRow": {
+      "additionalProperties": false,
+      "description": "A decision with predictors frozen at issuance and a subsequently measured outcome.",
+      "properties": {
+        "available": {
+          "description": "First period the supplied vintage could be used, at or after through. Null if pending.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "entity": {
+          "description": "Stable issuer or series label, unique in combination with period.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Decision period on a consecutive integer grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "through": {
+          "description": "Last period covered by the outcome, at or after the decision.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "through"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/folds_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Observation periods, outcome ends and publication dates on one ordinal grid, validation origins, holdout names and gap in periods.",
+  "examples": [
+    {
+      "as_of": 8,
+      "gap": 0,
+      "holdouts": [],
+      "origins": [
+        5,
+        7
+      ],
+      "rows": [
+        {
+          "available": 1,
+          "entity": "A",
+          "period": 0,
+          "through": 1
+        },
+        {
+          "available": 2,
+          "entity": "A",
+          "period": 1,
+          "through": 2
+        },
+        {
+          "available": 3,
+          "entity": "A",
+          "period": 2,
+          "through": 3
+        },
+        {
+          "available": 4,
+          "entity": "A",
+          "period": 3,
+          "through": 4
+        },
+        {
+          "available": 5,
+          "entity": "A",
+          "period": 4,
+          "through": 5
+        },
+        {
+          "available": 6,
+          "entity": "A",
+          "period": 5,
+          "through": 6
+        },
+        {
+          "available": 7,
+          "entity": "A",
+          "period": 6,
+          "through": 7
+        },
+        {
+          "available": 8,
+          "entity": "A",
+          "period": 7,
+          "through": 8
+        }
+      ],
+      "window": null
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Inclusive cutoff for scoring validation outcomes and fitting the final model.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "gap": {
+      "default": 0,
+      "description": "Number of embargo periods between training cutoff and validation, default zero.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "holdouts": {
+      "default": [],
+      "description": "Distinct issuers in the data reserved for external testing. Excluded from estimation and tuning.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "origins": {
+      "description": "Distinct increasing periods. Each period is scored in its own validation fold.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Unsorted decision rows, one per entity and origin.",
+      "items": {
+        "$ref": "#/$defs/FoldRow"
+      },
+      "type": "array"
+    },
+    "window": {
+      "default": null,
+      "description": "Number of calendar periods ending at each training cutoff. Omit to expand.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "rows",
+    "origins",
+    "as_of"
+  ],
+  "title": "FoldsSpec",
+  "type": "object"
+}

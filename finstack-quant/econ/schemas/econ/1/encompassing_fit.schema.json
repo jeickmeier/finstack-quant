@@ -1,0 +1,225 @@
+{
+  "$defs": {
+    "ComparisonSample": {
+      "additionalProperties": false,
+      "description": "Matched fiscal sample for one issuer, target, horizon, scenario and update slot.",
+      "properties": {
+        "excluded": {
+          "description": "Count excluded by the common forecast evaluation, including pending outcomes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_row": {
+          "description": "First zero-based schedule index in this group, even when no dates match.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "description": "Zero-based schedule indices on common support in chronological order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "tested_depth": {
+          "description": "Verified common reporting span in fiscal periods, absent without support.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "first_row",
+        "rows",
+        "excluded"
+      ],
+      "type": "object"
+    },
+    "EncompassingGroup": {
+      "additionalProperties": false,
+      "description": "Pairwise directional tests for one forecast series.",
+      "properties": {
+        "sample": {
+          "$ref": "#/$defs/ComparisonSample",
+          "description": "Common origins for all directions and models."
+        },
+        "tests": {
+          "description": "Ordered model pairs. Empty if no origins matched.",
+          "items": {
+            "$ref": "#/$defs/EncompassingTest"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sample",
+        "tests"
+      ],
+      "type": "object"
+    },
+    "EncompassingTest": {
+      "additionalProperties": false,
+      "description": "Incremental value of one challenger after allowing constant bias in the baseline.",
+      "properties": {
+        "baseline": {
+          "description": "Model whose actual-minus-forecast error is the response.",
+          "type": "string"
+        },
+        "challenger": {
+          "description": "Model supplying the challenger-minus-baseline regressor.",
+          "type": "string"
+        },
+        "intercept": {
+          "description": "Bias term in target units, absent for an unidentified regression.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Two-sided Student t test of a zero weight with N minus two degrees of freedom.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "slope": {
+          "description": "Unrestricted challenger weight, absent for an unidentified regression.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_error": {
+          "description": "Bartlett HAC standard error of the weight when supported.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason the test is unavailable, even when descriptive coefficients exist.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "baseline",
+        "challenger"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/encompassing_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.",
+  "examples": [
+    {
+      "groups": [
+        {
+          "sample": {
+            "excluded": 0,
+            "first_row": 0,
+            "rows": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            "tested_depth": 2
+          },
+          "tests": [
+            {
+              "baseline": "analyst",
+              "challenger": "trend",
+              "intercept": -0.232558139535,
+              "p_value": 0.00243952580824,
+              "slope": 0.475083056478,
+              "std_error": 0.109170524047,
+              "unavailable": null
+            },
+            {
+              "baseline": "analyst",
+              "challenger": "flat",
+              "intercept": -2.36474164134,
+              "p_value": 0.000268468051159,
+              "slope": 0.483282674772,
+              "std_error": 0.0783453427172,
+              "unavailable": null
+            },
+            {
+              "baseline": "trend",
+              "challenger": "analyst",
+              "intercept": -0.232558139535,
+              "p_value": 0.00134136028573,
+              "slope": 0.524916943522,
+              "std_error": 0.109170524047,
+              "unavailable": null
+            },
+            {
+              "baseline": "trend",
+              "challenger": "flat",
+              "intercept": -3.16666666667,
+              "p_value": 0.479585435476,
+              "slope": 0.583333333333,
+              "std_error": 0.786686332538,
+              "unavailable": null
+            },
+            {
+              "baseline": "flat",
+              "challenger": "analyst",
+              "intercept": -2.36474164134,
+              "p_value": 0.000170204427778,
+              "slope": 0.516717325228,
+              "std_error": 0.0783453427172,
+              "unavailable": null
+            },
+            {
+              "baseline": "flat",
+              "challenger": "trend",
+              "intercept": -3.16666666667,
+              "p_value": 0.610735138397,
+              "slope": 0.416666666667,
+              "std_error": 0.786686332538,
+              "unavailable": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "groups": {
+      "description": "Each group uses one issuer and reporting calendar.",
+      "items": {
+        "$ref": "#/$defs/EncompassingGroup"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "groups"
+  ],
+  "title": "EncompassingFit",
+  "type": "object"
+}

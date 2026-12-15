@@ -1,0 +1,126 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Selected threshold, regime coefficients and fit diagnostics.",
+  "examples": [
+    {
+      "candidates": 3,
+      "coefficients": [
+        [
+          1.5
+        ],
+        [
+          8.5
+        ]
+      ],
+      "counts": [
+        4,
+        4
+      ],
+      "cutoff": 2.0,
+      "delay": null,
+      "first": 0,
+      "rss": 2.0,
+      "states": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1
+      ],
+      "terms": [
+        "intercept"
+      ]
+    }
+  ],
+  "properties": {
+    "candidates": {
+      "description": "Full-rank splits evaluated across all delays.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "coefficients": {
+      "description": "Estimated coefficients for the lower and upper regimes in original units.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "counts": {
+      "description": "Count in each regime, lower first.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "cutoff": {
+      "description": "Largest observed driver value in the lower regime, in driver units.",
+      "format": "double",
+      "type": "number"
+    },
+    "delay": {
+      "description": "Selected delay in periods for SETAR, absent for an external driver.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "first": {
+      "description": "Zero-based first fitted date after the common lag and delay history.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "rss": {
+      "description": "Sum of squared residuals in squared outcome units.",
+      "format": "double",
+      "type": "number"
+    },
+    "states": {
+      "description": "Regime indicator at each fitted date, zero for driver at or below cutoff.",
+      "items": {
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "terms": {
+      "description": "Intercept, exogenous variables, then lagged outcomes from newest to oldest.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "first",
+    "terms",
+    "cutoff",
+    "coefficients",
+    "counts",
+    "states",
+    "rss",
+    "candidates"
+  ],
+  "title": "ThresholdFit",
+  "type": "object"
+}

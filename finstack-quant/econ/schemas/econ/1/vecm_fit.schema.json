@@ -1,0 +1,459 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "JohansenRank": {
+      "additionalProperties": false,
+      "description": "Rank tests using the upper tails of the asymptotic null distributions.",
+      "properties": {
+        "max_eigen": {
+          "description": "Largest remaining eigenvalue statistic comparing r with r + 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_eigen_critical": {
+          "description": "Maximum eigenvalue critical values at 10%, 5% and 1%, in that order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "rank": {
+          "description": "Null rank r, from zero through the number of series minus one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trace": {
+          "description": "Trace statistic testing rank at most r against higher ranks.",
+          "format": "double",
+          "type": "number"
+        },
+        "trace_critical": {
+          "description": "Trace critical values at significance levels 10%, 5% and 1%, in that order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "rank",
+        "trace",
+        "max_eigen",
+        "trace_critical",
+        "max_eigen_critical"
+      ],
+      "type": "object"
+    },
+    "JohansenSpec": {
+      "additionalProperties": false,
+      "description": "Gaussian vector error-correction system with a common levels order.",
+      "properties": {
+        "lags": {
+          "description": "Positive order p of the levels VAR. The test partials out p − 1 lagged changes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Unrestricted terms in the change equations. None, a constant alone or\na constant and time trend correspond to Johansen cases I, III and V."
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "regression"
+      ],
+      "type": "object"
+    },
+    "JohansenTest": {
+      "additionalProperties": false,
+      "description": "Estimated hedge directions and sequential Johansen rank tests.",
+      "properties": {
+        "eigenvalues": {
+          "description": "Squared canonical correlations in descending order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max_eigen_rank": {
+          "description": "First rank retained by the sequential 5% maximum eigenvalue tests, or full rank.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Common rows after excluding the first p observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/JohansenSpec",
+          "description": "Series order, level lags and deterministic specification."
+        },
+        "tests": {
+          "description": "Tests in increasing order of the null rank.",
+          "items": {
+            "$ref": "#/$defs/JohansenRank"
+          },
+          "type": "array"
+        },
+        "trace_rank": {
+          "description": "First rank retained by the sequential 5% trace tests, or full rank.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vectors": {
+          "description": "One vector per eigenvalue, in original column order. The largest\nabsolute entry is scaled to +1. Use the leading r rows for rank r.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "n_obs",
+        "spec",
+        "eigenvalues",
+        "vectors",
+        "tests",
+        "trace_rank",
+        "max_eigen_rank"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/vecm_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.",
+  "examples": [
+    {
+      "adjustment": [
+        3.81890873062,
+        1.12433658543
+      ],
+      "covariance": [
+        3442.32832839,
+        1707.98893986,
+        1707.98893986,
+        876.364727746
+      ],
+      "forecasts": [
+        822.34755603,
+        399.393686041,
+        839.587955739,
+        407.079252019,
+        853.099840697,
+        413.537715059
+      ],
+      "intercept": [
+        91.9128835429,
+        28.8668530628
+      ],
+      "rank": 1,
+      "relation": {
+        "eigenvalues": [
+          0.380588005373,
+          0.0339320257638
+        ],
+        "max_eigen_rank": 1,
+        "n_obs": 46,
+        "spec": {
+          "lags": 2,
+          "names": [
+            "issuer",
+            "index"
+          ],
+          "regression": "constant"
+        },
+        "tests": [
+          {
+            "max_eigen": 22.0332937491,
+            "max_eigen_critical": [
+              12.2971,
+              14.2639,
+              18.52
+            ],
+            "rank": 0,
+            "trace": 23.6212634539,
+            "trace_critical": [
+              13.4294,
+              15.4943,
+              19.9349
+            ]
+          },
+          {
+            "max_eigen": 1.58796970489,
+            "max_eigen_critical": [
+              2.7055,
+              3.8415,
+              6.6349
+            ],
+            "rank": 1,
+            "trace": 1.58796970489,
+            "trace_critical": [
+              2.7055,
+              3.8415,
+              6.6349
+            ]
+          }
+        ],
+        "trace_rank": 1,
+        "vectors": [
+          [
+            -0.510839480403,
+            1.0
+          ],
+          [
+            -0.313093657506,
+            1.0
+          ]
+        ]
+      },
+      "residuals": [
+        -91.8470716067,
+        -52.4880090498,
+        75.6604067314,
+        34.937025369,
+        58.9550947444,
+        33.2429791685,
+        -59.517110456,
+        -33.1509086291,
+        79.3528238297,
+        46.1811784322,
+        75.092757763,
+        36.4185593229,
+        -70.1954506743,
+        -27.9606224111,
+        -83.3858279749,
+        -44.1586876835,
+        -80.4972606602,
+        -34.5486717737,
+        17.9580120193,
+        5.12892373044,
+        -63.8780525426,
+        -28.7279370668,
+        -10.7186369234,
+        -13.5505756957,
+        61.4173723553,
+        28.2879725647,
+        -10.9822639567,
+        0.0472061263462,
+        14.367507337,
+        7.37536462769,
+        58.7766622631,
+        41.389084467,
+        -0.267038429001,
+        5.34786405632,
+        40.1774193275,
+        14.9588475578,
+        -64.9070867631,
+        -36.2305614765,
+        -78.5626018261,
+        -39.1413562542,
+        -36.4639732532,
+        -26.2054765781,
+        24.8596188975,
+        13.4647133334,
+        -17.1040646246,
+        -16.8712881075,
+        -0.414009752776,
+        -1.50633673871,
+        71.2567003474,
+        44.0480664682,
+        2.39406219953,
+        6.1309810939,
+        33.2679524183,
+        13.9392229781,
+        -81.1387512919,
+        -38.9798043272,
+        -103.868094056,
+        -43.5470940296,
+        -70.5949232669,
+        -32.1945859319,
+        23.1515810184,
+        5.96535574761,
+        -25.4848595809,
+        -15.7488660554,
+        20.4537098098,
+        11.7417554514,
+        -76.7075582012,
+        -44.9947195348,
+        84.301213001,
+        44.2385248256,
+        103.007883578,
+        44.6208075032,
+        -18.4856884894,
+        -9.36972795635,
+        -48.0535296926,
+        -14.9354024666,
+        -21.3704874238,
+        -4.50815583054,
+        66.0342582589,
+        32.7996477337,
+        11.3044289752,
+        10.3064111617,
+        92.3979795995,
+        37.0911412458,
+        -8.70397638971,
+        -10.2191972931,
+        -17.7146215698,
+        -9.05592598532,
+        29.6911966677,
+        8.14901536637,
+        96.9842982644,
+        52.2832625437
+      ],
+      "short_run": [
+        0.910460062147,
+        -1.40348602612,
+        0.329016382378,
+        -0.462280295612
+      ],
+      "transitory_radius": 0.532027170147,
+      "trend": [
+        0.0,
+        0.0
+      ],
+      "unavailable": null
+    }
+  ],
+  "properties": {
+    "adjustment": {
+      "description": "Adjustment matrix alpha, flattened by equation then relation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Maximum-likelihood residual covariance, row-major with divisor n_obs.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecasts": {
+      "description": "Future levels by horizon then series in original units if supported.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "intercept": {
+      "description": "Intercept per change equation in original units, zero when excluded.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rank": {
+      "description": "Number of relations imposed at estimation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "relation": {
+      "$ref": "#/$defs/JohansenTest",
+      "description": "Rank tests and directions. The first rank vectors give the rows of beta transpose."
+    },
+    "residuals": {
+      "description": "Innovation rows by date then series after dropping p initial observations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "short_run": {
+      "description": "Coefficients on lagged changes by equation, lag 1 through p − 1, then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "transitory_radius": {
+      "description": "Radius of the spread and lagged-change dynamics excluding the common unit roots.",
+      "format": "double",
+      "type": "number"
+    },
+    "trend": {
+      "description": "Linear time coefficient per equation, with time one at the first level observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "unavailable": {
+      "description": "Reason the forecast is withheld, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "relation",
+    "rank",
+    "adjustment",
+    "short_run",
+    "intercept",
+    "trend",
+    "residuals",
+    "covariance",
+    "transitory_radius"
+  ],
+  "title": "VecmFit",
+  "type": "object"
+}

@@ -168,7 +168,7 @@ pub fn forward_returns(
 /// Evaluate signal strength, decay and quantile returns at each execution delay.
 /// @param panel - ForwardReturns from forwardReturns or a prepared panel of dated signals with aligned decimal forward returns and the holding horizon.
 /// @param spec - Signal label, at least two quantile portfolios, Bartlett bandwidth in periods of at least horizon minus one and optional confidence level (default 0.95).
-/// @returns Cross-sectional Pearson and rank information coefficients, quantile returns, high-minus-low spreads and date-level inference by delay. Unsupported observations carry reasons.
+/// @returns Cross-sectional Pearson and rank information coefficients, quantile returns, high-minus-low spreads and date-level inference by delay. Normal inference needs 16 disjoint holding windows and more usable dates than the bandwidth. Unsupported observations carry reasons.
 /// @throws Error - Throws for invalid panels, unknown signals, unsupported quantile counts or bandwidths and numerical failure.
 #[wasm_bindgen(js_name = signalStudy, unchecked_return_type = "generated.econ.SignalStudy")]
 pub fn signal_study(
@@ -184,7 +184,7 @@ pub fn signal_study(
 /// Estimate Fama–MacBeth risk premia from dated cross-sectional regressions.
 /// @param panel - ForwardReturns or a prepared panel with named characteristics and aligned decimal forward outcomes per entity, period and delay.
 /// @param spec - Bartlett bandwidth in periods of at least horizon minus one and optional confidence level (default 0.95).
-/// @returns Per-date regressions, equally date-weighted mean coefficients, joint HAC covariance and supported inference for each execution delay.
+/// @returns Per-date regressions, equally date-weighted mean coefficients, joint HAC covariance and supported inference for each execution delay. Normal inference needs 16 disjoint holding windows and more usable dates than the bandwidth.
 /// @throws Error - Throws for malformed observations, invalid horizons, confidence or bandwidth, or numerical failure.
 #[wasm_bindgen(js_name = famaMacbeth, unchecked_return_type = "generated.econ.FamaMacBethFit")]
 pub fn fama_macbeth(

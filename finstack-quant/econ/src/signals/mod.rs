@@ -1,7 +1,7 @@
 //! Dated cross-sectional research with exact-lag inference on date averages.
 
-mod forward;
-mod study;
+pub(crate) mod forward;
+pub(crate) mod study;
 
 pub use forward::{
     ForwardReturns, ForwardRow, ForwardSpec, ReturnRelease, SignalExclusion, SignalRelease,

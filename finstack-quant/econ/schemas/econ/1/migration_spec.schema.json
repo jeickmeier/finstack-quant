@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "MigrationRow": {
+      "additionalProperties": false,
+      "description": "A borrower and its outcome one quarter after the forecast origin.",
+      "properties": {
+        "available": {
+          "description": "First quarter the outcome was available, required exactly for observed outcomes.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "end": {
+          "description": "Next grade index, number of performing grades for default, null for incomplete follow-up.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "issuer": {
+          "description": "Nonblank borrower key, shared across facilities.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Integer quarter ordinal at which the inputs were frozen.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "start": {
+          "description": "Performing grade index at the origin, starting with zero for the best grade.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "x": {
+          "description": "Finite exposures in column order known at the origin.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "issuer",
+        "origin",
+        "start",
+        "x"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/migration_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Borrower observations, surviving grades ordered best to worst, starting grades, predictors and training cutoff.",
+  "examples": [
+    {
+      "as_of": 5,
+      "grades": [
+        "A",
+        "B"
+      ],
+      "names": [],
+      "ridge": 0.0,
+      "rows": [
+        {
+          "available": 5,
+          "end": 0,
+          "issuer": "Issuer0",
+          "origin": 4,
+          "start": 0,
+          "x": []
+        },
+        {
+          "available": 5,
+          "end": 0,
+          "issuer": "Issuer1",
+          "origin": 4,
+          "start": 0,
+          "x": []
+        },
+        {
+          "available": 5,
+          "end": 0,
+          "issuer": "Issuer2",
+          "origin": 4,
+          "start": 0,
+          "x": []
+        },
+        {
+          "available": 5,
+          "end": 1,
+          "issuer": "Issuer3",
+          "origin": 4,
+          "start": 0,
+          "x": []
+        },
+        {
+          "available": 5,
+          "end": 0,
+          "issuer": "Issuer4",
+          "origin": 4,
+          "start": 1,
+          "x": []
+        },
+        {
+          "available": 5,
+          "end": 1,
+          "issuer": "Issuer5",
+          "origin": 4,
+          "start": 1,
+          "x": []
+        },
+        {
+          "available": 5,
+          "end": 1,
+          "issuer": "Issuer6",
+          "origin": 4,
+          "start": 1,
+          "x": []
+        },
+        {
+          "available": 5,
+          "end": 1,
+          "issuer": "Issuer7",
+          "origin": 4,
+          "start": 1,
+          "x": []
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Inclusive information cutoff as an integer quarter ordinal.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "grades": {
+      "description": "Performing grade names from best to worst. Reserve \"default\" for the absorbing state.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Additional predictor names in order. Starting grade enters automatically.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ridge": {
+      "default": 0.0,
+      "description": "Nonnegative coefficient on half the squared standardized slopes, on summed loss.",
+      "format": "double",
+      "type": "number"
+    },
+    "rows": {
+      "description": "One row per borrower and origin, with no duplicated facilities.",
+      "items": {
+        "$ref": "#/$defs/MigrationRow"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "grades",
+    "names",
+    "as_of",
+    "rows"
+  ],
+  "title": "MigrationSpec",
+  "type": "object"
+}

@@ -1,0 +1,256 @@
+{
+  "$defs": {
+    "IssuerEffect": {
+      "additionalProperties": false,
+      "description": "Partial pooling of one issuer's deviation from the fitted population.",
+      "properties": {
+        "count": {
+          "description": "Number of retained issuer observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "issuer": {
+          "description": "Training issuer identifier.",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Conditional issuer intercept adjustment in outcome units.",
+          "format": "double",
+          "type": "number"
+        },
+        "sector": {
+          "description": "Sector used when estimating the effect.",
+          "type": "string"
+        },
+        "weight": {
+          "description": "Weight on the issuer's mean residual. Zero means complete pooling.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "issuer",
+        "sector",
+        "count",
+        "weight",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "MixedAlternative": {
+      "additionalProperties": false,
+      "description": "Another nearby REML minimum with a material impact on an issuer forecast.",
+      "properties": {
+        "criterion_gap": {
+          "description": "Increase in minus twice the profiled log likelihood from the selected minimum.",
+          "format": "double",
+          "type": "number"
+        },
+        "issuer": {
+          "description": "Issuer with the largest absolute offset change.",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Alternative issuer adjustment in original outcome units.",
+          "format": "double",
+          "type": "number"
+        },
+        "variance_ratio": {
+          "description": "Alternative between-issuer variance divided by its residual variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Alternative weight on this issuer's mean residual.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "variance_ratio",
+        "criterion_gap",
+        "issuer",
+        "weight",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "MixedEffectsFit": {
+      "additionalProperties": false,
+      "description": "REML estimates conditional on a fixed set of exogenous predictors.",
+      "properties": {
+        "coefficients": {
+          "description": "Fixed effects in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "interactions": {
+          "description": "Predictors with sector-specific slopes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Input predictor labels in training order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "random": {
+          "$ref": "#/$defs/RandomIntercepts",
+          "description": "Variance components and issuer-level shrinkage estimates."
+        },
+        "sectors": {
+          "description": "Ordered training sectors. The first is the reference level.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "terms": {
+          "description": "Intercept, slopes and sector contrasts in coefficient order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "interactions",
+        "sectors",
+        "terms",
+        "coefficients",
+        "random"
+      ],
+      "type": "object"
+    },
+    "RandomIntercepts": {
+      "additionalProperties": false,
+      "description": "Estimated variance components and conditional issuer effects.",
+      "properties": {
+        "competitors": {
+          "description": "Other minima within two criterion units that change an issuer offset\nby at least a tenth of the selected residual standard deviation.",
+          "items": {
+            "$ref": "#/$defs/MixedAlternative"
+          },
+          "type": "array"
+        },
+        "effects": {
+          "description": "Shrunken intercept adjustments in lexical issuer order.",
+          "items": {
+            "$ref": "#/$defs/IssuerEffect"
+          },
+          "type": "array"
+        },
+        "issuer_variance": {
+          "description": "Between-issuer variance in squared outcome units, possibly zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "residual_variance": {
+          "description": "Idiosyncratic variance in squared outcome units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "issuer_variance",
+        "residual_variance",
+        "effects",
+        "competitors"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/predict_mixed_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fitted mixed model, one predictor row in training order, issuer name and represented sector.",
+  "examples": [
+    {
+      "fit": {
+        "coefficients": [
+          4.0
+        ],
+        "interactions": [],
+        "names": [],
+        "random": {
+          "competitors": [],
+          "effects": [
+            {
+              "count": 2,
+              "issuer": "A",
+              "offset": -1.75,
+              "sector": "Food",
+              "weight": 0.875
+            },
+            {
+              "count": 2,
+              "issuer": "B",
+              "offset": 1.75,
+              "sector": "Food",
+              "weight": 0.875
+            }
+          ],
+          "issuer_variance": 7.0,
+          "residual_variance": 2.0
+        },
+        "sectors": [
+          "Food"
+        ],
+        "terms": [
+          "intercept"
+        ]
+      },
+      "issuer": "A",
+      "names": [],
+      "sector": "Food",
+      "x": []
+    }
+  ],
+  "properties": {
+    "fit": {
+      "$ref": "#/$defs/MixedEffectsFit",
+      "description": "Frozen fit, estimated before the prediction date."
+    },
+    "issuer": {
+      "description": "Stable borrower ID. Unseen borrowers receive zero offset.",
+      "type": "string"
+    },
+    "names": {
+      "description": "Predictor names matching the training order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "sector": {
+      "description": "A represented sector, matching the fitted one for known borrowers.",
+      "type": "string"
+    },
+    "x": {
+      "description": "One row of finite predictors, in original training units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "fit",
+    "names",
+    "issuer",
+    "sector",
+    "x"
+  ],
+  "title": "PredictMixedSpec",
+  "type": "object"
+}

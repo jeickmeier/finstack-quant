@@ -4,6 +4,18 @@
       "additionalProperties": false,
       "description": "Equally weighted mean across valid dates and a pointwise test of zero.",
       "properties": {
+        "bandwidth": {
+          "description": "Highest lag in decision periods, regardless of any gaps in the sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disjoint_windows": {
+          "description": "Maximum count of mutually nonoverlapping windows on retained dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "information_ratio": {
           "description": "Mean divided by sample deviation without annualization, when resolved.",
           "format": "double",
@@ -12,8 +24,12 @@
             "null"
           ]
         },
+        "kernel": {
+          "$ref": "#/$defs/HacKernel",
+          "description": "Kernel used to weight calendar lag products of date-level summaries."
+        },
         "lower": {
-          "description": "Lower normal confidence bound in mean units.",
+          "description": "Lower pointwise confidence bound in mean units.",
           "format": "double",
           "type": [
             "number",
@@ -35,7 +51,15 @@
           "type": "integer"
         },
         "p_value": {
-          "description": "Asymptotic two-sided standard normal probability.",
+          "description": "Two-sided probability under the reported reference distribution.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reference_df": {
+          "description": "Approximate Student degrees of freedom for automatic Parzen inference.\nAbsent for direct Bartlett studies and unsupported date panels.",
           "format": "double",
           "type": [
             "number",
@@ -59,7 +83,7 @@
           ]
         },
         "std_error": {
-          "description": "Bartlett HAC standard error of the mean with no degrees-of-freedom correction.",
+          "description": "Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.",
           "format": "double",
           "type": [
             "number",
@@ -74,7 +98,7 @@
           ]
         },
         "upper": {
-          "description": "Upper normal confidence bound in mean units.",
+          "description": "Upper pointwise confidence bound in mean units.",
           "format": "double",
           "type": [
             "number",
@@ -83,9 +107,27 @@
         }
       },
       "required": [
+        "kernel",
+        "bandwidth",
+        "disjoint_windows",
         "n_dates"
       ],
       "type": "object"
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        }
+      ]
     },
     "SignalDate": {
       "additionalProperties": false,
@@ -221,7 +263,7 @@
       "description": "Characteristics and portfolio choices for signal research.",
       "properties": {
         "bandwidth": {
-          "description": "Largest Bartlett lag in decision periods, at least the holding horizon minus one.",
+          "description": "Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -314,66 +356,86 @@
           ],
           "delay": 0,
           "ic": {
+            "bandwidth": 0,
+            "disjoint_windows": 3,
             "information_ratio": 2.63447687323,
-            "lower": 0.436025563128,
+            "kernel": "bartlett",
+            "lower": null,
             "mean": 0.671541499848,
             "n_dates": 3,
-            "p_value": 2.28947897213e-8,
-            "statistic": 5.58856938582,
+            "p_value": null,
+            "reference_df": null,
+            "statistic": null,
             "std_dev": 0.254905065469,
-            "std_error": 0.120163400235,
-            "unavailable": null,
-            "upper": 0.907057436568
+            "std_error": null,
+            "unavailable": "Fewer than 16 disjoint holding windows",
+            "upper": null
           },
           "quantiles": [
             {
+              "bandwidth": 0,
+              "disjoint_windows": 3,
               "information_ratio": 0.57735026919,
-              "lower": -0.00400202594746,
+              "kernel": "bartlett",
+              "lower": null,
               "mean": 0.00666666666667,
               "n_dates": 3,
-              "p_value": 0.22067136192,
-              "statistic": 1.22474487139,
+              "p_value": null,
+              "reference_df": null,
+              "statistic": null,
               "std_dev": 0.0115470053838,
-              "std_error": 0.00544331053952,
-              "unavailable": null,
-              "upper": 0.0173353592808
+              "std_error": null,
+              "unavailable": "Fewer than 16 disjoint holding windows",
+              "upper": null
             },
             {
+              "bandwidth": 0,
+              "disjoint_windows": 3,
               "information_ratio": 3.0424349223,
-              "lower": 0.0220500371011,
+              "kernel": "bartlett",
+              "lower": null,
               "mean": 0.0316666666667,
               "n_dates": 3,
-              "p_value": 1.08950846557e-10,
-              "statistic": 6.45397909462,
+              "p_value": null,
+              "reference_df": null,
+              "statistic": null,
               "std_dev": 0.0104083299973,
-              "std_error": 0.00490653381463,
-              "unavailable": null,
-              "upper": 0.0412832962323
+              "std_error": null,
+              "unavailable": "Fewer than 16 disjoint holding windows",
+              "upper": null
             }
           ],
           "rank_ic": {
+            "bandwidth": 0,
+            "disjoint_windows": 3,
             "information_ratio": 2.88675134595,
-            "lower": 0.453292814384,
+            "kernel": "bartlett",
+            "lower": null,
             "mean": 0.666666666667,
             "n_dates": 3,
-            "p_value": 9.14129840825e-10,
-            "statistic": 6.12372435696,
+            "p_value": null,
+            "reference_df": null,
+            "statistic": null,
             "std_dev": 0.230940107676,
-            "std_error": 0.10886621079,
-            "unavailable": null,
-            "upper": 0.880040518949
+            "std_error": null,
+            "unavailable": "Fewer than 16 disjoint holding windows",
+            "upper": null
           },
           "spread": {
+            "bandwidth": 0,
+            "disjoint_windows": 3,
             "information_ratio": 1.88982236505,
-            "lower": 0.0127774771324,
+            "kernel": "bartlett",
+            "lower": null,
             "mean": 0.025,
             "n_dates": 3,
-            "p_value": 0.0000609974288965,
-            "statistic": 4.00891862869,
+            "p_value": null,
+            "reference_df": null,
+            "statistic": null,
             "std_dev": 0.0132287565553,
-            "std_error": 0.00623609564462,
-            "unavailable": null,
-            "upper": 0.0372225228676
+            "std_error": null,
+            "unavailable": "Fewer than 16 disjoint holding windows",
+            "upper": null
           }
         }
       ],

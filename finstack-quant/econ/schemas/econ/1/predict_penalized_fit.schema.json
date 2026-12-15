@@ -1,0 +1,28 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/predict_penalized_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Predictions in response units in input order.",
+  "examples": [
+    {
+      "mean": [
+        4.63636363636
+      ]
+    }
+  ],
+  "properties": {
+    "mean": {
+      "description": "Predicted responses in original units and input row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "mean"
+  ],
+  "title": "PredictPenalizedFit",
+  "type": "object"
+}

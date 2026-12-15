@@ -151,6 +151,7 @@ function quarterly(replay) {
   }
   return {
     inputBytes: Buffer.byteLength(JSON.stringify(spec)),
+    jsonInput: true,
     operation: () => econ.forecast(spec),
     validate({ rows, schedule, decisions }) {
       assert.equal(decisions.length, replay ? 35 : 1);
@@ -181,7 +182,133 @@ function quarterly(replay) {
   };
 }
 
+// Match the eight Criterion workloads in benches/econ/research.rs. Build
+// the panel and retrieve the schema before measuring host conversion and fit.
+function research(spec, estimate, validate, snapshot) {
+  return {
+    inputBytes: Buffer.byteLength(JSON.stringify(spec)),
+    jsonInput: true,
+    operation: () => estimate(spec),
+    validate,
+    snapshot: (result) => ({
+      ...snapshot(result),
+      output_bytes: Buffer.byteLength(JSON.stringify(result)),
+    }),
+  };
+}
+
+function example(name) {
+  return econ.schema.get(`${name}_spec.schema.json`).examples[0];
+}
+
+function replicate(rows, count, key) {
+  return Array.from({ length: count }, (_, i) =>
+    rows.map((row) => ({ ...row, [key]: `${row[key]}-${i}` }))
+  ).flat();
+}
+
 const cases = {
+  penalized() {
+    const spec = example('penalized');
+    spec.splits.rows = replicate(spec.splits.rows, 30, 'entity');
+    spec.x = Array(30).fill(spec.x).flat();
+    spec.y = Array(30).fill(spec.y).flat();
+    return research(
+      spec,
+      econ.penalized,
+      ({ splits, selected, model }) => {
+        assert.equal(splits.refit.length, 240);
+        assert.equal(selected, 1);
+        assert.ok(Math.abs(model.coefficients[0] - 29 / 11) < 1e-9);
+      },
+      ({ selected, model }) => ({ selected, coefficients: model.coefficients })
+    );
+  },
+  event_study() {
+    const url = new URL('../../finstack-quant/econ/examples/investment.json', import.meta.url);
+    const { announcements } = JSON.parse(readFileSync(url, 'utf8'));
+    return research(
+      announcements,
+      econ.eventStudy,
+      ({ matched, mean_car }) => {
+        assert.equal(matched, 6);
+        assert.ok(Number.isFinite(mean_car));
+      },
+      ({ matched, mean_car }) => ({ matched, mean_car })
+    );
+  },
+  mixed_effects() {
+    const spec = example('mixed_effects');
+    spec.rows = replicate(spec.rows, 120, 'issuer');
+    return research(
+      spec,
+      econ.mixedEffects,
+      ({ random }) => {
+        assert.equal(random.effects.length, 240);
+        assert.ok(random.issuer_variance > 0);
+      },
+      ({ random }) => ({ issuers: random.effects.length, issuer_variance: random.issuer_variance })
+    );
+  },
+  competing_risks() {
+    const spec = example('competing_risks');
+    spec.sample.histories = replicate(spec.sample.histories, 40, 'issuer');
+    return research(
+      spec,
+      econ.competingRisks,
+      ({ counts, log_likelihood }) => {
+        assert.deepEqual(counts, [200, 80, 80]);
+        assert.ok(Number.isFinite(log_likelihood));
+      },
+      ({ counts, log_likelihood }) => ({ counts, log_likelihood })
+    );
+  },
+  panel_projection: () =>
+    research(
+      example('panel_projection'),
+      econ.panelProjection,
+      ({ responses }) => {
+        assert.equal(responses.length, 2);
+        assert.ok(responses.every((row) => Number.isFinite(row.effect)));
+      },
+      ({ responses }) => ({ effects: responses.map((row) => row.effect) })
+    ),
+  dynamic_factor: () =>
+    research(
+      example('dynamic_factor'),
+      econ.dynamicFactor,
+      ({ filtered, log_likelihood }) => {
+        assert.equal(filtered.length, 18);
+        assert.ok(Number.isFinite(log_likelihood));
+      },
+      ({ iterations, log_likelihood }) => ({ iterations, log_likelihood })
+    ),
+  dynamic_regression() {
+    const spec = example('dynamic_regression');
+    spec.x = Array(60).fill(spec.x).flat();
+    spec.y = Array(60).fill(spec.y).flat();
+    return research(
+      spec,
+      econ.dynamicRegression,
+      ({ predicted, variance }) => {
+        assert.equal(predicted.length, 180);
+        assert.ok(variance.every((v) => Number.isFinite(v) && v > 0));
+      },
+      ({ predicted }) => ({ periods: predicted.length, final_mean: predicted.at(-1) })
+    );
+  },
+  // Include transfer of every posterior path in the host measurement.
+  bvar: () =>
+    research(
+      { ...example('bvar'), draws: 256, retain_draws: true },
+      econ.bvar,
+      ({ forecasts, draws }) => {
+        assert.equal(draws.length, 256);
+        assert.equal(forecasts.length, 4);
+        assert.ok(forecasts.every(Number.isFinite));
+      },
+      ({ unstable_draws, forecasts }) => ({ unstable_draws, forecasts })
+    ),
   quarterly_review: () => quarterly(false),
   quarterly_replay: () => quarterly(true),
   balanced_fe: () => panelCase(true, false),
@@ -197,7 +324,7 @@ if (process.argv.length !== 3 || !Object.hasOwn(cases, name)) {
 }
 const binary = readFileSync(new URL('../pkg/finstack_quant_wasm_bg.wasm', import.meta.url));
 const { memory } = await init({ module_or_path: binary });
-const { inputBytes, operation, validate, snapshot } = cases[name]();
+const { inputBytes, jsonInput, operation, validate, snapshot } = cases[name]();
 const before = memory.buffer.byteLength;
 const settings = ccmSettings(process.env);
 const measurement = measureCheckedBatches({
@@ -215,9 +342,7 @@ const report = {
   platform: process.platform,
   arch: process.arch,
   wasm_sha256: createHash('sha256').update(binary).digest('hex'),
-  ...(name.startsWith('quarterly_')
-    ? { json_input_bytes: inputBytes }
-    : { numeric_input_bytes: inputBytes }),
+  ...(jsonInput ? { json_input_bytes: inputBytes } : { numeric_input_bytes: inputBytes }),
   wasm_bytes_before_preflight: before,
   wasm_bytes_growth: memory.buffer.byteLength - before,
   max_rss_kib: process.resourceUsage().maxRSS,

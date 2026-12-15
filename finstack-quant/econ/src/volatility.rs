@@ -1,6 +1,7 @@
 //! Conditional variance models with the innovation variance normalized to one.
 //!
 //! See [Bollerslev (1986)](https://doi.org/10.1016/0304-4076(86)90063-1)
+//! [Glosten, Jagannathan and Runkle (1993)](https://doi.org/10.1111/j.1540-6261.1993.tb05128.x)
 //! and [Nelson (1991)](https://doi.org/10.2307/2938260). We center absolute
 //! shocks at their expectation under the selected distribution.
 
@@ -27,6 +28,8 @@ pub enum GarchModel {
     /// Stationary GARCH(1,1) in squared return units.
     #[default]
     Garch,
+    /// GJR-GARCH(1,1,1) with separate squared-shock effects by sign.
+    GjrGarch,
     /// EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.
     Egarch,
 }
@@ -81,11 +84,12 @@ pub struct GarchFit {
     pub alpha: f64,
     /// Loading on lagged conditional variance or log variance.
     pub beta: f64,
-    /// Signed standardized shock loading, present only for EGARCH.
+    /// Extra squared-shock loading for negative residuals in GJR-GARCH,
+    /// signed standardized shock loading for EGARCH, absent for GARCH.
     pub gamma: Option<f64>,
     /// Fitted Student-t degrees of freedom, absent for normal draws.
     pub nu: Option<f64>,
-    /// Sum of alpha and beta for GARCH, log-variance coefficient beta for EGARCH.
+    /// Alpha plus beta for GARCH, plus gamma/2 in GJR, or beta for EGARCH.
     pub persistence: f64,
     /// Conditional variances at the observations, including the fixed initialization.
     pub variance: Vec<f64>,
@@ -131,15 +135,19 @@ pub struct VolatilityForecast {
     pub paths: usize,
 }
 
-/// Conditional maximum likelihood for GARCH(1,1) or EGARCH(1,1,1).
+/// Conditional maximum likelihood for GARCH(1,1), GJR-GARCH or EGARCH(1,1,1).
 ///
 /// Initialize the first conditional variance with the full sample second
 /// moment about zero or the sample mean, according to the mean specification.
 /// The initial value stays fixed during fitting. The GARCH equation is
-/// `h' = omega + alpha * residual² + beta * h`. For EGARCH, with standardized
+/// `h' = omega + alpha * residual² + beta * h`. GJR adds `gamma * residual²`
+/// when the residual is negative. Both shock slopes are nonnegative.
+/// For EGARCH, with standardized
 /// residual z, `log h' = omega + alpha (|z| - E|z|) + gamma z + beta log h`.
-/// Both models constrain persistence to [0, 1). The reported fit is the best
-/// converged local optimum from deterministic starts. Use data available
+/// All models constrain persistence to [0, 1). The reported fit is the best
+/// converged local optimum from deterministic starts. GJR also fits faces
+/// with zero shock or lag coefficients and checks feasible changes in
+/// the original slopes. Use data available
 /// through the forecast origin only when fitting a historical forecast.
 ///
 /// # Arguments
@@ -161,7 +169,7 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
             "GARCH needs at least 12 finite, nonconstant observations".into(),
         ));
     }
-    if spec.model == GarchModel::Garch
+    if spec.model != GarchModel::Egarch
         && spec.mean == VolatilityMean::Zero
         && y.iter().all(|v| v.abs() == y[0].abs())
     {
@@ -184,21 +192,41 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
         return Err(numeric());
     }
     let x: Vec<_> = y.iter().map(|&v| (v - location) / scale.sqrt()).collect();
-    let objective = |point: &[f64]| {
-        let Some(p) = Parameters::decode(point, spec) else {
-            return f64::INFINITY;
-        };
-        p.likelihood(&x, |_, _| {})
-            .map_or(f64::INFINITY, |(loss, _)| loss / n as f64)
+    let objective = |point: &[f64], face| {
+        Parameters::on_face(point, spec, face)
+            .and_then(|p| p.loss(&x))
+            .unwrap_or(f64::INFINITY)
     };
-    let best = [false, true]
-        .into_iter()
-        .filter_map(|second| minimize(&start(spec, second), objective).ok())
-        .min_by(|a, b| a.value.total_cmp(&b.value))
+    // For GJR, fit each face defined by setting any subset of the three
+    // loadings to zero. An unrestricted softmax cannot reach those faces.
+    let faces = if spec.model == GarchModel::GjrGarch {
+        8
+    } else {
+        1
+    };
+    let best = (0..faces)
+        .flat_map(|face| [false, true].map(|second| (face, second)))
+        .filter_map(|(face, second)| {
+            let fit = minimize(&start(spec, second), |point| objective(point, face)).ok()?;
+            let p = Parameters::on_face(&fit.point, spec, face)?;
+            if spec.model == GarchModel::GjrGarch && !p.feasible_optimum(&x, fit.value) {
+                return None;
+            }
+            Some((fit, p, face))
+        })
+        .min_by(|a, b| a.0.value.total_cmp(&b.0.value))
         .ok_or_else(|| {
-            Error::Internal("GARCH likelihood failed to converge at both starts".into())
+            Error::Internal("GARCH likelihood has no verified feasible optimum".into())
         })?;
-    let p = Parameters::decode(&best.point, spec).ok_or_else(numeric)?;
+    let (best, p, face) = best;
+    // Only shocks before the last return influence an in-sample variance.
+    if spec.model == GarchModel::GjrGarch
+        && (!x[..n - 1].iter().any(|&v| v < p.mean) || !x[..n - 1].iter().any(|&v| v > p.mean))
+    {
+        return Err(Error::Validation(
+            "GJR-GARCH requires positive and negative residuals".into(),
+        ));
+    }
     let mut variance = Vec::with_capacity(n);
     let mut standardized_residuals = Vec::with_capacity(n);
     let (loss, next) = p
@@ -216,7 +244,7 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
         || !log_likelihood.is_finite()
         || !fitted_mean.is_finite()
         || !omega.is_finite()
-        || (spec.model == GarchModel::Garch && omega <= 0.)
+        || (spec.model != GarchModel::Egarch && omega <= 0.)
     {
         return Err(numeric());
     }
@@ -230,7 +258,11 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
     if p.nu.is_some() {
         names.push("nu".into());
     }
-    let std_errors = information(&best.point, spec, scale, n, objective);
+    let std_errors = if face == 0 {
+        information(&best.point, spec, scale, n, |point| objective(point, 0))
+    } else {
+        None
+    };
     Ok(GarchFit {
         spec: *spec,
         n_obs: n,
@@ -265,6 +297,8 @@ fn start(spec: &GarchSpec, second: bool) -> Vec<f64> {
     let mut point = match (spec.model, second) {
         (GarchModel::Garch, false) => vec![log(0.05), log(2.), log(17.)],
         (GarchModel::Garch, true) => vec![log(0.2), log(2.), log(2.)],
+        (GarchModel::GjrGarch, false) => vec![log(0.05), 0., log(17.), log(3.)],
+        (GarchModel::GjrGarch, true) => vec![log(0.2), log(3.), log(2.), 0.],
         (GarchModel::Egarch, false) => vec![0., 0.15, log(9.), -0.05],
         (GarchModel::Egarch, true) => vec![0., 0.4, 0., 0.05],
     };
@@ -281,7 +315,52 @@ fn sigmoid(x: f64) -> f64 {
     1. / (1. + exp(-x))
 }
 
+/// Probe nonnegative weights, including transfers between two coefficients
+/// when increasing either alone would violate stationarity.
+///
+/// # Arguments
+///
+/// * `weights` - Estimated variance contributions with sum strictly below one.
+/// * `loss` - Negative log likelihood per observation at the proposed optimum.
+/// * `evaluate` - Same objective at a feasible perturbation. Missing values reject the fit.
+pub(crate) fn simplex_optimum<const N: usize>(
+    weights: [f64; N],
+    loss: f64,
+    evaluate: impl Fn([f64; N]) -> Option<f64>,
+) -> bool {
+    for from in 0..=N {
+        let available = if from == N {
+            (1. - weights.iter().sum::<f64>()) * 0.5
+        } else {
+            weights[from]
+        };
+        if available <= 0. {
+            continue;
+        }
+        for to in 0..=N {
+            if from == to {
+                continue;
+            }
+            let step = available.min(1e-6);
+            let mut probe = weights;
+            if from < N {
+                probe[from] -= step;
+            }
+            if to < N {
+                probe[to] += step;
+            }
+            // For a full step, detect gains above 2e-6 per unit weight per date.
+            if evaluate(probe).is_none_or(|v| v < loss - 2e-12) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+#[derive(Clone, Copy)]
 struct Parameters {
+    model: GarchModel,
     omega: f64,
     alpha: f64,
     beta: f64,
@@ -291,12 +370,43 @@ struct Parameters {
 }
 
 impl Parameters {
+    fn fitted(fit: &GarchFit) -> Self {
+        Self {
+            model: fit.spec.model,
+            omega: fit.omega,
+            alpha: fit.alpha,
+            beta: fit.beta,
+            gamma: fit.gamma,
+            mean: fit.mean,
+            nu: fit.nu,
+        }
+    }
+
     fn decode(point: &[f64], spec: &GarchSpec) -> Option<Self> {
+        Self::on_face(point, spec, 0)
+    }
+
+    fn on_face(point: &[f64], spec: &GarchSpec, face: usize) -> Option<Self> {
         let (omega, alpha, beta, gamma) = match spec.model {
             GarchModel::Garch => {
                 let a = exp(point[1]);
                 let b = exp(point[2]);
                 (exp(point[0]), a / (1. + a + b), b / (1. + a + b), None)
+            }
+            GarchModel::GjrGarch => {
+                // The two slopes are alpha and alpha + gamma. Symmetric
+                // innovations put half the second moment on each sign.
+                let positive = if face & 1 == 0 { exp(point[1]) } else { 0. };
+                let lag = if face & 2 == 0 { exp(point[2]) } else { 0. };
+                let negative = if face & 4 == 0 { exp(point[3]) } else { 0. };
+                let total = 1. + lag + (positive + negative) * 0.5;
+                let alpha = positive / total;
+                (
+                    exp(point[0]),
+                    alpha,
+                    lag / total,
+                    Some(negative / total - alpha),
+                )
             }
             GarchModel::Egarch => (point[0], point[1], sigmoid(point[2]), Some(point[3])),
         };
@@ -309,6 +419,7 @@ impl Parameters {
             VolatilityDistribution::StudentT => Some(2. + 498. * sigmoid(*point.last()?)),
         };
         let p = Self {
+            model: spec.model,
             omega,
             alpha,
             beta,
@@ -319,37 +430,81 @@ impl Parameters {
         p.valid().then_some(p)
     }
 
+    fn loss(&self, x: &[f64]) -> Option<f64> {
+        self.likelihood(x, |_, _| {})
+            .map(|(loss, _)| loss / x.len() as f64)
+    }
+
+    fn feasible_optimum(&self, x: &[f64], loss: f64) -> bool {
+        // Omega is a variance divided by the fixed initial variance here.
+        // Additive moves remain informative when exp(log_omega) is tiny.
+        for delta in [1e-6, -self.omega.min(2e-6) * 0.5] {
+            let probe = Self {
+                omega: self.omega + delta,
+                ..*self
+            };
+            if probe.loss(x).is_none_or(|v| v < loss - 2e-12) {
+                return false;
+            }
+        }
+        let negative = self.alpha + self.gamma.unwrap_or_default();
+        simplex_optimum(
+            [self.alpha * 0.5, negative * 0.5, self.beta],
+            loss,
+            |[positive, negative, beta]| {
+                Self {
+                    alpha: 2. * positive,
+                    gamma: Some(2. * (negative - positive)),
+                    beta,
+                    ..*self
+                }
+                .loss(x)
+            },
+        )
+    }
+
     fn valid(&self) -> bool {
         self.omega.is_finite()
             && self.mean.is_finite()
             && self.alpha.is_finite()
             && (0.0..1.0).contains(&self.beta)
             && self.nu.is_none_or(|nu| nu > 2. && nu <= 500.)
-            && match self.gamma {
-                None => self.omega > 0. && self.alpha >= 0. && self.persistence() < 1.,
-                Some(g) => g.is_finite(),
+            && self.gamma.is_some() == (self.model != GarchModel::Garch)
+            && self.gamma.is_none_or(f64::is_finite)
+            && match self.model {
+                GarchModel::Garch | GarchModel::GjrGarch => {
+                    self.omega > 0.
+                        && self.alpha >= 0.
+                        && self.alpha + self.gamma.unwrap_or_default() >= 0.
+                        && self.persistence() < 1.
+                }
+                GarchModel::Egarch => true,
             }
     }
 
     fn intercept(&self, scale: f64) -> f64 {
-        match self.gamma {
-            Some(_) => self.omega + (1. - self.beta) * log(scale),
-            None => self.omega * scale,
+        match self.model {
+            GarchModel::Egarch => self.omega + (1. - self.beta) * log(scale),
+            _ => self.omega * scale,
         }
     }
     fn persistence(&self) -> f64 {
-        if self.gamma.is_some() {
+        if self.model == GarchModel::Egarch {
             self.beta
         } else {
-            self.alpha + self.beta
+            self.alpha + self.beta + 0.5 * self.gamma.unwrap_or_default()
         }
     }
     fn advance(&self, h: f64, z: f64, abs_mean: f64) -> f64 {
-        match self.gamma {
-            Some(gamma) => {
+        let gamma = self.gamma.unwrap_or_default();
+        match self.model {
+            GarchModel::Egarch => {
                 exp(self.omega + self.alpha * (z.abs() - abs_mean) + gamma * z + self.beta * log(h))
             }
-            None => self.omega + (self.alpha * z * z + self.beta) * h,
+            _ => {
+                let slope = self.alpha + if z < 0. { gamma } else { 0. };
+                self.omega + (slope * z * z + self.beta) * h
+            }
         }
     }
     fn likelihood(&self, x: &[f64], mut record: impl FnMut(f64, f64)) -> Option<(f64, f64)> {
@@ -371,6 +526,19 @@ impl Parameters {
         }
         let loss = 0.5 * total.get_total().ok()? + normalizer * x.len() as f64;
         loss.is_finite().then_some((loss, h))
+    }
+}
+
+impl GarchFit {
+    // Advance a fitted marginal using one jointly drawn or observed shock.
+    pub(crate) fn advance(&self, variance: f64, z: f64) -> Result<f64> {
+        let abs_mean = if self.spec.model == GarchModel::Egarch {
+            density(self.nu).ok_or_else(numeric)?.1
+        } else {
+            0.
+        };
+        let next = Parameters::fitted(self).advance(variance, z, abs_mean);
+        positive(next).then_some(next).ok_or_else(numeric)
     }
 }
 
@@ -398,7 +566,8 @@ fn information(
         let p = Parameters::decode(v, spec)?;
         if p.beta < 1e-6
             || p.persistence() > 1. - 1e-6
-            || p.gamma.is_none() && p.alpha < 1e-6
+            || p.model != GarchModel::Egarch
+                && (p.alpha < 1e-6 || p.alpha + p.gamma.unwrap_or_default() < 1e-6)
             || p.nu.is_some_and(|nu| !(2.0001..499.99).contains(&nu))
         {
             return None;
@@ -456,7 +625,7 @@ fn information(
 
 /// Forecast one-period variance and volatility at successive future dates.
 ///
-/// GARCH uses analytic expectation recursion. EGARCH uses the exact first
+/// GARCH and GJR use analytic expectation recursion. EGARCH uses the exact first
 /// variance and simulates later variances with the specified PCG seed.
 /// For Student-t shocks the expectation of the exponential shock term
 /// diverges if alpha + |gamma| is positive. Such a model only supports a
@@ -464,7 +633,7 @@ fn information(
 ///
 /// # Arguments
 ///
-/// * `fit` - Fitted GARCH or EGARCH coefficients and terminal variance state
+/// * `fit` - Fitted GARCH, GJR or EGARCH coefficients and terminal variance state
 ///   from [`garch`]. Retains the return units of the original series.
 /// * `spec` - Forecast length in periods, simulation count and seed.
 ///
@@ -474,16 +643,8 @@ fn information(
 /// states, a nonpositive horizon, undefined moments, excessive work or
 /// memory, and forecasts outside the finite range.
 pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<VolatilityForecast> {
-    let p = Parameters {
-        omega: fit.omega,
-        alpha: fit.alpha,
-        beta: fit.beta,
-        gamma: fit.gamma,
-        mean: fit.mean,
-        nu: fit.nu,
-    };
+    let p = Parameters::fitted(fit);
     if !p.valid()
-        || p.gamma.is_some() != (fit.spec.model == GarchModel::Egarch)
         || p.nu.is_some() != (fit.spec.distribution == VolatilityDistribution::StudentT)
         || fit.spec.mean == VolatilityMean::Zero && p.mean != 0.
         || fit.n_obs < 12
@@ -512,6 +673,7 @@ pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<Vola
         ));
     }
     let paths = if let Some(gamma) = p.gamma
+        && p.model == GarchModel::Egarch
         && spec.horizon > 1
     {
         if p.nu.is_some() && p.alpha + gamma.abs() > 0. {

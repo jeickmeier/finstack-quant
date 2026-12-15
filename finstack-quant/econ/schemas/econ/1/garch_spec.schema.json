@@ -9,6 +9,11 @@
           "type": "string"
         },
         {
+          "const": "gjr_garch",
+          "description": "GJR-GARCH(1,1,1) with separate squared-shock effects by sign.",
+          "type": "string"
+        },
+        {
           "const": "egarch",
           "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
           "type": "string"

@@ -1,0 +1,120 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_survival_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Horizon-specific calibration and discrimination with censoring and support diagnostics.",
+  "examples": [
+    {
+      "auc": 0.844155844156,
+      "auc_se": 0.252449786704,
+      "brier": 0.153333333333,
+      "brier_se": 0.106627597011,
+      "censored": 1,
+      "count": 6,
+      "expected": 0.383333333333,
+      "issuers": 6,
+      "observed": 0.388888888889,
+      "observed_se": 0.260578653324,
+      "pending": 0,
+      "warnings": []
+    }
+  ],
+  "properties": {
+    "auc": {
+      "description": "Weighted concordance of cases versus all known controls, half credit for ties.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "auc_se": {
+      "description": "Delete-issuer jackknife standard error of concordance.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "brier": {
+      "description": "Mean squared error adjusted for right censoring.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "brier_se": {
+      "description": "Delete-issuer jackknife standard error of the Brier score.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "censored": {
+      "description": "Number right censored before the horizon in the mature sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "count": {
+      "description": "Number of mature and available records, including censored records.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "expected": {
+      "description": "Mean forecast probability across the mature sample.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "issuers": {
+      "description": "Distinct issuer clusters among the evaluated records.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "observed": {
+      "description": "Estimated cumulative incidence of the target.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "observed_se": {
+      "description": "Delete-issuer jackknife standard error of cumulative incidence.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pending": {
+      "description": "Number awaiting horizon maturity or release.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "warnings": {
+      "description": "Reasons that particular scores or sampling uncertainties could not be resolved.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "count",
+    "pending",
+    "censored",
+    "issuers",
+    "warnings"
+  ],
+  "title": "EvaluateSurvivalFit",
+  "type": "object"
+}

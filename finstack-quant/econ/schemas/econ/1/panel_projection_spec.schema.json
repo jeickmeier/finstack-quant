@@ -1,0 +1,419 @@
+{
+  "$defs": {
+    "ForecastBootstrap": {
+      "additionalProperties": false,
+      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "properties": {
+        "block_length": {
+          "description": "Positive number of consecutive fiscal periods in one block.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replications": {
+          "description": "Number of replication draws, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "block_length"
+      ],
+      "type": "object"
+    },
+    "ProjectionOptions": {
+      "additionalProperties": false,
+      "description": "Horizon grid, conditioning and uncertainty for a local projection.",
+      "properties": {
+        "bandwidth": {
+          "description": "Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bootstrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForecastBootstrap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length."
+        },
+        "cumulative": {
+          "description": "Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.",
+          "type": "boolean"
+        },
+        "horizons": {
+          "description": "Unique nonnegative horizons in calendar periods. Zero includes impact.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "identification": {
+          "description": "Caller-supplied justification for external identification. Omit for associations.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lags": {
+          "description": "Number of consecutive past periods of the outcome and shock to control for.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "horizons",
+        "lags",
+        "cumulative",
+        "level",
+        "bandwidth"
+      ],
+      "type": "object"
+    },
+    "ProjectionRow": {
+      "additionalProperties": false,
+      "description": "One dated observation. Use the same sampling frequency and measurement units throughout.",
+      "properties": {
+        "controls": {
+          "default": [],
+          "description": "Predetermined controls known before this shock, in a fixed order without a constant.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "instrument": {
+          "description": "One excluded instrument for the current shock. Set for every row or none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "Finite response in original units. Supply increments for a cumulative response.",
+          "format": "double",
+          "type": "number"
+        },
+        "period": {
+          "description": "Calendar period ordinal. A gap of two means one period is missing.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "shock": {
+          "description": "Finite shock at this date, e.g. 0.01 for a one percentage point rate surprise.",
+          "format": "double",
+          "type": "number"
+        },
+        "state": {
+          "description": "Observable state at this date. If set throughout, split by the state one period earlier.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "period",
+        "outcome",
+        "shock"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_projection_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Labelled panel observations on a common period grid, shocks, controls and projection settings.",
+  "examples": [
+    {
+      "entities": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "options": {
+        "bandwidth": 1,
+        "bootstrap": {
+          "block_length": 2,
+          "replications": 99,
+          "seed": 42
+        },
+        "cumulative": false,
+        "horizons": [
+          0,
+          1
+        ],
+        "identification": null,
+        "lags": 1,
+        "level": 0.95
+      },
+      "rows": [
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 1.0,
+          "period": 0,
+          "shock": -3.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 3.0,
+          "period": 1,
+          "shock": 2.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 4.0,
+          "period": 2,
+          "shock": 0.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 5.0,
+          "period": 3,
+          "shock": -2.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 2.0,
+          "period": 4,
+          "shock": 3.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 6.0,
+          "period": 5,
+          "shock": 1.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 1.0,
+          "period": 6,
+          "shock": -1.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 8.0,
+          "period": 7,
+          "shock": -3.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 4.0,
+          "period": 8,
+          "shock": 2.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 2.0,
+          "period": 9,
+          "shock": 0.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 7.0,
+          "period": 10,
+          "shock": -2.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 3.0,
+          "period": 11,
+          "shock": 3.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 21.0,
+          "period": 0,
+          "shock": -3.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 24.0,
+          "period": 1,
+          "shock": 2.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 26.0,
+          "period": 2,
+          "shock": 0.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 25.0,
+          "period": 3,
+          "shock": -2.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 23.0,
+          "period": 4,
+          "shock": 3.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 28.0,
+          "period": 5,
+          "shock": 1.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 21.0,
+          "period": 6,
+          "shock": -1.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 29.0,
+          "period": 7,
+          "shock": -3.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 26.0,
+          "period": 8,
+          "shock": 2.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 22.0,
+          "period": 9,
+          "shock": 0.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 28.0,
+          "period": 10,
+          "shock": -2.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 25.0,
+          "period": 11,
+          "shock": 3.0,
+          "state": null
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "entities": {
+      "description": "Integer entity codes aligned with the rows. Each entity gets its own intercept.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "options": {
+      "$ref": "#/$defs/ProjectionOptions",
+      "description": "Which horizons, lag controls and confidence bands to estimate."
+    },
+    "rows": {
+      "description": "Distinct entity-period observations in any order, with consistent columns.",
+      "items": {
+        "$ref": "#/$defs/ProjectionRow"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "rows",
+    "entities",
+    "options"
+  ],
+  "title": "PanelProjectionSpec",
+  "type": "object"
+}

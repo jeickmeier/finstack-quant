@@ -1,0 +1,215 @@
+{
+  "$defs": {
+    "ArdlOrder": {
+      "additionalProperties": false,
+      "description": "One autoregressive distributed lag candidate. Every equation has a constant.",
+      "properties": {
+        "p": {
+          "description": "Number of previous quarterly outcomes, zero for no autoregression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last lag of each driver, zero for contemporaneous inputs only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "ArdlSpec": {
+      "additionalProperties": false,
+      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "properties": {
+        "names": {
+          "description": "Distinct driver names in column order at each lag. Include at least one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "orders": {
+          "description": "Unique candidates in tie-breaking order. At least one stable fit is required.",
+          "items": {
+            "$ref": "#/$defs/ArdlOrder"
+          },
+          "type": "array"
+        },
+        "seasonal": {
+          "default": false,
+          "description": "Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "names",
+        "orders"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/nardl_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered outcome and predictor levels with autoregressive and distributed lag orders measured in periods.",
+  "examples": [
+    {
+      "dynamics": {
+        "names": [
+          "cost"
+        ],
+        "orders": [
+          {
+            "p": 1,
+            "q": 1
+          }
+        ],
+        "seasonal": false
+      },
+      "horizon": 4,
+      "periods": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "x": [
+        [
+          2.0
+        ],
+        [
+          4.0
+        ],
+        [
+          3.0
+        ],
+        [
+          6.0
+        ],
+        [
+          2.0
+        ],
+        [
+          3.0
+        ],
+        [
+          4.0
+        ],
+        [
+          3.0
+        ],
+        [
+          1.0
+        ],
+        [
+          4.0
+        ],
+        [
+          3.0
+        ],
+        [
+          5.0
+        ],
+        [
+          3.0
+        ],
+        [
+          4.0
+        ],
+        [
+          7.0
+        ],
+        [
+          5.0
+        ]
+      ],
+      "y": [
+        3.0,
+        5.0,
+        4.0,
+        6.0,
+        4.0,
+        3.0,
+        5.0,
+        4.0,
+        2.0,
+        4.0,
+        4.0,
+        6.0,
+        4.0,
+        4.0,
+        7.0,
+        5.0
+      ]
+    }
+  ],
+  "properties": {
+    "dynamics": {
+      "$ref": "#/$defs/ArdlSpec",
+      "description": "Driver names, BIC candidate orders and optional seasonal effects."
+    },
+    "horizon": {
+      "description": "Last reported response horizon in quarters. Zero returns only the impact.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Consecutive fiscal quarter ordinals. Q1 is divisible by four.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "x": {
+      "description": "Complete raw driver levels in period-major order, one column per dynamics name.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Released outcomes in one unit per quarter. A missing value excludes affected lags.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "y",
+    "x",
+    "dynamics",
+    "horizon"
+  ],
+  "title": "NardlSpec",
+  "type": "object"
+}

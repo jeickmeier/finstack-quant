@@ -81,6 +81,44 @@ Alternative: TypeAlias = Literal["two_sided", "greater", "less"]
 Evidence counted against the specified null for all members of a family.
 """
 
+class AnnouncementEffect(TypedDict):
+    """
+    Market-adjusted results for one announcement, including unsupported events.
+    """
+
+    abnormal: list[float]
+    """
+    Daily decimal return less fitted market-model return in event-window order.
+    """
+    car: NotRequired[float | None]
+    """
+    Sum of daily abnormal returns in decimal units, absent for incomplete windows.
+    """
+    coefficients: NotRequired[list[float] | None]
+    """
+    Estimated daily intercept and market beta, absent if the window failed.
+    """
+    estimation_sessions: NotRequired[list[int] | None]
+    """
+    First and last session IDs of the pre-event regression when fitted.
+    """
+    issuer: str
+    """
+    Issuer supplied with the announcement.
+    """
+    overlaps: bool
+    """
+    True if another announcement window for this issuer intersects this one.
+    """
+    session: int
+    """
+    First trading session affected by the news.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason the event was excluded from the mean.
+    """
+
 class ArchLmSpec(TypedDict):
     """
     Lag count and fitted degrees of freedom for the ARCH diagnostic.
@@ -393,6 +431,78 @@ class BootstrapSpec(TypedDict):
     Explicit unsigned seed for a reproducible stream of resampling indices.
     """
 
+class BreakAlarm(TypedDict):
+    """
+    First significant change found by monitoring expanding prefixes.
+    """
+
+    adjusted_p_value: float
+    """
+    Conservative upper bound on a sequential, search-adjusted p-value.
+    """
+    detected_on: int
+    """
+    Publication day when the prefix first became available.
+    """
+    estimated_period: int
+    """
+    First period assigned to the new regime as estimated on this prefix.
+    """
+    observations: int
+    """
+    Number of chronological observations in this prefix.
+    """
+
+class BreaksSpec(TypedDict):
+    """
+    Chronological responses and design rows, minimum segment support and bootstrap settings for the trimmed scan.
+    """
+
+    alpha: float
+    """
+    Family-wise false alarm probability for the sequential monitor, strictly between 0 and 1.
+    """
+    as_of: int
+    """
+    Last publication day admissible at this decision, inclusive.
+    """
+    available: list[int]
+    """
+    Day each row first became complete, measured from 1970-01-01 in nondecreasing order.
+    """
+    max_breaks: int
+    """
+    Highest positive break count compared by BIC. All segments must fit.
+    """
+    min_segment: int
+    """
+    Minimum observations on each side, strictly more than the coefficient count.
+    """
+    names: list[str]
+    """
+    Names of regressors excluding the constant. Empty for a change in mean.
+    """
+    periods: list[int]
+    """
+    Consecutive period ordinals from oldest to newest.
+    """
+    replications: int
+    """
+    Number of Gaussian bootstrap paths for the single-look supremum F test.
+    """
+    seed: int
+    """
+    Deterministic PCG seed for the simulated null distribution.
+    """
+    x: list[list[float]]
+    """
+    One row per consecutive period, with columns in name order. Use empty rows for means.
+    """
+    y: list[float]
+    """
+    Outcomes observed at first publication in one consistent unit.
+    """
+
 class BridgeEquation(TypedDict):
     """
     Evidence for one slot-specific bridge, including unsupported equations.
@@ -502,6 +612,64 @@ class BridgeUpdate(TypedDict):
     Change due to predictor revisions in target units.
     """
 
+class BvarDraw(TypedDict):
+    """
+    One independent posterior parameter draw and a trajectory conditional on it.
+    """
+
+    coefficients: list[float]
+    """
+    Coefficients by equation, then optional intercept and lag blocks in series order.
+    """
+    covariance: list[float]
+    """
+    Innovation covariance in squared and cross-series units, row-major.
+    """
+    forecasts: list[float]
+    """
+    Simulated path including parameter uncertainty and future shocks, by date then series.
+    """
+    innovations: list[float]
+    """
+    Future shocks in series units, by date then series.
+    """
+    spectral_radius: float
+    """
+    Maximum absolute companion eigenvalue. Draws at or above the stability boundary remain included.
+    """
+
+class CalibrationFeed(TypedDict):
+    """
+    One indicator's month availability and target lag at forecast issue.
+    """
+
+    lag: int
+    """
+    Positive quarterly lag of the target release used alongside this indicator.
+    """
+    months: list[bool]
+    """
+    Visible indicator months in fiscal quarter order. All false means lag only.
+    """
+    name: str
+    """
+    Distinct series label, including its aggregation convention.
+    """
+
+class CalibrationVintage(TypedDict):
+    """
+    Information available to a frozen forecast.
+    """
+
+    feeds: list[CalibrationFeed]
+    """
+    Unordered indicators, empty for a model without monthly inputs.
+    """
+    schedule_id: str
+    """
+    Exact scheduled comparison to which this evidence belongs.
+    """
+
 class ChowTest(TypedDict):
     """
     Classical test of regression stability across a specified split.
@@ -567,9 +735,31 @@ CombinationMethod: TypeAlias = Literal["equal", "inverse_mse"]
 Rule frozen before the decision being forecast.
 """
 
+class ComparisonSample(TypedDict):
+    """
+    Matched fiscal sample for one issuer, target, horizon, scenario and update slot.
+    """
+
+    excluded: int
+    """
+    Count excluded by the common forecast evaluation, including pending outcomes.
+    """
+    first_row: int
+    """
+    First zero-based schedule index in this group, even when no dates match.
+    """
+    rows: list[int]
+    """
+    Zero-based schedule indices on common support in chronological order.
+    """
+    tested_depth: NotRequired[int | None]
+    """
+    Verified common reporting span in fiscal periods, absent without support.
+    """
+
 class CusumTest(TypedDict):
     """
-    Stability test from cumulative regression residuals.
+    OLS residual CUSUM test of parameter stability.
     """
 
     n_obs: int
@@ -586,50 +776,85 @@ class CusumTest(TypedDict):
     standard error times the square root of the sample size.
     """
 
-class DateMean(TypedDict):
+class DccEvaluationSpec(TypedDict):
     """
-    Equally weighted mean across valid dates and a pointwise test of zero.
+    Compare fixed-parameter, updating one-step forecasts on later returns.
     """
 
-    information_ratio: NotRequired[float | None]
+    decay: float
     """
-    Mean divided by sample deviation without annualization, when resolved.
+    Weight of the prior EWMA covariance, strictly between zero and one.
     """
-    lower: NotRequired[float | None]
+    holdout: int
     """
-    Lower normal confidence bound in mean units.
+    Positive count of final rows excluded from every fitted parameter and initial state.
     """
-    mean: NotRequired[float | None]
+
+class DccForecast(TypedDict):
     """
-    Mean in the original units, absent if there were no valid dates.
+    Expected one-period covariance conditional on the original training sample.
     """
-    n_dates: int
+
+    correlation: list[float]
     """
-    Count of decision dates with a valid estimate.
+    Correlation implied by the expected covariance, in the same row-major order.
     """
-    p_value: NotRequired[float | None]
+    covariance: list[float]
     """
-    Asymptotic two-sided standard normal probability.
+    Row-major asset covariance in squared decimal return units.
     """
-    statistic: NotRequired[float | None]
+    period: int
     """
-    Mean divided by HAC standard error, when supported.
+    Target period ordinal, starting immediately after the last training period.
     """
-    std_dev: NotRequired[float | None]
+
+class DccLoss(TypedDict):
     """
-    Sample standard deviation over dates, absent with fewer than two.
+    One-period loss against the same observed, mean-adjusted return vector.
     """
-    std_error: NotRequired[float | None]
+
+    negative_log_score: float
     """
-    Bartlett HAC standard error of the mean with no degrees-of-freedom correction.
+    Joint Gaussian negative log density, including the normalizing constant.
     """
-    unavailable: NotRequired[str | None]
+    qlike: float
     """
-    Reason for withholding inference, absent when the test is supported.
+    Average over assets of log variance plus squared innovation divided by variance.
     """
-    upper: NotRequired[float | None]
+
+class DccScores(TypedDict):
     """
-    Upper normal confidence bound in mean units.
+    Matched one-step losses. Lower is better for both scoring rules.
+    """
+
+    covariance_change: NotRequired[float | None]
+    """
+    Frobenius norm of the one-step covariance change divided by the previous
+    forecast's norm. Absent for the first held-out observation.
+    """
+    covered_95: list[bool]
+    """
+    Inclusive central 95% interval hits under each fitted marginal, in asset order.
+    """
+    ewma: DccLoss
+    """
+    EWMA initialized at the training covariance, then updated on each realized innovation.
+    """
+    historical: DccLoss
+    """
+    Demeaned historical covariance over the preceding training-length window, divisor N.
+    """
+    model: DccLoss
+    """
+    Fitted CCC or DCC losses, computed before updating with this period's return.
+    """
+    period: int
+    """
+    Period of the withheld observation.
+    """
+    shrinkage: DccLoss
+    """
+    Rolling Ledoit–Wolf shrinkage toward a scaled identity, using the historical window.
     """
 
 class Decision(TypedDict):
@@ -817,6 +1042,131 @@ class Driver(TypedDict):
     Original units, for example `decimal` for an annual rate.
     """
 
+class DynamicFactorFit(TypedDict):
+    """
+    Fitted loadings, factor dynamics and states using the selected vintage.
+    """
+
+    filtered: list[list[float]]
+    """
+    Month by factor, conditioned on measurements through that month at
+    this vintage's parameters. Refit by vintage for historical decisions.
+    """
+    iterations: int
+    """
+    Number of completed EM updates at convergence.
+    """
+    loadings: list[list[float]]
+    """
+    Series by factor slopes in original units per aggregated factor.
+    """
+    log_likelihood: float
+    """
+    Gaussian log likelihood of observed cells in original measurement units.
+    """
+    means: list[float]
+    """
+    Training means in original series units.
+    """
+    persistence: list[float]
+    """
+    Factor autoregressive coefficients in initialization order.
+    """
+    residual_variance: list[float]
+    """
+    White measurement error variances in the squared units of each series.
+    """
+    scales: list[float]
+    """
+    Training sample standard deviations in original units.
+    """
+    smoothed: list[list[float]]
+    """
+    Retrospective month by factor estimates using the full selected vintage.
+    """
+    source_ids: list[str | None]
+    """
+    Release identifiers by month then series, null for missing cells.
+    """
+
+class DynamicPanelSpec(TypedDict):
+    """
+    Issuer and period keys, outcomes, regressors, instrument lag bounds and estimation settings. Gaps remain missing.
+    """
+
+    entities: list[int]
+    """
+    Issuer identifiers, one per level observation, in any input order.
+    """
+    max_lag: int
+    """
+    Last instrument lag, inclusive. One instrument column per lag across all dates.
+    """
+    min_lag: int
+    """
+    First instrument lag in periods, at least two. Every equation needs this much history.
+    """
+    names: list[str]
+    """
+    Strictly exogenous control names in column order, excluding the lag and intercept.
+    """
+    periods: list[int]
+    """
+    Integer calendar periods, unique within each issuer. Gaps start new runs.
+    """
+    two_step: bool
+    """
+    Update the weight with one-step issuer moment products and correct the covariance.
+    """
+    x: list[float]
+    """
+    Finite control levels, flat by row. Use an empty array for no controls.
+    """
+    y: list[float]
+    """
+    Finite outcome levels, one per entity and period in consistent units.
+    """
+
+class DynamicRegressionSpec(TypedDict):
+    """
+    Ordered responses and observation-specific predictor rows with state and variance settings.
+    """
+
+    initial_covariance: list[float]
+    """
+    Row-major positive semidefinite covariance of the prior coefficients.
+    """
+    initial_mean: list[float]
+    """
+    Prior coefficient means immediately before the first measurement.
+    """
+    measurement_variance: float
+    """
+    Positive measurement variance in squared response units or its ML starting value.
+    """
+    names: list[str]
+    """
+    One unique name per exposure. Supply a constant column explicitly for an intercept.
+    """
+    process_variance: list[float]
+    """
+    Nonnegative coefficient innovation variances per period. Zeros fix the
+    corresponding coefficient through time. Positive values initialize ML if requested. Estimated innovations may settle at zero.
+    """
+    train_rows: NotRequired[int | None]
+    """
+    If supplied, estimate variances by prediction-error likelihood on
+    this many leading dates and keep them fixed afterwards. Otherwise use given values.
+    """
+    x: list[float]
+    """
+    Finite known predictors by row, including dates with missing responses.
+    """
+    y: list[float | None]
+    """
+    One response per consecutive period, oldest first. Missing responses skip updating.
+    """
+
 class EconomySpec(TypedDict):
     """
     Structural economy model specification.
@@ -859,9 +1209,43 @@ class EconomySpec(TypedDict):
     Nonempty, unique names for the n endogenous variables in column order.
     """
 
+class EncompassingTest(TypedDict):
+    """
+    Incremental value of one challenger after allowing constant bias in the baseline.
+    """
+
+    baseline: str
+    """
+    Model whose actual-minus-forecast error is the response.
+    """
+    challenger: str
+    """
+    Model supplying the challenger-minus-baseline regressor.
+    """
+    intercept: NotRequired[float | None]
+    """
+    Bias term in target units, absent for an unidentified regression.
+    """
+    p_value: NotRequired[float | None]
+    """
+    Two-sided Student t test of a zero weight with N minus two degrees of freedom.
+    """
+    slope: NotRequired[float | None]
+    """
+    Unrestricted challenger weight, absent for an unidentified regression.
+    """
+    std_error: NotRequired[float | None]
+    """
+    Bartlett HAC standard error of the weight when supported.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason the test is unavailable, even when descriptive coefficients exist.
+    """
+
 class EngleGrangerSpec(TypedDict):
     """
-    Deterministic terms and lag order for a two-series residual unit-root test.
+    Ordered two-security cointegrating regression and residual test.
     """
 
     lags: int
@@ -876,7 +1260,7 @@ class EngleGrangerSpec(TypedDict):
 
 class EngleGrangerTest(TypedDict):
     """
-    Hedge coefficients, residuals and Engle–Granger cointegration test.
+    Left-tailed Engle–Granger test of the null of no cointegration.
     """
 
     critical_10pct: float
@@ -979,6 +1363,132 @@ class EquilibriumFit(TypedDict):
     Variable labels in level, transition, impact and path order.
     """
 
+class EvaluateMigrationFit(TypedDict):
+    """
+    Transition counts, probabilistic scores and calibration diagnostics.
+    """
+
+    brier: NotRequired[float | None]
+    """
+    Mean sum of squared errors over grades, absent without mature observations.
+    """
+    brier_se: NotRequired[float | None]
+    """
+    Issuer-clustered CR1 standard error of mean Brier loss.
+    """
+    downgrade_auc: NotRequired[float | None]
+    """
+    Downgrade ROC area including defaults, absent unless both classes occur.
+    """
+    expected: list[list[float]]
+    """
+    Sum of forecast probabilities in the same layout as observed counts.
+    """
+    grades: list[str]
+    """
+    Grade labels in matrix order with default last.
+    """
+    impossible: int
+    """
+    Number of outcomes assigned zero probability.
+    """
+    issuers: int
+    """
+    Distinct issuers represented among scored observations.
+    """
+    log_loss: NotRequired[float | None]
+    """
+    Mean negative log probability in nats, absent with no rows or any impossible outcome.
+    """
+    observed: list[list[int]]
+    """
+    Realized counts by performing starting grade and all ending states.
+    """
+    scored_rows: list[int]
+    """
+    Zero-based indices used in all metrics.
+    """
+    unavailable: int
+    """
+    Pending or censored observations excluded from scoring.
+    """
+    uncertainty_unavailable: NotRequired[str | None]
+    """
+    Reason for missing clustered uncertainty.
+    """
+
+class EvaluateSurvivalFit(TypedDict):
+    """
+    Horizon-specific calibration and discrimination with censoring and support diagnostics.
+    """
+
+    auc: NotRequired[float | None]
+    """
+    Weighted concordance of cases versus all known controls, half credit for ties.
+    """
+    auc_se: NotRequired[float | None]
+    """
+    Delete-issuer jackknife standard error of concordance.
+    """
+    brier: NotRequired[float | None]
+    """
+    Mean squared error adjusted for right censoring.
+    """
+    brier_se: NotRequired[float | None]
+    """
+    Delete-issuer jackknife standard error of the Brier score.
+    """
+    censored: int
+    """
+    Number right censored before the horizon in the mature sample.
+    """
+    count: int
+    """
+    Number of mature and available records, including censored records.
+    """
+    expected: NotRequired[float | None]
+    """
+    Mean forecast probability across the mature sample.
+    """
+    issuers: int
+    """
+    Distinct issuer clusters among the evaluated records.
+    """
+    observed: NotRequired[float | None]
+    """
+    Estimated cumulative incidence of the target.
+    """
+    observed_se: NotRequired[float | None]
+    """
+    Delete-issuer jackknife standard error of cumulative incidence.
+    """
+    pending: int
+    """
+    Number awaiting horizon maturity or release.
+    """
+    warnings: list[str]
+    """
+    Reasons that particular scores or sampling uncertainties could not be resolved.
+    """
+
+class EventAsset(TypedDict):
+    """
+    One issuer's daily security returns and announcement sessions.
+    """
+
+    announcements: list[int]
+    """
+    Distinct session IDs, one per announcement. Map after-close news to the next session.
+    """
+    issuer: str
+    """
+    Unique nonempty issuer label, shared by all events on this series.
+    """
+    returns: list[float | None]
+    """
+    Simple decimal total returns on the market calendar. Null means unobserved.
+    """
+
 class EventDecision(TypedDict):
     """
     One decision's allocation and scoring status, indexed to the source row.
@@ -1074,6 +1584,91 @@ class EventObservation(TypedDict):
     Vintage identifier known at the decision.
     """
 
+class EventStudyFit(TypedDict):
+    """
+    Event returns, cumulative abnormal returns and uncertainty with overlap diagnostics.
+    """
+
+    events: list[AnnouncementEffect]
+    """
+    Event rows in asset and announcement input order, including overlapping windows.
+    """
+    lower: NotRequired[float | None]
+    """
+    Pointwise Student-t lower bound for the mean, if supported.
+    """
+    matched: int
+    """
+    Number of complete event windows included in the mean.
+    """
+    mean_car: NotRequired[float | None]
+    """
+    Equal-event mean cumulative abnormal return, in decimal units.
+    """
+    p_value: NotRequired[float | None]
+    """
+    Two-sided test probability for zero mean cumulative abnormal return.
+    """
+    std_error: NotRequired[float | None]
+    """
+    Two-way CR1 standard error by issuer and announcement session, when supported.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason for withholding mean inference, including unresolved market-model arithmetic.
+    """
+    upper: NotRequired[float | None]
+    """
+    Pointwise Student-t upper bound for the mean, if supported.
+    """
+    warnings: list[str]
+    """
+    Regression diagnostics and cautions about interpretation.
+    """
+
+class EventStudySpec(TypedDict):
+    """
+    Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions.
+    """
+
+    after: int
+    """
+    Sessions after the announcement included in the cumulative abnormal return.
+    """
+    assets: list[EventAsset]
+    """
+    Issuer panels using the same trading calendar, currency and distribution treatment.
+    """
+    before: int
+    """
+    Sessions before the announcement included in the cumulative abnormal return.
+    """
+    estimation: int
+    """
+    Number of preceding sessions used to estimate each market model, at least three.
+    """
+    gap: int
+    """
+    Sessions omitted between the estimation sample and start of the event window.
+    """
+    level: float
+    """
+    Two-sided coverage fraction in (0, 1) for the mean event effect.
+    """
+    market: list[float]
+    """
+    Simple decimal total market returns, in session order, each at least −1.
+    """
+    sessions: list[int]
+    """
+    Strictly increasing common trading-session IDs, with no omitted trading days.
+    """
+
+ExitCause: TypeAlias = Literal["default", "maturity", "prepayment", "refinancing"]
+"""
+Mutually exclusive first exit from the risk set.
+"""
+
 class ExtractionLoss(TypedDict):
     """
     Losses from extraction, measured against the original table.
@@ -1101,6 +1696,76 @@ ExtractionMode: TypeAlias = Literal["complete", "backward", "forward", "partial"
 Which links to attenuate when measuring hypothetical extraction losses.
 """
 
+FactorAggregation: TypeAlias = Literal["monthly", "stock", "sum", "average", "growth"]
+"""
+How a series measures the monthly common factors, newest month first.
+"""
+
+class FactorNowcastFit(TypedDict):
+    """
+    Target estimate and conditional variance in original and squared units with release evidence.
+    """
+
+    model: DynamicFactorFit
+    """
+    Parameter estimates, release mask and factor paths used for the estimate.
+    """
+    observed_id: NotRequired[str | None]
+    """
+    Selected publication when known, null for an estimate.
+    """
+    value: float
+    """
+    Published value when known, otherwise the conditional observation mean.
+    """
+    variance: float
+    """
+    Model variance in squared target units at fixed fitted parameters,
+    including measurement noise for unpublished outcomes. Zero once known.
+    This is distinct from empirical coverage measured by vintage replay.
+    """
+
+class FactorRelease(TypedDict):
+    """
+    One vintage of a measured monthly or quarterly observation.
+    """
+
+    available: int
+    """
+    First observable day in days since 1970-01-01.
+    """
+    id: str
+    """
+    Unique identifier of this particular publication.
+    """
+    month: int
+    """
+    Monthly ordinal, three times the fiscal quarter plus 0, 1 or 2.
+    Quarterly observations use the closing month (offset 2).
+    """
+    name: str
+    """
+    Series identifier in the model's declared order.
+    """
+    value: float
+    """
+    Finite published amount in the series' own units.
+    """
+
+class FactorSeries(TypedDict):
+    """
+    One measured series, with fixed units across releases.
+    """
+
+    aggregation: FactorAggregation
+    """
+    Frequency and aggregation of the monthly latent process.
+    """
+    name: str
+    """
+    Unique, nonblank identifier matching the release archive.
+    """
+
 class FamaMacBethDate(TypedDict):
     """
     One cross-sectional regression using the available entities at a date.
@@ -1127,29 +1792,6 @@ class FamaMacBethDate(TypedDict):
     Reason this date was excluded from cross-date inference.
     """
 
-class FamaMacBethDelay(TypedDict):
-    """
-    Date-weighted estimates and their joint covariance at a single entry delay.
-    """
-
-    coefficients: list[DateMean]
-    """
-    Average intercept and premia in decimal return per predictor unit.
-    """
-    covariance: NotRequired[list[list[float]] | None]
-    """
-    Bartlett HAC covariance of mean coefficients in the same order on both axes.
-    Absent if fewer than two dates support estimation or bandwidth exceeds N−1.
-    """
-    dates: list[FamaMacBethDate]
-    """
-    Time-ordered coefficient estimates, including failed dates.
-    """
-    delay: int
-    """
-    Waiting periods before the holding window begins.
-    """
-
 class FamaMacBethSpec(TypedDict):
     """
     Cross-sectional regression inference settings.
@@ -1157,7 +1799,7 @@ class FamaMacBethSpec(TypedDict):
 
     bandwidth: int
     """
-    Bartlett bandwidth in decision periods, at least the holding horizon minus one.
+    Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
     """
     level: NotRequired[float]
     """
@@ -1176,6 +1818,58 @@ class FiscalPeriod(TypedDict):
     period_end: int
     """
     Final day of this quarter in days since 1970-01-01.
+    """
+
+class FoldRow(TypedDict):
+    """
+    A decision with predictors frozen at issuance and a subsequently measured outcome.
+    """
+
+    available: NotRequired[int | None]
+    """
+    First period the supplied vintage could be used, at or after through. Null if pending.
+    """
+    entity: str
+    """
+    Stable issuer or series label, unique in combination with period.
+    """
+    period: int
+    """
+    Decision period on a consecutive integer grid.
+    """
+    through: int
+    """
+    Last period covered by the outcome, at or after the decision.
+    """
+
+class FoldsSpec(TypedDict):
+    """
+    Observation periods, outcome ends and publication dates on one ordinal grid, validation origins, holdout names and gap in periods.
+    """
+
+    as_of: int
+    """
+    Inclusive cutoff for scoring validation outcomes and fitting the final model.
+    """
+    gap: NotRequired[int]
+    """
+    Number of embargo periods between training cutoff and validation, default zero.
+    """
+    holdouts: NotRequired[list[str]]
+    """
+    Distinct issuers in the data reserved for external testing. Excluded from estimation and tuning.
+    """
+    origins: list[int]
+    """
+    Distinct increasing periods. Each period is scored in its own validation fold.
+    """
+    rows: list[FoldRow]
+    """
+    Unsorted decision rows, one per entity and origin.
+    """
+    window: NotRequired[int | None]
+    """
+    Number of calendar periods ending at each training cutoff. Omit to expand.
     """
 
 class ForecastActual(TypedDict):
@@ -1938,7 +2632,7 @@ class ForwardRow(TypedDict):
     Decision-time characteristic values in panel column order, including missing cells.
     """
 
-GarchModel: TypeAlias = Literal["garch", "egarch"]
+GarchModel: TypeAlias = Literal["garch", "gjr_garch", "egarch"]
 """
 Variance recursion driven by the last standardized shock and variance.
 """
@@ -2162,6 +2856,32 @@ class IoMultipliers(TypedDict):
     Economy-wide gross output per unit of demand.
     """
 
+class IssuerEffect(TypedDict):
+    """
+    Partial pooling of one issuer's deviation from the fitted population.
+    """
+
+    count: int
+    """
+    Number of retained issuer observations.
+    """
+    issuer: str
+    """
+    Training issuer identifier.
+    """
+    offset: float
+    """
+    Conditional issuer intercept adjustment in outcome units.
+    """
+    sector: str
+    """
+    Sector used when estimating the effect.
+    """
+    weight: float
+    """
+    Weight on the issuer's mean residual. Zero means complete pooling.
+    """
+
 class JohansenRank(TypedDict):
     """
     Rank tests using the upper tails of the asymptotic null distributions.
@@ -2294,7 +3014,9 @@ class JointMetric(TypedDict):
 
 class KalmanFit(TypedDict):
     """
-    State-space filtered and smoothed estimates with likelihood diagnostics.
+    Conditional moments in chronological order. Means use the original units
+    and covariance entries the product of their coordinates' units. Every
+    covariance block is row-major and describes a single date.
     """
 
     filtered_covariance: list[float]
@@ -2770,6 +3492,190 @@ class MetricTest(TypedDict):
     Upper bound of the symmetric confidence interval for the tested quantity.
     """
 
+class MigrationFit(TypedDict):
+    """
+    Ordered probit slopes, grade thresholds and estimation evidence.
+    """
+
+    as_of: int
+    """
+    Last quarter whose released outcomes could enter the fit.
+    """
+    coefficients: list[float]
+    """
+    Starting-grade slope followed by the additional slopes in original units.
+    """
+    cutpoints: list[float]
+    """
+    Increasing thresholds for a unit-variance latent score with no constant.
+    """
+    defaults: int
+    """
+    Number of observed defaults excluded from the survivor likelihood.
+    """
+    grades: list[str]
+    """
+    Performing grade names, from best to worst.
+    """
+    iterations: int
+    """
+    Accepted quasi-Newton updates.
+    """
+    log_likelihood: float
+    """
+    Summed probit log likelihood excluding regularization.
+    """
+    names: list[str]
+    """
+    Additional predictor names, in fitted order.
+    """
+    ridge: float
+    """
+    Applied penalty on standardized slopes.
+    """
+    training_rows: list[int]
+    """
+    Zero-based input rows of mature surviving borrowers used in estimation.
+    """
+    unavailable: int
+    """
+    Rows with incomplete or unpublished follow-up at the cutoff.
+    """
+
+class MigrationOutcome(TypedDict):
+    """
+    Frozen borrower prediction and its observed horizon-end state.
+    """
+
+    available: NotRequired[int | None]
+    """
+    Quarter the mature endpoint was available, required for observed states.
+    """
+    end: NotRequired[int | None]
+    """
+    Realized grade including default, absent for incomplete follow-up.
+    """
+    issuer: str
+    """
+    Stable obligor identifier for clustered uncertainty.
+    """
+    origin: int
+    """
+    Decision quarter ordinal. Training and predictors must be frozen by then.
+    """
+    probabilities: list[float]
+    """
+    Predicted probabilities for every grade including default, summing to one.
+    """
+    start: int
+    """
+    Zero-based starting grade, excluding default.
+    """
+
+class MigrationRow(TypedDict):
+    """
+    A borrower and its outcome one quarter after the forecast origin.
+    """
+
+    available: NotRequired[int | None]
+    """
+    First quarter the outcome was available, required exactly for observed outcomes.
+    """
+    end: NotRequired[int | None]
+    """
+    Next grade index, number of performing grades for default, null for incomplete follow-up.
+    """
+    issuer: str
+    """
+    Nonblank borrower key, shared across facilities.
+    """
+    origin: int
+    """
+    Integer quarter ordinal at which the inputs were frozen.
+    """
+    start: int
+    """
+    Performing grade index at the origin, starting with zero for the best grade.
+    """
+    x: list[float]
+    """
+    Finite exposures in column order known at the origin.
+    """
+
+class MigrationSpec(TypedDict):
+    """
+    Borrower observations, surviving grades ordered best to worst, starting grades, predictors and training cutoff.
+    """
+
+    as_of: int
+    """
+    Inclusive information cutoff as an integer quarter ordinal.
+    """
+    grades: list[str]
+    """
+    Performing grade names from best to worst. Reserve "default" for the absorbing state.
+    """
+    names: list[str]
+    """
+    Additional predictor names in order. Starting grade enters automatically.
+    """
+    ridge: NotRequired[float]
+    """
+    Nonnegative coefficient on half the squared standardized slopes, on summed loss.
+    """
+    rows: list[MigrationRow]
+    """
+    One row per borrower and origin, with no duplicated facilities.
+    """
+
+class MixedAlternative(TypedDict):
+    """
+    Another nearby REML minimum with a material impact on an issuer forecast.
+    """
+
+    criterion_gap: float
+    """
+    Increase in minus twice the profiled log likelihood from the selected minimum.
+    """
+    issuer: str
+    """
+    Issuer with the largest absolute offset change.
+    """
+    offset: float
+    """
+    Alternative issuer adjustment in original outcome units.
+    """
+    variance_ratio: float
+    """
+    Alternative between-issuer variance divided by its residual variance.
+    """
+    weight: float
+    """
+    Alternative weight on this issuer's mean residual.
+    """
+
+class MixedObservation(TypedDict):
+    """
+    One released observation of an issuer in a frozen sector classification.
+    """
+
+    issuer: str
+    """
+    Stable, nonempty borrower identifier across observations.
+    """
+    sector: str
+    """
+    Nonempty sector name, constant within each issuer.
+    """
+    x: list[float]
+    """
+    Finite predictors in the declared order, excluding the intercept.
+    """
+    y: float
+    """
+    Finite outcome in common units, for example decimal EBITDA margin.
+    """
+
 class MonthlyRelease(TypedDict):
     """
     One vintage of an indicator already mapped to a fiscal quarter by date.
@@ -2800,11 +3706,63 @@ class MonthlyRelease(TypedDict):
     Finite level in indicator units, or a decimal rate for a rate series.
     """
 
+class NardlSpec(TypedDict):
+    """
+    Ordered outcome and predictor levels with autoregressive and distributed lag orders measured in periods.
+    """
+
+    dynamics: ArdlSpec
+    """
+    Driver names, BIC candidate orders and optional seasonal effects.
+    """
+    horizon: int
+    """
+    Last reported response horizon in quarters. Zero returns only the impact.
+    """
+    periods: list[int]
+    """
+    Consecutive fiscal quarter ordinals. Q1 is divisible by four.
+    """
+    x: list[list[float]]
+    """
+    Complete raw driver levels in period-major order, one column per dynamics name.
+    """
+    y: list[float | None]
+    """
+    Released outcomes in one unit per quarter. A missing value excludes affected lags.
+    """
+
+class NowcastFactors(TypedDict):
+    """
+    Factor estimation settings for the quarterly replay's own release archive.
+    """
+
+    factors: int
+    """
+    Positive number of factors below the monthly indicator count.
+    """
+    max_iterations: int
+    """
+    Maximum EM iterations per vintage, including historical refits.
+    """
+    series: list[FactorSeries]
+    """
+    Monthly indicator names plus each quarterly driver and its measurement rule.
+    """
+    tolerance: float
+    """
+    Relative likelihood tolerance strictly between zero and one.
+    """
+
 class NowcastSpec(TypedDict):
     """
     Point-in-time bridge inputs shared by decisions on one fiscal calendar.
     """
 
+    factor: NotRequired[NowcastFactors | None]
+    """
+    Use jointly estimated monthly factors with an empty rules list. Omit for bridges.
+    """
     min_errors: int
     """
     Minimum aligned prior forecast errors for sample covariance, at least two.
@@ -2821,6 +3779,20 @@ class NowcastSpec(TypedDict):
     """
     Distinct target and indicator pairs. Each eligible equation gets one vote.
     """
+
+NowcastStatus: TypeAlias = Literal[
+    "accepted",
+    "cutoff",
+    "outcome",
+    "mask",
+    "lag",
+    "insufficient_history",
+    "convergence",
+    "numerical",
+]
+"""
+Outcome of one historical attempt to measure joint forecast errors.
+"""
 
 class OuFit(TypedDict):
     """
@@ -3079,6 +4051,145 @@ class PeerComparison(TypedDict):
     One plus the number of strictly better peers. Ties share a rank.
     """
 
+class PenalizedSpec(TypedDict):
+    """
+    Row-aligned predictors and outcomes, fold settings, mixing fraction from zero for ridge to one for lasso, penalties and training-only imputation choice.
+    """
+
+    alpha: float
+    """
+    Penalty mixture. Zero gives ridge, one gives lasso, intermediate values give elastic net.
+    """
+    impute: NotRequired[bool]
+    """
+    Fill missing predictors with each training sample's column means. Defaults to false.
+    """
+    lambdas: list[float]
+    """
+    Strictly decreasing positive penalties on standardized slopes, with unscaled responses.
+    """
+    names: list[str]
+    """
+    Predictor labels in column order, excluding the fitted constant.
+    """
+    splits: FoldsSpec
+    """
+    Frozen decision dates and label availability in matrix row order.
+    """
+    x: list[list[float | None]]
+    """
+    Decision-time predictors, one row per split record, null for missing values.
+    """
+    y: list[float | None]
+    """
+    Label for each row in response units. Pending labels can be null.
+    """
+
+PenaltyCandidate = TypedDict(
+    "PenaltyCandidate",
+    {
+        "coefficients": list[float],
+        "fold_mse": list[float],
+        "intercept": float,
+        "iterations": int,
+        "kkt_error": float,
+        "lambda": float,
+        "objective": float,
+        "validation_mse": NotRequired[float | None],
+    },
+)
+
+class PenaltyModel(TypedDict):
+    """
+    Original-unit coefficients and the optional training-only imputation rule.
+    """
+
+    coefficients: list[float]
+    """
+    Slopes per original unit of each named predictor.
+    """
+    imputation: NotRequired[list[float] | None]
+    """
+    Column means in training units, present only when imputation was requested.
+    """
+    intercept: float
+    """
+    Unpenalized constant in original response units.
+    """
+    names: list[str]
+    """
+    Distinct predictor labels in slope order.
+    """
+
+class PredictMigrationFit(TypedDict):
+    """
+    Transition probabilities by horizon including default.
+    """
+
+    as_of: int
+    """
+    Origin quarter ordinal.
+    """
+    grades: list[str]
+    """
+    Ordered grades including the absorbing default state last.
+    """
+    scenario: str
+    """
+    Scenario used for all quarterly inputs.
+    """
+    transitions: list[list[list[float]]]
+    """
+    Cumulative matrices by increasing horizon, starting at one quarter.
+    In each matrix rows index original grade and columns index current grade.
+    """
+
+class PredictMixedFit(TypedDict):
+    """
+    Predicted levels in outcome units and evidence of the issuer effect used.
+    """
+
+    mean: float
+    """
+    Conditional mean in the training outcome units.
+    """
+    offset: NotRequired[float | None]
+    """
+    Estimated issuer offset, absent for an unseen issuer.
+    """
+    population: float
+    """
+    Sector prediction before applying the issuer adjustment.
+    """
+
+class PredictPenalizedFit(TypedDict):
+    """
+    Predictions in response units in input order.
+    """
+
+    mean: list[float]
+    """
+    Predicted responses in original units and input row order.
+    """
+
+class PredictPenalizedSpec(TypedDict):
+    """
+    Saved model, matching column names and new rows in training units. Missing cells require fitted imputation.
+    """
+
+    model: PenaltyModel
+    """
+    Selected model produced by penalized.
+    """
+    names: list[str]
+    """
+    New predictor labels in exactly the training order.
+    """
+    x: list[list[float | None]]
+    """
+    New rows in original predictor units. Nulls require fitted imputation means.
+    """
+
 class Prediction(TypedDict):
     """
     Conditional means with pointwise confidence intervals for new linear design rows.
@@ -3139,6 +4250,115 @@ class PredictiveDistribution(TypedDict):
     Number of paths with finite target values.
     """
 
+class PredictiveOrigin(TypedDict):
+    """
+    One expanding-window direct regression forecast, in additive return units.
+    """
+
+    actual: float
+    """
+    Subsequently realized sum over the requested horizon.
+    """
+    benchmark: float
+    """
+    Expanding historical mean of the same training outcomes.
+    """
+    forecast: float
+    """
+    Direct OLS prediction using only origin levels and earlier information.
+    """
+    origin: int
+    """
+    Calendar period of the last known return and current predictor snapshot.
+    """
+    target: int
+    """
+    Last period of the forward return window.
+    """
+    training: int
+    """
+    Number of overlapping training outcomes fully observed by the origin.
+    """
+
+class PredictiveSpec(TypedDict):
+    """
+    N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and zero-based first_forecast origin. Use log returns for multi-period growth.
+    """
+
+    first_forecast: int
+    """
+    Zero-based index of the first forecast origin, with at least names.len() + 2 complete training windows.
+    """
+    horizon: int
+    """
+    Positive number of periods to sum, including the first return after each origin.
+    """
+    names: list[str]
+    """
+    Distinct predictor labels in column order. Exclude the intercept.
+    """
+    periods: list[int]
+    """
+    Consecutive period ordinals including the initial observation and final return date.
+    """
+    returns: list[float]
+    """
+    N one-period decimal returns, observed at periods 1 through N. Use log returns for additive multi-period growth.
+    """
+    x: list[list[float]]
+    """
+    One finite predictor row frozen at each period close. Row i predicts the next return.
+    """
+
+class ProjectionBand(TypedDict):
+    """
+    Two-sided interval in outcome units per unit of shock.
+    """
+
+    lower: float
+    """
+    Lower bound.
+    """
+    upper: float
+    """
+    Upper bound.
+    """
+
+class ProjectionOptions(TypedDict):
+    """
+    Horizon grid, conditioning and uncertainty for a local projection.
+    """
+
+    bandwidth: int
+    """
+    Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
+    """
+    bootstrap: NotRequired[ForecastBootstrap | None]
+    """
+    Circular blocks of calendar dates for simultaneous bands. Use more than the largest
+    horizon and at most half the date range as the block length.
+    """
+    cumulative: bool
+    """
+    Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
+    """
+    horizons: list[int]
+    """
+    Unique nonnegative horizons in calendar periods. Zero includes impact.
+    """
+    identification: NotRequired[str | None]
+    """
+    Caller-supplied justification for external identification. Omit for associations.
+    """
+    lags: int
+    """
+    Number of consecutive past periods of the outcome and shock to control for.
+    """
+    level: float
+    """
+    Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
+    """
+
 class ProjectionPath(TypedDict):
     """
     Contiguous inputs for replaying an ARDL projection in its original units.
@@ -3156,6 +4376,91 @@ class ProjectionPath(TypedDict):
     last_period: int
     """
     Last observed borrower quarter, strictly before the target fiscal ordinal.
+    """
+
+class ProjectionResponse(TypedDict):
+    """
+    One response conditional on a horizon and optional pre-shock state.
+    """
+
+    ar_p_value: NotRequired[float | None]
+    """
+    Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.
+    """
+    bandwidth: int
+    """
+    Effective Bartlett lag in periods.
+    """
+    dates: int
+    """
+    Distinct retained shock dates.
+    """
+    effect: NotRequired[float | None]
+    """
+    Slope in outcome units per shock unit, if the design supports it.
+    """
+    first_stage_wald: NotRequired[float | None]
+    """
+    HAC Wald statistic for a zero first-stage instrument slope in the IV design.
+    """
+    horizon: int
+    """
+    Periods from shock date to end of the response.
+    """
+    pointwise: NotRequired[ProjectionBand | None]
+    """
+    Asymptotic normal interval for this response.
+    """
+    rows: list[int]
+    """
+    Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.
+    """
+    simultaneous: NotRequired[ProjectionBand | None]
+    """
+    Joint band over all requested states and horizons if all are supported.
+    """
+    state: NotRequired[bool | None]
+    """
+    State at the previous period, or absent if the model is pooled across states.
+    """
+    std_error: NotRequired[float | None]
+    """
+    Date-summed HAC standard error, absent when deleting a date loses identification,
+    influence is unresolved or the first stage is weak.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason for a missing estimate or suppressed uncertainty.
+    """
+
+class ProjectionRow(TypedDict):
+    """
+    One dated observation. Use the same sampling frequency and measurement units throughout.
+    """
+
+    controls: NotRequired[list[float]]
+    """
+    Predetermined controls known before this shock, in a fixed order without a constant.
+    """
+    instrument: NotRequired[float | None]
+    """
+    One excluded instrument for the current shock. Set for every row or none.
+    """
+    outcome: float
+    """
+    Finite response in original units. Supply increments for a cumulative response.
+    """
+    period: int
+    """
+    Calendar period ordinal. A gap of two means one period is missing.
+    """
+    shock: float
+    """
+    Finite shock at this date, e.g. 0.01 for a one percentage point rate surprise.
+    """
+    state: NotRequired[bool | None]
+    """
+    Observable state at this date. If set throughout, split by the state one period earlier.
     """
 
 class QuantileFit(TypedDict):
@@ -3250,6 +4555,51 @@ class QuantileSpec(TypedDict):
     quantiles: list[float]
     """
     Strictly increasing probabilities in (0, 1). Supply 0.5 for the median.
+    """
+
+class RandomIntercepts(TypedDict):
+    """
+    Estimated variance components and conditional issuer effects.
+    """
+
+    competitors: list[MixedAlternative]
+    """
+    Other minima within two criterion units that change an issuer offset
+    by at least a tenth of the selected residual standard deviation.
+    """
+    effects: list[IssuerEffect]
+    """
+    Shrunken intercept adjustments in lexical issuer order.
+    """
+    issuer_variance: float
+    """
+    Between-issuer variance in squared outcome units, possibly zero.
+    """
+    residual_variance: float
+    """
+    Idiosyncratic variance in squared outcome units.
+    """
+
+class RangeTest(TypedDict):
+    """
+    One range test before eliminating the candidate with greatest standardized loss.
+    """
+
+    adjusted_p_value: float
+    """
+    Running maximum of the test probabilities through this step.
+    """
+    eliminated: NotRequired[str | None]
+    """
+    Eliminated name, absent if the test stopped without rejection.
+    """
+    p_value: float
+    """
+    Resampled upper-tail probability including a plus-one correction.
+    """
+    statistic: float
+    """
+    Maximum absolute studentized paired loss difference.
     """
 
 class RdFit(TypedDict):
@@ -3384,6 +4734,116 @@ class RdSpec(TypedDict):
     Two-sided normal interval coverage, strictly between zero and one.
     """
 
+class RecalibrateFit(TypedDict):
+    """
+    Original and calibrated intervals in outcome units with support counts and missing-result reasons.
+    """
+
+    actual_rows: list[int]
+    """
+    Zero-based input release indices, one per retained schedule index.
+    """
+    adjusted: NotRequired[ForecastPoint | None]
+    """
+    Forecast reissued at the cutoff with adjusted P10/P90 and interval bounds.
+    Its point and any submitted median are preserved.
+    """
+    original: ForecastPoint
+    """
+    Original forecast, with any submitted quantiles and bounds unchanged.
+    """
+    rows: list[int]
+    """
+    Zero-based input schedule indices in chronological order.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason for withholding an adjusted interval.
+    """
+
+class RegimeFit(TypedDict):
+    """
+    State estimates, transition probabilities and separate filtered and retrospective probabilities.
+    """
+
+    coefficients: list[list[float]]
+    """
+    One coefficient vector per state in original units and term order.
+    """
+    filtered: list[list[float]]
+    """
+    State probabilities after each outcome. Only dates from the training endpoint
+    onwards avoid using later data to estimate parameters.
+    """
+    first: int
+    """
+    Zero-based first modeled date, equal to the lag order.
+    """
+    iterations: int
+    """
+    BFGS iterations polishing the chosen deterministic initialization.
+    """
+    log_likelihood: float
+    """
+    Conditional log likelihood of training outcomes after the initial lag dates.
+    """
+    means: list[float]
+    """
+    State means holding all predictors at their training averages, in outcome units.
+    """
+    predicted: list[list[float]]
+    """
+    State probabilities before observing each modeled outcome, starting at first.
+    """
+    smoothed: list[list[float]]
+    """
+    Retrospective probabilities using all supplied dates, including holdout rows.
+    """
+    terms: list[str]
+    """
+    Intercept, supplied variables, then observed outcome lags from newest to oldest.
+    """
+    train_rows: int
+    """
+    Number of initial dates used for fitting, including lag history.
+    """
+    transition: list[TransitionItem]
+    """
+    Transition probabilities from row state to column state.
+    """
+    variances: list[float]
+    """
+    Conditional innovation variances in squared outcome units.
+    """
+
+class RegimeSpec(TypedDict):
+    """
+    Chronological response levels, explanatory rows and autoregressive settings on a common time grid.
+    """
+
+    lags: int
+    """
+    Number of observed outcome lags in both equations. At most 13 slopes in total.
+    """
+    names: list[str]
+    """
+    Unique predictor names, excluding the automatic intercept and lag terms.
+    """
+    train_rows: int
+    """
+    Number of initial dates used to estimate all parameters, including lag history.
+    Later rows update probabilities with the fitted parameters held fixed.
+    """
+    x: list[float]
+    """
+    Known predictors by date, flattened by row including the initial lag dates.
+    Supply an empty vector for an intercept-only or autoregressive equation.
+    """
+    y: list[float]
+    """
+    Finite consecutive outcomes, oldest first, in one consistent unit.
+    """
+
 class Release(TypedDict):
     """
     One observed scalar, possibly revising an earlier release of the same series.
@@ -3416,6 +4876,32 @@ class Release(TypedDict):
     value: float
     """
     Observation in the declared series units, with genuine zeros retained.
+    """
+
+class ReleaseContribution(TypedDict):
+    """
+    Contribution of one revision or one previously missing observation.
+    """
+
+    id: str
+    """
+    Latest publication at the new cutoff.
+    """
+    impact: float
+    """
+    Weight times surprise, in target units.
+    """
+    previous_id: NotRequired[str | None]
+    """
+    Superseded publication for revisions, null for new observations.
+    """
+    surprise: float
+    """
+    Published change or surprise relative to the revised prior, in series units.
+    """
+    weight: float
+    """
+    Conditional projection coefficient in target units per series unit.
     """
 
 ReleasePolicy: TypeAlias = Literal["first", "latest"]
@@ -3628,9 +5114,9 @@ class RiskAttempt(TypedDict):
     Signed forecast quantile when available.
     """
 
-TransitionItem1: TypeAlias = int
+TransitionItem2: TypeAlias = int
 
-Transition: TypeAlias = list[TransitionItem1]
+Transition: TypeAlias = list[TransitionItem2]
 
 class RiskForecast(TypedDict):
     """
@@ -3661,6 +5147,11 @@ class RiskModelExternal(TypedDict):
     """
 
     external: list[RiskForecast]
+
+RiskPopulation: TypeAlias = Literal["borrower", "facility"]
+"""
+Risk set. Never pool issuer and loan records in one sample.
+"""
 
 class RiskSpec(TypedDict):
     """
@@ -3999,6 +5490,28 @@ class SelectionTest(TypedDict):
     Stationary-bootstrap standard errors of the mean differences for SPA, absent for White.
     """
 
+class SerialMomentTest(TypedDict):
+    """
+    Arellano–Bond serial dependence test on fitted first-difference residuals.
+    """
+
+    p_value: NotRequired[float | None]
+    """
+    Asymptotic two-sided normal probability.
+    """
+    pairs: int
+    """
+    Number of within-issuer residual pairs separated by the requested number of periods.
+    """
+    statistic: NotRequired[float | None]
+    """
+    Signed normal statistic for zero autocorrelation.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Why the moment could not be tested, if applicable.
+    """
+
 class SharpeSpec(TypedDict):
     """
     Reporting frequency, Bartlett bandwidth and coverage for a paired Sharpe test.
@@ -4114,36 +5627,6 @@ class SignalDate(TypedDict):
     Reason for missing correlations.
     """
 
-class SignalDelay(TypedDict):
-    """
-    Cross-sectional history and independent date averages at a fixed entry delay.
-    """
-
-    dates: list[SignalDate]
-    """
-    Each decision cross section, oldest first.
-    """
-    delay: int
-    """
-    Number of periods waited before entry.
-    """
-    ic: DateMean
-    """
-    Mean information coefficient across dates.
-    """
-    quantiles: list[DateMean]
-    """
-    Mean holding-period returns in ascending signal order.
-    """
-    rank_ic: DateMean
-    """
-    Mean rank information coefficient across dates.
-    """
-    spread: DateMean
-    """
-    Mean paired high-minus-low return over dates with both portfolios.
-    """
-
 class SignalExclusion(TypedDict):
     """
     A decision snapshot excluded before forming forward returns.
@@ -4156,6 +5639,49 @@ class SignalExclusion(TypedDict):
     source_row: int
     """
     Index in the original signal release list.
+    """
+
+SignalExitKind: TypeAlias = Literal["default", "delisting"]
+"""
+Terminal event for a traded security. The issuer may continue to trade other instruments.
+"""
+
+class SignalOutcome(TypedDict):
+    """
+    Security and benchmark returns over exactly the same investment window.
+    """
+
+    benchmark: NotRequired[float | None]
+    """
+    Compounded simple decimal return of the benchmark.
+    """
+    delay: int
+    """
+    Number of waiting periods before entry.
+    """
+    entity: str
+    """
+    Security identifier from the decision snapshot.
+    """
+    excess: NotRequired[float | None]
+    """
+    Total minus benchmark, in decimal units. This can be below −1.
+    """
+    exit: NotRequired[SignalExitKind | None]
+    """
+    Terminal event known at scoring through the end of this window, if any.
+    """
+    period: int
+    """
+    Integer decision period before entry delay.
+    """
+    total: NotRequired[float | None]
+    """
+    Security total return in decimals, including cash reinvestment after exit.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Explanation for a missing excess return.
     """
 
 class SignalRelease(TypedDict):
@@ -4186,12 +5712,12 @@ class SignalRelease(TypedDict):
 
 class SignalSpec(TypedDict):
     """
-    Signal name, quantile portfolio count and inference settings.
+    Characteristics and portfolio choices for signal research.
     """
 
     bandwidth: int
     """
-    Largest Bartlett lag in decision periods, at least the holding horizon minus one.
+    Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
     """
     level: NotRequired[float]
     """
@@ -4204,24 +5730,6 @@ class SignalSpec(TypedDict):
     signal: str
     """
     Exact name of a panel characteristic. Larger scores enter higher portfolios.
-    """
-
-class SignalStudy(TypedDict):
-    """
-    Signal correlations, quantile performance and decay across execution delays.
-    """
-
-    delays: list[SignalDelay]
-    """
-    Signal decay profile, sorted by delay.
-    """
-    horizon: int
-    """
-    Number of periods held after each delay.
-    """
-    spec: SignalSpec
-    """
-    Characteristic, quantile count, confidence and inference settings.
     """
 
 class SimulationSpec(TypedDict):
@@ -4278,6 +5786,92 @@ StationarityEvidence: TypeAlias = Literal[
 Joint interpretation of the ADF unit-root and KPSS stationarity nulls.
 """
 
+class SurvivalForecast(TypedDict):
+    """
+    One frozen prediction and first-exit follow-up through a common horizon.
+    """
+
+    available: int
+    """
+    First quarter when this follow-up record was known.
+    """
+    event: NotRequired[ExitCause | None]
+    """
+    First exit at the end of observed follow-up. Null means no exit was seen.
+    """
+    facility: NotRequired[str | None]
+    """
+    Required loan key within issuer for facilities, absent for borrowers.
+    """
+    issuer: str
+    """
+    Borrower key for ownership and uncertainty clustering.
+    """
+    observed: int
+    """
+    Completed quarters after origin up to first exit, censoring or horizon.
+    """
+    origin: int
+    """
+    Calendar quarter ordinal at whose close the forecast was frozen.
+    """
+    probability: float
+    """
+    Predicted cumulative probability of the specified cause by the horizon, from zero to one inclusive.
+    """
+    trained_through: int
+    """
+    Latest quarter of training information, at or before origin.
+    """
+
+class SurvivalPoint(TypedDict):
+    """
+    Conditional and cumulative probabilities at one quarter close.
+    """
+
+    hazards: list[float]
+    """
+    Cause-specific conditional exit probabilities given survival to this quarter.
+    """
+    incidence: list[float]
+    """
+    Cumulative probability of each first exit, in the same cause order.
+    """
+    quarter: int
+    """
+    One-based age in the historical curve or forward step in a projection.
+    """
+    survival: float
+    """
+    Probability of remaining at risk through this quarter, as a fraction.
+    """
+
+class SurvivalQuarter(TypedDict):
+    """
+    One resolved quarter of exposure, with the information available at its start.
+    """
+
+    available: int
+    """
+    First calendar quarter when the outcome was known, at or after period.
+    """
+    event: NotRequired[ExitCause | None]
+    """
+    Exit at quarter end. Null denotes survival through this quarter.
+    """
+    known: int
+    """
+    Last release quarter of the predictors, strictly before period.
+    """
+    period: int
+    """
+    Integer calendar quarter ordinal, increasing by one per quarter.
+    """
+    x: list[float]
+    """
+    Finite predictor levels in model order. Empty for baseline curves.
+    """
+
 class Target(TypedDict):
     """
     Target and predictor selection for one borrower equation.
@@ -4312,6 +5906,114 @@ TestLaw: TypeAlias = Literal["f", "chi_squared"]
 """
 Reference distribution of a joint excluded-instrument test.
 """
+
+Count: TypeAlias = int
+
+class ThresholdFit(TypedDict):
+    """
+    Selected threshold, regime coefficients and fit diagnostics.
+    """
+
+    candidates: int
+    """
+    Full-rank splits evaluated across all delays.
+    """
+    coefficients: list[list[float]]
+    """
+    Estimated coefficients for the lower and upper regimes in original units.
+    """
+    counts: list[Count]
+    """
+    Count in each regime, lower first.
+    """
+    cutoff: float
+    """
+    Largest observed driver value in the lower regime, in driver units.
+    """
+    delay: NotRequired[int | None]
+    """
+    Selected delay in periods for SETAR, absent for an external driver.
+    """
+    first: int
+    """
+    Zero-based first fitted date after the common lag and delay history.
+    """
+    rss: float
+    """
+    Sum of squared residuals in squared outcome units.
+    """
+    states: list[int]
+    """
+    Regime indicator at each fitted date, zero for driver at or below cutoff.
+    """
+    terms: list[str]
+    """
+    Intercept, exogenous variables, then lagged outcomes from newest to oldest.
+    """
+
+class ThresholdSpec(TypedDict):
+    """
+    Ordered outcomes and threshold design, with lag and trimming constraints to preserve regime support.
+    """
+
+    delays: list[int]
+    """
+    Distinct positive outcome delays for SETAR. Empty with an external driver.
+    """
+    driver: NotRequired[list[float] | None]
+    """
+    One known threshold variable per date. If absent, use past outcomes.
+    """
+    lags: int
+    """
+    Number of outcome lags in both regimes, zero for a static regression.
+    """
+    names: list[str]
+    """
+    Predictor labels in column order without the intercept or lag terms.
+    """
+    trim: float
+    """
+    Minimum fraction of fitted dates in each regime, strictly between zero and one half.
+    """
+    x: list[float]
+    """
+    Finite row-major predictors, one row per date including lag history.
+    """
+    y: list[float]
+    """
+    Consecutive finite outcomes in chronological order.
+    """
+
+class TimeFold(TypedDict):
+    """
+    One fold of original zero-based row indices in source order.
+    """
+
+    cutoff: int
+    """
+    Last allowed training release, equal to origin − 1 − gap.
+    """
+    origin: int
+    """
+    Decision period for all validation rows.
+    """
+    pending: list[int]
+    """
+    Rows at origin whose labels remain unavailable at as_of.
+    """
+    purged: list[int]
+    """
+    Prior rows excluded for embargo, overlapping outcome or late publication, within the window.
+    """
+    training: list[int]
+    """
+    Eligible observations inside the training window.
+    """
+    validation: list[int]
+    """
+    Rows at origin with labels released by as_of.
+    """
 
 class VarSpec(TypedDict):
     """
@@ -4376,6 +6078,78 @@ class VarianceRatioTest(TypedDict):
     Results in the supplied horizon order.
     """
 
+class VecmFit(TypedDict):
+    """
+    Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.
+    """
+
+    adjustment: list[float]
+    """
+    Adjustment matrix alpha, flattened by equation then relation.
+    """
+    covariance: list[float]
+    """
+    Maximum-likelihood residual covariance, row-major with divisor n_obs.
+    """
+    forecasts: NotRequired[list[float] | None]
+    """
+    Future levels by horizon then series in original units if supported.
+    """
+    intercept: list[float]
+    """
+    Intercept per change equation in original units, zero when excluded.
+    """
+    rank: int
+    """
+    Number of relations imposed at estimation.
+    """
+    relation: JohansenTest
+    """
+    Rank tests and directions. The first rank vectors give the rows of beta transpose.
+    """
+    residuals: list[float]
+    """
+    Innovation rows by date then series after dropping p initial observations.
+    """
+    short_run: list[float]
+    """
+    Coefficients on lagged changes by equation, lag 1 through p − 1, then series.
+    """
+    transitory_radius: float
+    """
+    Radius of the spread and lagged-change dynamics excluding the common unit roots.
+    """
+    trend: list[float]
+    """
+    Linear time coefficient per equation, with time one at the first level observation.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason the forecast is withheld, if any.
+    """
+
+class VecmSpec(TypedDict):
+    """
+    Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.
+    """
+
+    horizon: int
+    """
+    Number of periods to project, zero for estimation only.
+    """
+    levels: list[float]
+    """
+    Consecutive equally spaced levels, flattened by date then series, oldest first.
+    """
+    rank: int
+    """
+    Prespecified number of cointegrating relations, strictly between zero and the series count.
+    """
+    system: JohansenSpec
+    """
+    Column names, positive levels order p and unrestricted deterministic terms.
+    """
+
 VolatilityDistribution: TypeAlias = Literal["normal", "student_t"]
 """
 Unit-variance shock density used for fitting and prediction.
@@ -4420,7 +6194,7 @@ class WaldSpec(TypedDict):
 
 class WaldTest(TypedDict):
     """
-    Joint test of restrictions using the fitted coefficient covariance.
+    Joint test of linear coefficient restrictions.
     """
 
     denominator_df: NotRequired[int | None]
@@ -4703,6 +6477,48 @@ class BellmanFit(TypedDict):
     Estimated maximal discounted sum of rewards for each initial state.
     """
 
+class BreaksFit(TypedDict):
+    """
+    Estimated change locations, segment fits and search-adjusted evidence.
+    """
+
+    alarm: NotRequired[BreakAlarm | None]
+    """
+    First alert, or null when no prefix clears the repeated-testing threshold.
+    """
+    bic: list[float]
+    """
+    BIC of the best partition with zero through max_breaks changes.
+    """
+    break_periods: list[int]
+    """
+    First period of each new segment in the minimum-BIC partition, in chronological order.
+    """
+    coefficients: list[list[float]]
+    """
+    Segment coefficients in chronological order, constant then slopes in the supplied units.
+    """
+    cusum: CusumTest
+    """
+    OLS residual CUSUM for the full dated sample.
+    """
+    n_obs: int
+    """
+    Observations visible by the cutoff.
+    """
+    p_value: float
+    """
+    Bootstrap upper-tail probability accounting for the search over splits at this cutoff.
+    """
+    split_period: int
+    """
+    First period after the best single split, irrespective of significance.
+    """
+    sup_f: float
+    """
+    Largest Chow statistic over all admissible single splits.
+    """
+
 class BridgeEstimate(TypedDict):
     """
     A released component or the median of its eligible bridge equations.
@@ -4741,6 +6557,134 @@ class BridgeEstimate(TypedDict):
     Latest visible outcome or median estimate in quarterly series units.
     """
 
+class BvarFit(TypedDict):
+    """
+    Posterior estimates, predictive draws and quantiles in series units, stability counts and optional holdout scores.
+    """
+
+    coefficients: list[float]
+    """
+    Posterior mean coefficients in the equation-major order used by VAR.
+    """
+    covariance: list[float]
+    """
+    Posterior mean innovation covariance in row-major series order.
+    """
+    coverage: NotRequired[float | None]
+    """
+    Fraction of supplied future cells inside their inclusive simulated P10 to P90 interval.
+    """
+    df: int
+    """
+    Posterior degrees of freedom for the inverse-Wishart distribution.
+    """
+    draws: list[BvarDraw]
+    """
+    Independent posterior draws in generation order, empty unless requested.
+    """
+    forecast_unavailable: list[str | None]
+    """
+    One reason per horizon, in chronological order. Null when every series has a supported mean.
+    """
+    forecasts: list[float | None]
+    """
+    Simulated predictive means by horizon then series. Null cells have no supported mean.
+    """
+    log_evidence: list[float]
+    """
+    Conditional training log marginal likelihoods in input grid order.
+    """
+    log_score: NotRequired[float | None]
+    """
+    Joint log predictive density of the entire supplied holdout conditional on training. Higher is better.
+    """
+    model: VarSpec
+    """
+    Series order, lag count, intercept and forecast horizon.
+    """
+    nobs: int
+    """
+    Training dates after conditioning on the initial lag observations.
+    """
+    p10: list[float]
+    """
+    Pointwise simulated predictive tenth percentiles, flattened by horizon then series.
+    """
+    p50: list[float]
+    """
+    Pointwise simulated predictive medians, flattened by horizon then series.
+    """
+    p90: list[float]
+    """
+    Pointwise simulated predictive ninetieth percentiles, flattened by horizon then series.
+    """
+    scales: list[float]
+    """
+    Prior standard deviations used, in series order.
+    """
+    spectral_radius: float
+    """
+    Maximum absolute companion eigenvalue of the posterior mean coefficients.
+    """
+    term_covariance: list[float]
+    """
+    Row-major term covariance factor V. Conditional coefficient covariance is Sigma ⊗ V in equation-major order.
+    """
+    tightness: float
+    """
+    Maximizing prior tightness, conditional on the chosen training scales.
+    """
+    unstable_draws: int
+    """
+    Number of draws at or above the VAR stability boundary, including numerically unresolved unit roots.
+    """
+
+class BvarSpec(TypedDict):
+    """
+    Observation-major series, lag and prior settings, training scales, predictive horizon, seed and draw count.
+    """
+
+    actuals: NotRequired[list[float] | None]
+    """
+    Optional H subsequent rows in training column order, for scoring only.
+    """
+    decay: float
+    """
+    Nonnegative exponent on lag number in prior standard deviation decay.
+    """
+    draws: int
+    """
+    Number of posterior predictive paths, at least two.
+    """
+    model: VarSpec
+    """
+    Names in column order, positive lag count, optional intercept and positive horizon H.
+    """
+    own_lag: list[float]
+    """
+    First own-lag prior coefficient per series, commonly one for levels or zero for growth. Other means are zero.
+    """
+    retain_draws: NotRequired[bool]
+    """
+    Include parameters, shocks and forecasts for each draw. Defaults to false.
+    """
+    scales: NotRequired[list[float] | None]
+    """
+    Positive prior innovation standard deviations in series units. Omit to estimate training AR(1) residual RMS with intercept.
+    """
+    seed: int
+    """
+    Seed for independent parameter and future innovation streams.
+    """
+    tightness: list[float]
+    """
+    Positive shrinkage scales. Maximize training log evidence, selecting the first maximizer.
+    """
+    x: list[float]
+    """
+    Finite training rows, oldest first, flattened by date then series. Resolve missing periods before fitting.
+    """
+
 class Combination(TypedDict):
     """
     Models combined on the same target, horizon, update slot and outcome convention.
@@ -4761,6 +6705,79 @@ class Combination(TypedDict):
     window: NotRequired[int]
     """
     Positive number of latest complete matched decisions. Defaults to eight.
+    """
+
+class CompetingRisksFit(TypedDict):
+    """
+    Multinomial hazard coefficients and estimation diagnostics relative to continued exposure.
+    """
+
+    as_of: int
+    """
+    Training cutoff in calendar quarters.
+    """
+    causes: list[ExitCause]
+    """
+    Outcome order excluding continued exposure.
+    """
+    coefficients: list[list[float]]
+    """
+    Rows in cause order excluding deterministic maturity. Each row holds
+    the intercept, named slopes and optional log age slope.
+    """
+    counts: list[int]
+    """
+    Counts in training, starting with continued exposure, then each cause.
+    """
+    duration: bool
+    """
+    Whether the final slope multiplies log age.
+    """
+    iterations: int
+    """
+    Number of optimizer iterations.
+    """
+    log_likelihood: float
+    """
+    Sum of unpenalized log probabilities over resolved intervals.
+    """
+    maturity_age: NotRequired[int | None]
+    """
+    Fixed facility term in quarters when scheduled payoff is deterministic.
+    """
+    names: list[str]
+    """
+    Raw predictor labels, excluding the intercept and optional log age.
+    """
+    population: RiskPopulation
+    """
+    Population of the training sample.
+    """
+    ridge: float
+    """
+    Nonnegative slope penalty used in training.
+    """
+
+class ConfidenceGroup(TypedDict):
+    """
+    Surviving candidates at the requested level for one forecast series.
+    """
+
+    retained: list[str]
+    """
+    Surviving names in input order. Empty if inference is unsupported.
+    """
+    sample: ComparisonSample
+    """
+    Shared observation dates indexed into the input schedule.
+    """
+    tests: list[RangeTest]
+    """
+    Sequential joint tests up to the first nonrejection or one remaining model.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason a confidence set could not be constructed.
     """
 
 class CorrelogramFit(TypedDict):
@@ -4895,6 +6912,69 @@ Covariance: TypeAlias = (
 """
 Sampling covariance of the coefficient vector.
 """
+
+class DateMean(TypedDict):
+    """
+    Equally weighted mean across valid dates and a pointwise test of zero.
+    """
+
+    bandwidth: int
+    """
+    Highest lag in decision periods, regardless of any gaps in the sample.
+    """
+    disjoint_windows: int
+    """
+    Maximum count of mutually nonoverlapping windows on retained dates.
+    """
+    information_ratio: NotRequired[float | None]
+    """
+    Mean divided by sample deviation without annualization, when resolved.
+    """
+    kernel: HacKernel
+    """
+    Kernel used to weight calendar lag products of date-level summaries.
+    """
+    lower: NotRequired[float | None]
+    """
+    Lower pointwise confidence bound in mean units.
+    """
+    mean: NotRequired[float | None]
+    """
+    Mean in the original units, absent if there were no valid dates.
+    """
+    n_dates: int
+    """
+    Count of decision dates with a valid estimate.
+    """
+    p_value: NotRequired[float | None]
+    """
+    Two-sided probability under the reported reference distribution.
+    """
+    reference_df: NotRequired[float | None]
+    """
+    Approximate Student degrees of freedom for automatic Parzen inference.
+    Absent for direct Bartlett studies and unsupported date panels.
+    """
+    statistic: NotRequired[float | None]
+    """
+    Mean divided by HAC standard error, when supported.
+    """
+    std_dev: NotRequired[float | None]
+    """
+    Sample standard deviation over dates, absent with fewer than two.
+    """
+    std_error: NotRequired[float | None]
+    """
+    Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason for withholding inference, absent when the test is supported.
+    """
+    upper: NotRequired[float | None]
+    """
+    Upper pointwise confidence bound in mean units.
+    """
 
 class DecompositionFit(TypedDict):
     """
@@ -5190,6 +7270,289 @@ class DistributionFit(TypedDict):
     Family and parametric resampling controls used in the fit.
     """
 
+class DynamicFactorSpec(TypedDict):
+    """
+    Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence controls.
+    """
+
+    cutoff: int
+    """
+    Inclusive information cutoff in days since 1970-01-01.
+    """
+    factors: int
+    """
+    Positive rank supported by the monthly indicators. Each series needs
+    at least this many observations plus two at the selected cutoff.
+    """
+    first_month: int
+    """
+    First inclusive monthly ordinal in the estimation grid.
+    """
+    last_month: int
+    """
+    Last inclusive monthly ordinal. Keep pending months on the grid.
+    """
+    max_iterations: int
+    """
+    Positive limit on expectation-maximization updates.
+    """
+    releases: list[FactorRelease]
+    """
+    Unsorted archive. Latest available publication per series and month wins.
+    """
+    series: list[FactorSeries]
+    """
+    Output order. Supply more monthly indicators than latent factors.
+    """
+    tolerance: float
+    """
+    Positive convergence tolerance below one on the likelihood change
+    divided by one plus the absolute previous standardized likelihood.
+    """
+
+class DynamicPanelFit(TypedDict):
+    """
+    Lag and driver slopes, instrument counts, sampling covariance and specification tests.
+    """
+
+    ar1: SerialMomentTest
+    """
+    First-order serial correlation, normally expected after differencing.
+    """
+    ar2: SerialMomentTest
+    """
+    Second-order serial correlation, which can invalidate lagged instruments.
+    """
+    coefficients: list[float]
+    """
+    Level equation slopes in original outcome units per input unit.
+    """
+    covariance: list[list[float]]
+    """
+    Raw issuer-robust covariance in coefficient order, even for unsupported terms.
+    """
+    df: int
+    """
+    Instrument count minus parameter count.
+    """
+    entities: int
+    """
+    Number of distinct issuers contributing moments.
+    """
+    hansen_j: NotRequired[float | None]
+    """
+    Efficient quadratic form of summed issuer moments for overidentified two-step fits.
+    """
+    instrument_rows: list[int]
+    """
+    Count of available observations per instrument, including observed zeros.
+    """
+    instruments: list[str]
+    """
+    Instruments in order, first lagged levels then differenced controls.
+    """
+    names: list[str]
+    """
+    Lagged outcome first, then contemporaneous controls.
+    """
+    p_value: NotRequired[float | None]
+    """
+    Upper-tail chi-square probability for Hansen's test.
+    """
+    residuals: list[float]
+    """
+    Observed minus fitted first differences in retained row order.
+    """
+    rows: list[int]
+    """
+    Zero-based source indices of retained equation dates, sorted by entity and period.
+    """
+    std_errors: list[float | None]
+    """
+    Robust standard errors. Null for unresolved variance or a slope
+    unidentified after deleting a single issuer.
+    """
+    two_step: bool
+    """
+    Whether the efficient second step and Windmeijer correction were used.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason for withholding the overidentification test.
+    """
+    uncertainty_unavailable: NotRequired[str | None]
+    """
+    Why one or more standard errors are unavailable.
+    """
+
+class DynamicRegressionFit(TypedDict):
+    """
+    Filtered and smoothed exposure estimates and prediction uncertainty.
+    """
+
+    iterations: NotRequired[int | None]
+    """
+    Likelihood optimizer iterations, absent for fixed variances.
+    """
+    measurement_variance: float
+    """
+    Final observation variance in squared response units.
+    """
+    names: list[str]
+    """
+    State names in the same order as predictors.
+    """
+    predicted: list[float]
+    """
+    One conditional response mean per date, before observing that response.
+    """
+    process_variance: list[float]
+    """
+    Final variance of each exposure innovation per observation period.
+    """
+    states: KalmanFit
+    """
+    Predicted, filtered and retrospective coefficient paths with their covariances.
+    """
+    train_rows: NotRequired[int | None]
+    """
+    Number of initial dates used to estimate variances, absent for fixed parameters.
+    """
+    variance: list[float]
+    """
+    Predicted response variance per date including measurement noise.
+    """
+
+class EcmFit(TypedDict):
+    """
+    Equilibrium residuals, adjustment speed and short-run responses with forecast evidence.
+    """
+
+    adjustment: float
+    """
+    Loading on the previous period's fitted spread.
+    """
+    forecasts: NotRequired[list[float] | None]
+    """
+    Conditional dependent levels, one for each supplied future hedge value if supported.
+    """
+    impact: float
+    """
+    Effect per unit of contemporaneous hedge change.
+    """
+    intercept: float
+    """
+    Unrestricted intercept of the change equation in dependent units per period.
+    """
+    relation: EngleGrangerTest
+    """
+    Estimated levels equation, training spreads and residual-based cointegration test.
+    """
+    residuals: list[float]
+    """
+    One-step errors in dependent units, starting after the first lags + 1 observations.
+    """
+    short_run: list[float]
+    """
+    Change coefficients by increasing lag, dependent then hedge at each lag.
+    """
+    spectral_radius: float
+    """
+    Largest absolute root of the conditional levels companion, holding the hedge path fixed.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason the forecast is withheld, if any.
+    """
+
+class EcmSpec(TypedDict):
+    """
+    Aligned chronological levels, deterministic terms, lag settings and forecast inputs in original units.
+    """
+
+    future_x: list[float]
+    """
+    Assumed future hedge levels starting one step after training. Empty for estimation only.
+    """
+    lags: int
+    """
+    Number of lagged changes of each series in the second step. Zero is allowed.
+    """
+    relation: EngleGrangerSpec
+    """
+    First-step deterministic terms and residual unit-root test lags.
+    """
+    x: list[float]
+    """
+    Weakly exogenous hedge levels on the same dates, in one consistent unit.
+    """
+    y: list[float]
+    """
+    Dependent levels on consecutive equally spaced dates, oldest first.
+    """
+
+class EncompassingGroup(TypedDict):
+    """
+    Pairwise directional tests for one forecast series.
+    """
+
+    sample: ComparisonSample
+    """
+    Common origins for all directions and models.
+    """
+    tests: list[EncompassingTest]
+    """
+    Ordered model pairs. Empty if no origins matched.
+    """
+
+class EvaluateMigrationSpec(TypedDict):
+    """
+    Grade distributions, observed transitions and issuer identifiers on the same ordered rating scale.
+    """
+
+    as_of: int
+    """
+    Inclusive outcome publication cutoff as a quarter ordinal.
+    """
+    grades: list[str]
+    """
+    Best-to-worst performing grade labels, excluding the implicit default state.
+    """
+    horizon: int
+    """
+    Positive forecast horizon in quarters shared by every prediction.
+    """
+    rows: list[MigrationOutcome]
+    """
+    One frozen forecast for each issuer and origin.
+    """
+
+class EvaluateSurvivalSpec(TypedDict):
+    """
+    Dated probability forecasts and follow-up through the scoring cutoff with issuer identifiers for repeated observations.
+    """
+
+    as_of: int
+    """
+    Inclusive quarter ordinal through which results may be observed.
+    """
+    cause: ExitCause
+    """
+    Target exit. Other first exits are controls in the probability forecast.
+    """
+    horizon: int
+    """
+    Positive number of quarters in every forecast window.
+    """
+    population: RiskPopulation
+    """
+    Common risk population of all predictions.
+    """
+    rows: list[SurvivalForecast]
+    """
+    One record per risk entity and origin. Keep censored records.
+    """
+
 class EventEvaluationSpec(TypedDict):
     """
     Dated probability forecasts, observed events, policy flags and review capacity.
@@ -5293,9 +7656,80 @@ class Extraction(TypedDict):
     Fraction removed in (0, 1]. Complete extraction requires one.
     """
 
+class FacilityPathFit(TypedDict):
+    """
+    Joint facility survival and cumulative default, maturity, refinancing and prepayment probabilities.
+    """
+
+    as_of: int
+    """
+    Origin quarter ordinal. Step one ends in the next quarter.
+    """
+    causes: list[ExitCause]
+    """
+    Columns in default, maturity, refinancing and prepayment order.
+    """
+    curve: list[SurvivalPoint]
+    """
+    First-exit probabilities and remaining mass, with zero hazards after closure.
+    """
+    facility: str
+    """
+    Individual loan spell identifier.
+    """
+    issuer: str
+    """
+    Borrower key common to both inputs.
+    """
+    scenario: str
+    """
+    Common scenario name.
+    """
+
+class FactorNowcastSpec(TypedDict):
+    """
+    Mixed-frequency factor specification, target series name and target month ordinal. Quarter ends use month three of the quarter.
+    """
+
+    model: DynamicFactorSpec
+    """
+    Joint indicator and target archive, including pending periods.
+    """
+    month: int
+    """
+    Target month on the grid, a closing month for quarterly measurements.
+    """
+    target: str
+    """
+    Declared series whose original units should be returned.
+    """
+
+class FamaMacBethDelay(TypedDict):
+    """
+    Date-weighted estimates and their joint covariance at a single entry delay.
+    """
+
+    coefficients: list[DateMean]
+    """
+    Average intercept and premia in decimal return per predictor unit.
+    """
+    covariance: NotRequired[list[list[float]] | None]
+    """
+    Calendar HAC covariance of mean coefficients in the same order on both axes.
+    Absent when calendar support is insufficient for inference.
+    """
+    dates: list[FamaMacBethDate]
+    """
+    Time-ordered coefficient estimates, including failed dates.
+    """
+    delay: int
+    """
+    Waiting periods before the holding window begins.
+    """
+
 class FamaMacBethFit(TypedDict):
     """
-    Cross-sectional coefficient histories, average risk premia and joint covariance.
+    Fama–MacBeth cross-sectional results by entry delay.
     """
 
     delays: list[FamaMacBethDelay]
@@ -5335,6 +7769,24 @@ class FeSpec(TypedDict):
     panel: PanelIndex
     """
     Entity and date keys for the rows of the response and predictors.
+    """
+
+class FoldsFit(TypedDict):
+    """
+    Original training and validation row positions and exclusions for each cutoff.
+    """
+
+    folds: list[TimeFold]
+    """
+    Walk-forward partitions in chronological order.
+    """
+    holdout: list[int]
+    """
+    All reserved issuer rows, regardless of maturity.
+    """
+    refit: list[int]
+    """
+    Final estimation rows inside the window ending at as_of, without a validation embargo.
     """
 
 class ForecastCohort(TypedDict):
@@ -5401,7 +7853,7 @@ class ForecastCohort(TypedDict):
 
 class ForecastEvaluationSpec(TypedDict):
     """
-    Expected forecast schedule, submissions, releases and scoring policy.
+    Inputs for one reproducible as-of comparison over rolling origins.
     """
 
     actuals: list[ForecastActual]
@@ -5442,42 +7894,96 @@ class ForecastEvaluationSpec(TypedDict):
     Required schedule. Each row expects every named model at one common cutoff.
     """
 
-class ForecastFit(TypedDict):
+class ForecastEvidenceDynamic(TypedDict):
     """
-    Reproducible fit evidence shared across forecast horizons and scenarios.
+    Frozen symmetric or signed-lag equation used for scenario and attribution reruns.
     """
 
-    ardl: NotRequired[ArdlFit | None]
+    equation: ArdlFit
     """
-    Frozen autoregressive fit for projections with later driver information.
+    Coefficients, lag selection, diagnostics and dated residuals.
     """
+    kind: Literal["dynamic"]
+
+class ForecastEvidencePanel(TypedDict):
+    """
+    Sector pooling, issuer fixed effects or issuer random intercepts.
+    """
+
     coefficients: list[float]
     """
-    Point estimates, quantile-major for direct percentile forecasts.
-    """
-    direct: NotRequired[DirectEvidence | None]
-    """
-    Historical feature vintages and labels, present only for direct quantile fits.
-    """
-    excluded: list[int]
-    """
-    Training periods omitted due to unavailable lags or outcomes.
-    """
-    horizon: NotRequired[int | None]
-    """
-    Forecast horizon for direct horizon-specific fits.
+    Point estimates in term order.
     """
     intercepts: dict[str, float]
     """
     Recovered static intercepts for retained issuers only.
     """
+    issuer_count: int
+    """
+    Distinct retained issuers.
+    """
+    kind: Literal["panel"]
+    period_count: int
+    """
+    Distinct retained fiscal quarters.
+    """
+    random: NotRequired[RandomIntercepts | None]
+    """
+    REML variances and issuer shrinkage estimates for a mixed fit.
+    """
+    std_errors: list[float | None]
+    """
+    Standard errors in term order, null for unresolved terms and empty if unavailable.
+    """
+    terms: list[str]
+    """
+    Coefficient names in fitted order.
+    """
+
+class ForecastEvidenceDirect(TypedDict):
+    """
+    One direct forecast horizon with predictors reconstructed at historical cutoffs.
+    """
+
+    coefficients: list[float]
+    """
+    Estimates in quantile-major order and then term order.
+    """
+    horizon: int
+    """
+    Forecast horizon in quarters.
+    """
+    kind: Literal["direct"]
+    lineage: DirectEvidence
+    """
+    Historical feature vintages, origins, exclusions and release positions.
+    """
+    std_errors: list[float]
+    """
+    Bootstrap standard errors in coefficient order. Empty when unavailable.
+    """
+    terms: list[str]
+    """
+    Coefficient names in fitted order.
+    """
+
+ForecastEvidence: TypeAlias = ForecastEvidenceDynamic | ForecastEvidencePanel | ForecastEvidenceDirect
+"""
+Estimator-specific evidence with a single authoritative coefficient vector.
+"""
+
+class ForecastFit(TypedDict):
+    """
+    Reproducible fit evidence shared across forecast horizons and scenarios.
+    """
+
+    evidence: ForecastEvidence
+    """
+    Fitted equation, panel estimates or direct quantile evidence, tagged by kind.
+    """
     issuer: NotRequired[str | None]
     """
-    Focal name for individual fits, absent for a pooled sample.
-    """
-    issuer_count: NotRequired[int | None]
-    """
-    Distinct retained issuers in a panel fit.
+    Focal name for individual fits, absent for a panel sample.
     """
     model: str
     """
@@ -5487,30 +7993,9 @@ class ForecastFit(TypedDict):
     """
     Number of retained estimation records.
     """
-    orders: list[ArdlScore]
-    """
-    Selected lag design and BIC values, for dynamic regressions.
-    """
-    period_count: NotRequired[int | None]
-    """
-    Distinct retained quarters in a panel fit.
-    """
-    spectral_radius: NotRequired[float | None]
-    """
-    Largest companion root magnitude for a dynamic fit.
-    """
-    std_errors: list[float | None]
-    """
-    Standard errors in coefficient order. Empty when unavailable, with null
-    entries for zero or numerically unresolved panel standard errors.
-    """
     target: str
     """
     Name of the modeled series.
-    """
-    terms: list[str]
-    """
-    Coefficient names in fitted order.
     """
     warnings: list[str]
     """
@@ -5720,7 +8205,7 @@ class FrozenProjection(TypedDict):
 
     fit: ArdlFit
     """
-    Original fitted equation. Hindsight calculations never re-estimate it.
+    Original equation from [`crate::ForecastEvidence::Dynamic`]. Hindsight calculations never re-estimate it.
     """
     initial: ProjectionPath
     """
@@ -6203,6 +8688,20 @@ class LinearSpec(TypedDict):
     Positive finite inverse-variance weights, one per row. None gives OLS.
     """
 
+class LocalProjectionSpec(TypedDict):
+    """
+    Dated observations, shock and outcome units, lags, horizons and inference settings. Supply each current state. The estimator uses the preceding period.
+    """
+
+    options: ProjectionOptions
+    """
+    Which horizons, lag controls and confidence bands to estimate.
+    """
+    rows: list[ProjectionRow]
+    """
+    Distinct dates in any order, with consistent instrument, state and control columns.
+    """
+
 class MacroPath(TypedDict):
     """
     Joint quarterly moments at fixed fitted parameters for a base or scenario path.
@@ -6263,11 +8762,195 @@ class MacroPath(TypedDict):
     Largest absolute companion root, strictly less than one.
     """
 
+class MixedEffectsFit(TypedDict):
+    """
+    Fixed slopes, estimated variance components and shrunken issuer effects.
+    """
+
+    coefficients: list[float]
+    """
+    Fixed effects in original units.
+    """
+    interactions: list[str]
+    """
+    Predictors with sector-specific slopes.
+    """
+    names: list[str]
+    """
+    Input predictor labels in training order.
+    """
+    random: RandomIntercepts
+    """
+    Variance components and issuer-level shrinkage estimates.
+    """
+    sectors: list[str]
+    """
+    Ordered training sectors. The first is the reference level.
+    """
+    terms: list[str]
+    """
+    Intercept, slopes and sector contrasts in coefficient order.
+    """
+
+class MixedEffectsSpec(TypedDict):
+    """
+    Aligned outcomes, predictor rows, issuer identities and sector labels. Keep each column in consistent units.
+    """
+
+    interactions: NotRequired[list[str]]
+    """
+    Predictors given separate slopes per sector. Omit for common slopes.
+    """
+    names: list[str]
+    """
+    Distinct predictor labels. Empty fits sector means with issuer offsets.
+    """
+    rows: list[MixedObservation]
+    """
+    Complete observations, with one frozen sector classification per issuer.
+    """
+
+class ModelConfidenceSetFit(TypedDict):
+    """
+    Model elimination sequence and retained competitors on matched dates, or reasons the test is unavailable.
+    """
+
+    groups: list[ConfidenceGroup]
+    """
+    Series-specific tests and support diagnostics.
+    """
+
+class ModelConfidenceSetSpec(TypedDict):
+    """
+    Named forecasts, outcomes, confidence level and block bootstrap settings. Block lengths count consecutive origins.
+    """
+
+    evaluation: ForecastEvaluationSpec
+    """
+    Dated forecasts, releases, loss and required moving-block bootstrap options.
+    """
+    level: float
+    """
+    Desired coverage as a fraction strictly between zero and one.
+    """
+
+class NardlResponse(TypedDict):
+    """
+    Dynamic response to a permanent one-unit change in one original driver.
+    """
+
+    decrease: list[float]
+    """
+    Outcome changes after a −1 step, including the sign of the change.
+    """
+    increase: list[float]
+    """
+    Outcome changes after a +1 step from impact to the requested horizon.
+    """
+    lag_symmetry: NotRequired[WaldTest | None]
+    """
+    Classical F test that the positive and negative coefficients coincide at every lag.
+    """
+    long_run_decrease: NotRequired[float | None]
+    """
+    Limiting effect of a −1 step, absent for unresolved adjustment.
+    """
+    long_run_increase: NotRequired[float | None]
+    """
+    Limiting effect of a +1 step, absent for unresolved adjustment.
+    """
+    long_run_symmetry: NotRequired[WaldTest | None]
+    """
+    Classical F test that their sums coincide, conditional on stable adjustment.
+    """
+    name: str
+    """
+    Driver label before the partial-sum decomposition.
+    """
+    warnings: list[str]
+    """
+    Explanations for missing multiplier estimates or unsupported restrictions.
+    """
+
+class NewsFit(TypedDict):
+    """
+    Changes attributable to historical revisions, incoming observations and model refitting in target units.
+    """
+
+    contributions: list[ReleaseContribution]
+    """
+    Changed cells in chronological and declared series order.
+    """
+    current: float
+    """
+    Target estimate at the current cutoff, in original units.
+    """
+    news: float
+    """
+    Change from conditioning jointly on newly available observations.
+    """
+    prior: float
+    """
+    Target estimate at the previous cutoff.
+    """
+    refit: float
+    """
+    Remaining change from refitting parameters and training transformations.
+    """
+    revision: float
+    """
+    Change from updating previously released values at frozen parameters.
+    """
+
+class NewsSpec(TypedDict):
+    """
+    Target nowcast request and earlier information cutoff in the same release calendar.
+    """
+
+    nowcast: FactorNowcastSpec
+    """
+    Target and estimation archive with the current inclusive cutoff.
+    """
+    previous_cutoff: int
+    """
+    Strictly earlier cutoff in days since 1970-01-01, applied to the same archive.
+    """
+
+class NowcastAttempt(TypedDict):
+    """
+    One historical block considered for the joint quarterly error covariance.
+    """
+
+    cutoff: NotRequired[int | None]
+    """
+    Inclusive historical cutoff in days since 1970-01-01, absent if unrepresentable.
+    """
+    outcome_ids: list[str]
+    """
+    First-release IDs collected for pending targets in quarterly row order.
+    """
+    period: int
+    """
+    Last fiscal quarter ordinal of the historical block.
+    """
+    reason: NotRequired[str | None]
+    """
+    Specific exclusion diagnostic, absent for accepted dates.
+    """
+    status: NowcastStatus
+    """
+    Accepted or the first reason the joint block was excluded.
+    """
+
 class NowcastFit(TypedDict):
     """
     Ragged quarterly observations and estimates ordered by quarter then series.
     """
 
+    attempts: list[NowcastAttempt]
+    """
+    All candidate historical blocks in fiscal order, including failures.
+    """
     covariance: NotRequired[list[float] | None]
     """
     Row-major joint sample covariance in products of series units, conditional
@@ -6286,6 +8969,10 @@ class NowcastFit(TypedDict):
     """
     Last quarters excluded from error estimation because at least one pending
     component lacked a comparable fit or an eligible matured first release.
+    """
+    factor: NotRequired[DynamicFactorFit | None]
+    """
+    Estimated dynamic factors and release provenance, absent for bridge equations.
     """
     means: list[float | None]
     """
@@ -6340,6 +9027,247 @@ class PanelDependence(TypedDict):
     valid_pairs: int
     """
     Number of distinct entity pairs with defined residual correlation.
+    """
+
+class PanelProjectionSpec(TypedDict):
+    """
+    Labelled panel observations on a common period grid, shocks, controls and projection settings.
+    """
+
+    entities: list[int]
+    """
+    Integer entity codes aligned with the rows. Each entity gets its own intercept.
+    """
+    options: ProjectionOptions
+    """
+    Which horizons, lag controls and confidence bands to estimate.
+    """
+    rows: list[ProjectionRow]
+    """
+    Distinct entity-period observations in any order, with consistent columns.
+    """
+
+class PenalizedFit(TypedDict):
+    """
+    Validation errors and a refitted model with original-unit coefficients and training transformations.
+    """
+
+    model: PenaltyModel
+    """
+    Selected coefficients for prediction.
+    """
+    path: list[PenaltyCandidate]
+    """
+    Penalties and estimates in decreasing penalty order.
+    """
+    selected: int
+    """
+    Zero-based path index minimizing validation MSE, preferring stronger penalties on ties.
+    """
+    splits: FoldsFit
+    """
+    Final training and tuning row evidence.
+    """
+
+class PredictMixedSpec(TypedDict):
+    """
+    Fitted mixed model, one predictor row in training order, issuer name and represented sector.
+    """
+
+    fit: MixedEffectsFit
+    """
+    Frozen fit, estimated before the prediction date.
+    """
+    issuer: str
+    """
+    Stable borrower ID. Unseen borrowers receive zero offset.
+    """
+    names: list[str]
+    """
+    Predictor names matching the training order.
+    """
+    sector: str
+    """
+    A represented sector, matching the fitted one for known borrowers.
+    """
+    x: list[float]
+    """
+    One row of finite predictors, in original training units.
+    """
+
+class PredictSurvivalFit(TypedDict):
+    """
+    Quarterly conditional and cumulative first-exit probabilities.
+    """
+
+    as_of: int
+    """
+    Inclusive training cutoff in quarter ordinals.
+    """
+    causes: list[ExitCause]
+    """
+    Cause order for probabilities.
+    """
+    curve: list[SurvivalPoint]
+    """
+    One row per future quarter in increasing horizon order.
+    """
+    population: RiskPopulation
+    """
+    Original risk population.
+    """
+    scenario: str
+    """
+    Scenario label copied from the request.
+    """
+
+class PredictSurvivalSpec(TypedDict):
+    """
+    A fitted hazard model and ordered scenario predictors in training units for each projection period.
+    """
+
+    entry: int
+    """
+    One-based age at the first projected interval.
+    """
+    fit: CompetingRisksFit
+    """
+    Saved quarterly logit model.
+    """
+    names: list[str]
+    """
+    Predictor labels matching the fitted order.
+    """
+    scenario: str
+    """
+    Nonblank label such as base or downside.
+    """
+    x: list[list[float]]
+    """
+    One row per future quarter, with predictors in the fitted units.
+    """
+
+class PredictiveFit(TypedDict):
+    """
+    IVX estimates and inference, rolling forecast errors and performance relative to the historical mean.
+    """
+
+    bandwidth: int
+    """
+    Bartlett lag limit for the innovation correction, floor of the cube root of N.
+    """
+    coefficients: list[float]
+    """
+    Full-sample IVX estimates on horizon sums of the lagged predictors. For inference only.
+    """
+    comparison_unavailable: NotRequired[str | None]
+    """
+    Reason for withholding the forecast comparison.
+    """
+    covariance: NotRequired[list[list[float]] | None]
+    """
+    Corrected IVX covariance in slope order, absent for unsupported inference.
+    """
+    directional_accuracy: float
+    """
+    Fraction of forecast signs matching the realized sign. Exact zeros match only exact zeros.
+    """
+    forecasts: list[PredictiveOrigin]
+    """
+    Walk-forward OLS forecasts and historical-mean comparisons.
+    """
+    horizon: int
+    """
+    Number of periods in each additive outcome.
+    """
+    n_obs: int
+    """
+    Number of complete, possibly overlapping windows in the full-sample test.
+    """
+    names: list[str]
+    """
+    Predictor order for IVX slopes, covariance and direct OLS slopes.
+    """
+    ordinary: list[float]
+    """
+    Full-sample direct fit of forward sums on origin levels, intercept first.
+    """
+    out_of_sample_r2: NotRequired[float | None]
+    """
+    One minus the ratio of OLS to historical-mean squared errors, absent for a perfect or numerically unresolved benchmark.
+    """
+    p_value: NotRequired[float | None]
+    """
+    Asymptotic upper-tail chi-squared probability of the joint IVX statistic.
+    """
+    rho: float
+    """
+    Persistence of the IVX instrument, 1 − N^(-0.95).
+    """
+    std_errors: NotRequired[list[float] | None]
+    """
+    IVX coefficient standard errors, absent with the covariance.
+    """
+    unavailable: NotRequired[str | None]
+    """
+    Reason for withholding IVX uncertainty, if any.
+    """
+    wald: NotRequired[float | None]
+    """
+    Joint Wald test of zero slopes with one degree of freedom per predictor.
+    """
+
+class ProjectionFit(TypedDict):
+    """
+    Responses in outcome units per shock unit and dependence-aware inference by horizon.
+    """
+
+    band_unavailable: NotRequired[str | None]
+    """
+    Reason requested simultaneous bands could not be estimated on common origins.
+    """
+    critical_value: NotRequired[float | None]
+    """
+    Common maximum-statistic critical value, absent without supported joint inference.
+    """
+    instrumented: bool
+    """
+    True when estimating one endogenous shock with one excluded instrument.
+    """
+    options: ProjectionOptions
+    """
+    Analysis settings, including any external identification assumption.
+    """
+    responses: list[ProjectionResponse]
+    """
+    Responses with their own dated estimation samples.
+    """
+
+class RecalibrateSpec(TypedDict):
+    """
+    A forecast archive for one model, current schedule identifier, comparable month masks and lags, window and minimum sample sizes.
+    """
+
+    archive: ForecastEvaluationSpec
+    """
+    One-model archive including the current forecast. Set as_of to the current
+    cutoff. The release policy applies to prior errors. Omit cohort bootstrap.
+    """
+    min_errors: int
+    """
+    Required count of comparable historical errors, from two to window.
+    """
+    schedule_id: str
+    """
+    Current schedule ID. Its decision must follow the cutoff.
+    """
+    vintages: list[CalibrationVintage]
+    """
+    One record per schedule, including the current forecast.
+    """
+    window: int
+    """
+    Maximum number of most recent comparable, matured observations.
     """
 
 class ReversionReport(TypedDict):
@@ -6603,6 +9531,76 @@ class Sample(TypedDict):
     Units of the primary cells, lags, leads and differences.
     """
 
+class SignalDelay(TypedDict):
+    """
+    Cross-sectional history and independent date averages at a fixed entry delay.
+    """
+
+    dates: list[SignalDate]
+    """
+    Each decision cross section, oldest first.
+    """
+    delay: int
+    """
+    Number of periods waited before entry.
+    """
+    ic: DateMean
+    """
+    Mean information coefficient across dates.
+    """
+    quantiles: list[DateMean]
+    """
+    Mean holding-period returns in ascending signal order.
+    """
+    rank_ic: DateMean
+    """
+    Mean rank information coefficient across dates.
+    """
+    spread: DateMean
+    """
+    Mean paired high-minus-low return over dates with both portfolios.
+    """
+
+class SignalExit(TypedDict):
+    """
+    Exit of a security with proceeds measured by its last return observation.
+    """
+
+    available: int
+    """
+    First observable period of the event, at or after the exit.
+    """
+    entity: str
+    """
+    Security identifier. Use a new identifier following any relisting.
+    """
+    kind: SignalExitKind
+    """
+    Economic reason the security ceases trading.
+    """
+    period: int
+    """
+    Last period earning a security return, inclusive.
+    """
+
+class SignalStudy(TypedDict):
+    """
+    Signal predictiveness by entry delay, keeping the investment horizon fixed.
+    """
+
+    delays: list[SignalDelay]
+    """
+    Signal decay profile, sorted by delay.
+    """
+    horizon: int
+    """
+    Number of periods held after each delay.
+    """
+    spec: SignalSpec
+    """
+    Characteristic, quantile count, confidence and inference settings.
+    """
+
 class SpreadStudy(TypedDict):
     """
     Training hedge, frozen weights and out-of-sample spread diagnostics.
@@ -6647,6 +9645,84 @@ class SpreadStudy(TypedDict):
     weights: list[float]
     """
     Hedge vector in input column order, fixed for the entire study.
+    """
+
+class SurvivalFit(TypedDict):
+    """
+    Risk counts, survival and cause-specific cumulative probabilities by period.
+    """
+
+    as_of: int
+    """
+    Inclusive calendar quarter cutoff.
+    """
+    at_risk: list[int]
+    """
+    Counts immediately before each quarter's exits.
+    """
+    causes: list[ExitCause]
+    """
+    Cause order used throughout the result.
+    """
+    censored: list[int]
+    """
+    Right censorings at the close, after exits.
+    """
+    curve: list[SurvivalPoint]
+    """
+    Probabilities conditional on survival to the earliest observed age.
+    """
+    pending: int
+    """
+    Number of histories without any known outcomes at the cutoff.
+    """
+    population: RiskPopulation
+    """
+    Population of the observed risk sets.
+    """
+
+class SurvivalHistory(TypedDict):
+    """
+    One contiguous spell observed until its first exit or last completed quarter.
+    """
+
+    entry: int
+    """
+    One-based age in quarters at the first observed risk interval. Allows delayed entry.
+    """
+    facility: NotRequired[str | None]
+    """
+    Required loan identifier within issuer for facility records, absent for borrowers.
+    """
+    issuer: str
+    """
+    Nonblank issuer identifier, shared across that issuer's loans.
+    """
+    quarters: list[SurvivalQuarter]
+    """
+    Consecutive intervals, oldest first. A final non-exit is right censored at the close.
+    """
+
+class SurvivalSpec(TypedDict):
+    """
+    Histories to reconstruct at one cutoff for a Kaplan–Meier or competing-exit curve.
+    """
+
+    as_of: int
+    """
+    Inclusive calendar quarter when training outcomes must already be known.
+    """
+    causes: list[ExitCause]
+    """
+    Unique cause labels in output order. Borrowers admit default only.
+    """
+    histories: list[SurvivalHistory]
+    """
+    One record per entity at risk, including censored entities.
+    """
+    population: RiskPopulation
+    """
+    Unit at risk for all histories.
     """
 
 class UpdatePaths(TypedDict):
@@ -6823,6 +9899,71 @@ class Blend(TypedDict):
     Components, weighting scheme and estimation window.
     """
 
+class CompetingRisksSpec(TypedDict):
+    """
+    At-risk observations, outcome causes and predictors available at the start of each period. Keep borrower and facility histories separate.
+    """
+
+    duration: bool
+    """
+    Include natural log age in quarters as the last predictor.
+    """
+    maturity_age: NotRequired[int | None]
+    """
+    Common contractual age in quarters. Require a maturity cause and
+    settle survivors then. Omit to estimate all hazards from the data.
+    """
+    names: list[str]
+    """
+    Ordered names of the raw predictors supplied in each quarter.
+    """
+    ridge: float
+    """
+    Nonnegative multiplier of half the squared raw slope norm on summed loss.
+    """
+    sample: SurvivalSpec
+    """
+    Training histories and outcome cutoff.
+    """
+
+class DccSpec(TypedDict):
+    """
+    Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods.
+    """
+
+    constant: NotRequired[bool]
+    """
+    Set true for constant correlation (both dynamic coefficients fixed to zero).
+    """
+    evaluation: NotRequired[DccEvaluationSpec | None]
+    """
+    Exclude and score a trailing panel. Omit to fit through the last return.
+    """
+    forecast: VolatilitySpec
+    """
+    Positive horizon, path count and PCG seed. Use Gaussian margins beyond one period.
+    """
+    frequency: str
+    """
+    Nonempty period label such as monthly. No annualization is applied.
+    """
+    marginal: GarchSpec
+    """
+    Common specification fitted separately to each column.
+    """
+    names: list[str]
+    """
+    Distinct asset labels, in column order. At least two.
+    """
+    periods: list[int]
+    """
+    Consecutive increasing period ordinals, including any held-out observations.
+    """
+    returns: list[list[float]]
+    """
+    One row per period, one finite simple decimal return per asset.
+    """
+
 class DecisionResult(TypedDict):
     """
     Evidence shared by forecasts made at one decision.
@@ -6855,7 +9996,7 @@ class DecisionResult(TypedDict):
     source_ids: list[str]
     """
     Stable IDs of the latest visible snapshot. Historical versions used by
-    direct fits are recorded separately in each fit's `direct.release_ids`.
+    direct fits are recorded separately in `evidence.lineage.release_ids`.
     """
     source_rows: list[int]
     """
@@ -6897,6 +10038,81 @@ class DecompositionSpec(TypedDict):
     Defaults to additive changes.
     """
 
+class EncompassingFit(TypedDict):
+    """
+    Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.
+    """
+
+    groups: list[EncompassingGroup]
+    """
+    Each group uses one issuer and reporting calendar.
+    """
+
+class EncompassingSpec(TypedDict):
+    """
+    Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule.
+    """
+
+    evaluation: ForecastEvaluationSpec
+    """
+    Frozen forecast schedule, at least two named models and dated outcomes.
+    """
+
+class EvaluateSignalsSpec(TypedDict):
+    """
+    Dated security signals and decimal returns, benchmark and exit information, and holding horizons in periods.
+    """
+
+    as_of: int
+    """
+    Last inclusive scoring period for returns and events.
+    """
+    benchmark: str
+    """
+    Identifier of the common benchmark in returns, for example an index or cash.
+    """
+    cash: str
+    """
+    Identifier of the reinvestment series after an exit. May equal benchmark.
+    """
+    delays: list[int]
+    """
+    Distinct waiting periods after each decision before investing. Zero enters immediately.
+    """
+    exits: NotRequired[list[SignalExit]]
+    """
+    At most one terminal event per security. Missing returns never imply an exit.
+    """
+    horizons: list[int]
+    """
+    Distinct positive holding lengths, for example 1, 3, 6 and 12 on a monthly grid.
+    """
+    level: float
+    """
+    Pointwise two-sided confidence level strictly between zero and one.
+    """
+    names: list[str]
+    """
+    Column names for all predictors and controls in the cross-sectional regression.
+    """
+    quantiles: int
+    """
+    Count of equally weighted portfolios sorted low to high, at least two.
+    """
+    returns: list[ReturnRelease]
+    """
+    Single-period simple decimal total returns for securities, benchmark and cash.
+    A terminal return must include the value of exit proceeds.
+    """
+    signal: str
+    """
+    Exact name in names for correlations and sorted portfolios.
+    """
+    signals: list[SignalRelease]
+    """
+    Membership and characteristics available at each decision, including revisions.
+    """
+
 class EventEvaluation(TypedDict):
     """
     Event calibration, ranking and decision outcomes on a frozen review sample.
@@ -6933,6 +10149,47 @@ class EventEvaluation(TypedDict):
     vintages: dict[str, EventMetrics]
     """
     Statistics by vintage for scored decisions.
+    """
+
+class FacilityPathSpec(TypedDict):
+    """
+    Opening loan and matched borrower default and survivor-only loan exit paths in quarterly probabilities.
+    """
+
+    borrower: PredictSurvivalFit
+    """
+    Borrower path with default as its only cause. Its as_of quarter is the origin.
+    """
+    conditional: PredictSurvivalFit
+    """
+    Facility path given borrower survival, with refinancing then prepayment.
+    Fit on open pre-maturity intervals, excluding borrower defaults and contractual
+    payoffs. Match the borrower origin, horizon and scenario. Only pre-maturity
+    hazards enter the joint calculation.
+    """
+    entry: int
+    """
+    One-based loan age at step one, equal to the origin quarter plus two minus start.
+    """
+    facility: str
+    """
+    Nonblank ID of this loan spell. Use a new ID for a replacement facility.
+    """
+    issuer: str
+    """
+    Borrower identifier associated with the default projection.
+    """
+    maturity_age: int
+    """
+    Last contractual quarter of exposure in one-based loan age, at least entry.
+    """
+    owner: str
+    """
+    Issuer owning the facility in the loan records. Must match issuer.
+    """
+    start: int
+    """
+    Calendar quarter ordinal of this loan's first at-risk interval.
     """
 
 class FeFit(TypedDict):
@@ -7082,7 +10339,7 @@ class ForecastUpdate(TypedDict):
 
 class GarchFit(TypedDict):
     """
-    Fitted conditional volatility model with residuals and estimation diagnostics.
+    Fitted conditional return distribution, in original observation units.
     """
 
     alpha: float
@@ -7095,7 +10352,8 @@ class GarchFit(TypedDict):
     """
     gamma: NotRequired[float | None]
     """
-    Signed standardized shock loading, present only for EGARCH.
+    Extra squared-shock loading for negative residuals in GJR-GARCH,
+    signed standardized shock loading for EGARCH, absent for GARCH.
     """
     iterations: int
     """
@@ -7131,7 +10389,7 @@ class GarchFit(TypedDict):
     """
     persistence: float
     """
-    Sum of alpha and beta for GARCH, log-variance coefficient beta for EGARCH.
+    Alpha plus beta for GARCH, plus gamma/2 in GJR, or beta for EGARCH.
     """
     spec: GarchSpec
     """
@@ -7247,6 +10505,46 @@ class IvFit(TypedDict):
     Fraction of treatment variation after controls explained by the excluded instruments.
     """
 
+class NardlFit(TypedDict):
+    """
+    Signed response paths, symmetry tests and supported long-run effects in outcome units per driver unit.
+    """
+
+    equation: ArdlFit
+    """
+    Selected model on cumulative increases (+) and cumulative signed decreases (−).
+    """
+    responses: list[NardlResponse]
+    """
+    One pair of signed step responses per original driver, in column order.
+    """
+
+class PredictMigrationSpec(TypedDict):
+    """
+    Fitted grade model and future paths with matching borrower population and default probabilities in decimal units.
+    """
+
+    default_risk: PredictSurvivalFit
+    """
+    Borrower-only conditional hazards with matching origin, scenario and horizon.
+    """
+    fit: MigrationFit
+    """
+    Fitted survivor equation at the projection origin.
+    """
+    names: list[str]
+    """
+    Predictor names matching the training columns in order.
+    """
+    scenario: str
+    """
+    Nonblank scenario name shared with the default curve.
+    """
+    x: list[list[float]]
+    """
+    Future exposures in training units, one row per consecutive quarter from step one.
+    """
+
 class QuarterlyForecastSpec(TypedDict):
     """
     Quarterly borrower decisions, dated releases, guidance, drivers and forecast models.
@@ -7294,7 +10592,7 @@ class QuarterlyForecastSpec(TypedDict):
     """
     models: list[str]
     """
-    Named external models or seasonal, arima, dynamic, pooled, within and quantile.
+    Named external models or seasonal, arima, dynamic, nardl, pooled, within, mixed and quantile.
     """
     nowcast: NotRequired[NowcastSpec | None]
     """
@@ -7327,6 +10625,108 @@ class QuarterlyForecastSpec(TypedDict):
     window: NotRequired[int | None]
     """
     Fixed length of the training window in fiscal quarters. Omit to expand.
+    """
+
+class SignalHorizon(TypedDict):
+    """
+    Signal evidence over one holding period, using all available decisions at that horizon.
+    """
+
+    horizon: int
+    """
+    Number of periods held after entry.
+    """
+    outcomes: list[SignalOutcome]
+    """
+    Outcomes by decision, security and requested delay, including unusable rows.
+    """
+    premia: FamaMacBethFit
+    """
+    Intercept and all characteristic slopes on complete excess-return rows.
+    """
+    study: SignalStudy
+    """
+    Correlations and quantile returns based on arithmetic excess returns.
+    """
+
+class DccFit(TypedDict):
+    """
+    Conditional correlations and covariance forecasts in squared return units with fit diagnostics.
+    """
+
+    alpha: float
+    """
+    Weight on the previous standardized innovation outer product.
+    """
+    beta: float
+    """
+    Weight on the previous unnormalized conditional covariance.
+    """
+    correlation_log_likelihood: float
+    """
+    Gaussian correlation log likelihood relative to independent margins.
+    """
+    forecasts: list[DccForecast]
+    """
+    One covariance per future period, with no future realizations incorporated.
+    """
+    frequency: str
+    """
+    Frequency label of each return.
+    """
+    iterations: int
+    """
+    Iterations for the best converged deterministic start, zero for CCC.
+    """
+    margins: list[GarchFit]
+    """
+    Fitted univariate volatility models in asset order.
+    """
+    names: list[str]
+    """
+    Asset order in every marginal vector and matrix.
+    """
+    origin: int
+    """
+    Final training period, excluding the complete holdout.
+    """
+    paths: int
+    """
+    Number of simulated paths beyond the analytic one-step forecast, zero at horizon one.
+    """
+    scores: list[DccScores]
+    """
+    Chronological one-step comparison, empty if no holdout was requested.
+    """
+    target: list[float]
+    """
+    Uncentered standardized second moments used as Q target and initial state, row-major.
+    """
+
+class EvaluateSignalsFit(TypedDict):
+    """
+    Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1.
+    """
+
+    as_of: int
+    """
+    Scoring period used to select returns and exits.
+    """
+    benchmark: str
+    """
+    Benchmark series used throughout.
+    """
+    cash: str
+    """
+    Cash series used after terminal proceeds are received.
+    """
+    exclusions: list[SignalExclusion]
+    """
+    Unselected signal releases, common to every horizon.
+    """
+    horizons: list[SignalHorizon]
+    """
+    Horizon-specific samples and estimates in requested order.
     """
 
 class ExplanationSpec(TypedDict):
@@ -7365,6 +10765,7 @@ __all__ = [
     "AdfTest",
     "Aggregation",
     "Alternative",
+    "AnnouncementEffect",
     "ArTest",
     "ArchLmSpec",
     "ArchLmTest",
@@ -7385,20 +10786,38 @@ __all__ = [
     "Blend",
     "BootstrapFit",
     "BootstrapSpec",
+    "BreakAlarm",
+    "BreaksFit",
+    "BreaksSpec",
     "BridgeEquation",
     "BridgeEstimate",
     "BridgeRule",
     "BridgeUpdate",
+    "BvarDraw",
+    "BvarFit",
+    "BvarSpec",
+    "CalibrationFeed",
+    "CalibrationVintage",
     "ChowTest",
     "Combination",
     "CombinationFit",
     "CombinationMethod",
+    "ComparisonSample",
+    "CompetingRisksFit",
+    "CompetingRisksSpec",
+    "ConfidenceGroup",
     "CorrelogramFit",
     "CorrelogramSpec",
     "Covariance",
     "CusumTest",
     "DateMean",
     "DateWire",
+    "DccEvaluationSpec",
+    "DccFit",
+    "DccForecast",
+    "DccLoss",
+    "DccScores",
+    "DccSpec",
     "Decision",
     "DecisionResult",
     "DecompositionFit",
@@ -7417,19 +10836,48 @@ __all__ = [
     "DistributionFit",
     "DistributionSpec",
     "Driver",
+    "DynamicFactorFit",
+    "DynamicFactorSpec",
+    "DynamicPanelFit",
+    "DynamicPanelSpec",
+    "DynamicRegressionFit",
+    "DynamicRegressionSpec",
+    "EcmFit",
+    "EcmSpec",
     "EconomySpec",
+    "EncompassingFit",
+    "EncompassingGroup",
+    "EncompassingSpec",
+    "EncompassingTest",
     "EngleGrangerSpec",
     "EngleGrangerTest",
     "EquilibriumFit",
+    "EvaluateMigrationFit",
+    "EvaluateMigrationSpec",
+    "EvaluateSignalsFit",
+    "EvaluateSignalsSpec",
+    "EvaluateSurvivalFit",
+    "EvaluateSurvivalSpec",
+    "EventAsset",
     "EventDecision",
     "EventEvaluation",
     "EventEvaluationSpec",
     "EventMetrics",
     "EventObservation",
+    "EventStudyFit",
+    "EventStudySpec",
+    "ExitCause",
     "ExplanationSpec",
     "Extraction",
     "ExtractionLoss",
     "ExtractionMode",
+    "FacilityPathFit",
+    "FacilityPathSpec",
+    "FactorAggregation",
+    "FactorNowcastFit",
+    "FactorNowcastSpec",
+    "FactorRelease",
+    "FactorSeries",
     "FamaMacBethDate",
     "FamaMacBethDelay",
     "FamaMacBethFit",
@@ -7437,6 +10885,9 @@ __all__ = [
     "FeFit",
     "FeSpec",
     "FiscalPeriod",
+    "FoldRow",
+    "FoldsFit",
+    "FoldsSpec",
     "ForecastActual",
     "ForecastAdjustment",
     "ForecastBlockComparison",
@@ -7449,6 +10900,7 @@ __all__ = [
     "ForecastCounts",
     "ForecastEvaluation",
     "ForecastEvaluationSpec",
+    "ForecastEvidence",
     "ForecastExclusion",
     "ForecastExplanation",
     "ForecastFit",
@@ -7486,6 +10938,7 @@ __all__ = [
     "IoMultipliers",
     "IoNetwork",
     "IoSpec",
+    "IssuerEffect",
     "IvFit",
     "IvSpec",
     "JohansenRank",
@@ -7506,6 +10959,7 @@ __all__ = [
     "LinearFit",
     "LinearSpec",
     "Linkage",
+    "LocalProjectionSpec",
     "LogitFit",
     "LogitSpec",
     "MacroPath",
@@ -7514,9 +10968,27 @@ __all__ = [
     "Membership",
     "MetricSpec",
     "MetricTest",
+    "MigrationFit",
+    "MigrationOutcome",
+    "MigrationRow",
+    "MigrationSpec",
+    "MixedAlternative",
+    "MixedEffectsFit",
+    "MixedEffectsSpec",
+    "MixedObservation",
+    "ModelConfidenceSetFit",
+    "ModelConfidenceSetSpec",
     "MonthlyRelease",
+    "NardlFit",
+    "NardlResponse",
+    "NardlSpec",
+    "NewsFit",
+    "NewsSpec",
+    "NowcastAttempt",
+    "NowcastFactors",
     "NowcastFit",
     "NowcastSpec",
+    "NowcastStatus",
     "OuFit",
     "OutputDecomposition",
     "OutputFactor",
@@ -7524,20 +10996,48 @@ __all__ = [
     "PanelDependence",
     "PanelIndex",
     "PanelPair",
+    "PanelProjectionSpec",
     "PanelSummary",
     "PcaFit",
     "PcaSpec",
     "PeerComparison",
+    "PenalizedFit",
+    "PenalizedSpec",
+    "PenaltyCandidate",
+    "PenaltyModel",
+    "PredictMigrationFit",
+    "PredictMigrationSpec",
+    "PredictMixedFit",
+    "PredictMixedSpec",
+    "PredictPenalizedFit",
+    "PredictPenalizedSpec",
+    "PredictSurvivalFit",
+    "PredictSurvivalSpec",
     "Prediction",
     "PredictiveDistribution",
+    "PredictiveFit",
+    "PredictiveOrigin",
+    "PredictiveSpec",
+    "ProjectionBand",
+    "ProjectionFit",
+    "ProjectionOptions",
     "ProjectionPath",
+    "ProjectionResponse",
+    "ProjectionRow",
     "QuantileFit",
     "QuantilePrediction",
     "QuantileSpec",
     "QuarterlyForecastSpec",
+    "RandomIntercepts",
+    "RangeTest",
     "RdFit",
     "RdSpec",
+    "RecalibrateFit",
+    "RecalibrateSpec",
+    "RegimeFit",
+    "RegimeSpec",
     "Release",
+    "ReleaseContribution",
     "ReleasePolicy",
     "ResidualDependence",
     "Restriction",
@@ -7550,6 +11050,7 @@ __all__ = [
     "RiskBacktest",
     "RiskForecast",
     "RiskModel",
+    "RiskPopulation",
     "RiskReplay",
     "RiskReplaySpec",
     "RiskSpec",
@@ -7565,11 +11066,16 @@ __all__ = [
     "Scenario",
     "SelectionSpec",
     "SelectionTest",
+    "SerialMomentTest",
     "SharpeSpec",
     "SharpeTest",
     "SignalDate",
     "SignalDelay",
     "SignalExclusion",
+    "SignalExit",
+    "SignalExitKind",
+    "SignalHorizon",
+    "SignalOutcome",
     "SignalRelease",
     "SignalSpec",
     "SignalStudy",
@@ -7577,14 +11083,25 @@ __all__ = [
     "SpreadStudy",
     "SpreadStudySpec",
     "StationarityEvidence",
+    "SurvivalFit",
+    "SurvivalForecast",
+    "SurvivalHistory",
+    "SurvivalPoint",
+    "SurvivalQuarter",
+    "SurvivalSpec",
     "Target",
     "TestLaw",
+    "ThresholdFit",
+    "ThresholdSpec",
+    "TimeFold",
     "UpdatePaths",
     "UpdatedComponent",
     "VarFit",
     "VarSpec",
     "VarianceRatio",
     "VarianceRatioTest",
+    "VecmFit",
+    "VecmSpec",
     "VolatilityDistribution",
     "VolatilityForecast",
     "VolatilityMean",

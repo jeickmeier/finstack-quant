@@ -323,6 +323,55 @@
       ],
       "type": "object"
     },
+    "FactorAggregation": {
+      "description": "How a series measures the monthly common factors, newest month first.",
+      "oneOf": [
+        {
+          "const": "monthly",
+          "description": "One observation per month when released.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "Quarter-end stock, loading on the closing month only.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Quarterly flow, summing three months.",
+          "type": "string"
+        },
+        {
+          "const": "average",
+          "description": "Quarterly level, averaging three months.",
+          "type": "string"
+        },
+        {
+          "const": "growth",
+          "description": "Quarter-on-quarter log growth from monthly log changes with weights\n(1, 2, 3, 2, 1) / 3. Supply decimal log changes without annualizing.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorSeries": {
+      "additionalProperties": false,
+      "description": "One measured series, with fixed units across releases.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/FactorAggregation",
+          "description": "Frequency and aggregation of the monthly latent process."
+        },
+        "name": {
+          "description": "Unique, nonblank identifier matching the release archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "aggregation"
+      ],
+      "type": "object"
+    },
     "FiscalPeriod": {
       "additionalProperties": false,
       "description": "Fiscal period with an explicit closing day. Consecutive quarters differ by one.",
@@ -670,10 +719,59 @@
       ],
       "type": "object"
     },
+    "NowcastFactors": {
+      "additionalProperties": false,
+      "description": "Factor estimation settings for the quarterly replay's own release archive.",
+      "properties": {
+        "factors": {
+          "description": "Positive number of factors below the monthly indicator count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_iterations": {
+          "description": "Maximum EM iterations per vintage, including historical refits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "series": {
+          "description": "Monthly indicator names plus each quarterly driver and its measurement rule.",
+          "items": {
+            "$ref": "#/$defs/FactorSeries"
+          },
+          "type": "array"
+        },
+        "tolerance": {
+          "description": "Relative likelihood tolerance strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "series",
+        "factors",
+        "max_iterations",
+        "tolerance"
+      ],
+      "type": "object"
+    },
     "NowcastSpec": {
       "additionalProperties": false,
       "description": "Point-in-time bridge inputs shared by decisions on one fiscal calendar.",
       "properties": {
+        "factor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NowcastFactors"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Use jointly estimated monthly factors with an empty rules list. Omit for bridges."
+        },
         "min_errors": {
           "description": "Minimum aligned prior forecast errors for sample covariance, at least two.",
           "format": "uint",
@@ -1061,7 +1159,7 @@
       "type": "array"
     },
     "models": {
-      "description": "Named external models or seasonal, arima, dynamic, pooled, within and quantile.",
+      "description": "Named external models or seasonal, arima, dynamic, nardl, pooled, within, mixed and quantile.",
       "items": {
         "type": "string"
       },

@@ -1,0 +1,208 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "EngleGrangerSpec": {
+      "additionalProperties": false,
+      "description": "Ordered two-security cointegrating regression and residual test.",
+      "properties": {
+        "lags": {
+          "description": "Fixed number of lagged residual changes in the second step.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "First-step constant or constant and linear trend. Both are excluded\nfrom the second step. The no-intercept case has no tabulated cutoffs here."
+        }
+      },
+      "required": [
+        "lags",
+        "regression"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ecm_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Aligned chronological levels, deterministic terms, lag settings and forecast inputs in original units.",
+  "examples": [
+    {
+      "future_x": [
+        397.0,
+        398.0,
+        396.0
+      ],
+      "lags": 1,
+      "relation": {
+        "lags": 1,
+        "regression": "constant"
+      },
+      "x": [
+        123.0,
+        149.0,
+        111.0,
+        144.0,
+        181.0,
+        155.0,
+        201.0,
+        252.0,
+        241.0,
+        202.0,
+        169.0,
+        176.0,
+        156.0,
+        143.0,
+        171.0,
+        173.0,
+        183.0,
+        235.0,
+        262.0,
+        298.0,
+        276.0,
+        230.0,
+        194.0,
+        202.0,
+        187.0,
+        183.0,
+        224.0,
+        243.0,
+        274.0,
+        250.0,
+        205.0,
+        173.0,
+        188.0,
+        183.0,
+        192.0,
+        148.0,
+        186.0,
+        239.0,
+        240.0,
+        223.0,
+        222.0,
+        271.0,
+        303.0,
+        352.0,
+        351.0,
+        334.0,
+        335.0,
+        388.0
+      ],
+      "y": [
+        274.0,
+        325.0,
+        270.0,
+        338.0,
+        395.0,
+        348.0,
+        426.0,
+        536.0,
+        503.0,
+        436.0,
+        362.0,
+        390.0,
+        345.0,
+        336.0,
+        390.0,
+        373.0,
+        394.0,
+        480.0,
+        538.0,
+        636.0,
+        599.0,
+        495.0,
+        433.0,
+        440.0,
+        423.0,
+        409.0,
+        466.0,
+        501.0,
+        582.0,
+        534.0,
+        425.0,
+        364.0,
+        419.0,
+        415.0,
+        420.0,
+        341.0,
+        407.0,
+        525.0,
+        520.0,
+        460.0,
+        454.0,
+        570.0,
+        633.0,
+        752.0,
+        752.0,
+        701.0,
+        708.0,
+        800.0
+      ]
+    }
+  ],
+  "properties": {
+    "future_x": {
+      "description": "Assumed future hedge levels starting one step after training. Empty for estimation only.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lags": {
+      "description": "Number of lagged changes of each series in the second step. Zero is allowed.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "relation": {
+      "$ref": "#/$defs/EngleGrangerSpec",
+      "description": "First-step deterministic terms and residual unit-root test lags."
+    },
+    "x": {
+      "description": "Weakly exogenous hedge levels on the same dates, in one consistent unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Dependent levels on consecutive equally spaced dates, oldest first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "x",
+    "relation",
+    "lags",
+    "future_x"
+  ],
+  "title": "EcmSpec",
+  "type": "object"
+}

@@ -56,7 +56,12 @@ fn juniper_direct_filing_lag_cannot_move_a_forward_origin_past_close() {
         on_time.decisions[0].fits[0].observations,
         fit.observations + 1
     );
-    let evidence = fit.direct.as_ref().unwrap();
+    let econ::ForecastEvidence::Direct {
+        lineage: evidence, ..
+    } = &fit.evidence
+    else {
+        panic!("expected direct equation")
+    };
     let q2 = spec
         .calendar
         .iter()
@@ -97,7 +102,15 @@ fn juniper_direct_refit_uses_superseded_releases_by_id() {
     assert!(decision.source_ids.iter().any(|id| id == "revision"));
     assert!(!decision.source_ids.iter().any(|id| id == "q56.0"));
     let fit = &decision.fits[0];
-    let evidence = fit.direct.as_ref().unwrap();
+    let econ::ForecastEvidence::Direct {
+        lineage: evidence,
+        terms,
+        coefficients,
+        ..
+    } = &fit.evidence
+    else {
+        panic!("expected direct equation")
+    };
     assert!(
         evidence
             .features
@@ -133,13 +146,13 @@ fn juniper_direct_refit_uses_superseded_releases_by_id() {
     let y: Vec<_> = evidence.labels.iter().map(|&i| values[i]).collect();
     let current: Vec<_> = evidence.current.iter().map(|&i| values[i]).collect();
     let settings = econ::QuantileSpec {
-        names: fit.terms[1..].to_vec(),
+        names: terms[1..].to_vec(),
         intercept: true,
         quantiles: vec![0.1, 0.5, 0.9],
         bootstrap: None,
     };
     let refit = econ::quantile(&x, &y, &settings).unwrap();
-    assert_eq!(refit.coefficients.concat(), fit.coefficients);
+    assert_eq!(&refit.coefficients.concat(), coefficients);
     let predicted = econ::predict_quantile(&refit, &current, &settings.names).unwrap();
     assert_eq!(
         predicted.predictions.concat(),
@@ -344,9 +357,16 @@ fn compound_through_a_released_macro_quarter_before_the_borrower_files() {
         // Use the preliminary output reading, excluding the November revision.
         let output = 0.0239106661;
         let cost = -0.0060465517;
-        let b = &fit.coefficients;
+        let econ::ForecastEvidence::Panel {
+            coefficients: b,
+            intercepts,
+            ..
+        } = &fit.evidence
+        else {
+            panic!("expected panel equation")
+        };
         let q3 = if r.point.model == "within" {
-            fit.intercepts[ISSUER] + b[0] * output + b[1] * cost
+            intercepts[ISSUER] + b[0] * output + b[1] * cost
         } else {
             b[0] + b[5] + (b[1] + b[6]) * output + b[2] * cost
         };
@@ -517,18 +537,18 @@ fn full_quarterly_replay_matches_one_review_with_the_same_history() {
         .iter()
         .find(|f| f.target == "working_capital_change" && f.model == "pooled")
         .unwrap();
-    let term = sparse
-        .terms
+    let econ::ForecastEvidence::Panel {
+        terms, std_errors, ..
+    } = &sparse.evidence
+    else {
+        panic!("expected panel equation")
+    };
+    let term = terms
         .iter()
         .position(|t| t == "sector[Materials] × output")
         .unwrap();
-    assert_eq!(sparse.std_errors[term], None);
-    assert!(
-        sparse
-            .warnings
-            .iter()
-            .any(|w| w.contains(&sparse.terms[term]))
-    );
+    assert_eq!(std_errors[term], None);
+    assert!(sparse.warnings.iter().any(|w| w.contains(&terms[term])));
     let learned = row(&run, SEP, "fcf", "inverse_mse", "base");
     let fit = learned.combination.as_ref().unwrap();
     assert_eq!(fit.decisions.len(), 8, "{:?}", fit.reason);

@@ -9,7 +9,7 @@ use finstack_quant_core::{
             cholesky_pivoted, cholesky_solve_many, solve_lower_triangular,
             validate_covariance_matrix,
         },
-        summation::NeumaierAccumulator,
+        summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -104,6 +104,39 @@ pub struct KalmanFit {
 /// nonfinite inputs, singular observed innovations or an excessive workspace.
 /// Returns a computation error when intermediate moments cannot be represented.
 pub fn kalman(y: &[Option<f64>], spec: &KalmanSpec) -> Result<KalmanFit> {
+    Ok(filter(y, spec, None, true)?.states)
+}
+
+// Regression coefficients evolve in state space. In that case the single
+// measurement row is the known design at each date instead of a constant Z.
+pub(crate) struct RegressionPath {
+    pub(crate) states: KalmanFit,
+    pub(crate) predicted: Vec<f64>,
+    pub(crate) variance: Vec<f64>,
+}
+
+pub(crate) fn regression_path(
+    y: &[Option<f64>],
+    spec: &KalmanSpec,
+    x: &[f64],
+) -> Result<RegressionPath> {
+    filter(y, spec, Some(x), true)
+}
+
+pub(crate) fn regression_likelihood(
+    y: &[Option<f64>],
+    spec: &KalmanSpec,
+    x: &[f64],
+) -> Result<f64> {
+    Ok(filter(y, spec, Some(x), false)?.states.log_likelihood)
+}
+
+fn filter(
+    y: &[Option<f64>],
+    spec: &KalmanSpec,
+    rows: Option<&[f64]>,
+    report: bool,
+) -> Result<RegressionPath> {
     let k = spec.initial_mean.len();
     let m = spec.observation_offset.len();
     if k == 0 || m == 0 || y.is_empty() || !y.len().is_multiple_of(m) {
@@ -112,6 +145,16 @@ pub fn kalman(y: &[Option<f64>], spec: &KalmanSpec) -> Result<KalmanFit> {
         ));
     }
     let periods = y.len() / m;
+    if let Some(x) = rows
+        && (m != 1
+            || spec.horizon != 0
+            || periods.checked_mul(k) != Some(x.len())
+            || x.iter().any(|x| !x.is_finite()))
+    {
+        return Err(Error::Validation(
+            "Expected one finite Kalman regression row per observation date".into(),
+        ));
+    }
     // Three state histories and forecasts, plus dense maps, covariance checks,
     // factorizations, gain solves, mask indices and live matrix temporaries.
     let history = |n: usize, d: usize| n.saturating_mul(d).saturating_mul(d.saturating_add(1));
@@ -142,7 +185,7 @@ pub fn kalman(y: &[Option<f64>], spec: &KalmanSpec) -> Result<KalmanFit> {
         &spec.state_offset,
         &spec.process_covariance,
     )?;
-    let observation = Equation::new(
+    let mut observation = Equation::new(
         k,
         &spec.observation,
         &spec.observation_offset,
@@ -153,16 +196,19 @@ pub fn kalman(y: &[Option<f64>], spec: &KalmanSpec) -> Result<KalmanFit> {
         mean: DVector::from_column_slice(&spec.initial_mean),
         covariance: DMatrix::from_row_slice(k, k, &spec.initial_covariance),
     };
+    let saved = if report { periods } else { 0 };
+    let mut predicted = Vec::with_capacity(if rows.is_some() { saved } else { 0 });
+    let mut variance = Vec::with_capacity(predicted.capacity());
     let mut fit = KalmanFit {
         periods,
         states: k,
         series: m,
         observed: 0,
         log_likelihood: 0.0,
-        predicted_mean: Vec::with_capacity(periods * k),
-        predicted_covariance: Vec::with_capacity(periods * k * k),
-        filtered_mean: Vec::with_capacity(periods * k),
-        filtered_covariance: Vec::with_capacity(periods * k * k),
+        predicted_mean: Vec::with_capacity(saved * k),
+        predicted_covariance: Vec::with_capacity(saved * k * k),
+        filtered_mean: Vec::with_capacity(saved * k),
+        filtered_covariance: Vec::with_capacity(saved * k * k),
         smoothed_mean: Vec::new(),
         smoothed_covariance: Vec::new(),
         forecast_mean: Vec::with_capacity(spec.horizon * m),
@@ -172,42 +218,69 @@ pub fn kalman(y: &[Option<f64>], spec: &KalmanSpec) -> Result<KalmanFit> {
     let mut last_observed = 0;
     for (t, row) in y.chunks_exact(m).enumerate() {
         if t != 0 {
-            state = dynamics.project(&state)?;
+            state = dynamics.project(&state)?.0;
         }
-        state.append(&mut fit.predicted_mean, &mut fit.predicted_covariance);
+        if report {
+            state.append(&mut fit.predicted_mean, &mut fit.predicted_covariance);
+        }
         let present: Vec<_> = row
             .iter()
             .enumerate()
             .filter_map(|(i, y)| y.map(|v| (i, v)))
             .collect();
-        if !present.is_empty() {
+        if !present.is_empty() || (report && rows.is_some()) {
+            if let Some(x) = rows {
+                observation.loading.copy_from_slice(&x[t * k..(t + 1) * k]);
+            }
             let subset;
-            let equation = if present.len() == m {
+            let equation = if present.len() == m || rows.is_some() {
                 &observation
             } else {
                 subset = observation.restrict(&present);
                 &subset
             };
-            let prediction = equation.project(&state)?;
-            let values = DVector::from_iterator(present.len(), present.iter().map(|&(_, v)| v));
-            let innovation = values - prediction.mean;
-            let (gain, term) = equation.gain(&state, &prediction.covariance, Some(&innovation))?;
-            state = equation.condition(&state, &gain, &innovation, &equation.noise)?;
-            likelihood.add(term)?;
-            last_observed = t;
-            fit.observed += present.len();
+            let (prediction, projection) = equation.project(&state)?;
+            if rows.is_some() && report {
+                predicted.push(prediction.mean[0]);
+                variance.push(prediction.covariance[(0, 0)]);
+            }
+            if !present.is_empty() {
+                let values = DVector::from_iterator(present.len(), present.iter().map(|&(_, v)| v));
+                let innovation = values - prediction.mean;
+                let (gain, term) =
+                    equation.gain(&projection.cross, &prediction.covariance, Some(&innovation))?;
+                state = equation.condition(
+                    &state,
+                    &gain,
+                    &innovation,
+                    &equation.noise,
+                    projection.factors,
+                )?;
+                likelihood.add(term)?;
+                last_observed = t;
+                fit.observed += present.len();
+            }
         }
-        state.append(&mut fit.filtered_mean, &mut fit.filtered_covariance);
+        if report {
+            state.append(&mut fit.filtered_mean, &mut fit.filtered_covariance);
+        }
     }
     fit.log_likelihood = likelihood.get_total()?;
-    smooth(&mut fit, &dynamics, last_observed)?;
-    for _ in 0..spec.horizon {
-        state = dynamics.project(&state)?;
-        observation
-            .project(&state)?
-            .append(&mut fit.forecast_mean, &mut fit.forecast_covariance);
+    if report {
+        smooth(&mut fit, &dynamics, last_observed)?;
+        for _ in 0..spec.horizon {
+            state = dynamics.project(&state)?.0;
+            observation
+                .project(&state)?
+                .0
+                .append(&mut fit.forecast_mean, &mut fit.forecast_covariance);
+        }
     }
-    Ok(fit)
+    Ok(RegressionPath {
+        states: fit,
+        predicted,
+        variance,
+    })
 }
 
 struct Moments {
@@ -252,36 +325,82 @@ impl Moments {
     }
 }
 
-// P W' is shared by the covariance projection and its gain. Test for
-// cancellation in each W_i P W_i' before tiny diagonal entries can be
-// normalized to unit variance. The bound uses each loading's own units.
-// Independent noise is projected separately so a small, resolved variance
-// is never compared with a larger contribution from a different source.
-fn cross_covariance(weights: &DMatrix<f64>, covariance: &DMatrix<f64>) -> DMatrix<f64> {
-    let mut cross = covariance * weights.transpose();
-    let sd = covariance.diagonal().map(f64::sqrt);
-    let tolerance = (4. * weights.ncols() as f64 * f64::EPSILON).sqrt();
-    for (row, mut column) in weights.row_iter().zip(cross.column_iter_mut()) {
-        let scale = row.iter().zip(&sd).map(|(w, s)| w.abs() * s).sum::<f64>();
-        let variance = row.iter().zip(&column).map(|(w, c)| w * c).sum::<f64>();
-        if scale.is_finite() && variance.abs().sqrt() <= tolerance * scale {
-            column.fill(0.);
-        }
-    }
-    cross
+// Every update uses one state-observation cross moment and its matching
+// observation covariance. Keep a square root when direct projection loses
+// precision, so the Joseph update can form L - K (Z L) before squaring.
+struct Projection {
+    cross: DMatrix<f64>,
+    covariance: DMatrix<f64>,
+    factors: Option<(DMatrix<f64>, DMatrix<f64>)>,
 }
 
-fn project_covariance(weights: &DMatrix<f64>, covariance: &DMatrix<f64>) -> DMatrix<f64> {
-    let cross = cross_covariance(weights, covariance);
-    let mut result = weights * &cross;
-    // A deterministic output has zero covariance with all other coordinates,
-    // including those computed by a different dot product in the other triangle.
-    for (i, column) in cross.column_iter().enumerate() {
-        if column.iter().all(|&v| v == 0.) {
-            result.row_mut(i).fill(0.);
+fn project_covariance(weights: &DMatrix<f64>, covariance: &DMatrix<f64>) -> Result<Projection> {
+    let cross = covariance * weights.transpose();
+    let projected = weights * &cross;
+    let k = weights.ncols();
+    let sd = covariance.diagonal().map(f64::sqrt);
+    let cancellation = weights.row_iter().enumerate().any(|(i, row)| {
+        let scale = row.iter().zip(&sd).map(|(w, s)| w.abs() * s).sum::<f64>();
+        scale > 0. && projected[(i, i)] <= f64::EPSILON.sqrt() * k as f64 * scale * scale
+    });
+    if !cancellation {
+        return Ok(Projection {
+            cross,
+            covariance: projected,
+            factors: None,
+        });
+    }
+    // Normalize before factoring, preserving small independent coordinates.
+    // Test cancellation on ZL in standard deviation units, not on ZPZ'.
+    let corr = DMatrix::from_fn(k, k, |i, j| {
+        if sd[i] == 0. || sd[j] == 0. {
+            0.
+        } else if i == j {
+            1.
+        } else {
+            covariance[(i, j)] / sd[i] / sd[j]
+        }
+    });
+    let pivot = cholesky_pivoted(corr.as_slice(), k)?;
+    let rank = pivot.pivots[..pivot.rank]
+        .iter()
+        .take_while(|&&v| v > k as f64 * f64::EPSILON)
+        .count();
+    let mut root = DMatrix::zeros(k, rank);
+    for (i, &index) in pivot.order.iter().enumerate() {
+        for j in 0..rank {
+            root[(index, j)] = sd[index] * pivot.factor[i * k + j];
         }
     }
-    result
+    // When the factor reproduces the supplied matrix exactly, even one
+    // surviving unit in opposing large loadings is meaningful. Only a
+    // rounded factor can introduce spurious variation in a known direction.
+    let exact = &root * root.transpose() == *covariance;
+    let mut image = DMatrix::zeros(weights.nrows(), rank);
+    for (i, row) in weights.row_iter().enumerate() {
+        for (j, col) in root.column_iter().enumerate() {
+            let mut sum = NeumaierAccumulator::new();
+            let mut magnitude = 0.;
+            for (&w, &v) in row.iter().zip(col.iter()) {
+                let term = w * v;
+                magnitude += term.abs();
+                sum.add(term)?;
+                sum.add(libm::fma(w, v, -term))?;
+            }
+            let value = sum.get_total()?;
+            if !magnitude.is_finite() {
+                return Err(Error::Internal("Unresolved Kalman projection".into()));
+            }
+            if exact || value.abs() > 4. * k as f64 * f64::EPSILON * magnitude {
+                image[(i, j)] = value;
+            }
+        }
+    }
+    Ok(Projection {
+        cross: &root * image.transpose(),
+        covariance: &image * image.transpose(),
+        factors: Some((root, image)),
+    })
 }
 
 // Both the transition and observation are affine maps with independent noise.
@@ -319,11 +438,21 @@ impl Equation {
         }
     }
 
-    fn project(&self, state: &Moments) -> Result<Moments> {
-        Moments::checked(
-            &self.loading * &state.mean + &self.offset,
-            project_covariance(&self.loading, &state.covariance) + &self.noise,
-        )
+    fn project(&self, state: &Moments) -> Result<(Moments, Projection)> {
+        let projection = project_covariance(&self.loading, &state.covariance)?;
+        let mut mean = &self.loading * &state.mean + &self.offset;
+        if projection.factors.is_some() {
+            for (i, row) in self.loading.row_iter().enumerate() {
+                mean[i] = neumaier_sum(
+                    row.iter()
+                        .zip(&state.mean)
+                        .flat_map(|(&w, &v)| [w * v, libm::fma(w, v, -(w * v))])
+                        .chain([self.offset[i]]),
+                )?;
+            }
+        }
+        let moments = Moments::checked(mean, &projection.covariance + &self.noise)?;
+        Ok((moments, projection))
     }
 
     // Joseph form for both steps. In the reverse recursion the extra term
@@ -334,22 +463,29 @@ impl Equation {
         gain: &DMatrix<f64>,
         innovation: &DVector<f64>,
         noise: &DMatrix<f64>,
+        factors: Option<(DMatrix<f64>, DMatrix<f64>)>,
     ) -> Result<Moments> {
         let k = state.mean.len();
         // An exact measurement may cancel an identity row to roundoff.
         // Leaving it in the Joseph form squares the error and creates a
         // spurious positive variance even for a scalar constant state.
-        let mut retained = DMatrix::identity(k, k) - gain * &self.loading;
-        let magnitude = gain.abs() * self.loading.abs();
-        let tolerance = 4. * gain.ncols() as f64 * f64::EPSILON;
-        for (value, bound) in retained.iter_mut().zip(magnitude.iter()) {
-            if bound.is_finite() && value.abs() <= tolerance * bound {
-                *value = 0.;
+        let remaining = if let Some((root, image)) = factors {
+            let retained = root - gain * image;
+            &retained * retained.transpose()
+        } else {
+            let mut retained = DMatrix::identity(k, k) - gain * &self.loading;
+            let magnitude = gain.abs() * self.loading.abs();
+            let tolerance = 4. * gain.ncols() as f64 * f64::EPSILON;
+            for (value, bound) in retained.iter_mut().zip(magnitude.iter()) {
+                if bound.is_finite() && value.abs() <= tolerance * bound {
+                    *value = 0.;
+                }
             }
-        }
+            project_covariance(&retained, &state.covariance)?.covariance
+        };
         Moments::checked(
             &state.mean + gain * innovation,
-            project_covariance(&retained, &state.covariance) + project_covariance(gain, noise),
+            remaining + project_covariance(gain, noise)?.covariance,
         )
     }
 
@@ -359,12 +495,12 @@ impl Equation {
     // so rank decisions are independent of the measurement units.
     fn gain(
         &self,
-        state: &Moments,
+        projected_cross: &DMatrix<f64>,
         covariance: &DMatrix<f64>,
         innovation: Option<&DVector<f64>>,
     ) -> Result<(DMatrix<f64>, f64)> {
         let n = covariance.nrows();
-        let k = state.mean.len();
+        let k = projected_cross.nrows();
         let scale = covariance
             .diagonal()
             .map(|v| if v > 0.0 { v.sqrt() } else { 1.0 });
@@ -402,7 +538,7 @@ impl Equation {
             .copied()
             .collect();
         // Column-major k × r is already row-major r × k for the k right-hand sides.
-        let mut cross = cross_covariance(&self.loading.select_rows(order), &state.covariance);
+        let mut cross = projected_cross.select_columns(order);
         let mut gain = DMatrix::zeros(k, n);
         if let &[index] = order {
             // A scalar solve divides by the variance directly. Dividing by
@@ -446,9 +582,9 @@ impl Equation {
         let mut term = NeumaierAccumulator::new();
         for (i, &value) in whitened.iter().enumerate() {
             term.add(
-                -0.5 * (std::f64::consts::TAU.ln() + value * value)
-                    - scale[order[i]].ln()
-                    - factor[i * n + i].ln(),
+                -0.5 * (libm::log(std::f64::consts::TAU) + value * value)
+                    - libm::log(scale[order[i]])
+                    - libm::log(factor[i * n + i]),
             )?;
         }
         Ok((gain, term.get_total()?))
@@ -471,14 +607,58 @@ fn smooth(fit: &mut KalmanFit, dynamics: &Equation, last_observed: usize) -> Res
         };
         let predicted =
             DMatrix::from_row_slice(k, k, &fit.predicted_covariance[next_block.clone()]);
-        let (gain, _) = dynamics.gain(&filtered, &predicted, None)?;
+        let projection = project_covariance(&dynamics.loading, &filtered.covariance)?;
+        let (gain, _) = dynamics.gain(&projection.cross, &predicted, None)?;
         let innovation = DVector::from_column_slice(&fit.smoothed_mean[next.clone()])
             - DVector::from_column_slice(&fit.predicted_mean[next]);
         let noise =
             &dynamics.noise + DMatrix::from_row_slice(k, k, &fit.smoothed_covariance[next_block]);
-        let smoothed = dynamics.condition(&filtered, &gain, &innovation, &noise)?;
+        let smoothed =
+            dynamics.condition(&filtered, &gain, &innovation, &noise, projection.factors)?;
         fit.smoothed_mean[here].copy_from_slice(smoothed.mean.as_slice());
         fit.smoothed_covariance[block].copy_from_slice(smoothed.covariance.as_slice());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn likelihood_trials_do_not_save_histories() -> Result<()> {
+        let mut spec = KalmanSpec {
+            initial_mean: vec![0.],
+            initial_covariance: vec![1.],
+            transition: vec![1.],
+            state_offset: vec![0.],
+            process_covariance: vec![0.],
+            observation: vec![1.],
+            observation_offset: vec![0.],
+            measurement_covariance: vec![1.],
+            horizon: 0,
+        };
+        let x = [1., 2., 3.];
+        for y in [
+            [Some(1.), Some(4.), Some(2.)],
+            [None, Some(4.), None],
+            [None; 3],
+        ] {
+            for rows in [None, Some(x.as_slice())] {
+                let summary = filter(&y, &spec, rows, false)?;
+                let full = filter(&y, &spec, rows, true)?;
+                assert_eq!(summary.states.log_likelihood, full.states.log_likelihood);
+                assert_eq!(summary.states.observed, full.states.observed);
+                assert_eq!(summary.states.predicted_covariance.capacity(), 0);
+                assert_eq!(summary.states.filtered_mean.capacity(), 0);
+                assert_eq!(summary.states.smoothed_covariance.capacity(), 0);
+                assert_eq!(summary.predicted.capacity(), 0);
+            }
+        }
+        spec.measurement_covariance[0] = 0.;
+        for report in [false, true] {
+            assert!(filter(&[Some(1.), None, Some(3.)], &spec, Some(&x), report).is_err());
+        }
+        Ok(())
+    }
 }

@@ -27,6 +27,39 @@ def _observations() -> np.ndarray:
     return np.array(values)
 
 
+def _gjr_boundary() -> None:
+    """Independent constrained fit in sign-specific slopes with a fixed mean-square backcast."""
+    y = np.array([3, -2, 9, 9, -8, -2, 2, 0, 5, 9, -7, 0, -7, -5, -7, 1, 7, 8, -8, -3, -3, 8, -5, 7]) * 0.001
+    initial = np.mean(y**2)
+
+    def evaluate(p: np.ndarray) -> tuple[float, float]:
+        omega, beta, positive, negative = p
+        h = initial
+        loss = 0.0
+        for e in y:
+            loss += 0.5 * (np.log(2 * np.pi * h) + e**2 / h)
+            h = omega * initial + beta * h + (positive if e >= 0 else negative) * e**2
+        return loss, h
+
+    fit = minimize(
+        lambda p: evaluate(p)[0],
+        [0.7, 0.25, 0.1, 0.02],
+        method="SLSQP",
+        bounds=[(1e-9, None), (0.0, 1.0), (0.0, 2.0), (0.0, 2.0)],
+        constraints=[{"type": "ineq", "fun": lambda p: 1.0 - 1e-10 - p[1] - (p[2] + p[3]) / 2}],
+        tol=1e-12,
+    )
+    if not fit.success:
+        raise ValueError(fit.message)
+    loss, h = evaluate(fit.x)
+    old = np.array([2.7327450155572833e-5 / initial, 0.2648881724874611, 0.0, 0.0])
+    step = np.array([0.0, 0.0, 1e-6, 0.0])
+    if evaluate(old + step)[0] >= evaluate(old)[0] or evaluate(fit.x + step)[0] < loss - 1e-11:
+        raise ValueError("GJR positive shock slope check failed")
+    np.testing.assert_allclose(-loss, 89.5011802648649, rtol=0, atol=1e-9)
+    np.testing.assert_allclose(h, 5.069066681934672e-5, rtol=0, atol=1e-10)
+
+
 def _fit(y: np.ndarray, exponential: bool, student: bool) -> dict[str, object]:
     model = EGARCH(p=1, o=1, q=1) if exponential else GARCH()
     distribution = StudentsT() if student else Normal()
@@ -83,6 +116,7 @@ def _fit(y: np.ndarray, exponential: bool, student: bool) -> dict[str, object]:
 
 
 if __name__ == "__main__":
+    _gjr_boundary()
     path = Path(__file__)
     data = _observations()
     cases = [{"y": data.tolist(), "fits": [_fit(data, e, t) for e in [False, True] for t in [False, True]]}]

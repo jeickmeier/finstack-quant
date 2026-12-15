@@ -1,6 +1,7 @@
 //! Point-in-time data, borrower forecasting and evaluation adapters.
 
-use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
+use super::input::py_to_serde;
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_econ as econ;

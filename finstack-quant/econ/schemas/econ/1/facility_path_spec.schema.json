@@ -1,0 +1,277 @@
+{
+  "$defs": {
+    "ExitCause": {
+      "description": "Mutually exclusive first exit from the risk set.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default of the entity at risk.",
+          "type": "string"
+        },
+        {
+          "const": "maturity",
+          "description": "Scheduled payoff of a loan.",
+          "type": "string"
+        },
+        {
+          "const": "prepayment",
+          "description": "Early retirement without refinancing.",
+          "type": "string"
+        },
+        {
+          "const": "refinancing",
+          "description": "Replacement of the loan by other funding.",
+          "type": "string"
+        }
+      ]
+    },
+    "PredictSurvivalFit": {
+      "additionalProperties": false,
+      "description": "Quarterly conditional and cumulative first-exit probabilities.",
+      "properties": {
+        "as_of": {
+          "description": "Inclusive training cutoff in quarter ordinals.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "causes": {
+          "description": "Cause order for probabilities.",
+          "items": {
+            "$ref": "#/$defs/ExitCause"
+          },
+          "type": "array"
+        },
+        "curve": {
+          "description": "One row per future quarter in increasing horizon order.",
+          "items": {
+            "$ref": "#/$defs/SurvivalPoint"
+          },
+          "type": "array"
+        },
+        "population": {
+          "$ref": "#/$defs/RiskPopulation",
+          "description": "Original risk population."
+        },
+        "scenario": {
+          "description": "Scenario label copied from the request.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "population",
+        "causes",
+        "as_of",
+        "scenario",
+        "curve"
+      ],
+      "type": "object"
+    },
+    "RiskPopulation": {
+      "description": "Risk set. Never pool issuer and loan records in one sample.",
+      "oneOf": [
+        {
+          "const": "borrower",
+          "description": "One record per borrower, followed across refinancings.",
+          "type": "string"
+        },
+        {
+          "const": "facility",
+          "description": "Separate spells for each loan of a borrower.",
+          "type": "string"
+        }
+      ]
+    },
+    "SurvivalPoint": {
+      "additionalProperties": false,
+      "description": "Conditional and cumulative probabilities at one quarter close.",
+      "properties": {
+        "hazards": {
+          "description": "Cause-specific conditional exit probabilities given survival to this quarter.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "incidence": {
+          "description": "Cumulative probability of each first exit, in the same cause order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "quarter": {
+          "description": "One-based age in the historical curve or forward step in a projection.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "survival": {
+          "description": "Probability of remaining at risk through this quarter, as a fraction.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "quarter",
+        "hazards",
+        "incidence",
+        "survival"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/facility_path_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Opening loan and matched borrower default and survivor-only loan exit paths in quarterly probabilities.",
+  "examples": [
+    {
+      "borrower": {
+        "as_of": 10,
+        "causes": [
+          "default"
+        ],
+        "curve": [
+          {
+            "hazards": [
+              0.1
+            ],
+            "incidence": [
+              0.1
+            ],
+            "quarter": 1,
+            "survival": 0.9
+          },
+          {
+            "hazards": [
+              0.2
+            ],
+            "incidence": [
+              0.28
+            ],
+            "quarter": 2,
+            "survival": 0.72
+          },
+          {
+            "hazards": [
+              0.3
+            ],
+            "incidence": [
+              0.496
+            ],
+            "quarter": 3,
+            "survival": 0.504
+          }
+        ],
+        "population": "borrower",
+        "scenario": "base"
+      },
+      "conditional": {
+        "as_of": 10,
+        "causes": [
+          "refinancing",
+          "prepayment"
+        ],
+        "curve": [
+          {
+            "hazards": [
+              0.25,
+              0.15
+            ],
+            "incidence": [
+              0.25,
+              0.15
+            ],
+            "quarter": 1,
+            "survival": 0.6
+          },
+          {
+            "hazards": [
+              0.25,
+              0.15
+            ],
+            "incidence": [
+              0.4,
+              0.24
+            ],
+            "quarter": 2,
+            "survival": 0.36
+          },
+          {
+            "hazards": [
+              0.25,
+              0.15
+            ],
+            "incidence": [
+              0.49,
+              0.294
+            ],
+            "quarter": 3,
+            "survival": 0.216
+          }
+        ],
+        "population": "facility",
+        "scenario": "base"
+      },
+      "entry": 2,
+      "facility": "loan-1",
+      "issuer": "Juniper",
+      "maturity_age": 3,
+      "owner": "Juniper",
+      "start": 10
+    }
+  ],
+  "properties": {
+    "borrower": {
+      "$ref": "#/$defs/PredictSurvivalFit",
+      "description": "Borrower path with default as its only cause. Its as_of quarter is the origin."
+    },
+    "conditional": {
+      "$ref": "#/$defs/PredictSurvivalFit",
+      "description": "Facility path given borrower survival, with refinancing then prepayment.\nFit on open pre-maturity intervals, excluding borrower defaults and contractual\npayoffs. Match the borrower origin, horizon and scenario. Only pre-maturity\nhazards enter the joint calculation."
+    },
+    "entry": {
+      "description": "One-based loan age at step one, equal to the origin quarter plus two minus start.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "facility": {
+      "description": "Nonblank ID of this loan spell. Use a new ID for a replacement facility.",
+      "type": "string"
+    },
+    "issuer": {
+      "description": "Borrower identifier associated with the default projection.",
+      "type": "string"
+    },
+    "maturity_age": {
+      "description": "Last contractual quarter of exposure in one-based loan age, at least entry.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "owner": {
+      "description": "Issuer owning the facility in the loan records. Must match issuer.",
+      "type": "string"
+    },
+    "start": {
+      "description": "Calendar quarter ordinal of this loan's first at-risk interval.",
+      "format": "int32",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "issuer",
+    "owner",
+    "facility",
+    "start",
+    "entry",
+    "maturity_age",
+    "borrower",
+    "conditional"
+  ],
+  "title": "FacilityPathSpec",
+  "type": "object"
+}

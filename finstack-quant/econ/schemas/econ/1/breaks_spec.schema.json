@@ -1,0 +1,190 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/breaks_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Chronological responses and design rows, minimum segment support and bootstrap settings for the trimmed scan.",
+  "examples": [
+    {
+      "alpha": 0.05,
+      "as_of": 217,
+      "available": [
+        200,
+        201,
+        202,
+        203,
+        204,
+        205,
+        206,
+        207,
+        208,
+        209,
+        210,
+        211,
+        212,
+        213,
+        214,
+        215,
+        216,
+        217
+      ],
+      "max_breaks": 2,
+      "min_segment": 4,
+      "names": [],
+      "periods": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114,
+        115,
+        116,
+        117
+      ],
+      "replications": 49,
+      "seed": 8,
+      "x": [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "y": [
+        1.0,
+        2.0,
+        1.0,
+        2.0,
+        1.0,
+        2.0,
+        11.0,
+        12.0,
+        11.0,
+        12.0,
+        11.0,
+        12.0,
+        4.0,
+        5.0,
+        4.0,
+        5.0,
+        4.0,
+        5.0
+      ]
+    }
+  ],
+  "properties": {
+    "alpha": {
+      "description": "Family-wise false alarm probability for the sequential monitor, strictly between 0 and 1.",
+      "format": "double",
+      "type": "number"
+    },
+    "as_of": {
+      "description": "Last publication day admissible at this decision, inclusive.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "available": {
+      "description": "Day each row first became complete, measured from 1970-01-01 in nondecreasing order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "max_breaks": {
+      "description": "Highest positive break count compared by BIC. All segments must fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_segment": {
+      "description": "Minimum observations on each side, strictly more than the coefficient count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Names of regressors excluding the constant. Empty for a change in mean.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Consecutive period ordinals from oldest to newest.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "replications": {
+      "description": "Number of Gaussian bootstrap paths for the single-look supremum F test.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "Deterministic PCG seed for the simulated null distribution.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "x": {
+      "description": "One row per consecutive period, with columns in name order. Use empty rows for means.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Outcomes observed at first publication in one consistent unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "x",
+    "y",
+    "periods",
+    "available",
+    "as_of",
+    "min_segment",
+    "max_breaks",
+    "alpha",
+    "replications",
+    "seed"
+  ],
+  "title": "BreaksSpec",
+  "type": "object"
+}

@@ -27,7 +27,7 @@ pub struct ProjectionPath {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FrozenProjection {
-    /// Original fitted equation. Hindsight calculations never re-estimate it.
+    /// Original equation from [`crate::ForecastEvidence::Dynamic`]. Hindsight calculations never re-estimate it.
     pub fit: ArdlFit,
     /// Original outcome history and full driver path at the decision.
     pub initial: ProjectionPath,

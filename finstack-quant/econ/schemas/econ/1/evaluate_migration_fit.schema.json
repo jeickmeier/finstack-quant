@@ -1,0 +1,161 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_migration_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Transition counts, probabilistic scores and calibration diagnostics.",
+  "examples": [
+    {
+      "brier": 0.573333333333,
+      "brier_se": 0.311111111111,
+      "downgrade_auc": 1.0,
+      "expected": [
+        [
+          1.2,
+          1.4,
+          0.4
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "grades": [
+        "A",
+        "B",
+        "default"
+      ],
+      "impossible": 0,
+      "issuers": 2,
+      "log_loss": 0.937803572253,
+      "observed": [
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "scored_rows": [
+        0,
+        1,
+        2
+      ],
+      "unavailable": 0,
+      "uncertainty_unavailable": null
+    }
+  ],
+  "properties": {
+    "brier": {
+      "description": "Mean sum of squared errors over grades, absent without mature observations.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "brier_se": {
+      "description": "Issuer-clustered CR1 standard error of mean Brier loss.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "downgrade_auc": {
+      "description": "Downgrade ROC area including defaults, absent unless both classes occur.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "expected": {
+      "description": "Sum of forecast probabilities in the same layout as observed counts.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "grades": {
+      "description": "Grade labels in matrix order with default last.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "impossible": {
+      "description": "Number of outcomes assigned zero probability.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "issuers": {
+      "description": "Distinct issuers represented among scored observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_loss": {
+      "description": "Mean negative log probability in nats, absent with no rows or any impossible outcome.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "observed": {
+      "description": "Realized counts by performing starting grade and all ending states.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "scored_rows": {
+      "description": "Zero-based indices used in all metrics.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "unavailable": {
+      "description": "Pending or censored observations excluded from scoring.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "uncertainty_unavailable": {
+      "description": "Reason for missing clustered uncertainty.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "grades",
+    "scored_rows",
+    "unavailable",
+    "issuers",
+    "observed",
+    "expected",
+    "impossible"
+  ],
+  "title": "EvaluateMigrationFit",
+  "type": "object"
+}

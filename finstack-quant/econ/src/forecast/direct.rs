@@ -175,7 +175,7 @@ fn sample<'a>(
     horizon: u32,
     calendar: &[TrainingDate],
 ) -> Result<Sample> {
-    let is_macro = |name: &str| spec.drivers.iter().any(|driver| driver.name == name);
+    let is_macro = |name: &str| spec.macro_index(name).is_some();
     let drivers: Vec<&str> = match &target.dynamics {
         Some(dynamics) => dynamics.names.iter().map(String::as_str).collect(),
         None => spec

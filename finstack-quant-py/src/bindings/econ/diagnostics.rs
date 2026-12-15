@@ -1,9 +1,9 @@
 //! Paired performance tests and time-series diagnostics.
 
-use super::vector;
+use super::input::{py_to_serde, vector};
 use crate::bindings::dataframe_utils::{extract_real_f64, integer};
 use crate::bindings::extract::require_synchronous;
-use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, type_error};
 use finstack_quant_econ as econ;

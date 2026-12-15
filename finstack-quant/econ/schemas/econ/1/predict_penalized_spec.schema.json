@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "PenaltyModel": {
+      "additionalProperties": false,
+      "description": "Original-unit coefficients and the optional training-only imputation rule.",
+      "properties": {
+        "coefficients": {
+          "description": "Slopes per original unit of each named predictor.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "imputation": {
+          "description": "Column means in training units, present only when imputation was requested.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "intercept": {
+          "description": "Unpenalized constant in original response units.",
+          "format": "double",
+          "type": "number"
+        },
+        "names": {
+          "description": "Distinct predictor labels in slope order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "intercept",
+        "coefficients"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/predict_penalized_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Saved model, matching column names and new rows in training units. Missing cells require fitted imputation.",
+  "examples": [
+    {
+      "model": {
+        "coefficients": [
+          2.63636363636
+        ],
+        "imputation": null,
+        "intercept": 2.0,
+        "names": [
+          "signal"
+        ]
+      },
+      "names": [
+        "signal"
+      ],
+      "x": [
+        [
+          1.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "model": {
+      "$ref": "#/$defs/PenaltyModel",
+      "description": "Selected model produced by penalized."
+    },
+    "names": {
+      "description": "New predictor labels in exactly the training order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "x": {
+      "description": "New rows in original predictor units. Nulls require fitted imputation means.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "model",
+    "names",
+    "x"
+  ],
+  "title": "PredictPenalizedSpec",
+  "type": "object"
+}

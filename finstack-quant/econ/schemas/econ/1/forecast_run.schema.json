@@ -490,7 +490,7 @@
           "type": "array"
         },
         "source_ids": {
-          "description": "Stable IDs of the latest visible snapshot. Historical versions used by\ndirect fits are recorded separately in each fit's `direct.release_ids`.",
+          "description": "Stable IDs of the latest visible snapshot. Historical versions used by\ndirect fits are recorded separately in `evidence.lineage.release_ids`.",
           "items": {
             "type": "string"
           },
@@ -688,6 +688,111 @@
         }
       ]
     },
+    "DynamicFactorFit": {
+      "additionalProperties": false,
+      "description": "Estimated AR(1) factors and loadings from one information vintage.",
+      "properties": {
+        "filtered": {
+          "description": "Month by factor, conditioned on measurements through that month at\nthis vintage's parameters. Refit by vintage for historical decisions.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Number of completed EM updates at convergence.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loadings": {
+          "description": "Series by factor slopes in original units per aggregated factor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of observed cells in original measurement units.",
+          "format": "double",
+          "type": "number"
+        },
+        "means": {
+          "description": "Training means in original series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "persistence": {
+          "description": "Factor autoregressive coefficients in initialization order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residual_variance": {
+          "description": "White measurement error variances in the squared units of each series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scales": {
+          "description": "Training sample standard deviations in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "smoothed": {
+          "description": "Retrospective month by factor estimates using the full selected vintage.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "source_ids": {
+          "description": "Release identifiers by month then series, null for missing cells.",
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "source_ids",
+        "means",
+        "scales",
+        "persistence",
+        "loadings",
+        "residual_variance",
+        "filtered",
+        "smoothed",
+        "log_likelihood",
+        "iterations"
+      ],
+      "type": "object"
+    },
     "ForecastActual": {
       "additionalProperties": false,
       "description": "A dated release or revision of one realized target.",
@@ -730,78 +835,171 @@
       ],
       "type": "object"
     },
+    "ForecastEvidence": {
+      "description": "Estimator-specific evidence with a single authoritative coefficient vector.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Frozen symmetric or signed-lag equation used for scenario and attribution reruns.",
+          "properties": {
+            "equation": {
+              "$ref": "#/$defs/ArdlFit",
+              "description": "Coefficients, lag selection, diagnostics and dated residuals."
+            },
+            "kind": {
+              "const": "dynamic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "equation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sector pooling, issuer fixed effects or issuer random intercepts.",
+          "properties": {
+            "coefficients": {
+              "description": "Point estimates in term order.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "intercepts": {
+              "additionalProperties": {
+                "format": "double",
+                "type": "number"
+              },
+              "description": "Recovered static intercepts for retained issuers only.",
+              "type": "object"
+            },
+            "issuer_count": {
+              "description": "Distinct retained issuers.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "panel",
+              "type": "string"
+            },
+            "period_count": {
+              "description": "Distinct retained fiscal quarters.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "random": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RandomIntercepts"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "REML variances and issuer shrinkage estimates for a mixed fit."
+            },
+            "std_errors": {
+              "description": "Standard errors in term order, null for unresolved terms and empty if unavailable.",
+              "items": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "type": "array"
+            },
+            "terms": {
+              "description": "Coefficient names in fitted order.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "issuer_count",
+            "period_count",
+            "intercepts",
+            "terms",
+            "coefficients",
+            "std_errors"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One direct forecast horizon with predictors reconstructed at historical cutoffs.",
+          "properties": {
+            "coefficients": {
+              "description": "Estimates in quantile-major order and then term order.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "horizon": {
+              "description": "Forecast horizon in quarters.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "direct",
+              "type": "string"
+            },
+            "lineage": {
+              "$ref": "#/$defs/DirectEvidence",
+              "description": "Historical feature vintages, origins, exclusions and release positions."
+            },
+            "std_errors": {
+              "description": "Bootstrap standard errors in coefficient order. Empty when unavailable.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "terms": {
+              "description": "Coefficient names in fitted order.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "horizon",
+            "lineage",
+            "terms",
+            "coefficients",
+            "std_errors"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ForecastFit": {
       "additionalProperties": false,
       "description": "Reproducible fit evidence shared across forecast horizons and scenarios.",
       "properties": {
-        "ardl": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ArdlFit"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Frozen autoregressive fit for projections with later driver information."
-        },
-        "coefficients": {
-          "description": "Point estimates, quantile-major for direct percentile forecasts.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "direct": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DirectEvidence"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Historical feature vintages and labels, present only for direct quantile fits."
-        },
-        "excluded": {
-          "description": "Training periods omitted due to unavailable lags or outcomes.",
-          "items": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        "horizon": {
-          "description": "Forecast horizon for direct horizon-specific fits.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "intercepts": {
-          "additionalProperties": {
-            "format": "double",
-            "type": "number"
-          },
-          "description": "Recovered static intercepts for retained issuers only.",
-          "type": "object"
+        "evidence": {
+          "$ref": "#/$defs/ForecastEvidence",
+          "description": "Fitted equation, panel estimates or direct quantile evidence, tagged by kind."
         },
         "issuer": {
-          "description": "Focal name for individual fits, absent for a pooled sample.",
+          "description": "Focal name for individual fits, absent for a panel sample.",
           "type": [
             "string",
-            "null"
-          ]
-        },
-        "issuer_count": {
-          "description": "Distinct retained issuers in a panel fit.",
-          "format": "uint",
-          "minimum": 0,
-          "type": [
-            "integer",
             "null"
           ]
         },
@@ -815,51 +1013,9 @@
           "minimum": 0,
           "type": "integer"
         },
-        "orders": {
-          "description": "Selected lag design and BIC values, for dynamic regressions.",
-          "items": {
-            "$ref": "#/$defs/ArdlScore"
-          },
-          "type": "array"
-        },
-        "period_count": {
-          "description": "Distinct retained quarters in a panel fit.",
-          "format": "uint",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "spectral_radius": {
-          "description": "Largest companion root magnitude for a dynamic fit.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "std_errors": {
-          "description": "Standard errors in coefficient order. Empty when unavailable, with null\nentries for zero or numerically unresolved panel standard errors.",
-          "items": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "type": "array"
-        },
         "target": {
           "description": "Name of the modeled series.",
           "type": "string"
-        },
-        "terms": {
-          "description": "Coefficient names in fitted order.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
         },
         "warnings": {
           "description": "Diagnostic messages from the fit.",
@@ -870,16 +1026,11 @@
         }
       },
       "required": [
-        "intercepts",
         "target",
         "model",
-        "terms",
-        "coefficients",
-        "std_errors",
         "observations",
-        "excluded",
-        "orders",
-        "warnings"
+        "warnings",
+        "evidence"
       ],
       "type": "object"
     },
@@ -1211,6 +1362,44 @@
       ],
       "type": "object"
     },
+    "IssuerEffect": {
+      "additionalProperties": false,
+      "description": "Partial pooling of one issuer's deviation from the fitted population.",
+      "properties": {
+        "count": {
+          "description": "Number of retained issuer observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "issuer": {
+          "description": "Training issuer identifier.",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Conditional issuer intercept adjustment in outcome units.",
+          "format": "double",
+          "type": "number"
+        },
+        "sector": {
+          "description": "Sector used when estimating the effect.",
+          "type": "string"
+        },
+        "weight": {
+          "description": "Weight on the issuer's mean residual. Zero means complete pooling.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "issuer",
+        "sector",
+        "count",
+        "weight",
+        "offset"
+      ],
+      "type": "object"
+    },
     "MacroPath": {
       "additionalProperties": false,
       "description": "Joint quarterly moments at fixed fitted parameters for a base or scenario path.",
@@ -1317,10 +1506,98 @@
       ],
       "type": "object"
     },
+    "MixedAlternative": {
+      "additionalProperties": false,
+      "description": "Another nearby REML minimum with a material impact on an issuer forecast.",
+      "properties": {
+        "criterion_gap": {
+          "description": "Increase in minus twice the profiled log likelihood from the selected minimum.",
+          "format": "double",
+          "type": "number"
+        },
+        "issuer": {
+          "description": "Issuer with the largest absolute offset change.",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Alternative issuer adjustment in original outcome units.",
+          "format": "double",
+          "type": "number"
+        },
+        "variance_ratio": {
+          "description": "Alternative between-issuer variance divided by its residual variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Alternative weight on this issuer's mean residual.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "variance_ratio",
+        "criterion_gap",
+        "issuer",
+        "weight",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "NowcastAttempt": {
+      "additionalProperties": false,
+      "description": "One historical block considered for the joint quarterly error covariance.",
+      "properties": {
+        "cutoff": {
+          "description": "Inclusive historical cutoff in days since 1970-01-01, absent if unrepresentable.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outcome_ids": {
+          "description": "First-release IDs collected for pending targets in quarterly row order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Last fiscal quarter ordinal of the historical block.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Specific exclusion diagnostic, absent for accepted dates.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/NowcastStatus",
+          "description": "Accepted or the first reason the joint block was excluded."
+        }
+      },
+      "required": [
+        "period",
+        "outcome_ids",
+        "status"
+      ],
+      "type": "object"
+    },
     "NowcastFit": {
       "additionalProperties": false,
       "description": "Ragged quarterly observations and estimates ordered by quarter then series.",
       "properties": {
+        "attempts": {
+          "description": "All candidate historical blocks in fiscal order, including failures.",
+          "items": {
+            "$ref": "#/$defs/NowcastAttempt"
+          },
+          "type": "array"
+        },
         "covariance": {
           "description": "Row-major joint sample covariance in products of series units, conditional\non each current contributing equation's month positions and target lag.\nKnown components have zero variance. Absent for inadequate aligned history.",
           "items": {
@@ -1354,6 +1631,17 @@
           },
           "type": "array"
         },
+        "factor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DynamicFactorFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Estimated dynamic factors and release provenance, absent for bridge equations."
+        },
         "means": {
           "description": "Estimates or observations in original series units, null if unavailable.",
           "items": {
@@ -1383,11 +1671,57 @@
       "required": [
         "means",
         "rows",
+        "attempts",
         "errors",
         "error_periods",
         "excluded_error_periods"
       ],
       "type": "object"
+    },
+    "NowcastStatus": {
+      "description": "Outcome of one historical attempt to measure joint forecast errors.",
+      "oneOf": [
+        {
+          "const": "accepted",
+          "description": "Refit succeeded and every scoreable target has matured.",
+          "type": "string"
+        },
+        {
+          "const": "cutoff",
+          "description": "The historical slot could not be reconstructed at the current cutoff.",
+          "type": "string"
+        },
+        {
+          "const": "outcome",
+          "description": "A first publication is unavailable or was already visible at the historical cutoff.",
+          "type": "string"
+        },
+        {
+          "const": "mask",
+          "description": "Historical monthly indicators cannot reproduce the current inputs.",
+          "type": "string"
+        },
+        {
+          "const": "lag",
+          "description": "Quarterly availability or a required lag differs from the requested block.",
+          "type": "string"
+        },
+        {
+          "const": "insufficient_history",
+          "description": "Too few eligible estimation rows were available at the historical cutoff.",
+          "type": "string"
+        },
+        {
+          "const": "convergence",
+          "description": "A comparable historical fit exceeded its iteration budget.",
+          "type": "string"
+        },
+        {
+          "const": "numerical",
+          "description": "A comparable fit or forecast error could not be computed reliably.",
+          "type": "string"
+        }
+      ]
     },
     "PeerComparison": {
       "additionalProperties": false,
@@ -1552,6 +1886,43 @@
         "last_period",
         "history",
         "drivers"
+      ],
+      "type": "object"
+    },
+    "RandomIntercepts": {
+      "additionalProperties": false,
+      "description": "Estimated variance components and conditional issuer effects.",
+      "properties": {
+        "competitors": {
+          "description": "Other minima within two criterion units that change an issuer offset\nby at least a tenth of the selected residual standard deviation.",
+          "items": {
+            "$ref": "#/$defs/MixedAlternative"
+          },
+          "type": "array"
+        },
+        "effects": {
+          "description": "Shrunken intercept adjustments in lexical issuer order.",
+          "items": {
+            "$ref": "#/$defs/IssuerEffect"
+          },
+          "type": "array"
+        },
+        "issuer_variance": {
+          "description": "Between-issuer variance in squared outcome units, possibly zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "residual_variance": {
+          "description": "Idiosyncratic variance in squared outcome units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "issuer_variance",
+        "residual_variance",
+        "effects",
+        "competitors"
       ],
       "type": "object"
     },

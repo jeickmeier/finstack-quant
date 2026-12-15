@@ -1,0 +1,331 @@
+{
+  "$defs": {
+    "ExitCause": {
+      "description": "Mutually exclusive first exit from the risk set.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default of the entity at risk.",
+          "type": "string"
+        },
+        {
+          "const": "maturity",
+          "description": "Scheduled payoff of a loan.",
+          "type": "string"
+        },
+        {
+          "const": "prepayment",
+          "description": "Early retirement without refinancing.",
+          "type": "string"
+        },
+        {
+          "const": "refinancing",
+          "description": "Replacement of the loan by other funding.",
+          "type": "string"
+        }
+      ]
+    },
+    "MigrationFit": {
+      "additionalProperties": false,
+      "description": "Ordered-probit estimate for survivors at the next quarterly close.",
+      "properties": {
+        "as_of": {
+          "description": "Last quarter whose released outcomes could enter the fit.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "coefficients": {
+          "description": "Starting-grade slope followed by the additional slopes in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cutpoints": {
+          "description": "Increasing thresholds for a unit-variance latent score with no constant.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "defaults": {
+          "description": "Number of observed defaults excluded from the survivor likelihood.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grades": {
+          "description": "Performing grade names, from best to worst.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Accepted quasi-Newton updates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Summed probit log likelihood excluding regularization.",
+          "format": "double",
+          "type": "number"
+        },
+        "names": {
+          "description": "Additional predictor names, in fitted order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ridge": {
+          "description": "Applied penalty on standardized slopes.",
+          "format": "double",
+          "type": "number"
+        },
+        "training_rows": {
+          "description": "Zero-based input rows of mature surviving borrowers used in estimation.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "unavailable": {
+          "description": "Rows with incomplete or unpublished follow-up at the cutoff.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "grades",
+        "names",
+        "as_of",
+        "coefficients",
+        "cutpoints",
+        "training_rows",
+        "defaults",
+        "unavailable",
+        "ridge",
+        "log_likelihood",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    "PredictSurvivalFit": {
+      "additionalProperties": false,
+      "description": "Quarterly conditional and cumulative first-exit probabilities.",
+      "properties": {
+        "as_of": {
+          "description": "Inclusive training cutoff in quarter ordinals.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "causes": {
+          "description": "Cause order for probabilities.",
+          "items": {
+            "$ref": "#/$defs/ExitCause"
+          },
+          "type": "array"
+        },
+        "curve": {
+          "description": "One row per future quarter in increasing horizon order.",
+          "items": {
+            "$ref": "#/$defs/SurvivalPoint"
+          },
+          "type": "array"
+        },
+        "population": {
+          "$ref": "#/$defs/RiskPopulation",
+          "description": "Original risk population."
+        },
+        "scenario": {
+          "description": "Scenario label copied from the request.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "population",
+        "causes",
+        "as_of",
+        "scenario",
+        "curve"
+      ],
+      "type": "object"
+    },
+    "RiskPopulation": {
+      "description": "Risk set. Never pool issuer and loan records in one sample.",
+      "oneOf": [
+        {
+          "const": "borrower",
+          "description": "One record per borrower, followed across refinancings.",
+          "type": "string"
+        },
+        {
+          "const": "facility",
+          "description": "Separate spells for each loan of a borrower.",
+          "type": "string"
+        }
+      ]
+    },
+    "SurvivalPoint": {
+      "additionalProperties": false,
+      "description": "Conditional and cumulative probabilities at one quarter close.",
+      "properties": {
+        "hazards": {
+          "description": "Cause-specific conditional exit probabilities given survival to this quarter.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "incidence": {
+          "description": "Cumulative probability of each first exit, in the same cause order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "quarter": {
+          "description": "One-based age in the historical curve or forward step in a projection.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "survival": {
+          "description": "Probability of remaining at risk through this quarter, as a fraction.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "quarter",
+        "hazards",
+        "incidence",
+        "survival"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/predict_migration_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fitted grade model and future paths with matching borrower population and default probabilities in decimal units.",
+  "examples": [
+    {
+      "default_risk": {
+        "as_of": 5,
+        "causes": [
+          "default"
+        ],
+        "curve": [
+          {
+            "hazards": [
+              0.1
+            ],
+            "incidence": [
+              0.1
+            ],
+            "quarter": 1,
+            "survival": 0.9
+          },
+          {
+            "hazards": [
+              0.2
+            ],
+            "incidence": [
+              0.28
+            ],
+            "quarter": 2,
+            "survival": 0.72
+          }
+        ],
+        "population": "borrower",
+        "scenario": "base"
+      },
+      "fit": {
+        "as_of": 5,
+        "coefficients": [
+          1.34897950039
+        ],
+        "cutpoints": [
+          0.674489750196
+        ],
+        "defaults": 0,
+        "grades": [
+          "A",
+          "B"
+        ],
+        "iterations": 6,
+        "log_likelihood": -4.49868115695,
+        "names": [],
+        "ridge": 0.0,
+        "training_rows": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "unavailable": 0
+      },
+      "names": [],
+      "scenario": "base",
+      "x": [
+        [],
+        []
+      ]
+    }
+  ],
+  "properties": {
+    "default_risk": {
+      "$ref": "#/$defs/PredictSurvivalFit",
+      "description": "Borrower-only conditional hazards with matching origin, scenario and horizon."
+    },
+    "fit": {
+      "$ref": "#/$defs/MigrationFit",
+      "description": "Fitted survivor equation at the projection origin."
+    },
+    "names": {
+      "description": "Predictor names matching the training columns in order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "scenario": {
+      "description": "Nonblank scenario name shared with the default curve.",
+      "type": "string"
+    },
+    "x": {
+      "description": "Future exposures in training units, one row per consecutive quarter from step one.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "fit",
+    "names",
+    "scenario",
+    "x",
+    "default_risk"
+  ],
+  "title": "PredictMigrationSpec",
+  "type": "object"
+}

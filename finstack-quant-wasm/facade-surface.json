@@ -1952,21 +1952,37 @@
       "arima",
       "balance",
       "bellman",
+      "breaks",
+      "bvar",
       "chowTest",
       "coefficientTable",
+      "competingRisks",
       "correlogram",
       "cusumTest",
+      "dcc",
       "decompose",
       "deflatedSharpe",
       "did",
       "distributionFit",
+      "dynamicFactor",
+      "dynamicPanel",
+      "dynamicRegression",
+      "ecm",
+      "encompassing",
       "engleGranger",
       "equilibrium",
       "evaluateEvents",
       "evaluateForecasts",
+      "evaluateMigration",
+      "evaluateSignals",
+      "evaluateSurvival",
+      "eventStudy",
       "explainForecast",
+      "facilityPath",
+      "factorNowcast",
       "famaMacbeth",
       "fixedEffects",
+      "folds",
       "forecast",
       "forwardReturns",
       "garch",
@@ -1981,23 +1997,38 @@
       "kpss",
       "leontief",
       "linear",
+      "localProjection",
       "logit",
       "markovSwitching",
       "meanReversion",
       "metricTest",
+      "migration",
+      "mixedEffects",
+      "modelConfidenceSet",
+      "nardl",
+      "news",
       "ouFit",
       "panelDependence",
       "panelIv",
+      "panelProjection",
       "pca",
+      "penalized",
       "predict",
       "predictLogit",
+      "predictMigration",
+      "predictMixed",
+      "predictPenalized",
       "predictQuantile",
       "predictRobust",
+      "predictSurvival",
+      "predictive",
       "projectPca",
       "quantile",
       "rd",
       "realityCheck",
+      "recalibrate",
       "reconstructPca",
+      "regime",
       "reversionReport",
       "riskBacktest",
       "riskReplay",
@@ -2010,9 +2041,12 @@
       "signalStudy",
       "spaTest",
       "spreadStudy",
+      "survival",
+      "threshold",
       "transform",
       "var",
       "varianceRatio",
+      "vecm",
       "volatilityForecast",
       "waldTest"
     ]
@@ -2028,6 +2062,108 @@
     "kind": "function"
   },
   "econ.schema.validate": {
+    "kind": "function"
+  },
+  "econ.folds": {
+    "kind": "function"
+  },
+  "econ.penalized": {
+    "kind": "function"
+  },
+  "econ.predictPenalized": {
+    "kind": "function"
+  },
+  "econ.encompassing": {
+    "kind": "function"
+  },
+  "econ.modelConfidenceSet": {
+    "kind": "function"
+  },
+  "econ.recalibrate": {
+    "kind": "function"
+  },
+  "econ.evaluateSignals": {
+    "kind": "function"
+  },
+  "econ.eventStudy": {
+    "kind": "function"
+  },
+  "econ.predictive": {
+    "kind": "function"
+  },
+  "econ.mixedEffects": {
+    "kind": "function"
+  },
+  "econ.predictMixed": {
+    "kind": "function"
+  },
+  "econ.breaks": {
+    "kind": "function"
+  },
+  "econ.nardl": {
+    "kind": "function"
+  },
+  "econ.dynamicPanel": {
+    "kind": "function"
+  },
+  "econ.survival": {
+    "kind": "function"
+  },
+  "econ.competingRisks": {
+    "kind": "function"
+  },
+  "econ.predictSurvival": {
+    "kind": "function"
+  },
+  "econ.facilityPath": {
+    "kind": "function"
+  },
+  "econ.evaluateSurvival": {
+    "kind": "function"
+  },
+  "econ.migration": {
+    "kind": "function"
+  },
+  "econ.predictMigration": {
+    "kind": "function"
+  },
+  "econ.evaluateMigration": {
+    "kind": "function"
+  },
+  "econ.localProjection": {
+    "kind": "function"
+  },
+  "econ.panelProjection": {
+    "kind": "function"
+  },
+  "econ.dynamicFactor": {
+    "kind": "function"
+  },
+  "econ.factorNowcast": {
+    "kind": "function"
+  },
+  "econ.news": {
+    "kind": "function"
+  },
+  "econ.regime": {
+    "kind": "function"
+  },
+  "econ.threshold": {
+    "kind": "function"
+  },
+  "econ.dynamicRegression": {
+    "kind": "function"
+  },
+  "econ.ecm": {
+    "kind": "function"
+  },
+  "econ.vecm": {
+    "kind": "function"
+  },
+  "econ.dcc": {
+    "kind": "function"
+  },
+  "econ.bvar": {
     "kind": "function"
   },
   "econ.sample": {

@@ -187,7 +187,10 @@ fn explain(spec: &QuarterlyForecastSpec, run: &ForecastRun, review: &DecisionRes
         .fits
         .iter()
         .find(|f| f.model == "ardl" && f.target == "fcf" && f.issuer.as_deref() == Some(ISSUER))
-        .and_then(|f| f.ardl.clone())
+        .and_then(|f| match &f.evidence {
+            econ::ForecastEvidence::Dynamic { equation } => Some(equation.clone()),
+            _ => None,
+        })
         .ok_or("missing original FCF equation")?;
     let initial = run
         .rows

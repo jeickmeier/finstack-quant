@@ -39,10 +39,7 @@ pub(crate) fn eligible_slot(
 }
 
 fn internal_model(name: &str) -> bool {
-    matches!(
-        name,
-        "seasonal" | "dynamic" | "arima" | "pooled" | "within" | "quantile"
-    )
+    super::engine::supports_scenario(name) || matches!(name, "seasonal" | "arima" | "quantile")
 }
 
 fn models(spec: &QuarterlyForecastSpec) -> Result<()> {
@@ -188,6 +185,9 @@ fn series(spec: &QuarterlyForecastSpec) -> Result<u32> {
         .iter()
         .map(|d| d.name.clone())
         .collect::<Vec<_>>();
+    if let Some(factor) = spec.nowcast.as_ref().and_then(|s| s.factor.as_ref()) {
+        factor.validate(&names)?;
+    }
     validate_scenarios(&spec.scenarios, &names)?;
     let mut longest = 0;
     for restriction in spec.scenarios.iter().flat_map(|s| &s.restrictions) {
@@ -449,7 +449,7 @@ fn peer_storage(spec: &QuarterlyForecastSpec, cases: usize) -> usize {
     let models = spec
         .models
         .iter()
-        .filter(|m| matches!(m.as_str(), "pooled" | "within"))
+        .filter(|m| matches!(m.as_str(), "pooled" | "within" | "mixed"))
         .count();
     if models == 0 {
         return 0;
@@ -483,6 +483,7 @@ fn projection_storage(
         .iter()
         .map(|model| match model.as_str() {
             "dynamic" => spec.scenarios.len().saturating_add(1),
+            "nardl" => spec.scenarios.len().saturating_add(1).saturating_mul(2),
             "arima" => 1,
             _ => 0,
         })
@@ -504,7 +505,7 @@ fn projection_storage(
         let rows = history.saturating_add(horizon).saturating_add(q);
         let drivers = product(&[rows, equation.names.len().saturating_add(3)]);
         projections = projections.saturating_add(p).saturating_add(drivers);
-        // Duplicated coefficients and term labels in the fit and its ARDL
+        // Coefficients and term labels in the sole ARDL
         // record, plus innovations, excluded dates and order diagnostics.
         let terms = equation
             .names
@@ -512,7 +513,7 @@ fn projection_storage(
             .map(|name| 7usize.saturating_add(name.len().div_ceil(8)))
             .fold(0usize, usize::saturating_add);
         fits = fits
-            .saturating_add(product(&[2, terms, q.saturating_add(1)]))
+            .saturating_add(product(&[terms, q.saturating_add(1)]))
             .saturating_add(product(&[14, p]))
             .saturating_add(product(&[3, history]))
             .saturating_add(product(&[12, equation.orders.len()]));
@@ -521,6 +522,7 @@ fn projection_storage(
         2,
         spec.decisions.len(),
         spec.issuers.len(),
+        1 + 2 * usize::from(spec.models.iter().any(|m| m == "nardl")),
         fits,
     ]))
 }
@@ -643,7 +645,11 @@ fn budget(spec: &QuarterlyForecastSpec, quarters: usize) -> Result<()> {
         .max()
         .unwrap_or(0) as usize;
     let steps = horizon.saturating_add(2); // Up to two unfinished macro quarters.
-    let width = spec.drivers.len();
+    let width = if spec.needs_var() {
+        spec.drivers.len()
+    } else {
+        0
+    };
     let dim = product(&[steps, width]);
     // Only one scenario's conditioning solve needs the extra guidance dates.
     // Draws, returned paths and projections retain the requested dates only.

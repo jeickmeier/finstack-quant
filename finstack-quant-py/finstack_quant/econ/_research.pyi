@@ -506,8 +506,9 @@ def signal_study(panel: ForwardReturns, spec: SignalSpec) -> SignalStudy:
     -------
     SignalStudy
         Pearson and average-tie Spearman information coefficients, equal-weight bucket returns and
-        top-minus-bottom spreads by date and delay, with HAC summaries and exclusions. Unsupported
-        cells are None.
+        top-minus-bottom spreads by date and delay, with HAC summaries and exclusions. Normal
+        inference needs 16 disjoint holding windows and more usable dates than the bandwidth.
+        Unsupported cells are None.
 
     Raises
     ------
@@ -550,7 +551,8 @@ def fama_macbeth(panel: ForwardReturns, spec: FamaMacBethSpec) -> FamaMacBethFit
     -------
     FamaMacBethFit
         Individual dated regressions and equally date-weighted mean coefficients by delay, with an
-        intercept first, joint HAC covariance and pointwise inference when supported.
+        intercept first, joint HAC covariance and pointwise normal inference. Inference needs
+        16 disjoint holding windows and more usable dates than the bandwidth.
 
     Raises
     ------

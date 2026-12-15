@@ -1,0 +1,144 @@
+{
+  "$defs": {
+    "MigrationOutcome": {
+      "additionalProperties": false,
+      "description": "Frozen borrower prediction and its observed horizon-end state.",
+      "properties": {
+        "available": {
+          "description": "Quarter the mature endpoint was available, required for observed states.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "end": {
+          "description": "Realized grade including default, absent for incomplete follow-up.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "issuer": {
+          "description": "Stable obligor identifier for clustered uncertainty.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Decision quarter ordinal. Training and predictors must be frozen by then.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "probabilities": {
+          "description": "Predicted probabilities for every grade including default, summing to one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "start": {
+          "description": "Zero-based starting grade, excluding default.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "issuer",
+        "origin",
+        "start",
+        "probabilities"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_migration_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Grade distributions, observed transitions and issuer identifiers on the same ordered rating scale.",
+  "examples": [
+    {
+      "as_of": 5,
+      "grades": [
+        "A",
+        "B"
+      ],
+      "horizon": 1,
+      "rows": [
+        {
+          "available": 4,
+          "end": 0,
+          "issuer": "X",
+          "origin": 3,
+          "probabilities": [
+            0.6,
+            0.3,
+            0.1
+          ],
+          "start": 0
+        },
+        {
+          "available": 5,
+          "end": 1,
+          "issuer": "X",
+          "origin": 4,
+          "probabilities": [
+            0.4,
+            0.5,
+            0.1
+          ],
+          "start": 0
+        },
+        {
+          "available": 5,
+          "end": 2,
+          "issuer": "Y",
+          "origin": 4,
+          "probabilities": [
+            0.2,
+            0.6,
+            0.2
+          ],
+          "start": 0
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Inclusive outcome publication cutoff as a quarter ordinal.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "grades": {
+      "description": "Best-to-worst performing grade labels, excluding the implicit default state.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "horizon": {
+      "description": "Positive forecast horizon in quarters shared by every prediction.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "rows": {
+      "description": "One frozen forecast for each issuer and origin.",
+      "items": {
+        "$ref": "#/$defs/MigrationOutcome"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "grades",
+    "horizon",
+    "as_of",
+    "rows"
+  ],
+  "title": "EvaluateMigrationSpec",
+  "type": "object"
+}

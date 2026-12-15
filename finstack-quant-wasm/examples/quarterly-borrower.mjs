@@ -132,7 +132,7 @@ function explain(api, rows, actuals, review, releases) {
   // borrower data stay frozen on 29 September, including the Q2 cash flow.
   const fit = review.fits.find(
     (f) => f.model === 'ardl' && f.issuer === issuer && f.target === 'fcf'
-  ).ardl;
+  ).evidence.equation;
   const initial = rows.find(
     (r) => r.point.model === 'dynamic' && r.scenario === 'base' && r.decision === september
   ).projection;

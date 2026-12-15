@@ -17,7 +17,7 @@
       "source": "https://arch.readthedocs.io/en/stable/univariate/univariate_volatility_modeling.html",
       "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "generator_sha256": "2ff8492cd2f6d6ad56522f9985d75991939d4fa9e181d661fd494e3c4101a711",
+      "generator_sha256": "a00db5bc1968bf767b7faa96034e88fd1b64206ae7f6cdebc9f69dae2c03659a",
       "sorted_cases_sha256": "fff986384f4871bc3379e387f51f188e873ceec2fb30db6fae9eda9207c0b057",
       "tolerance": "1e-6 absolute likelihood, 1e-4 relative plus absolute for coefficients and variance"
     }

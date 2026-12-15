@@ -43,6 +43,43 @@ fn forecast(horizon: usize) -> VolatilitySpec {
 }
 
 #[test]
+fn gjr_boundary_matches_sign_constrained_scipy_fit() {
+    let y = [
+        3, -2, 9, 9, -8, -2, 2, 0, 5, 9, -7, 0, -7, -5, -7, 1, 7, 8, -8, -3, -3, 8, -5, 7,
+    ]
+    .map(|x| f64::from(x) * 0.001);
+    let fit = garch(
+        &y,
+        &GarchSpec {
+            model: GarchModel::GjrGarch,
+            ..GarchSpec::default()
+        },
+    )
+    .unwrap();
+    // tests/golden/volatility.py uses SLSQP on positive and negative slopes.
+    assert!((fit.log_likelihood - 89.5011802648649).abs() < 1e-9);
+    assert!((fit.next_variance - 5.069066681934672e-5).abs() < 1e-10);
+    assert!(fit.std_errors.is_none());
+    assert!(fit.beta < 1e-7 && (fit.alpha + fit.gamma.unwrap()).abs() < 1e-7);
+    let likelihood = |positive: f64| {
+        let mut h = y.iter().map(|v| v * v).sum::<f64>() / y.len() as f64;
+        let mut ll = 0.;
+        for e in y {
+            ll -= 0.5 * ((std::f64::consts::TAU * h).ln() + e * e / h);
+            let slope = if e < 0. {
+                fit.alpha + fit.gamma.unwrap()
+            } else {
+                positive
+            };
+            h = fit.omega + fit.beta * h + slope * e * e;
+        }
+        ll
+    };
+    assert!(likelihood(fit.alpha + 1e-6) <= fit.log_likelihood + 1e-11);
+    assert!(likelihood(fit.alpha - 1e-6) <= fit.log_likelihood + 1e-11);
+}
+
+#[test]
 fn changing_signs_alone_cannot_identify_garch_persistence() {
     let alternating = [0.0125, -0.0125].repeat(8);
     assert!(garch(&alternating, &GarchSpec::default()).is_err());

@@ -1,0 +1,179 @@
+{
+  "$defs": {
+    "ComparisonSample": {
+      "additionalProperties": false,
+      "description": "Matched fiscal sample for one issuer, target, horizon, scenario and update slot.",
+      "properties": {
+        "excluded": {
+          "description": "Count excluded by the common forecast evaluation, including pending outcomes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_row": {
+          "description": "First zero-based schedule index in this group, even when no dates match.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "description": "Zero-based schedule indices on common support in chronological order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "tested_depth": {
+          "description": "Verified common reporting span in fiscal periods, absent without support.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "first_row",
+        "rows",
+        "excluded"
+      ],
+      "type": "object"
+    },
+    "ConfidenceGroup": {
+      "additionalProperties": false,
+      "description": "Surviving candidates at the requested level for one forecast series.",
+      "properties": {
+        "retained": {
+          "description": "Surviving names in input order. Empty if inference is unsupported.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sample": {
+          "$ref": "#/$defs/ComparisonSample",
+          "description": "Shared observation dates indexed into the input schedule."
+        },
+        "tests": {
+          "description": "Sequential joint tests up to the first nonrejection or one remaining model.",
+          "items": {
+            "$ref": "#/$defs/RangeTest"
+          },
+          "type": "array"
+        },
+        "unavailable": {
+          "description": "Reason a confidence set could not be constructed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sample",
+        "retained",
+        "tests"
+      ],
+      "type": "object"
+    },
+    "RangeTest": {
+      "additionalProperties": false,
+      "description": "One range test before eliminating the candidate with greatest standardized loss.",
+      "properties": {
+        "adjusted_p_value": {
+          "description": "Running maximum of the test probabilities through this step.",
+          "format": "double",
+          "type": "number"
+        },
+        "eliminated": {
+          "description": "Eliminated name, absent if the test stopped without rejection.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Resampled upper-tail probability including a plus-one correction.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Maximum absolute studentized paired loss difference.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "p_value",
+        "adjusted_p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/model_confidence_set_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Model elimination sequence and retained competitors on matched dates, or reasons the test is unavailable.",
+  "examples": [
+    {
+      "groups": [
+        {
+          "retained": [
+            "analyst",
+            "trend"
+          ],
+          "sample": {
+            "excluded": 0,
+            "first_row": 0,
+            "rows": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            "tested_depth": 2
+          },
+          "tests": [
+            {
+              "adjusted_p_value": 0.005,
+              "eliminated": "flat",
+              "p_value": 0.005,
+              "statistic": 13.8779629351
+            },
+            {
+              "adjusted_p_value": 0.45,
+              "eliminated": null,
+              "p_value": 0.45,
+              "statistic": 0.955428718794
+            }
+          ],
+          "unavailable": null
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "groups": {
+      "description": "Series-specific tests and support diagnostics.",
+      "items": {
+        "$ref": "#/$defs/ConfidenceGroup"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "groups"
+  ],
+  "title": "ModelConfidenceSetFit",
+  "type": "object"
+}

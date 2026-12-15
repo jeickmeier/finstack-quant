@@ -75,11 +75,29 @@ implying that a gate passed or a business acceptance threshold was met.
 | --- | --- | --- | --- |
 | `forecast` | Dated release snapshots, named guidance and seasonal benchmark | [ECON-023](23-forecast-replay.md) | [Juniper decisions and revisions](../../../../finstack-quant/econ/tests/forecast/quarterly_borrower.rs) |
 | `dynamic`, `arima` | Distributed lags and common-sample BIC, joint or separate driver paths | [ECON-024](24-dynamic-regression.md) | [R lagged regressions](../../../../finstack-quant/econ/tests/golden/ardl.R) |
-| `nowcast` | Quarterly bridges with monthly release masks and aligned errors | [ECON-025](25-bridge-nowcasts.md) | [Monthly aggregation, news and covariance](../../../../finstack-quant/econ/src/forecast/nowcast.rs) |
+| `nowcast` | Quarterly bridges with monthly release masks and aligned errors | [ECON-025](25-bridge-nowcasts.md) | [Monthly aggregation, news and covariance](../../../../finstack-quant/econ/src/forecast/nowcast/bridge.rs) |
 | `scenarios` | Joint quarterly path and hard or noisy driver restrictions | [ECON-026](26-conditional-paths.md) | [Dense R conditioning](../../../../finstack-quant/econ/tests/golden/conditional.R) |
 | `pooled`, `within` | Sector interactions, retained issuer intercepts and peer comparisons | [ECON-027](27-panel-forecasts.md) | [Explicit indicators, entry and exit](../../../../finstack-quant/econ/src/forecast/peers.rs) |
 | `quantile`, `simulation`, `evaluate_forecasts` | Direct percentiles, shared innovations, pinball and interval scores, cohort comparisons | [ECON-028](28-forecast-distributions.md) | [Gaussian variance and narrow-interval control](../../../../finstack-quant/econ/src/forecast/simulation.rs) |
 | `combinations`, `explain_forecast` | Equal and inverse-MSE combinations, empirical mixtures and frozen reruns | [ECON-029](29-forecast-attribution.md) | [Matched losses](../../../../finstack-quant/econ/src/forecast/combination.rs) and [signed changes](../../../../finstack-quant/econ/src/forecast/attribution.rs) |
+
+## Investment research expansion
+
+The [Juniper study](../../../../finstack-quant/econ/examples/investment/README.md)
+joins forecasts to subsequent credit and investment outcomes. These method
+records describe the estimator conventions and their numerical checks.
+The [verification record](../../../../finstack-quant/econ/tests/golden/INVESTMENT.md)
+links each review item to its controls and reports measured costs.
+Business qualification requires independent held-out data.
+
+1. [Ordered validation, regularization, model comparison and recalibration](expansion-1.md)
+2. [Investment signals, announcement studies and return predictability](expansion-2.md)
+3. [Issuer forecasts, structural breaks and panel dynamics](expansion-3.md)
+4. [Borrower migration and competing facility exits](expansion-4.md)
+5. [Local projections and shock transmission](expansion-5.md)
+6. [Mixed-frequency factors and release attribution](expansion-6.md)
+7. [Regime estimation, dynamic exposures and error correction](expansion-7.md)
+8. [Conditional covariance and Bayesian forecasts](expansion-8.md)
 
 ## Shared conventions
 

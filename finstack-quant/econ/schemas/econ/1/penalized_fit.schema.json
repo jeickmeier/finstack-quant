@@ -1,0 +1,344 @@
+{
+  "$defs": {
+    "FoldsFit": {
+      "additionalProperties": false,
+      "description": "Training and scoring partitions with issuer holdouts isolated throughout.",
+      "properties": {
+        "folds": {
+          "description": "Walk-forward partitions in chronological order.",
+          "items": {
+            "$ref": "#/$defs/TimeFold"
+          },
+          "type": "array"
+        },
+        "holdout": {
+          "description": "All reserved issuer rows, regardless of maturity.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "refit": {
+          "description": "Final estimation rows inside the window ending at as_of, without a validation embargo.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "folds",
+        "refit",
+        "holdout"
+      ],
+      "type": "object"
+    },
+    "PenaltyCandidate": {
+      "additionalProperties": false,
+      "description": "One point of the penalty path fitted on the final training rows.",
+      "properties": {
+        "coefficients": {
+          "description": "Original-unit slopes on the final training window.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fold_mse": {
+          "description": "Mean squared error for each validation date, in squared response units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Original-unit fitted intercept.",
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "description": "Coordinate sweeps to convergence, warm-started along the path.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kkt_error": {
+          "description": "Maximum absolute free intercept or standardized slope optimality violation.",
+          "format": "double",
+          "type": "number"
+        },
+        "lambda": {
+          "description": "Positive regularization strength.",
+          "format": "double",
+          "type": "number"
+        },
+        "objective": {
+          "description": "Half training MSE plus the penalty on standardized slopes.",
+          "format": "double",
+          "type": "number"
+        },
+        "validation_mse": {
+          "description": "Equal-date average validation error. Absent for a fixed penalty without validation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lambda",
+        "coefficients",
+        "intercept",
+        "objective",
+        "kkt_error",
+        "iterations",
+        "fold_mse"
+      ],
+      "type": "object"
+    },
+    "PenaltyModel": {
+      "additionalProperties": false,
+      "description": "Original-unit coefficients and the optional training-only imputation rule.",
+      "properties": {
+        "coefficients": {
+          "description": "Slopes per original unit of each named predictor.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "imputation": {
+          "description": "Column means in training units, present only when imputation was requested.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "intercept": {
+          "description": "Unpenalized constant in original response units.",
+          "format": "double",
+          "type": "number"
+        },
+        "names": {
+          "description": "Distinct predictor labels in slope order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "intercept",
+        "coefficients"
+      ],
+      "type": "object"
+    },
+    "TimeFold": {
+      "additionalProperties": false,
+      "description": "One fold of original zero-based row indices in source order.",
+      "properties": {
+        "cutoff": {
+          "description": "Last allowed training release, equal to origin − 1 − gap.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "origin": {
+          "description": "Decision period for all validation rows.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "pending": {
+          "description": "Rows at origin whose labels remain unavailable at as_of.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "purged": {
+          "description": "Prior rows excluded for embargo, overlapping outcome or late publication, within the window.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "training": {
+          "description": "Eligible observations inside the training window.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "validation": {
+          "description": "Rows at origin with labels released by as_of.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "origin",
+        "cutoff",
+        "training",
+        "purged",
+        "validation",
+        "pending"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/penalized_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Validation errors and a refitted model with original-unit coefficients and training transformations.",
+  "examples": [
+    {
+      "model": {
+        "coefficients": [
+          2.63636363636
+        ],
+        "imputation": null,
+        "intercept": 2.0,
+        "names": [
+          "signal"
+        ]
+      },
+      "path": [
+        {
+          "coefficients": [
+            1.85714285714
+          ],
+          "fold_mse": [
+            1.30612244898,
+            1.30612244898
+          ],
+          "intercept": 2.0,
+          "iterations": 1,
+          "kkt_error": 6.66133814775e-16,
+          "lambda": 0.8,
+          "objective": 2.08571428571,
+          "validation_mse": 1.30612244898
+        },
+        {
+          "coefficients": [
+            2.63636363636
+          ],
+          "fold_mse": [
+            0.132231404959,
+            0.132231404959
+          ],
+          "intercept": 2.0,
+          "iterations": 1,
+          "kkt_error": 2.22044604925e-16,
+          "lambda": 0.2,
+          "objective": 0.677272727273,
+          "validation_mse": 0.132231404959
+        }
+      ],
+      "selected": 1,
+      "splits": {
+        "folds": [
+          {
+            "cutoff": 4,
+            "origin": 5,
+            "pending": [],
+            "purged": [
+              4
+            ],
+            "training": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "validation": [
+              5
+            ]
+          },
+          {
+            "cutoff": 6,
+            "origin": 7,
+            "pending": [],
+            "purged": [
+              6
+            ],
+            "training": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "validation": [
+              7
+            ]
+          }
+        ],
+        "holdout": [],
+        "refit": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "model": {
+      "$ref": "#/$defs/PenaltyModel",
+      "description": "Selected coefficients for prediction."
+    },
+    "path": {
+      "description": "Penalties and estimates in decreasing penalty order.",
+      "items": {
+        "$ref": "#/$defs/PenaltyCandidate"
+      },
+      "type": "array"
+    },
+    "selected": {
+      "description": "Zero-based path index minimizing validation MSE, preferring stronger penalties on ties.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "splits": {
+      "$ref": "#/$defs/FoldsFit",
+      "description": "Final training and tuning row evidence."
+    }
+  },
+  "required": [
+    "splits",
+    "path",
+    "selected",
+    "model"
+  ],
+  "title": "PenalizedFit",
+  "type": "object"
+}

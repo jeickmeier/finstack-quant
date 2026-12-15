@@ -38,14 +38,16 @@ spec.update(decisions=[dict(day, horizons=[1])], models=["quantile"],
             targets=[t for t in spec["targets"] if t["name"] == "fcf"],
             scenarios=[], simulation=None, combinations=[])
 fit = econ.forecast(spec)["decisions"][0]["fits"][0]
-direct = fit["direct"]
+evidence = fit["evidence"]
+assert evidence["kind"] == "direct"
+direct = evidence["lineage"]
 archive = {r["id"]: r["value"] for r in spec["releases"]}
 values = [archive[key] for key in direct["release_ids"]]
 x = [[values[i] for i in row] for row in direct["features"]]
 y = [values[i] for i in direct["labels"]]
 current = [values[i] for i in direct["current"]]
 assert len(x) == len(y) == fit["observations"]
-assert len(current) == len(fit["terms"]) - 1  # The intercept is implicit.
+assert len(current) == len(evidence["terms"]) - 1  # The intercept is implicit.
 ```
 
 ## Move one fit across three languages

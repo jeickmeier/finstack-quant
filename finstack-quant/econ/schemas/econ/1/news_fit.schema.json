@@ -1,0 +1,123 @@
+{
+  "$defs": {
+    "ReleaseContribution": {
+      "additionalProperties": false,
+      "description": "Contribution of one revision or one previously missing observation.",
+      "properties": {
+        "id": {
+          "description": "Latest publication at the new cutoff.",
+          "type": "string"
+        },
+        "impact": {
+          "description": "Weight times surprise, in target units.",
+          "format": "double",
+          "type": "number"
+        },
+        "previous_id": {
+          "description": "Superseded publication for revisions, null for new observations.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surprise": {
+          "description": "Published change or surprise relative to the revised prior, in series units.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Conditional projection coefficient in target units per series unit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "surprise",
+        "weight",
+        "impact"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/news_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Changes attributable to historical revisions, incoming observations and model refitting in target units.",
+  "examples": [
+    {
+      "contributions": [
+        {
+          "id": "revised-orders",
+          "impact": 1.00338967273e-6,
+          "previous_id": "orders-12",
+          "surprise": 0.5,
+          "weight": 2.00677934546e-6
+        },
+        {
+          "id": "orders-17",
+          "impact": 0.0372662166438,
+          "previous_id": null,
+          "surprise": 1.65041535668,
+          "weight": 0.0225799017763
+        },
+        {
+          "id": "survey-17",
+          "impact": 0.0704012579792,
+          "previous_id": null,
+          "surprise": 1.59457493786,
+          "weight": 0.0441504856923
+        }
+      ],
+      "current": 12.269156046,
+      "news": 0.107667474623,
+      "prior": 12.1829724015,
+      "refit": -0.0214848335509,
+      "revision": 1.00338967273e-6
+    }
+  ],
+  "properties": {
+    "contributions": {
+      "description": "Changed cells in chronological and declared series order.",
+      "items": {
+        "$ref": "#/$defs/ReleaseContribution"
+      },
+      "type": "array"
+    },
+    "current": {
+      "description": "Target estimate at the current cutoff, in original units.",
+      "format": "double",
+      "type": "number"
+    },
+    "news": {
+      "description": "Change from conditioning jointly on newly available observations.",
+      "format": "double",
+      "type": "number"
+    },
+    "prior": {
+      "description": "Target estimate at the previous cutoff.",
+      "format": "double",
+      "type": "number"
+    },
+    "refit": {
+      "description": "Remaining change from refitting parameters and training transformations.",
+      "format": "double",
+      "type": "number"
+    },
+    "revision": {
+      "description": "Change from updating previously released values at frozen parameters.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "prior",
+    "revision",
+    "news",
+    "refit",
+    "current",
+    "contributions"
+  ],
+  "title": "NewsFit",
+  "type": "object"
+}

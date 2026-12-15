@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init, { econ } from 'finstack-quant-wasm';
 import { runQuarterlyBorrower } from '../../examples/quarterly-borrower.mjs';
+import { investmentCases } from './econ_investment.mjs';
 import { econCases, mean } from './econ_cases.mjs';
 import { financeCases, jointMean, jointScalar } from './econ_finance.mjs';
 
@@ -30,7 +31,7 @@ for (const [name, operation] of Object.entries(econ)) {
   };
 }
 for (const check of Object.values(econCases)) check(recorded);
-for (const check of Object.values(financeCases)) check(recorded);
+for (const check of Object.values({ ...financeCases, ...investmentCases })) check(recorded);
 // Compare all rows, including simulated tails under the conditional macro path.
 const borrower = new URL(
   '../../../finstack-quant/econ/examples/quarterly_borrower.json',

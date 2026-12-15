@@ -1,0 +1,346 @@
+{
+  "$defs": {
+    "DccEvaluationSpec": {
+      "additionalProperties": false,
+      "description": "Compare fixed-parameter, updating one-step forecasts on later returns.",
+      "properties": {
+        "decay": {
+          "description": "Weight of the prior EWMA covariance, strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "holdout": {
+          "description": "Positive count of final rows excluded from every fitted parameter and initial state.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "holdout",
+        "decay"
+      ],
+      "type": "object"
+    },
+    "GarchModel": {
+      "description": "Variance recursion driven by the last standardized shock and variance.",
+      "oneOf": [
+        {
+          "const": "garch",
+          "description": "Stationary GARCH(1,1) in squared return units.",
+          "type": "string"
+        },
+        {
+          "const": "gjr_garch",
+          "description": "GJR-GARCH(1,1,1) with separate squared-shock effects by sign.",
+          "type": "string"
+        },
+        {
+          "const": "egarch",
+          "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "GarchSpec": {
+      "additionalProperties": false,
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/VolatilityDistribution",
+          "default": "normal",
+          "description": "Distribution of the independent standardized innovations."
+        },
+        "mean": {
+          "$ref": "#/$defs/VolatilityMean",
+          "default": "zero",
+          "description": "Fixed zero or estimated constant mean."
+        },
+        "model": {
+          "$ref": "#/$defs/GarchModel",
+          "default": "garch",
+          "description": "Equation for the conditional variance."
+        }
+      },
+      "type": "object"
+    },
+    "VolatilityDistribution": {
+      "description": "Unit-variance shock density used for fitting and prediction.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Standard Gaussian shocks.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Standardized Student t with estimated degrees of freedom in (2, 500].",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityMean": {
+      "description": "Location of the conditional return distribution.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "The supplied series has zero conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Estimate one common mean jointly with volatility.",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilitySpec": {
+      "additionalProperties": false,
+      "description": "Variance forecast settings. Horizon is always in observation periods.",
+      "properties": {
+        "horizon": {
+          "description": "Number of future one-period variances, at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG stream seed for multi-step EGARCH simulation.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simulations": {
+          "default": 999,
+          "description": "Independent paths for multi-step EGARCH, at least two. Defaults to 999.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "horizon",
+        "seed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods.",
+  "examples": [
+    {
+      "constant": false,
+      "evaluation": {
+        "decay": 0.94,
+        "holdout": 3
+      },
+      "forecast": {
+        "horizon": 1,
+        "seed": 42,
+        "simulations": 99
+      },
+      "frequency": "monthly",
+      "marginal": {
+        "distribution": "normal",
+        "mean": "zero",
+        "model": "garch"
+      },
+      "names": [
+        "credit",
+        "stocks"
+      ],
+      "periods": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      "returns": [
+        [
+          0.02,
+          0.01
+        ],
+        [
+          0.01,
+          0.02
+        ],
+        [
+          -0.02,
+          -0.03
+        ],
+        [
+          0.04,
+          0.02
+        ],
+        [
+          0.03,
+          0.02
+        ],
+        [
+          0.05,
+          0.03
+        ],
+        [
+          0.02,
+          0.02
+        ],
+        [
+          0.01,
+          0.01
+        ],
+        [
+          -0.03,
+          0.02
+        ],
+        [
+          -0.04,
+          0.05
+        ],
+        [
+          0.01,
+          -0.01
+        ],
+        [
+          0.03,
+          -0.01
+        ],
+        [
+          -0.02,
+          0.03
+        ],
+        [
+          0.02,
+          -0.01
+        ],
+        [
+          0.01,
+          -0.01
+        ],
+        [
+          -0.01,
+          0.01
+        ],
+        [
+          0.05,
+          -0.04
+        ],
+        [
+          -0.02,
+          -0.01
+        ],
+        [
+          0.02,
+          0.03
+        ],
+        [
+          0.01,
+          0.01
+        ],
+        [
+          -0.02,
+          -0.02
+        ],
+        [
+          0.05,
+          0.03
+        ],
+        [
+          0.04,
+          0.02
+        ],
+        [
+          0.03,
+          -0.01
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "constant": {
+      "default": false,
+      "description": "Set true for constant correlation (both dynamic coefficients fixed to zero).",
+      "type": "boolean"
+    },
+    "evaluation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DccEvaluationSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Exclude and score a trailing panel. Omit to fit through the last return."
+    },
+    "forecast": {
+      "$ref": "#/$defs/VolatilitySpec",
+      "description": "Positive horizon, path count and PCG seed. Use Gaussian margins beyond one period."
+    },
+    "frequency": {
+      "description": "Nonempty period label such as monthly. No annualization is applied.",
+      "type": "string"
+    },
+    "marginal": {
+      "$ref": "#/$defs/GarchSpec",
+      "description": "Common specification fitted separately to each column."
+    },
+    "names": {
+      "description": "Distinct asset labels, in column order. At least two.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Consecutive increasing period ordinals, including any held-out observations.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "returns": {
+      "description": "One row per period, one finite simple decimal return per asset.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "frequency",
+    "periods",
+    "returns",
+    "marginal",
+    "forecast"
+  ],
+  "title": "DccSpec",
+  "type": "object"
+}

@@ -291,13 +291,17 @@ markets, portfolios, reporting, or the capstone workflow.
 | `correlation_and_credit_models.ipynb` | Copulas, recovery models, factor models, correlated Bernoulli |
 | `margin_collateral_and_xva.ipynb` | CSA specs, VM/IM, XVA, collateral analytics |
 | `regulatory_capital.ipynb` | FRTB SA, SA-CCR, initial-margin methodologies |
-| [Policy studies](07_advanced_quant/policy_studies.ipynb) | Panel IV, staggered adoption, cutoff effects and validation of saved estimates |
+| [Policy studies](07_advanced_quant/policy_studies.ipynb) | Pooled and panel IV, GMM, residual dependence, staggered adoption, cutoff effects and validation of saved estimates |
+| [Econometric diagnostics](07_advanced_quant/econometric_diagnostics.ipynb) | Growth shocks, survey releases, forecast errors, sector demand, principal components and volatility |
 | [Financial research](07_advanced_quant/finance_research.ipynb) | Simultaneous strategy tests, frozen credit hedges, signal decay and one-period VaR and ES backtesting |
 | [Forecast vintages](07_advanced_quant/vintage_forecast.ipynb) | Forecast revisions, survey news and a common holdout for ARIMA, VAR and Kalman models |
 | [Quarterly borrower forecasts](07_advanced_quant/quarterly_borrower.ipynb) | Replay dated filings and guidance, compare downside cash flows, and explain changes and misses for Juniper Packaging |
 
 Deep dives:
 
+- The [Econ notebook guide](07_advanced_quant/econ/README.md) maps all public
+  operations to worked examples. Follow the borrower, investment or economic
+  research path, or search for a Python function by name.
 - [Pricing paths and exercise decisions](07_advanced_quant/monte_carlo/pricing_capture.ipynb)
   charts spot, variance, discounted payoffs, early exercise, utilization, dated cashflows
   and a three-step put lattice from live pricing runs.

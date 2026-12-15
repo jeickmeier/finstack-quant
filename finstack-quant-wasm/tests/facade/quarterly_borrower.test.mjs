@@ -22,6 +22,23 @@ function borrowerInputs(day, target, models) {
   return spec;
 }
 
+test('Juniper debt-only forecasts preserve one fit per model without macro releases', () => {
+  const spec = borrowerInputs('2025-12-30', 'fcf', ['mixed', 'nardl']);
+  spec.decisions[0].horizons = [0];
+  spec.targets[0].interactions = [];
+  spec.targets[0].dynamics = { names: ['debt'], orders: [{ p: 1, q: 0 }], seasonal: true };
+  const reference = econ.forecast(spec);
+  spec.releases = spec.releases.filter((r) => r.entity !== 'macro');
+  const run = econ.forecast(spec);
+  assert.deepEqual(run.rows, reference.rows);
+  assert.ok(run.rows.every(({ point }) => Number.isFinite(point.value)));
+  const fits = new Map(run.decisions[0].fits.map((fit) => [fit.model, fit.evidence]));
+  assert.equal(fits.get('nardl').kind, 'dynamic');
+  assert.deepEqual(fits.get('nardl').equation.order, { p: 1, q: 0 });
+  assert.equal(fits.get('mixed').kind, 'panel');
+  assert.ok(fits.get('mixed').random);
+});
+
 test('Juniper cash interest excludes debt before the training window', () => {
   const spec = borrowerInputs('2025-09-30', 'cash_interest', ['dynamic', 'pooled', 'within']);
   spec.decisions[0].horizons = [1];
@@ -74,7 +91,8 @@ test('Juniper direct fits trace revised data and exclude late forward reviews', 
   assert.equal(after.rows[0].distribution, null);
   const report = after.decisions[0];
   assert.ok(report.source_ids.includes('revision') && !report.source_ids.includes(old.id));
-  const { direct } = report.fits[0];
+  assert.equal(report.fits[0].evidence.kind, 'direct');
+  const { lineage: direct } = report.fits[0].evidence;
   assert.ok(direct.features.flat().some((i) => direct.release_ids[i] === old.id));
   const archive = new Map(spec.releases.map((r) => [r.id, r]));
   direct.features.forEach((row, j) => {
@@ -85,7 +103,7 @@ test('Juniper direct fits trace revised data and exclude late forward reviews', 
   });
   Object.assign(decision, { id: '2025-08-08', slot: 'filing', cutoff: 20307, decision: 20308 });
   archive.get('r0.56.00').available = 19913;
-  const late = econ.forecast(spec).decisions[0].fits[0].direct;
+  const late = econ.forecast(spec).decisions[0].fits[0].evidence.lineage;
   assert.equal(late.exclusions[57], 'invalid_slot');
   assert.ok(!late.calendar_rows.includes(57));
   assert.equal(late.release_ids[late.current_filing], 'r0.61.00');
@@ -109,7 +127,7 @@ test('issuer names survive forecast maps and JSON round trips', () => {
     if (labels.has(row.entity)) row.entity = labels.get(row.entity);
   }
   const result = econ.forecast(spec);
-  const { intercepts, issuer_count } = result.decisions[0].fits[0];
+  const { intercepts, issuer_count } = result.decisions[0].fits[0].evidence;
   const { excluded } = result.rows[0].comparison;
   assert.equal(issuer_count, 11);
   assert.equal(Object.keys(intercepts).length, issuer_count);
@@ -119,7 +137,7 @@ test('issuer names survive forecast maps and JSON round trips', () => {
     for (const label of labels.values()) assert.ok(Object.hasOwn(group, label));
   }
   for (const [name, label] of labels) {
-    const expected = original.decisions[0].fits[0].intercepts[name];
+    const expected = original.decisions[0].fits[0].evidence.intercepts[name];
     assert.ok(Math.abs(intercepts[label] - expected) < 1e-6);
     assert.equal(excluded[label], original.rows[0].comparison.excluded[name]);
   }

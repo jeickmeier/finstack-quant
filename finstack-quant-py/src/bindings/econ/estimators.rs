@@ -1,8 +1,8 @@
 //! Regression, instrument, policy adoption and cutoff study adapters.
 
-use super::{check_mask, matrix, vector};
+use super::input::{matrix, py_to_serde, vector};
 use crate::bindings::dataframe_utils::real;
-use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_econ as econ;
@@ -340,7 +340,6 @@ pub(super) fn did<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::DidSpec = py_to_serde(py, spec, "DidSpec")?;
     let y = vector(y, "y")?;
-    check_mask(treated, "treated")?;
     let treated: Vec<bool> = py_to_serde(py, treated, "treated")?;
     let fit = py
         .detach(|| econ::did(&y, &treated, &spec))

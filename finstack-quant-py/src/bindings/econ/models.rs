@@ -1,8 +1,8 @@
 //! Principal component, time-series, input-output and equilibrium model adapters.
 
-use super::{check_mask, input::model_rows, matrix, vector};
+use super::input::{matrix, model_rows, py_to_serde, vector};
 use crate::bindings::dataframe_utils::integer;
-use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_econ as econ;
@@ -158,7 +158,6 @@ pub(super) fn kalman<'py>(
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::KalmanSpec = py_to_serde(py, spec, "KalmanSpec")?;
-    check_mask(y, "y")?;
     let y: Vec<Option<f64>> = py_to_serde(py, y, "y")?;
     let fit = py.detach(|| econ::kalman(&y, &spec)).map_err(core_to_py)?;
     serde_to_py(py, &fit)

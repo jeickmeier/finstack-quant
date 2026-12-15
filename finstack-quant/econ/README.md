@@ -13,6 +13,12 @@ specification fields retain their Rust names.
 
 To choose an estimator or pass a real fit between the three languages,
 follow the [installation and replay guide](examples/README.md).
+The [Econ notebook guide](../../finstack-quant-py/examples/notebooks/07_advanced_quant/econ/README.md)
+maps every public operation to a runnable Jupyter example. Start with
+[borrower credit](../../finstack-quant-py/examples/notebooks/07_advanced_quant/econ/borrower_credit.ipynb)
+for loan exits and rating changes or
+[selection and rotation](../../finstack-quant-py/examples/notebooks/07_advanced_quant/econ/selection_and_rotation.ipynb)
+for investable returns.
 For an economic scenario and its effect on an issuer, start with
 [quarterly borrower forecasts](#quarterly-borrower-forecasts).
 The [credit review](../../docs/examples/credit-review.md) combines
@@ -148,6 +154,52 @@ The point estimate of 1.30 periods alone would hide that uncertainty.
 
 ## Investment research
 
+The [Juniper investment study](examples/investment/README.md) starts with
+dated filings and economic releases, compares cash-flow forecasts and
+follows the same issuers through rating changes, facility exits and market
+returns. Run `cargo run -p finstack-quant-econ --example investment` from the
+workspace root for the compact study. The guide covers the 240-issuer
+variant and replay in Python and WebAssembly. The
+[verification record](tests/golden/INVESTMENT.md) lists numerical references,
+unsupported cases, host checks and measured costs.
+
+The September 30, 2025 review freezes every input on September 29.
+The last observed credit close is Q2, so the first risk interval is Q3.
+For October rotation the last released monthly return is August. Use the
+second forecast step. Keep realized exits and investment returns on the
+scoring side of the replay.
+
+| Research question | Methods | Interpretation |
+| --- | --- | --- |
+| Does a challenger add information? | [Ordered validation and forecast tests](../../docs/decisions/financial/econ/expansion-1.md) · `folds`, `penalized`, `predict_penalized`, `encompassing`, `model_confidence_set`, `recalibrate` | Use only matured labels for training. Compare forecast errors at a common verified depth. |
+| Does a signal predict subsequent returns? | [Investment signals](../../docs/decisions/financial/econ/expansion-2.md) · `evaluate_signals`, `event_study`, `predictive` | Use dated membership, benchmark total returns and terminal proceeds. Keep persistent-predictor tests separate from live forecasts. |
+| How much can a borrower learn from peers? | [Fundamentals](../../docs/decisions/financial/econ/expansion-3.md) · `mixed_effects`, `predict_mixed`, `breaks`, `nardl`, `dynamic_panel` | In `forecast`, select `mixed` for partial pooling and `nardl` for asymmetric changes. Track detection dates separately from break dates. |
+| What happens after refinancing? | [Credit](../../docs/decisions/financial/econ/expansion-4.md) · `survival`, `competing_risks`, `predict_survival`, `facility_path`, `evaluate_survival`, `migration`, `predict_migration`, `evaluate_migration` | Feed the borrower default path to both rating and loan projections. For an open loan, estimate prepayment and refinancing conditional on borrower survival. Follow the borrower after refinancing. |
+| How does a shock propagate? | [Local projections](../../docs/decisions/financial/econ/expansion-5.md) · `local_projection`, `panel_projection` | Define the shock and the pre-shock state. A causal interpretation requires defensible identification. |
+| Which releases changed the outlook? | [Real-time factors](../../docs/decisions/financial/econ/expansion-6.md) · `dynamic_factor`, `factor_nowcast`, `news` | Preserve release and revision dates. Attribute joint news at frozen parameters before refitting. |
+| Are exposures changing? | [Regimes and relative value](../../docs/decisions/financial/econ/expansion-7.md) · `regime`, `threshold`, `dynamic_regression`, `ecm`, `vecm` | Use filtered states and estimation windows ending at each decision. Require support for long-run relations. |
+| What is the joint outlook? | [Conditional risk](../../docs/decisions/financial/econ/expansion-8.md) · `garch` with `gjr_garch`, `dcc`, `bvar` | Covariances are per forecast period. Check `forecast_unavailable` before ranking on Bayesian means. Quantiles remain available outside the supported moment range. |
+
+Each new function accepts a typed specification. For a runnable input in
+Python, load the first example from the Econ schema registry.
+
+```python
+import json
+from finstack_quant import econ
+
+spec = json.loads(econ.schema.get("folds_spec.schema.json"))["examples"][0]
+result = econ.folds(spec)
+print(result["folds"][0]["purged"])
+```
+
+The corresponding JavaScript call is
+`econ.folds(econ.schema.get('folds_spec.schema.json').examples[0])`.
+Keep the inputs, parameter choices, information cutoff and training rows
+with each result. The synthetic study checks calculations and timing.
+Real held-out observations are required to assess investment usefulness.
+
+### Performance and spread studies
+
 The [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/finance_research.ipynb),
 [Rust example](../examples/finance_research.rs) and
 [TypeScript example](../../finstack-quant-wasm/examples/finance-research.ts)
@@ -210,7 +262,7 @@ deviation of per-period Sharpes.
 | Has a manager earned alpha with market beta equal to one? | `linear` with `{"hac": {"kernel": "bartlett", "bandwidth": 3}}` as covariance, then `wald_test` | For an intercept and one market column, use identity restrictions and targets [0, 1]. `rolling_linear` tracks individual windows. |
 | Does an observed spread revert? | `reversion_report` combines `adf`, `kpss`, `hurst`, `variance_ratio`, `mean_reversion`, `half_life_interval` and stability diagnostics | Read the stationarity evidence alongside the estimated half-life. An unbounded upper endpoint means the data still admit a unit root. Use `ou_fit` for continuous-time parameters. |
 | Does a fitted hedge persist? | `spread_study` fits `engle_granger` for two legs or `johansen` for a basket | Training weights and moments stay fixed. The holdout report describes the later sample. Check the training test or rank before interpreting the candidate. |
-| Does a ranking predict returns? | `forward_returns` → `signal_study` and `fama_macbeth` | Compare Pearson and rank IC, quantile returns and premia at different entry delays. Allow at least holding horizon minus one HAC lags. |
+| Does a ranking predict returns? | `forward_returns` → `signal_study` and `fama_macbeth` | Compare Pearson and rank IC, quantile returns and premia at different entry delays. Inspect the kernel, bandwidth, number of disjoint holding windows and any reason for unavailable inference. |
 | Are exposures or volatility changing? | `chow_test` for a prespecified split, `cusum_test` for stability, `markov_switching` for two regimes | Smoothed probabilities use later observations. Refit through each historical decision before using a filtered probability as a signal. |
 | Do forecasts capture tail risk? | `distribution_fit`, `arch_lm`, `garch`, `volatility_forecast`, then `risk_replay` or `risk_backtest` | Use signed outcomes and signed lower-tail forecasts in the same units. A breach occurs strictly below VaR. ES must be at or below VaR. |
 
@@ -328,6 +380,10 @@ Bridge covariance uses past cutoffs with the same contributing equations,
 available months and target lags. Inspect `nowcast.error_periods`,
 `excluded_error_periods` and `reason`. Insufficient support keeps the
 bridge point visible and withholds paths that require its uncertainty.
+For a factor nowcast, inspect `nowcast.attempts` for each historical
+cutoff. A failed comparable fit prevents covariance estimation even when
+enough other dates succeeded. With a previous cutoff, use each target's
+`update` or `update_reason` to explain changes.
 
 | Question | Where to look in the run |
 | --- | --- |
@@ -339,13 +395,15 @@ bridge point visible and withholds paths that require its uncertainty.
 
 The `arima` and `dynamic` models share the fitted borrower equation.
 The first projects economic drivers separately. The second uses a joint
-path initialized from monthly releases for unfinished quarters. Only
-`dynamic`, `pooled` and `within` take conditional paths directly. Use
+path initialized from monthly releases for unfinished quarters when the
+equation requires macro drivers. A local-only baseline can use its own
+history. Inspect `fit.evidence.kind` to find the dynamic `equation`,
+panel terms and issuer estimates, or direct quantile evidence. Use
 `quantile` for direct percentile forecasts at a specified horizon. The
 decision's `source_ids` cover the latest visible releases. To
 [rebuild a direct fit](examples/README.md#rebuild-a-borrower-quantile-sample),
-use `fit.direct.release_ids` to recover the historical vintages and check
-`fit.direct.exclusions` against the original fiscal calendar. The
+use `fit.evidence.lineage.release_ids` to recover the historical vintages and check
+`fit.evidence.lineage.exclusions` against the original fiscal calendar. The
 [method inventory](../../docs/decisions/financial/econ/README.md#quarterly-borrower-forecasts)
 links each choice to its assumptions and checks.
 
@@ -422,7 +480,7 @@ records that comparison snapshot, not the current feature list.
 | Area | Available in Rust, Python and WebAssembly | Scope and limits |
 | --- | --- | --- |
 | Regression | `linear` with analytic weights, classical, HC0–HC3, HAC and one-way or two-way CR0/CR1 covariance, leverage and Cook's distance. Binary logit, quantile and Huber regression | Linear fits require full rank and positive residual degrees of freedom |
-| [Investment research](#investment-research) | Joint metric and selection tests, spread diagnostics, factor studies, volatility and risk replay | Dated signals use one period grid. Risk forecasts cover one period. |
+| [Investment research](#investment-research) | Forecast selection, credit outcomes, return prediction, shock responses, regimes, spread diagnostics and conditional covariance | Dated signals use one period grid. Risk backtests score one period at a time. |
 | Panels | `sample` with dated revisions and exact lags; `fixed_effects` with entity and optional time effects, singleton pruning, two-way clustering and residual dependence checks | Unweighted fixed-effect fits, no leverage correction after absorption |
 | Instruments and moments | `iv`, `panel_iv`, `anderson_rubin` with structural residuals and first-stage diagnostics; `gmm` for linear moments | IV takes one endogenous regressor; GMM assumes independent observations |
 | Policy and cutoffs | `did` with group-time, event and treated-cell estimates and joint covariance; `rd` with sharp and fuzzy local-linear estimates and bias correction | DiD uses balanced absorbing adoption, never-treated comparisons and a common pre-adoption baseline per cohort. For RD, supply both bandwidths. |

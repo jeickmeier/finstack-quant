@@ -7,6 +7,8 @@ mod blend;
 mod macro_path;
 #[path = "econ/quantile_prediction.rs"]
 mod quantile_prediction;
+#[path = "econ/research.rs"]
+mod research;
 #[path = "econ/simulated_paths.rs"]
 mod simulated_paths;
 
@@ -187,6 +189,7 @@ criterion_group!(
     simulated_paths::replay,
     blend::sparse,
     macro_path::wide,
-    quantile_prediction::wide
+    quantile_prediction::wide,
+    research::stages
 );
 criterion_main!(benches);

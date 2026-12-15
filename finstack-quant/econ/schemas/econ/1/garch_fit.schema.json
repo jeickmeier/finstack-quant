@@ -9,6 +9,11 @@
           "type": "string"
         },
         {
+          "const": "gjr_garch",
+          "description": "GJR-GARCH(1,1,1) with separate squared-shock effects by sign.",
+          "type": "string"
+        },
+        {
           "const": "egarch",
           "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
           "type": "string"
@@ -178,7 +183,7 @@
       "type": "number"
     },
     "gamma": {
-      "description": "Signed standardized shock loading, present only for EGARCH.",
+      "description": "Extra squared-shock loading for negative residuals in GJR-GARCH,\nsigned standardized shock loading for EGARCH, absent for GARCH.",
       "format": "double",
       "type": [
         "number",
@@ -233,7 +238,7 @@
       "type": "number"
     },
     "persistence": {
-      "description": "Sum of alpha and beta for GARCH, log-variance coefficient beta for EGARCH.",
+      "description": "Alpha plus beta for GARCH, plus gamma/2 in GJR, or beta for EGARCH.",
       "format": "double",
       "type": "number"
     },

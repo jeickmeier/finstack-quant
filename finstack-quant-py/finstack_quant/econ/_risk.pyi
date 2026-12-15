@@ -153,7 +153,8 @@ def garch(y: SeriesInput, spec: GarchSpec) -> GarchFit:
         periods, oldest first. Use consistent units, such as daily decimal returns. Zero-mean
         GARCH requires variation in the absolute sizes of the shocks.
     spec : GarchSpec
-        Set model to 'garch' for GARCH(1,1) or 'egarch' for asymmetric EGARCH(1,1,1), distribution
+        Set model to 'garch' for GARCH(1,1), 'gjr_garch' for leverage effects or 'egarch'
+        for asymmetric EGARCH(1,1,1), distribution
         to 'normal' or standardized 'student_t', and mean to 'zero' or 'constant'. Defaults are
         'garch', 'normal' and 'zero'.
 
@@ -162,7 +163,7 @@ def garch(y: SeriesInput, spec: GarchSpec) -> GarchFit:
     GarchFit
         Conditional parameters, persistence, standardized residuals, variances in squared input
         units, next variance, likelihood and iteration count. Standard errors are None when
-        curvature is insufficient.
+        curvature is insufficient or a fitted constraint is active.
 
     Raises
     ------
@@ -172,7 +173,7 @@ def garch(y: SeriesInput, spec: GarchSpec) -> GarchFit:
         Data are masked, nonfinite, constant or outside the sample size limits, the model settings
         are invalid, or every shock has the same absolute size under zero-mean GARCH.
     RuntimeError
-        No deterministic starting point converges or the fitted moments exceed finite range.
+        The optimizer cannot certify a feasible optimum or the fitted moments exceed finite range.
 
     Sources
     -------
@@ -200,7 +201,7 @@ def volatility_forecast(fit: GarchFit, spec: VolatilitySpec) -> VolatilityForeca
         in the original return units.
     spec : VolatilitySpec
         Set a positive horizon in periods, an unsigned 32-bit seed and at least two simulations,
-        default 999. GARCH uses analytic recursion. EGARCH simulates beyond the first period when
+        default 999. GARCH and GJR-GARCH use analytic recursion. EGARCH simulates beyond the first period when
         the required moments exist.
 
     Returns

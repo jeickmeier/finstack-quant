@@ -1,0 +1,126 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/migration_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered probit slopes, grade thresholds and estimation evidence.",
+  "examples": [
+    {
+      "as_of": 5,
+      "coefficients": [
+        1.34897950037
+      ],
+      "cutpoints": [
+        0.674489750196
+      ],
+      "defaults": 0,
+      "grades": [
+        "A",
+        "B"
+      ],
+      "iterations": 5,
+      "log_likelihood": -4.49868115695,
+      "names": [],
+      "ridge": 0.0,
+      "training_rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "unavailable": 0
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Last quarter whose released outcomes could enter the fit.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "coefficients": {
+      "description": "Starting-grade slope followed by the additional slopes in original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "cutpoints": {
+      "description": "Increasing thresholds for a unit-variance latent score with no constant.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "defaults": {
+      "description": "Number of observed defaults excluded from the survivor likelihood.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "grades": {
+      "description": "Performing grade names, from best to worst.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Accepted quasi-Newton updates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Summed probit log likelihood excluding regularization.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Additional predictor names, in fitted order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ridge": {
+      "description": "Applied penalty on standardized slopes.",
+      "format": "double",
+      "type": "number"
+    },
+    "training_rows": {
+      "description": "Zero-based input rows of mature surviving borrowers used in estimation.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "unavailable": {
+      "description": "Rows with incomplete or unpublished follow-up at the cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "grades",
+    "names",
+    "as_of",
+    "coefficients",
+    "cutpoints",
+    "training_rows",
+    "defaults",
+    "unavailable",
+    "ridge",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "MigrationFit",
+  "type": "object"
+}

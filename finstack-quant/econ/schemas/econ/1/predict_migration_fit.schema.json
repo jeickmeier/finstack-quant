@@ -1,0 +1,93 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/predict_migration_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Transition probabilities by horizon including default.",
+  "examples": [
+    {
+      "as_of": 5,
+      "grades": [
+        "A",
+        "B",
+        "default"
+      ],
+      "scenario": "base",
+      "transitions": [
+        [
+          [
+            0.675,
+            0.225,
+            0.1
+          ],
+          [
+            0.225,
+            0.675,
+            0.1
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        [
+          [
+            0.45,
+            0.27,
+            0.28
+          ],
+          [
+            0.27,
+            0.45,
+            0.28
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Origin quarter ordinal.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "grades": {
+      "description": "Ordered grades including the absorbing default state last.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "scenario": {
+      "description": "Scenario used for all quarterly inputs.",
+      "type": "string"
+    },
+    "transitions": {
+      "description": "Cumulative matrices by increasing horizon, starting at one quarter.\nIn each matrix rows index original grade and columns index current grade.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "grades",
+    "as_of",
+    "scenario",
+    "transitions"
+  ],
+  "title": "PredictMigrationFit",
+  "type": "object"
+}

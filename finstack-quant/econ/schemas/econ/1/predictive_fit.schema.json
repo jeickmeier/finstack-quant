@@ -1,0 +1,409 @@
+{
+  "$defs": {
+    "PredictiveOrigin": {
+      "additionalProperties": false,
+      "description": "One expanding-window direct regression forecast, in additive return units.",
+      "properties": {
+        "actual": {
+          "description": "Subsequently realized sum over the requested horizon.",
+          "format": "double",
+          "type": "number"
+        },
+        "benchmark": {
+          "description": "Expanding historical mean of the same training outcomes.",
+          "format": "double",
+          "type": "number"
+        },
+        "forecast": {
+          "description": "Direct OLS prediction using only origin levels and earlier information.",
+          "format": "double",
+          "type": "number"
+        },
+        "origin": {
+          "description": "Calendar period of the last known return and current predictor snapshot.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "target": {
+          "description": "Last period of the forward return window.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "training": {
+          "description": "Number of overlapping training outcomes fully observed by the origin.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "origin",
+        "target",
+        "training",
+        "forecast",
+        "benchmark",
+        "actual"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/predictive_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "IVX estimates and inference, rolling forecast errors and performance relative to the historical mean.",
+  "examples": [
+    {
+      "bandwidth": 3,
+      "coefficients": [
+        -0.00520506815137,
+        0.000192886777602
+      ],
+      "comparison_unavailable": null,
+      "covariance": [
+        [
+          0.0000839323842318,
+          0.0000126080019565
+        ],
+        [
+          0.0000126080019565,
+          0.0000410865565302
+        ]
+      ],
+      "directional_accuracy": 0.363636363636,
+      "forecasts": [
+        {
+          "actual": 0.01,
+          "benchmark": 0.0290909090909,
+          "forecast": 0.0127697046712,
+          "origin": 24,
+          "target": 27,
+          "training": 22
+        },
+        {
+          "actual": -0.04,
+          "benchmark": 0.0326086956522,
+          "forecast": 0.00447808842024,
+          "origin": 25,
+          "target": 28,
+          "training": 23
+        },
+        {
+          "actual": -0.09,
+          "benchmark": 0.03375,
+          "forecast": 0.0478457393231,
+          "origin": 26,
+          "target": 29,
+          "training": 24
+        },
+        {
+          "actual": -0.14,
+          "benchmark": 0.0328,
+          "forecast": 0.0841527140611,
+          "origin": 27,
+          "target": 30,
+          "training": 25
+        },
+        {
+          "actual": -0.19,
+          "benchmark": 0.03,
+          "forecast": 0.0402508535618,
+          "origin": 28,
+          "target": 31,
+          "training": 26
+        },
+        {
+          "actual": 0.13,
+          "benchmark": 0.0255555555556,
+          "forecast": 0.0300084482076,
+          "origin": 29,
+          "target": 32,
+          "training": 27
+        },
+        {
+          "actual": 0.08,
+          "benchmark": 0.0196428571429,
+          "forecast": 0.0220098703719,
+          "origin": 30,
+          "target": 33,
+          "training": 28
+        },
+        {
+          "actual": 0.03,
+          "benchmark": 0.0124137931034,
+          "forecast": -0.00922432591464,
+          "origin": 31,
+          "target": 34,
+          "training": 29
+        },
+        {
+          "actual": -0.02,
+          "benchmark": 0.0163333333333,
+          "forecast": 0.0100440280175,
+          "origin": 32,
+          "target": 35,
+          "training": 30
+        },
+        {
+          "actual": -0.07,
+          "benchmark": 0.0183870967742,
+          "forecast": -0.00274187928812,
+          "origin": 33,
+          "target": 36,
+          "training": 31
+        },
+        {
+          "actual": -0.12,
+          "benchmark": 0.01875,
+          "forecast": 0.0193248863756,
+          "origin": 34,
+          "target": 37,
+          "training": 32
+        },
+        {
+          "actual": -0.17,
+          "benchmark": 0.0175757575758,
+          "forecast": 0.0184814235585,
+          "origin": 35,
+          "target": 38,
+          "training": 33
+        },
+        {
+          "actual": -0.22,
+          "benchmark": 0.015,
+          "forecast": -0.0111091631969,
+          "origin": 36,
+          "target": 39,
+          "training": 34
+        },
+        {
+          "actual": 0.1,
+          "benchmark": 0.0111428571429,
+          "forecast": 0.0030219365247,
+          "origin": 37,
+          "target": 40,
+          "training": 35
+        },
+        {
+          "actual": 0.05,
+          "benchmark": 0.00611111111111,
+          "forecast": -0.00728007024814,
+          "origin": 38,
+          "target": 41,
+          "training": 36
+        },
+        {
+          "actual": 0.0,
+          "benchmark": 0.0,
+          "forecast": 0.0171392662752,
+          "origin": 39,
+          "target": 42,
+          "training": 37
+        },
+        {
+          "actual": -0.05,
+          "benchmark": 0.00263157894737,
+          "forecast": 0.0284751213821,
+          "origin": 40,
+          "target": 43,
+          "training": 38
+        },
+        {
+          "actual": -0.1,
+          "benchmark": 0.00384615384615,
+          "forecast": 0.00482773155698,
+          "origin": 41,
+          "target": 44,
+          "training": 39
+        },
+        {
+          "actual": 0.22,
+          "benchmark": 0.00375,
+          "forecast": 0.0281742892374,
+          "origin": 42,
+          "target": 45,
+          "training": 40
+        },
+        {
+          "actual": 0.17,
+          "benchmark": 0.00243902439024,
+          "forecast": 0.0230241882203,
+          "origin": 43,
+          "target": 46,
+          "training": 41
+        },
+        {
+          "actual": 0.12,
+          "benchmark": 0.0,
+          "forecast": -0.0238590502886,
+          "origin": 44,
+          "target": 47,
+          "training": 42
+        },
+        {
+          "actual": 0.07,
+          "benchmark": 0.00511627906977,
+          "forecast": -0.00745977642724,
+          "origin": 45,
+          "target": 48,
+          "training": 43
+        }
+      ],
+      "horizon": 3,
+      "n_obs": 46,
+      "names": [
+        "spread",
+        "yield"
+      ],
+      "ordinary": [
+        -0.00907726027513,
+        -0.00758193558163,
+        0.0004904428875
+      ],
+      "out_of_sample_r2": -0.0248076907404,
+      "p_value": 0.840701913045,
+      "rho": 0.974717452928,
+      "std_errors": [
+        0.00916146190473,
+        0.00640987960341
+      ],
+      "unavailable": null,
+      "wald": 0.347036250611
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Bartlett lag limit for the innovation correction, floor of the cube root of N.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "coefficients": {
+      "description": "Full-sample IVX estimates on horizon sums of the lagged predictors. For inference only.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "comparison_unavailable": {
+      "description": "Reason for withholding the forecast comparison.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "covariance": {
+      "description": "Corrected IVX covariance in slope order, absent for unsupported inference.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "directional_accuracy": {
+      "description": "Fraction of forecast signs matching the realized sign. Exact zeros match only exact zeros.",
+      "format": "double",
+      "type": "number"
+    },
+    "forecasts": {
+      "description": "Walk-forward OLS forecasts and historical-mean comparisons.",
+      "items": {
+        "$ref": "#/$defs/PredictiveOrigin"
+      },
+      "type": "array"
+    },
+    "horizon": {
+      "description": "Number of periods in each additive outcome.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Number of complete, possibly overlapping windows in the full-sample test.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Predictor order for IVX slopes, covariance and direct OLS slopes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ordinary": {
+      "description": "Full-sample direct fit of forward sums on origin levels, intercept first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "out_of_sample_r2": {
+      "description": "One minus the ratio of OLS to historical-mean squared errors, absent for a perfect or numerically unresolved benchmark.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "p_value": {
+      "description": "Asymptotic upper-tail chi-squared probability of the joint IVX statistic.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "rho": {
+      "description": "Persistence of the IVX instrument, 1 − N^(-0.95).",
+      "format": "double",
+      "type": "number"
+    },
+    "std_errors": {
+      "description": "IVX coefficient standard errors, absent with the covariance.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "unavailable": {
+      "description": "Reason for withholding IVX uncertainty, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "wald": {
+      "description": "Joint Wald test of zero slopes with one degree of freedom per predictor.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "horizon",
+    "n_obs",
+    "rho",
+    "bandwidth",
+    "coefficients",
+    "ordinary",
+    "forecasts",
+    "directional_accuracy"
+  ],
+  "title": "PredictiveFit",
+  "type": "object"
+}

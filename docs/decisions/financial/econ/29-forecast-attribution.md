@@ -40,7 +40,7 @@ Call [`explain_forecast`](../../../../finstack-quant/econ/src/forecast/attributi
 with the original weighted components and a later decision for the same
 target, before first publication. Supply intermediate forecast levels
 or [distributed lag projections](24-dynamic-regression.md). For an
-internal rerun use the decision's matching `ForecastFit.ardl` and the
+internal rerun use the matching dynamic `ForecastFit.evidence.equation` and the
 original `ForecastRow.projection`. The original projection must reproduce
 the supplied point. A new fit must keep the driver names and order.
 Apply revisions, new observations, changes to assumptions or guidance,

@@ -339,20 +339,22 @@ fn review(
 
 // Mann–Whitney concordance: assign one point for a strictly lower negative
 // score and half a point for a tie. Count doubled points in integers.
-fn auc(rows: &[usize], data: &[EventObservation], observed: usize) -> Option<f64> {
+pub(crate) fn binary_auc(
+    rows: &[usize],
+    observed: usize,
+    probability: impl Fn(usize) -> f64,
+    event: impl Fn(usize) -> bool,
+) -> Option<f64> {
     if observed == 0 || observed == rows.len() {
         return None;
     }
     let mut order = rows.to_vec();
-    let score = |i: usize| data[i].probability + 0.0;
+    let score = |i: usize| probability(i) + 0.0;
     order.sort_unstable_by(|&a, &b| score(a).total_cmp(&score(b)));
     let mut below = 0_u64;
     let mut twice = 0_u64;
     for tied in order.chunk_by(|&a, &b| score(a).total_cmp(&score(b)).is_eq()) {
-        let events = tied
-            .iter()
-            .filter(|&&i| data[i].event_date.is_some())
-            .count() as u64;
+        let events = tied.iter().filter(|&&i| event(i)).count() as u64;
         let negatives = tied.len() as u64 - events;
         twice += events * (2 * below + negatives);
         below += negatives;
@@ -413,7 +415,12 @@ fn summarize(
         brier: ratio(brier, count),
         log_loss,
         impossible,
-        auc: auc(rows, &spec.rows, observed),
+        auc: binary_auc(
+            rows,
+            observed,
+            |i| spec.rows[i].probability,
+            |i| spec.rows[i].event_date.is_some(),
+        ),
         model: review(rows, decisions, observed, |d| d.model),
         policy: review(rows, decisions, observed, |d| d.policy),
         overridden: review(rows, decisions, observed, |d| d.overridden),

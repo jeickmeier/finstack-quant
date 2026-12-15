@@ -1,0 +1,156 @@
+{
+  "$defs": {
+    "TimeFold": {
+      "additionalProperties": false,
+      "description": "One fold of original zero-based row indices in source order.",
+      "properties": {
+        "cutoff": {
+          "description": "Last allowed training release, equal to origin − 1 − gap.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "origin": {
+          "description": "Decision period for all validation rows.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "pending": {
+          "description": "Rows at origin whose labels remain unavailable at as_of.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "purged": {
+          "description": "Prior rows excluded for embargo, overlapping outcome or late publication, within the window.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "training": {
+          "description": "Eligible observations inside the training window.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "validation": {
+          "description": "Rows at origin with labels released by as_of.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "origin",
+        "cutoff",
+        "training",
+        "purged",
+        "validation",
+        "pending"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/folds_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Original training and validation row positions and exclusions for each cutoff.",
+  "examples": [
+    {
+      "folds": [
+        {
+          "cutoff": 4,
+          "origin": 5,
+          "pending": [],
+          "purged": [
+            4
+          ],
+          "training": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "validation": [
+            5
+          ]
+        },
+        {
+          "cutoff": 6,
+          "origin": 7,
+          "pending": [],
+          "purged": [
+            6
+          ],
+          "training": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "validation": [
+            7
+          ]
+        }
+      ],
+      "holdout": [],
+      "refit": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    }
+  ],
+  "properties": {
+    "folds": {
+      "description": "Walk-forward partitions in chronological order.",
+      "items": {
+        "$ref": "#/$defs/TimeFold"
+      },
+      "type": "array"
+    },
+    "holdout": {
+      "description": "All reserved issuer rows, regardless of maturity.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "refit": {
+      "description": "Final estimation rows inside the window ending at as_of, without a validation embargo.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "folds",
+    "refit",
+    "holdout"
+  ],
+  "title": "FoldsFit",
+  "type": "object"
+}

@@ -11,7 +11,7 @@
   ],
   "properties": {
     "bandwidth": {
-      "description": "Bartlett bandwidth in decision periods, at least the holding horizon minus one.",
+      "description": "Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"

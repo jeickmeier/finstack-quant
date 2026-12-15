@@ -1,16 +1,20 @@
 //! Host conversions and registration for the econometric estimators.
 
+mod credit;
 mod diagnostics;
+mod dynamics;
 mod estimators;
 mod evaluation;
+mod fundamentals;
 mod input;
+mod markets;
 mod models;
 mod research;
 mod risk;
 mod schema;
 mod spreads;
+mod validation;
 
-use input::{check_mask, matrix, vector};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
@@ -90,6 +94,40 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(spreads::variance_ratio, &m)?)?;
     m.add_function(wrap_pyfunction!(risk::volatility_forecast, &m)?)?;
     m.add_function(wrap_pyfunction!(research::wald_test, &m)?)?;
+    m.add_function(wrap_pyfunction!(validation::encompassing, &m)?)?;
+    m.add_function(wrap_pyfunction!(validation::folds, &m)?)?;
+    m.add_function(wrap_pyfunction!(validation::model_confidence_set, &m)?)?;
+    m.add_function(wrap_pyfunction!(validation::penalized, &m)?)?;
+    m.add_function(wrap_pyfunction!(validation::predict_penalized, &m)?)?;
+    m.add_function(wrap_pyfunction!(validation::recalibrate, &m)?)?;
+    m.add_function(wrap_pyfunction!(markets::evaluate_signals, &m)?)?;
+    m.add_function(wrap_pyfunction!(markets::event_study, &m)?)?;
+    m.add_function(wrap_pyfunction!(markets::predictive, &m)?)?;
+    m.add_function(wrap_pyfunction!(fundamentals::breaks, &m)?)?;
+    m.add_function(wrap_pyfunction!(fundamentals::dynamic_panel, &m)?)?;
+    m.add_function(wrap_pyfunction!(fundamentals::mixed_effects, &m)?)?;
+    m.add_function(wrap_pyfunction!(fundamentals::nardl, &m)?)?;
+    m.add_function(wrap_pyfunction!(fundamentals::predict_mixed, &m)?)?;
+    m.add_function(wrap_pyfunction!(credit::competing_risks, &m)?)?;
+    m.add_function(wrap_pyfunction!(credit::evaluate_migration, &m)?)?;
+    m.add_function(wrap_pyfunction!(credit::evaluate_survival, &m)?)?;
+    m.add_function(wrap_pyfunction!(credit::facility_path, &m)?)?;
+    m.add_function(wrap_pyfunction!(credit::migration, &m)?)?;
+    m.add_function(wrap_pyfunction!(credit::predict_migration, &m)?)?;
+    m.add_function(wrap_pyfunction!(credit::predict_survival, &m)?)?;
+    m.add_function(wrap_pyfunction!(credit::survival, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::bvar, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::dcc, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::dynamic_factor, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::dynamic_regression, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::ecm, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::factor_nowcast, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::local_projection, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::news, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::panel_projection, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::regime, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::threshold, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::vecm, &m)?)?;
     schema::register(py, &m)?;
     let all = PyList::new(
         py,
@@ -101,21 +139,37 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "arima",
             "balance",
             "bellman",
+            "breaks",
+            "bvar",
             "chow_test",
             "coefficient_table",
+            "competing_risks",
             "correlogram",
             "cusum_test",
+            "dcc",
             "decompose",
             "deflated_sharpe",
             "did",
             "distribution_fit",
+            "dynamic_factor",
+            "dynamic_panel",
+            "dynamic_regression",
+            "ecm",
+            "encompassing",
             "engle_granger",
             "equilibrium",
             "evaluate_events",
             "evaluate_forecasts",
+            "evaluate_migration",
+            "evaluate_signals",
+            "evaluate_survival",
+            "event_study",
             "explain_forecast",
+            "facility_path",
+            "factor_nowcast",
             "fama_macbeth",
             "fixed_effects",
+            "folds",
             "forecast",
             "forward_returns",
             "garch",
@@ -130,23 +184,38 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "kpss",
             "leontief",
             "linear",
+            "local_projection",
             "logit",
             "markov_switching",
             "mean_reversion",
             "metric_test",
+            "migration",
+            "mixed_effects",
+            "model_confidence_set",
+            "nardl",
+            "news",
             "ou_fit",
             "panel_dependence",
             "panel_iv",
+            "panel_projection",
             "pca",
+            "penalized",
             "predict",
             "predict_logit",
+            "predict_migration",
+            "predict_mixed",
+            "predict_penalized",
             "predict_quantile",
             "predict_robust",
+            "predict_survival",
+            "predictive",
             "project_pca",
             "quantile",
             "rd",
             "reality_check",
+            "recalibrate",
             "reconstruct_pca",
+            "regime",
             "reversion_report",
             "risk_backtest",
             "risk_replay",
@@ -159,9 +228,12 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "signal_study",
             "spa_test",
             "spread_study",
+            "survival",
+            "threshold",
             "transform",
             "var",
             "variance_ratio",
+            "vecm",
             "volatility_forecast",
             "wald_test",
         ],

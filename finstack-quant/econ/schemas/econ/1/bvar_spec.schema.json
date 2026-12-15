@@ -1,0 +1,182 @@
+{
+  "$defs": {
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bvar_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Observation-major series, lag and prior settings, training scales, predictive horizon, seed and draw count.",
+  "examples": [
+    {
+      "actuals": [
+        8.0,
+        11.0,
+        9.0,
+        13.0
+      ],
+      "decay": 1.0,
+      "draws": 32,
+      "model": {
+        "horizon": 2,
+        "intercept": true,
+        "lags": 1,
+        "names": [
+          "growth",
+          "inflation"
+        ]
+      },
+      "own_lag": [
+        0.0,
+        1.0
+      ],
+      "retain_draws": false,
+      "scales": [
+        2.0,
+        5.0
+      ],
+      "seed": 2026,
+      "tightness": [
+        0.2,
+        0.5
+      ],
+      "x": [
+        1.0,
+        6.0,
+        2.0,
+        0.0,
+        3.0,
+        17.0,
+        3.0,
+        17.0,
+        5.0,
+        5.0,
+        6.0,
+        22.0,
+        7.0,
+        16.0
+      ]
+    }
+  ],
+  "properties": {
+    "actuals": {
+      "default": null,
+      "description": "Optional H subsequent rows in training column order, for scoring only.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "decay": {
+      "description": "Nonnegative exponent on lag number in prior standard deviation decay.",
+      "format": "double",
+      "type": "number"
+    },
+    "draws": {
+      "description": "Number of posterior predictive paths, at least two.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "model": {
+      "$ref": "#/$defs/VarSpec",
+      "description": "Names in column order, positive lag count, optional intercept and positive horizon H."
+    },
+    "own_lag": {
+      "description": "First own-lag prior coefficient per series, commonly one for levels or zero for growth. Other means are zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "retain_draws": {
+      "default": false,
+      "description": "Include parameters, shocks and forecasts for each draw. Defaults to false.",
+      "type": "boolean"
+    },
+    "scales": {
+      "default": null,
+      "description": "Positive prior innovation standard deviations in series units. Omit to estimate training AR(1) residual RMS with intercept.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "seed": {
+      "description": "Seed for independent parameter and future innovation streams.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tightness": {
+      "description": "Positive shrinkage scales. Maximize training log evidence, selecting the first maximizer.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "x": {
+      "description": "Finite training rows, oldest first, flattened by date then series. Resolve missing periods before fitting.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "model",
+    "x",
+    "own_lag",
+    "tightness",
+    "decay",
+    "seed",
+    "draws"
+  ],
+  "title": "BvarSpec",
+  "type": "object"
+}

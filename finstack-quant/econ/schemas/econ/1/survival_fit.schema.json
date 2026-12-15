@@ -1,0 +1,193 @@
+{
+  "$defs": {
+    "ExitCause": {
+      "description": "Mutually exclusive first exit from the risk set.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default of the entity at risk.",
+          "type": "string"
+        },
+        {
+          "const": "maturity",
+          "description": "Scheduled payoff of a loan.",
+          "type": "string"
+        },
+        {
+          "const": "prepayment",
+          "description": "Early retirement without refinancing.",
+          "type": "string"
+        },
+        {
+          "const": "refinancing",
+          "description": "Replacement of the loan by other funding.",
+          "type": "string"
+        }
+      ]
+    },
+    "RiskPopulation": {
+      "description": "Risk set. Never pool issuer and loan records in one sample.",
+      "oneOf": [
+        {
+          "const": "borrower",
+          "description": "One record per borrower, followed across refinancings.",
+          "type": "string"
+        },
+        {
+          "const": "facility",
+          "description": "Separate spells for each loan of a borrower.",
+          "type": "string"
+        }
+      ]
+    },
+    "SurvivalPoint": {
+      "additionalProperties": false,
+      "description": "Conditional and cumulative probabilities at one quarter close.",
+      "properties": {
+        "hazards": {
+          "description": "Cause-specific conditional exit probabilities given survival to this quarter.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "incidence": {
+          "description": "Cumulative probability of each first exit, in the same cause order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "quarter": {
+          "description": "One-based age in the historical curve or forward step in a projection.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "survival": {
+          "description": "Probability of remaining at risk through this quarter, as a fraction.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "quarter",
+        "hazards",
+        "incidence",
+        "survival"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/survival_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Risk counts, survival and cause-specific cumulative probabilities by period.",
+  "examples": [
+    {
+      "as_of": 2,
+      "at_risk": [
+        6,
+        3
+      ],
+      "causes": [
+        "default",
+        "refinancing"
+      ],
+      "censored": [
+        1,
+        1
+      ],
+      "curve": [
+        {
+          "hazards": [
+            0.166666666667,
+            0.166666666667
+          ],
+          "incidence": [
+            0.166666666667,
+            0.166666666667
+          ],
+          "quarter": 1,
+          "survival": 0.666666666667
+        },
+        {
+          "hazards": [
+            0.333333333333,
+            0.333333333333
+          ],
+          "incidence": [
+            0.388888888889,
+            0.388888888889
+          ],
+          "quarter": 2,
+          "survival": 0.222222222222
+        }
+      ],
+      "pending": 0,
+      "population": "facility"
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Inclusive calendar quarter cutoff.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "at_risk": {
+      "description": "Counts immediately before each quarter's exits.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "causes": {
+      "description": "Cause order used throughout the result.",
+      "items": {
+        "$ref": "#/$defs/ExitCause"
+      },
+      "type": "array"
+    },
+    "censored": {
+      "description": "Right censorings at the close, after exits.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "curve": {
+      "description": "Probabilities conditional on survival to the earliest observed age.",
+      "items": {
+        "$ref": "#/$defs/SurvivalPoint"
+      },
+      "type": "array"
+    },
+    "pending": {
+      "description": "Number of histories without any known outcomes at the cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "population": {
+      "$ref": "#/$defs/RiskPopulation",
+      "description": "Population of the observed risk sets."
+    }
+  },
+  "required": [
+    "population",
+    "causes",
+    "as_of",
+    "pending",
+    "at_risk",
+    "censored",
+    "curve"
+  ],
+  "title": "SurvivalFit",
+  "type": "object"
+}

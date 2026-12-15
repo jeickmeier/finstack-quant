@@ -110,7 +110,7 @@ fn valid_return(value: Option<f64>) -> bool {
     value.is_none_or(|x| x.is_finite() && x >= -1.0)
 }
 
-fn end_period(period: i32, delay: usize, horizon: usize) -> Result<i32> {
+pub(crate) fn end_period(period: i32, delay: usize, horizon: usize) -> Result<i32> {
     let end = period as i128 + delay as i128 + horizon as i128;
     i32::try_from(end)
         .map_err(|_| Error::Validation("Holding window exceeds the period grid".into()))
@@ -140,41 +140,46 @@ impl ForwardReturns {
     }
 }
 
-fn validate(spec: &ForwardSpec) -> Result<()> {
-    check_names(&spec.names, true)?;
-    if spec.names.is_empty()
-        || spec.signals.is_empty()
-        || spec.horizon == 0
-        || spec.delays.is_empty()
-        || spec.delays.iter().collect::<BTreeSet<_>>().len() != spec.delays.len()
+fn validate(
+    names: &[String],
+    signals: &[SignalRelease],
+    returns: &[ReturnRelease],
+    delays: &[usize],
+    horizon: usize,
+) -> Result<()> {
+    check_names(names, true)?;
+    if names.is_empty()
+        || signals.is_empty()
+        || horizon == 0
+        || delays.is_empty()
+        || delays.iter().collect::<BTreeSet<_>>().len() != delays.len()
     {
         return Err(Error::Validation(
             "Provide signals with named columns, a positive horizon and distinct delays".into(),
         ));
     }
-    let n = spec.signals.len().saturating_mul(spec.delays.len());
-    if n.saturating_mul(spec.horizon) > 1_000_000_000 {
+    let n = signals.len().saturating_mul(delays.len());
+    if n.saturating_mul(horizon) > 1_000_000_000 {
         return Err(Error::Validation(
             "Forward return work limit exceeded".into(),
         ));
     }
-    let label_bytes = spec
-        .signals
+    let label_bytes = signals
         .iter()
         .fold(0usize, |n, s| n.saturating_add(s.entity.len()));
     check_workspace(
-        n.saturating_mul(32 + spec.names.len() * 2)
-            .saturating_add(label_bytes.saturating_mul(spec.delays.len()).div_ceil(8))
-            .saturating_add(spec.returns.len().saturating_mul(16)),
+        n.saturating_mul(32 + names.len() * 2)
+            .saturating_add(label_bytes.saturating_mul(delays.len()).div_ceil(8))
+            .saturating_add(returns.len().saturating_mul(16)),
     )?;
-    for s in &spec.signals {
-        if s.entity.trim().is_empty() || !valid_values(&s.values, spec.names.len()) {
+    for s in signals {
+        if s.entity.trim().is_empty() || !valid_values(&s.values, names.len()) {
             return Err(Error::Validation(
                 "Invalid decision entity or signal values".into(),
             ));
         }
     }
-    for r in &spec.returns {
+    for r in returns {
         if r.entity.trim().is_empty() || !valid_return(r.value) || r.available < r.period {
             return Err(Error::Validation(
                 "Returns must be finite decimals of at least −1 and published no earlier than period end".into(),
@@ -184,17 +189,17 @@ fn validate(spec: &ForwardSpec) -> Result<()> {
     Ok(())
 }
 
-type History<'a> = BTreeMap<(&'a str, i32), &'a ReturnRelease>;
+pub(crate) type History<'a> = BTreeMap<(&'a str, i32), &'a ReturnRelease>;
 
-fn history(spec: &ForwardSpec) -> Result<History<'_>> {
+fn history(returns: &[ReturnRelease], as_of: i32) -> Result<History<'_>> {
     let mut seen = BTreeSet::new();
     let mut selected = History::new();
-    for release in &spec.returns {
+    for release in returns {
         let key = (release.entity.as_str(), release.period);
         if !seen.insert((key, release.available)) {
             return Err(Error::Validation("Duplicate return vintage".into()));
         }
-        if release.available <= spec.as_of
+        if release.available <= as_of
             && selected
                 .get(&key)
                 .is_none_or(|r| r.available < release.available)
@@ -205,22 +210,42 @@ fn history(spec: &ForwardSpec) -> Result<History<'_>> {
     Ok(selected)
 }
 
-fn holding_return(history: &History<'_>, row: &mut ForwardRow, spec: &ForwardSpec) -> Result<()> {
-    let end = end_period(row.period, row.delay, spec.horizon)?;
-    if end > spec.as_of {
-        row.unavailable = Some("Holding period has not matured".into());
-        return Ok(());
+pub(crate) fn holding_return(
+    history: &History<'_>,
+    entity: &str,
+    period: i32,
+    delay: usize,
+    horizon: usize,
+    as_of: i32,
+    cash_after: Option<(i32, &str)>,
+) -> Result<(Option<f64>, Option<String>)> {
+    let end = end_period(period, delay, horizon)?;
+    if end > as_of {
+        return Ok((None, Some("Holding period has not matured".into())));
     }
     let mut logs = NeumaierAccumulator::new();
-    let start = end_period(row.period, row.delay, 1)?;
+    let start = end_period(period, delay, 1)?;
+    if cash_after.is_some_and(|(exit, _)| exit < start) {
+        return Ok((None, Some("Security exited before entry".into())));
+    }
     for t in start..=end {
-        let Some(x) = history.get(&(row.entity.as_str(), t)).and_then(|r| r.value) else {
-            row.unavailable = Some(format!("Return missing or unreleased at period {t}"));
-            return Ok(());
+        let source = match cash_after {
+            Some((exit, cash)) if t > exit => cash,
+            _ => entity,
+        };
+        let Some(x) = history.get(&(source, t)).and_then(|r| r.value) else {
+            let label = match cash_after {
+                Some((exit, _)) if t == exit => "Terminal return",
+                Some((exit, _)) if t > exit => "Cash return",
+                _ => "Return",
+            };
+            return Ok((
+                None,
+                Some(format!("{label} missing or unreleased at period {t}")),
+            ));
         };
         if x == -1.0 {
-            row.outcome = Some(-1.0);
-            return Ok(());
+            return Ok((Some(-1.0), None));
         }
         logs.add(x.ln_1p())?;
     }
@@ -230,8 +255,78 @@ fn holding_return(history: &History<'_>, row: &mut ForwardRow, spec: &ForwardSpe
             "Compounded forward return overflowed".into(),
         ));
     }
-    row.outcome = Some(value);
-    Ok(())
+    Ok((Some(value), None))
+}
+
+// Freeze membership once, before any holding-window outcome is observed.
+pub(crate) fn prepare<'a>(
+    names: &[String],
+    signals: &[SignalRelease],
+    returns: &'a [ReturnRelease],
+    delays: &[usize],
+    as_of: i32,
+    horizon: usize,
+) -> Result<(ForwardReturns, History<'a>)> {
+    validate(names, signals, returns, delays, horizon)?;
+    let history = history(returns, as_of)?;
+    let mut order: Vec<_> = (0..signals.len()).collect();
+    order.sort_unstable_by_key(|&i| {
+        let s = &signals[i];
+        (s.period, s.entity.as_str(), s.available)
+    });
+    let mut rows = Vec::new();
+    let mut exclusions = Vec::new();
+    for group in order.chunk_by(|&i, &j| {
+        let (a, b) = (&signals[i], &signals[j]);
+        a.entity == b.entity && a.period == b.period
+    }) {
+        let mut selected = false;
+        let mut previous = None;
+        for &i in group.iter().rev() {
+            let s = &signals[i];
+            if previous == Some(s.available) {
+                return Err(Error::Validation("Duplicate signal vintage".into()));
+            }
+            previous = Some(s.available);
+            let reason = if s.period > as_of {
+                "Future decision"
+            } else if s.available > s.period {
+                "Unavailable at decision"
+            } else if selected {
+                "Superseded signal"
+            } else {
+                selected = true;
+                if s.member {
+                    for &delay in delays {
+                        rows.push(ForwardRow {
+                            entity: s.entity.clone(),
+                            period: s.period,
+                            delay,
+                            values: s.values.clone(),
+                            outcome: None,
+                            unavailable: None,
+                        });
+                    }
+                    continue;
+                }
+                "Outside decision universe"
+            };
+            exclusions.push(SignalExclusion {
+                source_row: i,
+                reason: reason.into(),
+            });
+        }
+    }
+    exclusions.sort_unstable_by_key(|e| e.source_row);
+    Ok((
+        ForwardReturns {
+            names: names.to_vec(),
+            horizon,
+            rows,
+            exclusions,
+        },
+        history,
+    ))
 }
 
 /// Freeze each decision universe and compound simple returns over exact forward windows.
@@ -252,63 +347,24 @@ fn holding_return(history: &History<'_>, row: &mut ForwardRow, spec: &ForwardSpe
 /// Rejects ambiguous releases, invalid shapes, dates, returns, names, inconsistent
 /// holding windows, excessive work or memory and unrepresentable compounding.
 pub fn forward_returns(spec: &ForwardSpec) -> Result<ForwardReturns> {
-    validate(spec)?;
-    let history = history(spec)?;
-    let mut order: Vec<_> = (0..spec.signals.len()).collect();
-    order.sort_unstable_by_key(|&i| {
-        let s = &spec.signals[i];
-        (s.period, s.entity.as_str(), s.available)
-    });
-    let mut rows = Vec::new();
-    let mut exclusions = Vec::new();
-    for group in order.chunk_by(|&i, &j| {
-        let (a, b) = (&spec.signals[i], &spec.signals[j]);
-        a.entity == b.entity && a.period == b.period
-    }) {
-        let mut selected = false;
-        let mut previous = None;
-        for &i in group.iter().rev() {
-            let s = &spec.signals[i];
-            if previous == Some(s.available) {
-                return Err(Error::Validation("Duplicate signal vintage".into()));
-            }
-            previous = Some(s.available);
-            let reason = if s.period > spec.as_of {
-                "Future decision"
-            } else if s.available > s.period {
-                "Unavailable at decision"
-            } else if selected {
-                "Superseded signal"
-            } else {
-                selected = true;
-                if s.member {
-                    for &delay in &spec.delays {
-                        let mut row = ForwardRow {
-                            entity: s.entity.clone(),
-                            period: s.period,
-                            delay,
-                            values: s.values.clone(),
-                            outcome: None,
-                            unavailable: None,
-                        };
-                        holding_return(&history, &mut row, spec)?;
-                        rows.push(row);
-                    }
-                    continue;
-                }
-                "Outside decision universe"
-            };
-            exclusions.push(SignalExclusion {
-                source_row: i,
-                reason: reason.into(),
-            });
-        }
+    let (mut panel, history) = prepare(
+        &spec.names,
+        &spec.signals,
+        &spec.returns,
+        &spec.delays,
+        spec.as_of,
+        spec.horizon,
+    )?;
+    for row in &mut panel.rows {
+        (row.outcome, row.unavailable) = holding_return(
+            &history,
+            &row.entity,
+            row.period,
+            row.delay,
+            spec.horizon,
+            spec.as_of,
+            None,
+        )?;
     }
-    exclusions.sort_unstable_by_key(|e| e.source_row);
-    Ok(ForwardReturns {
-        names: spec.names.clone(),
-        horizon: spec.horizon,
-        rows,
-        exclusions,
-    })
+    Ok(panel)
 }

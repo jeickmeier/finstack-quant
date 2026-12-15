@@ -1,0 +1,203 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "JohansenSpec": {
+      "additionalProperties": false,
+      "description": "Gaussian vector error-correction system with a common levels order.",
+      "properties": {
+        "lags": {
+          "description": "Positive order p of the levels VAR. The test partials out p − 1 lagged changes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Unrestricted terms in the change equations. None, a constant alone or\na constant and time trend correspond to Johansen cases I, III and V."
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "regression"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/vecm_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.",
+  "examples": [
+    {
+      "horizon": 3,
+      "levels": [
+        274.0,
+        123.0,
+        325.0,
+        149.0,
+        270.0,
+        111.0,
+        338.0,
+        144.0,
+        395.0,
+        181.0,
+        348.0,
+        155.0,
+        426.0,
+        201.0,
+        536.0,
+        252.0,
+        503.0,
+        241.0,
+        436.0,
+        202.0,
+        362.0,
+        169.0,
+        390.0,
+        176.0,
+        345.0,
+        156.0,
+        336.0,
+        143.0,
+        390.0,
+        171.0,
+        373.0,
+        173.0,
+        394.0,
+        183.0,
+        480.0,
+        235.0,
+        538.0,
+        262.0,
+        636.0,
+        298.0,
+        599.0,
+        276.0,
+        495.0,
+        230.0,
+        433.0,
+        194.0,
+        440.0,
+        202.0,
+        423.0,
+        187.0,
+        409.0,
+        183.0,
+        466.0,
+        224.0,
+        501.0,
+        243.0,
+        582.0,
+        274.0,
+        534.0,
+        250.0,
+        425.0,
+        205.0,
+        364.0,
+        173.0,
+        419.0,
+        188.0,
+        415.0,
+        183.0,
+        420.0,
+        192.0,
+        341.0,
+        148.0,
+        407.0,
+        186.0,
+        525.0,
+        239.0,
+        520.0,
+        240.0,
+        460.0,
+        223.0,
+        454.0,
+        222.0,
+        570.0,
+        271.0,
+        633.0,
+        303.0,
+        752.0,
+        352.0,
+        752.0,
+        351.0,
+        701.0,
+        334.0,
+        708.0,
+        335.0,
+        800.0,
+        388.0
+      ],
+      "rank": 1,
+      "system": {
+        "lags": 2,
+        "names": [
+          "issuer",
+          "index"
+        ],
+        "regression": "constant"
+      }
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Number of periods to project, zero for estimation only.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "levels": {
+      "description": "Consecutive equally spaced levels, flattened by date then series, oldest first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rank": {
+      "description": "Prespecified number of cointegrating relations, strictly between zero and the series count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "system": {
+      "$ref": "#/$defs/JohansenSpec",
+      "description": "Column names, positive levels order p and unrestricted deterministic terms."
+    }
+  },
+  "required": [
+    "levels",
+    "system",
+    "rank",
+    "horizon"
+  ],
+  "title": "VecmSpec",
+  "type": "object"
+}

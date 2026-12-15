@@ -1,0 +1,340 @@
+{
+  "$defs": {
+    "BvarDraw": {
+      "additionalProperties": false,
+      "description": "One independent posterior parameter draw and a trajectory conditional on it.",
+      "properties": {
+        "coefficients": {
+          "description": "Coefficients by equation, then optional intercept and lag blocks in series order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Innovation covariance in squared and cross-series units, row-major.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Simulated path including parameter uncertainty and future shocks, by date then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "Future shocks in series units, by date then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Maximum absolute companion eigenvalue. Draws at or above the stability boundary remain included.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "coefficients",
+        "covariance",
+        "spectral_radius",
+        "innovations",
+        "forecasts"
+      ],
+      "type": "object"
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bvar_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Posterior estimates, predictive draws and quantiles in series units, stability counts and optional holdout scores.",
+  "examples": [
+    {
+      "coefficients": [
+        2.26869527817,
+        0.460881385691,
+        0.0473130410093,
+        7.65943363098,
+        1.43718670195,
+        0.0343119139055
+      ],
+      "covariance": [
+        1.91061843437,
+        1.57082188209,
+        1.57082188209,
+        58.0469326001
+      ],
+      "coverage": 0.5,
+      "df": 10,
+      "draws": [],
+      "forecast_unavailable": [
+        null,
+        null
+      ],
+      "forecasts": [
+        5.52541453124,
+        17.4626196044,
+        5.41184108711,
+        16.3998982264
+      ],
+      "log_evidence": [
+        -50.6339830463,
+        -47.9732047861
+      ],
+      "log_score": -10.9241102291,
+      "model": {
+        "horizon": 2,
+        "intercept": true,
+        "lags": 1,
+        "names": [
+          "growth",
+          "inflation"
+        ]
+      },
+      "nobs": 6,
+      "p10": [
+        3.25766929367,
+        2.8384761983,
+        3.00516353854,
+        5.96707796249
+      ],
+      "p50": [
+        5.98929580233,
+        17.1168210637,
+        5.84081022473,
+        15.9408177246
+      ],
+      "p90": [
+        7.29218324269,
+        31.4698687782,
+        7.6091278903,
+        28.4712654488
+      ],
+      "scales": [
+        2.0,
+        5.0
+      ],
+      "spectral_radius": 0.584476527399,
+      "term_covariance": [
+        0.615869814996,
+        -0.079297304072,
+        -0.0165572297839,
+        -0.079297304072,
+        0.0336954090025,
+        -0.0029569615804,
+        -0.0165572297839,
+        -0.0029569615804,
+        0.00236543680648
+      ],
+      "tightness": 0.5,
+      "unstable_draws": 0
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Posterior mean coefficients in the equation-major order used by VAR.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Posterior mean innovation covariance in row-major series order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "coverage": {
+      "description": "Fraction of supplied future cells inside their inclusive simulated P10 to P90 interval.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "df": {
+      "description": "Posterior degrees of freedom for the inverse-Wishart distribution.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "draws": {
+      "description": "Independent posterior draws in generation order, empty unless requested.",
+      "items": {
+        "$ref": "#/$defs/BvarDraw"
+      },
+      "type": "array"
+    },
+    "forecast_unavailable": {
+      "description": "One reason per horizon, in chronological order. Null when every series has a supported mean.",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "forecasts": {
+      "description": "Simulated predictive means by horizon then series. Null cells have no supported mean.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "log_evidence": {
+      "description": "Conditional training log marginal likelihoods in input grid order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "log_score": {
+      "description": "Joint log predictive density of the entire supplied holdout conditional on training. Higher is better.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "model": {
+      "$ref": "#/$defs/VarSpec",
+      "description": "Series order, lag count, intercept and forecast horizon."
+    },
+    "nobs": {
+      "description": "Training dates after conditioning on the initial lag observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p10": {
+      "description": "Pointwise simulated predictive tenth percentiles, flattened by horizon then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "p50": {
+      "description": "Pointwise simulated predictive medians, flattened by horizon then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "p90": {
+      "description": "Pointwise simulated predictive ninetieth percentiles, flattened by horizon then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "scales": {
+      "description": "Prior standard deviations used, in series order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "spectral_radius": {
+      "description": "Maximum absolute companion eigenvalue of the posterior mean coefficients.",
+      "format": "double",
+      "type": "number"
+    },
+    "term_covariance": {
+      "description": "Row-major term covariance factor V. Conditional coefficient covariance is Sigma ⊗ V in equation-major order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "tightness": {
+      "description": "Maximizing prior tightness, conditional on the chosen training scales.",
+      "format": "double",
+      "type": "number"
+    },
+    "unstable_draws": {
+      "description": "Number of draws at or above the VAR stability boundary, including numerically unresolved unit roots.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "model",
+    "nobs",
+    "scales",
+    "tightness",
+    "log_evidence",
+    "coefficients",
+    "term_covariance",
+    "df",
+    "covariance",
+    "spectral_radius",
+    "unstable_draws",
+    "forecasts",
+    "forecast_unavailable",
+    "p10",
+    "p50",
+    "p90",
+    "draws"
+  ],
+  "title": "BvarFit",
+  "type": "object"
+}

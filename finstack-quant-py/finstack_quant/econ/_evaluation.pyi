@@ -103,7 +103,7 @@ def forecast(spec: QuarterlyForecastSpec) -> ForecastRun:
         actual release.
 
         Use external guidance names or the built-in models "seasonal", "arima",
-        "dynamic", "pooled", "within" and "quantile". Model names must be distinct
+        "dynamic", "nardl", "pooled", "mixed", "within" and "quantile". Model names must be distinct
         and cannot be "__proto__". Seasonal uses the corresponding quarter one year
         earlier. Training expands by default or uses window quarters. Supply membership
         for peer comparisons. Panel fits cluster by issuer by default. Set two_way for
@@ -112,9 +112,13 @@ def forecast(spec: QuarterlyForecastSpec) -> ForecastRun:
 
         List macro drivers in path order and supply their releases under entity "macro".
         The VAR lag limit max_lags defaults to one. Optional nowcast uses monthly
-        indicators. Bridge uncertainty requires comparable historical months and
-        lags. Inspect error_periods, excluded_error_periods and reason when
-        only the bridge point is available. Scenario restrictions supply levels or additive changes in driver
+        indicators. For a mixed-frequency factor fit set nowcast.factor, supply the measurement
+        rules in factor.series and leave nowcast.rules empty. Bridge or factor uncertainty requires matching months and
+        lags. Inspect nowcast.attempts for each historical cutoff, first-release IDs,
+        status and exclusion reason. A comparable failed refit withholds covariance
+        and dependent simulation while preserving the current nowcast. Supply
+        previous_cutoff on a decision for revisions, news and refit contributions
+        or an update_reason. Scenario restrictions supply levels or additive changes in driver
         units, with variance in squared units. Zero variance fixes the coordinate.
         Optional simulation needs an unsigned 32-bit seed and at least two replications.
         It omits paths unless retain_draws is true. Combine named models with "equal"
@@ -126,9 +130,10 @@ def forecast(spec: QuarterlyForecastSpec) -> ForecastRun:
     -------
     ForecastRun
         Decisions retain selected sources, fitted model diagnostics and driver paths.
-        A decision's source_ids cover its latest snapshot. For direct quantile
-        fits, features, labels and current hold zero-based positions in
-        direct.release_ids. Look up these IDs in the supplied release archive.
+        A decision's source_ids cover its latest snapshot. Each fit's evidence.kind
+        selects a dynamic equation, panel estimates or a direct quantile fit.
+        For direct quantiles, evidence.lineage records features, labels and current
+        as zero-based positions in its release_ids. Look up these IDs in the supplied archive.
         Historical exclusion reasons follow the input calendar order.
         Each row's point holds the schedule ID, model, issue day, value in target
         units, quantiles and crossing flag. An unsupported point has a None value

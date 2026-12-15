@@ -1,0 +1,247 @@
+[
+  {
+    "name": "breaks",
+    "input": "breaks_spec.schema.json",
+    "input_index": 0,
+    "output": "breaks_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "bvar",
+    "input": "bvar_spec.schema.json",
+    "input_index": 0,
+    "output": "bvar_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "competing_risks",
+    "input": "competing_risks_spec.schema.json",
+    "input_index": 0,
+    "output": "competing_risks_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "dcc",
+    "input": "dcc_spec.schema.json",
+    "input_index": 0,
+    "output": "dcc_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "dynamic_factor",
+    "input": "dynamic_factor_spec.schema.json",
+    "input_index": 0,
+    "output": "dynamic_factor_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "dynamic_panel",
+    "input": "dynamic_panel_spec.schema.json",
+    "input_index": 0,
+    "output": "dynamic_panel_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "dynamic_regression",
+    "input": "dynamic_regression_spec.schema.json",
+    "input_index": 0,
+    "output": "dynamic_regression_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "dynamic_regression",
+    "input": "dynamic_regression_spec.schema.json",
+    "input_index": 1,
+    "output": "dynamic_regression_fit.schema.json",
+    "output_index": 1
+  },
+  {
+    "name": "ecm",
+    "input": "ecm_spec.schema.json",
+    "input_index": 0,
+    "output": "ecm_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "encompassing",
+    "input": "encompassing_spec.schema.json",
+    "input_index": 0,
+    "output": "encompassing_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "evaluate_migration",
+    "input": "evaluate_migration_spec.schema.json",
+    "input_index": 0,
+    "output": "evaluate_migration_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "evaluate_signals",
+    "input": "evaluate_signals_spec.schema.json",
+    "input_index": 0,
+    "output": "evaluate_signals_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "evaluate_survival",
+    "input": "evaluate_survival_spec.schema.json",
+    "input_index": 0,
+    "output": "evaluate_survival_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "event_study",
+    "input": "event_study_spec.schema.json",
+    "input_index": 0,
+    "output": "event_study_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "facility_path",
+    "input": "facility_path_spec.schema.json",
+    "input_index": 0,
+    "output": "facility_path_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "factor_nowcast",
+    "input": "factor_nowcast_spec.schema.json",
+    "input_index": 0,
+    "output": "factor_nowcast_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "folds",
+    "input": "folds_spec.schema.json",
+    "input_index": 0,
+    "output": "folds_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "local_projection",
+    "input": "local_projection_spec.schema.json",
+    "input_index": 0,
+    "output": "projection_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "migration",
+    "input": "migration_spec.schema.json",
+    "input_index": 0,
+    "output": "migration_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "mixed_effects",
+    "input": "mixed_effects_spec.schema.json",
+    "input_index": 0,
+    "output": "mixed_effects_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "model_confidence_set",
+    "input": "model_confidence_set_spec.schema.json",
+    "input_index": 0,
+    "output": "model_confidence_set_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "nardl",
+    "input": "nardl_spec.schema.json",
+    "input_index": 0,
+    "output": "nardl_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "news",
+    "input": "news_spec.schema.json",
+    "input_index": 0,
+    "output": "news_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "panel_projection",
+    "input": "panel_projection_spec.schema.json",
+    "input_index": 0,
+    "output": "projection_fit.schema.json",
+    "output_index": 1
+  },
+  {
+    "name": "penalized",
+    "input": "penalized_spec.schema.json",
+    "input_index": 0,
+    "output": "penalized_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "predict_migration",
+    "input": "predict_migration_spec.schema.json",
+    "input_index": 0,
+    "output": "predict_migration_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "predict_mixed",
+    "input": "predict_mixed_spec.schema.json",
+    "input_index": 0,
+    "output": "predict_mixed_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "predict_penalized",
+    "input": "predict_penalized_spec.schema.json",
+    "input_index": 0,
+    "output": "predict_penalized_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "predict_survival",
+    "input": "predict_survival_spec.schema.json",
+    "input_index": 0,
+    "output": "predict_survival_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "predictive",
+    "input": "predictive_spec.schema.json",
+    "input_index": 0,
+    "output": "predictive_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "recalibrate",
+    "input": "recalibrate_spec.schema.json",
+    "input_index": 0,
+    "output": "recalibrate_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "regime",
+    "input": "regime_spec.schema.json",
+    "input_index": 0,
+    "output": "regime_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "survival",
+    "input": "survival_spec.schema.json",
+    "input_index": 0,
+    "output": "survival_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "threshold",
+    "input": "threshold_spec.schema.json",
+    "input_index": 0,
+    "output": "threshold_fit.schema.json",
+    "output_index": 0
+  },
+  {
+    "name": "vecm",
+    "input": "vecm_spec.schema.json",
+    "input_index": 0,
+    "output": "vecm_fit.schema.json",
+    "output_index": 0
+  }
+]

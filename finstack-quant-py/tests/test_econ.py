@@ -137,6 +137,27 @@ def _borrower_inputs(day: str, target: str, models: list[str]) -> wire.Quarterly
     return spec
 
 
+def test_borrower_local_models_keep_single_fit_without_macro_archive() -> None:
+    spec = _borrower_inputs("2025-12-30", "fcf", ["mixed", "nardl"])
+    spec["decisions"][0]["horizons"] = [0]
+    target = spec["targets"][0]
+    target["interactions"] = []
+    target["dynamics"] = {"names": ["debt"], "orders": [{"p": 1, "q": 0}], "seasonal": True}
+    reference = econ.forecast(spec)
+    spec["releases"] = [r for r in spec["releases"] if r["entity"] != "macro"]
+    run = econ.forecast(spec)
+    assert run["rows"] == reference["rows"]
+    assert all(row["point"]["value"] is not None for row in run["rows"])
+    fits = {f["model"]: f["evidence"] for f in run["decisions"][0]["fits"]}
+    signed = fits["nardl"]
+    assert signed["kind"] == "dynamic"
+    assert signed["equation"]["order"] == {"p": 1, "q": 0}
+    panel = fits["mixed"]
+    assert panel["kind"] == "panel"
+    assert panel["random"] is not None
+    _check_wire("forecast_run", run)
+
+
 def test_borrower_cash_interest_excludes_debt_before_the_training_window() -> None:
     spec = _borrower_inputs("2025-09-30", "cash_interest", ["dynamic", "pooled", "within"])
     spec["decisions"][0]["horizons"] = [1]
@@ -193,9 +214,9 @@ def test_direct_quantile_preserves_vintage_ids_and_filing_exclusions() -> None:
     report = run["decisions"][0]
     assert "revision" in report["source_ids"]
     assert "q56.0" not in report["source_ids"]
-    fit = report["fits"][0]
-    evidence = fit["direct"]
-    assert evidence is not None
+    fit = report["fits"][0]["evidence"]
+    assert fit["kind"] == "direct"
+    evidence = fit["lineage"]
     assert "q56.0" in {evidence["release_ids"][i] for row in evidence["features"] for i in row}
     values = [archive[key]["value"] for key in evidence["release_ids"]]
     refit = econ.quantile(
@@ -208,8 +229,9 @@ def test_direct_quantile_preserves_vintage_ids_and_filing_exclusions() -> None:
 
     decision.update({"id": "2025-08-08", "slot": "filing", "cutoff": 20307, "decision": 20308})
     archive["r0.56.00"]["available"] = 19913
-    late = econ.forecast(spec)["decisions"][0]["fits"][0]["direct"]
-    assert late is not None
+    late_fit = econ.forecast(spec)["decisions"][0]["fits"][0]["evidence"]
+    assert late_fit["kind"] == "direct"
+    late = late_fit["lineage"]
     assert late["exclusions"][57] == "invalid_slot"
     assert 57 not in late["calendar_rows"]
 

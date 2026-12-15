@@ -1,8 +1,8 @@
 //! Persistence, stationarity and relative-value study bindings.
 
-use super::{check_mask, input::model_rows, vector};
+use super::input::{check_mask, model_rows, py_to_serde, vector};
 use crate::bindings::dataframe_utils::{integer, observation_iter, real};
-use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_econ as econ;

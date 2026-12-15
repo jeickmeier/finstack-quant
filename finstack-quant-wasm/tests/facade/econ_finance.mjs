@@ -156,6 +156,48 @@ export const financeCases = {
     close(premia.delays[0].coefficients[1].mean, 0.01);
   },
 
+  'overlapping signal windows use calendar support for each date mean'(econ) {
+    const signals = [];
+    const returns = [];
+    for (let t = 0; t < 251; t++) {
+      const period = t + 1;
+      returns.push({ entity: 'Index', period, available: period, value: 0 });
+      for (let i = 1; i <= 4; i++) {
+        const entity = `A${i}`;
+        const value = ((((i * 31 + 43) * period) % 401) - 200) * 0.0001;
+        if (t < 240) signals.push({ entity, period: t, available: t, member: true, values: [i] });
+        returns.push({ entity, period, available: period, value });
+      }
+    }
+    const spec = {
+      names: ['score'],
+      signal: 'score',
+      benchmark: 'Index',
+      cash: 'Index',
+      returns,
+      signals,
+      as_of: 251,
+      horizons: [12],
+      delays: [0],
+      quantiles: 2,
+      level: 0.95,
+    };
+    const { study, premia } = econ.evaluateSignals(spec).horizons[0];
+    for (const estimate of [study.delays[0].spread, premia.delays[0].coefficients[1]]) {
+      equal(estimate.kernel, 'parzen');
+      equal(estimate.bandwidth, 47);
+      equal(estimate.disjoint_windows, 20);
+      close(estimate.reference_df, 5.99286544747307);
+      equal(Number.isFinite(estimate.p_value), true);
+    }
+    const short = econ.evaluateSignals({ ...spec, signals: signals.slice(0, 48) });
+    const result = short.horizons[0].study.delays[0].spread;
+    equal(result.disjoint_windows, 1);
+    equal(result.p_value, null);
+    equal(Number.isFinite(result.mean), true);
+    equal(result.unavailable.includes('disjoint'), true);
+  },
+
   'residual diagnostics, distribution refits and regime filtering'(econ) {
     const y = [
       -1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9,

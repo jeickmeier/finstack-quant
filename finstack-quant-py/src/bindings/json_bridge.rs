@@ -6,6 +6,7 @@
 
 use crate::errors::{display_to_py, serde_json_to_py};
 use pyo3::prelude::*;
+use pyo3::types::PyCFunction;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -104,7 +105,10 @@ pub(crate) fn opt_serde_to_py<'py, T: Serialize + Sync>(
 // Anything else raises the standard `TypeError: Object of type ... is not
 // JSON serializable`.
 #[pyfunction]
-fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn json_default<'py>(
+    py: Python<'py>,
+    obj: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
     use crate::bindings::cashflows::builder::specs::{
         PyFeeAccrualBasis, PyOvernightIndexConstraintApplication, PyPrincipalExchange, PyRollRule,
     };
@@ -231,8 +235,16 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
 }
 
 pub(crate) fn encode_python_json(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<String> {
+    encode_with_default(py, obj, wrap_pyfunction!(json_default, py)?)
+}
+
+fn encode_with_default(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+    default: Bound<'_, PyCFunction>,
+) -> PyResult<String> {
     let kwargs = pyo3::types::PyDict::new(py);
-    kwargs.set_item("default", wrap_pyfunction!(json_default, py)?)?;
+    kwargs.set_item("default", default)?;
     kwargs.set_item("allow_nan", false)?;
     json_module(py)?
         .call_method("dumps", (obj,), Some(&kwargs))?
@@ -281,7 +293,17 @@ pub(crate) fn py_to_serde<'py, T: DeserializeOwned + Send>(
     obj: &Bound<'py, PyAny>,
     label: &str,
 ) -> PyResult<T> {
-    let json_str = encode_python_json(py, obj)
+    py_to_serde_with_default(py, obj, label, wrap_pyfunction!(json_default, py)?)
+}
+
+/// Apply a domain's JSON default hook during the encoder's own recursive traversal.
+pub(crate) fn py_to_serde_with_default<T: DeserializeOwned + Send>(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+    label: &str,
+    default: Bound<'_, PyCFunction>,
+) -> PyResult<T> {
+    let json_str = encode_with_default(py, obj, default)
         .map_err(|error| non_finite_input_error(&error, label).unwrap_or(error))?;
     py.detach(move || serde_json::from_str(&json_str))
         .map_err(|e| serde_json_to_py(e, &format!("invalid {label}")))

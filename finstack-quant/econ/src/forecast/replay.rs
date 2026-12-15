@@ -412,7 +412,7 @@ fn direct_point(
     row: &mut ForecastRow,
     info: &mut DecisionResult,
 ) -> Result<f64> {
-    let (fit, dist, evidence) = direct::direct(
+    let (mut fit, dist, evidence) = direct::direct(
         subject.snapshot.spec,
         subject.snapshot.day,
         subject.eq.issuer,
@@ -421,25 +421,22 @@ fn direct_point(
         subject.calendar,
     )?;
     info.fits.push(ForecastFit {
-        direct: Some(evidence),
         model: row.point.model.clone(),
         issuer: Some(row.issuer.clone()),
         target: row.target.clone(),
-        horizon: Some(row.horizon),
-        terms: fit.names,
-        coefficients: fit.coefficients.into_iter().flatten().collect(),
         observations: fit.n_obs,
-        std_errors: fit
-            .uncertainty
-            .as_ref()
-            .and_then(|u| u.std_errors.as_ref())
-            .into_iter()
-            .flatten()
-            .copied()
-            .map(Some)
-            .collect(),
+        evidence: crate::ForecastEvidence::Direct {
+            horizon: row.horizon,
+            lineage: evidence,
+            terms: fit.names,
+            coefficients: fit.coefficients.into_iter().flatten().collect(),
+            std_errors: fit
+                .uncertainty
+                .as_mut()
+                .and_then(|u| u.std_errors.take())
+                .unwrap_or_default(),
+        },
         warnings: fit.uncertainty.map(|u| u.warnings).unwrap_or_default(),
-        ..Default::default()
     });
     let median = dist.p50.ok_or_else(|| invalid("Median unavailable"))?;
     row.point.p10 = dist.p10;
@@ -452,6 +449,7 @@ fn direct_point(
 struct Panels {
     pooled: Option<Result<panel_forecast::Model>>,
     within: Option<Result<panel_forecast::Model>>,
+    mixed: Option<Result<panel_forecast::Model>>,
 }
 
 impl Panels {
@@ -465,20 +463,23 @@ impl Panels {
                 .get_or_insert_with(|| panel_forecast::prepare(snapshot, target))
                 .as_ref()
                 .map_err(Clone::clone)
-                .and_then(|sample| sample.estimate(name == "within"));
+                .and_then(|sample| sample.estimate(name));
             if let Ok(m) = &result {
                 info.fits.push(ForecastFit {
                     target: target.name.clone(),
                     model: name.into(),
-                    terms: m.terms.clone(),
-                    coefficients: m.coefficients.clone(),
                     observations: m.residuals.len(),
-                    issuer_count: Some(m.issuer_count),
-                    period_count: Some(m.period_count),
-                    intercepts: m.intercepts.clone(),
-                    std_errors: m.std_errors.clone(),
                     warnings: m.warnings.clone(),
-                    ..Default::default()
+                    issuer: None,
+                    evidence: crate::ForecastEvidence::Panel {
+                        terms: m.terms.clone(),
+                        coefficients: m.coefficients.clone(),
+                        issuer_count: m.issuer_count,
+                        period_count: m.period_count,
+                        intercepts: m.intercepts.clone(),
+                        random: m.random.clone(),
+                        std_errors: m.std_errors.clone(),
+                    },
                 });
             }
             Some(result)
@@ -486,14 +487,16 @@ impl Panels {
         Self {
             pooled: estimate("pooled"),
             within: estimate("within"),
+            mixed: estimate("mixed"),
         }
     }
 
     fn get(&self, which: &str) -> Result<&panel_forecast::Model> {
-        let fit = if which == "within" {
-            &self.within
-        } else {
-            &self.pooled
+        let fit = match which {
+            "within" => &self.within,
+            "mixed" => &self.mixed,
+            "pooled" => &self.pooled,
+            _ => return Err(invalid("Unknown panel estimator")),
         };
         fit.as_ref()
             .ok_or_else(|| invalid("No panel specification"))?
@@ -521,20 +524,25 @@ impl Subject<'_, '_> {
     fn projections(&self, path: &Path, model: &str, rows: &mut [ForecastRow]) -> Result<()> {
         let eq = self.eq;
         let snapshot = self.snapshot;
-        if model == "arima" || model == "dynamic" {
+        // A named stress must be feasible even for a locally driven equation.
+        // The baseline only needs a VAR for terms bound to common series.
+        let common = snapshot.spec.needs_macro(eq.target);
+        if model != "arima" && (path.name != "base" || common) && path.values.is_none() {
+            return Err(invalid("Unavailable economic path"));
+        }
+        if matches!(model, "arima" | "dynamic" | "nardl") {
             let (predictions, x) = if model == "arima" {
                 eq.predict_arima(path.arima, snapshot.end)?
             } else {
                 eq.predict(
-                    path.values
-                        .as_ref()
-                        .ok_or_else(|| invalid("Unavailable economic path"))?,
+                    path.values.as_ref().filter(|_| common),
                     snapshot.end,
+                    model == "nardl",
                 )?
             };
             for row in rows {
                 row.point.value = predictions.get(&row.period).copied();
-                row.projection = eq.projection(&x, row.period);
+                row.projection = eq.projection(&x, row.period, model == "nardl");
                 row.level = eq.level(&predictions, row.period);
             }
         } else {
@@ -543,28 +551,33 @@ impl Subject<'_, '_> {
                 .members
                 .get(eq.issuer)
                 .ok_or_else(|| invalid("No active peer membership"))?;
-            let macro_path = path
-                .values
-                .as_ref()
-                .ok_or_else(|| invalid("Unavailable economic path"))?;
+            let drivers = |t| -> Option<&[f64]> {
+                if !common {
+                    return Some(&[]);
+                }
+                path.values
+                    .as_ref()
+                    .and_then(|values| values.get(&t))
+                    .or_else(|| snapshot.history.get(&t))
+                    .map(Vec::as_slice)
+            };
             let mut trajectory = BTreeMap::new();
-            // Economic releases can precede the corresponding borrower filing.
-            // Compound through those quarters with the already observed inputs.
+            // A gap before the decision prevents level compounding but does
+            // not invalidate a later quarter's standalone growth forecast.
+            let mut first = snapshot.day.origin;
             if eq.target.growth_of.is_some()
                 && let Some(last) = eq.last
-                && last < snapshot.day.origin
+                && last < first
             {
-                for (&t, inputs) in snapshot.history.range(last + 1..snapshot.day.origin) {
+                first = last + 1;
+            }
+            for t in first..=snapshot.end {
+                if let Some(inputs) = drivers(t) {
                     trajectory.insert(t, eq.panel_point(fitted, &member.sector, t, inputs)?);
                 }
             }
-            for (&t, inputs) in macro_path.range(..=snapshot.end) {
-                trajectory.insert(t, eq.panel_point(fitted, &member.sector, t, inputs)?);
-            }
             for row in rows {
-                let inputs = macro_path
-                    .get(&row.period)
-                    .ok_or_else(|| invalid("Missing macro quarter"))?;
+                let inputs = drivers(row.period).ok_or_else(|| invalid("Missing macro quarter"))?;
                 row.point.value = trajectory.get(&row.period).copied();
                 row.level = eq.level(&trajectory, row.period);
                 row.comparison = Some(eq.compare(snapshot, fitted, inputs, row.period)?);
@@ -617,12 +630,13 @@ impl Subject<'_, '_> {
             .collect();
         for model in &spec.models {
             let mut rows: Vec<_> = schedules.iter().map(|s| blank(s, self.eq, model)).collect();
-            if path.name != "base" && !matches!(model.as_str(), "dynamic" | "pooled" | "within") {
+            let conditional = super::engine::supports_scenario(model);
+            if path.name != "base" && !conditional {
                 for row in &mut rows {
                     row.point.reason =
                         Some("Model has no conditional scenario specification".into());
                 }
-            } else if matches!(model.as_str(), "dynamic" | "pooled" | "within" | "arima") {
+            } else if conditional || model == "arima" {
                 match self.projections(path, model, &mut rows) {
                     Err(e) => {
                         for r in &mut rows {

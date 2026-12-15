@@ -99,3 +99,15 @@ cases <- list(
 )
 jsonlite::write_json(list(meta=meta, cases=cases), sub("[.]R$", ".json", source_path),
                      auto_unbox=TRUE, pretty=TRUE, digits=16, na="null")
+
+# An exact rank-one exposure with large offsetting loadings simplifies to a
+# scalar. Condition jointly on the first and third readings, skipping date two.
+loading <- sum(c(16777216,-16777215))
+stopifnot(loading==1)
+V <- matrix(loading^2,2,2) + 0.01*diag(2)
+gain <- solve(V,rep(loading,2))
+print(c(first_variance=V[1,1], log_density=dnorm(1,sd=sqrt(V[1,1]),log=TRUE),
+        posterior_first=loading/V[1,1],
+        posterior_final=sum(gain*c(1,2)), final_covariance=1-sum(gain)))
+stopifnot(abs(sum(gain*c(1,2)) - 3/2.01)<1e-12,
+          abs(1-sum(gain)-1/201)<1e-12)

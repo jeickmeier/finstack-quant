@@ -33,26 +33,26 @@ pub struct MarkovFit {
 }
 
 #[derive(Clone, Copy)]
-struct Chain {
-    means: [f64; 2],
-    variances: [f64; 2],
-    switch: [f64; 2],
+pub(crate) struct Chain {
+    pub(crate) means: [f64; 2],
+    pub(crate) variances: [f64; 2],
+    pub(crate) switch: [f64; 2],
 }
 
 impl Chain {
-    fn transition(self) -> [[f64; 2]; 2] {
+    pub(crate) fn transition(self) -> [[f64; 2]; 2] {
         let [a, b] = self.switch;
         [[1.0 - a, a], [b, 1.0 - b]]
     }
 
-    fn parameters(self) -> [f64; 6] {
+    pub(crate) fn parameters(self) -> [f64; 6] {
         let [m, n] = self.means;
         let [v, w] = self.variances.map(log);
         let [a, b] = self.switch.map(|p| log(p / (1.0 - p)));
         [m, n, v, w, a, b]
     }
 
-    fn from_parameters(x: &[f64]) -> Self {
+    pub(crate) fn from_parameters(x: &[f64]) -> Self {
         Self {
             means: [x[0], x[1]],
             variances: [exp(x[2]), exp(x[3])],
@@ -62,7 +62,16 @@ impl Chain {
 
     // Scale the emissions by their common maximum before updating.
     // Save the probability history only for EM and the final smoothing pass.
-    fn filter(self, y: &[f64], mut history: Option<&mut [[f64; 2]]>) -> f64 {
+    fn filter(self, y: &[f64], history: Option<&mut [[f64; 2]]>) -> f64 {
+        self.filter_with(y, |_| [0.0; 2], history)
+    }
+
+    pub(crate) fn filter_with(
+        self,
+        y: &[f64],
+        offsets: impl Fn(usize) -> [f64; 2],
+        mut history: Option<&mut [[f64; 2]]>,
+    ) -> f64 {
         if self.variances.iter().any(|&v| v <= 1e-12 || !v.is_finite())
             || self
                 .switch
@@ -77,8 +86,10 @@ impl Chain {
         let constants = self.variances.map(|v| -0.5 * log(TAU * v));
         let rows = self.transition();
         for (t, &v) in y.iter().enumerate() {
-            let d = [0, 1]
-                .map(|i| constants[i] - 0.5 * (v - self.means[i]).powi(2) / self.variances[i]);
+            let offset = offsets(t);
+            let d = [0, 1].map(|i| {
+                constants[i] - 0.5 * (v - self.means[i] - offset[i]).powi(2) / self.variances[i]
+            });
             let high = d[0].max(d[1]);
             let weights = [0, 1].map(|i| prior[i] * exp(d[i] - high));
             let mass = weights[0] + weights[1];
@@ -94,7 +105,7 @@ impl Chain {
 
     // P(S_t = i, S_{t+1} = j | Y) is the smoothed probability of j
     // times the reverse transition conditional on the data through t.
-    fn smooth(self, filtered: &[[f64; 2]], smoothed: &mut [[f64; 2]]) -> [[f64; 2]; 2] {
+    pub(crate) fn smooth(self, filtered: &[[f64; 2]], smoothed: &mut [[f64; 2]]) -> [[f64; 2]; 2] {
         let rows = self.transition();
         let last = filtered.len() - 1;
         smoothed[last] = filtered[last];

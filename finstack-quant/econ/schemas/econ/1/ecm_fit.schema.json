@@ -1,0 +1,313 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "EngleGrangerTest": {
+      "additionalProperties": false,
+      "description": "Left-tailed Engle–Granger test of the null of no cointegration.",
+      "properties": {
+        "critical_10pct": {
+          "description": "Reject below this value at 10%.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_1pct": {
+          "description": "Reject below this value at 1%, using the first-step sample size minus one.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_5pct": {
+          "description": "Reject below this value at 5%.",
+          "format": "double",
+          "type": "number"
+        },
+        "hedge_ratio": {
+          "description": "Slope on the second series in units of the first per unit of the second.",
+          "format": "double",
+          "type": "number"
+        },
+        "intercept": {
+          "description": "Fitted intercept in dependent-series units.",
+          "format": "double",
+          "type": "number"
+        },
+        "lags": {
+          "description": "Number of lagged changes included in the residual regression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Second-step observations after differencing and lagging the residuals.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "MacKinnon asymptotic left-tail probability for two integrated series.",
+          "format": "double",
+          "type": "number"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Deterministic terms of the first step and the reference distribution."
+        },
+        "residuals": {
+          "description": "Full sample of y minus the fitted intercept, time term and hedged x.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "statistic": {
+          "description": "Lagged-residual coefficient divided by its classical standard error.",
+          "format": "double",
+          "type": "number"
+        },
+        "trend": {
+          "description": "Slope on one-based time in dependent units per period, zero without a trend.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "lags",
+        "regression",
+        "intercept",
+        "trend",
+        "hedge_ratio",
+        "residuals",
+        "statistic",
+        "p_value",
+        "critical_1pct",
+        "critical_5pct",
+        "critical_10pct"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ecm_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Equilibrium residuals, adjustment speed and short-run responses with forecast evidence.",
+  "examples": [
+    {
+      "adjustment": -0.835010056856,
+      "forecasts": [
+        820.664729167,
+        826.764456654,
+        823.758681284
+      ],
+      "impact": 1.95635357717,
+      "intercept": 0.243725741428,
+      "relation": {
+        "critical_10pct": -3.13591962426,
+        "critical_1pct": -4.1446366048,
+        "critical_5pct": -3.46922085559,
+        "hedge_ratio": 1.98250160027,
+        "intercept": 37.1895971567,
+        "lags": 1,
+        "n_obs": 46,
+        "p_value": 0.000167996095395,
+        "regression": "constant",
+        "residuals": [
+          -7.03729399034,
+          -7.58233559745,
+          12.7527252129,
+          15.3301724039,
+          -1.02238680621,
+          3.5226548009,
+          -9.67241881169,
+          -0.780000425648,
+          -11.9724828226,
+          -1.65492041196,
+          -10.2323676029,
+          3.89012119515,
+          -1.45984679937,
+          15.3126740042,
+          13.8026291965,
+          -7.16237400402,
+          -5.98739000676,
+          -23.077473221,
+          -18.6050164284,
+          8.02492596176,
+          14.6399611678,
+          1.83503478037,
+          11.2050923902,
+          2.34507958804,
+          15.0826035921,
+          9.01260999324,
+          -15.269955618,
+          -17.9374860232,
+          1.60496436833,
+          1.1850027749,
+          -18.6024252128,
+          -16.162374004,
+          9.10010199187,
+          15.0126099932,
+          2.17009559078,
+          10.4001660028,
+          1.06510519242,
+          13.9925203779,
+          7.01001877764,
+          -19.2874540177,
+          -23.3049524174,
+          -4.44753083085,
+          -4.88758203961,
+          16.969839547,
+          18.9523411473,
+          1.65486835191,
+          6.67236675163,
+          -6.40021806287
+        ],
+        "statistic": -4.9952349696,
+        "trend": 0.0
+      },
+      "residuals": [
+        12.4462990502,
+        9.11398928017,
+        -4.10414720626,
+        6.45720013697,
+        -10.0388334143,
+        4.59391765781,
+        -15.6537184736,
+        2.23196421117,
+        -13.11370832,
+        8.39042656141,
+        -6.75151137614,
+        16.7512663938,
+        7.53408583903,
+        -9.73017911794,
+        0.754988268275,
+        -21.4651913304,
+        -10.7178439916,
+        10.1190646572,
+        4.76684365882,
+        -3.39361316432,
+        13.9475025285,
+        -1.38750608403,
+        16.2742349204,
+        3.0547599144,
+        -14.2418509803,
+        -9.43699562233,
+        5.50125506492,
+        -5.70578987575,
+        -19.6772366219,
+        -8.10327683289,
+        11.83839267,
+        6.1461634362,
+        -1.79907071185,
+        11.9042098606,
+        -1.30377706398,
+        16.7631340323,
+        0.0957713226224,
+        -19.2921591734,
+        -13.0908491149,
+        1.5220046767,
+        -9.45520624912,
+        18.35841193,
+        9.18989647598,
+        -2.66996408486,
+        11.0886385883,
+        -7.71199232595
+      ],
+      "short_run": [
+        0.266094992782,
+        -0.50964461421
+      ],
+      "spectral_radius": 0.515843961661,
+      "unavailable": null
+    }
+  ],
+  "properties": {
+    "adjustment": {
+      "description": "Loading on the previous period's fitted spread.",
+      "format": "double",
+      "type": "number"
+    },
+    "forecasts": {
+      "description": "Conditional dependent levels, one for each supplied future hedge value if supported.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "impact": {
+      "description": "Effect per unit of contemporaneous hedge change.",
+      "format": "double",
+      "type": "number"
+    },
+    "intercept": {
+      "description": "Unrestricted intercept of the change equation in dependent units per period.",
+      "format": "double",
+      "type": "number"
+    },
+    "relation": {
+      "$ref": "#/$defs/EngleGrangerTest",
+      "description": "Estimated levels equation, training spreads and residual-based cointegration test."
+    },
+    "residuals": {
+      "description": "One-step errors in dependent units, starting after the first lags + 1 observations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "short_run": {
+      "description": "Change coefficients by increasing lag, dependent then hedge at each lag.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "spectral_radius": {
+      "description": "Largest absolute root of the conditional levels companion, holding the hedge path fixed.",
+      "format": "double",
+      "type": "number"
+    },
+    "unavailable": {
+      "description": "Reason the forecast is withheld, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "relation",
+    "intercept",
+    "adjustment",
+    "impact",
+    "short_run",
+    "residuals",
+    "spectral_radius"
+  ],
+  "title": "EcmFit",
+  "type": "object"
+}

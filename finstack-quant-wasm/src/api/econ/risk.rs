@@ -47,10 +47,10 @@ pub fn markov_switching(
     to_js_value(&econ::markov_switching(&numbers(&y, "y")?).map_err(to_js_err)?)
 }
 
-/// Estimate a conditional GARCH(1,1) or asymmetric EGARCH(1,1,1) variance model.
+/// Estimate a conditional GARCH(1,1), GJR-GARCH or asymmetric EGARCH(1,1,1) variance model.
 /// @param y - At least twelve nonconstant finite returns or innovations at consecutive periods, oldest first, such as daily decimal returns. Zero-mean GARCH also requires variation in absolute shock sizes.
-/// @param spec - Variance model "garch" (default) or "egarch", shock distribution "normal" (default) or "student_t" and mean "zero" (default) or "constant".
-/// @returns Fitted coefficients and supported standard errors, one-period variance history in squared input units, standardized residuals, likelihood and next-period variance.
+/// @param spec - Variance model "garch" (default), "gjr_garch" for asymmetric variance or "egarch", shock distribution "normal" (default) or "student_t" and mean "zero" (default) or "constant".
+/// @returns Fitted coefficients, standard errors (null at active constraints or unresolved curvature), one-period variance history in squared input units, standardized residuals, likelihood and next-period variance.
 /// @throws Error - Throws for invalid settings, insufficient data, nonfinite observations, failed optimization or numerical failure.
 #[wasm_bindgen(js_name = garch, unchecked_return_type = "generated.econ.GarchFit")]
 pub fn garch(

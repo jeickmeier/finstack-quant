@@ -1,8 +1,6 @@
-//! Vintage-matched quarterly bridge regressions. A partial monthly subtotal
-//! is a separate predictor fitted on the same subset of historical months.
-//! Replay errors reuse the current eligible equations, target lags and month positions.
-
+use super::factor::{self, NowcastFactors};
 use crate::{check_workspace, forecast::Release};
+
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -65,6 +63,9 @@ pub struct BridgeRule {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NowcastSpec {
+    /// Use jointly estimated monthly factors with an empty rules list. Omit for bridges.
+    #[serde(default)]
+    pub factor: Option<NowcastFactors>,
     /// Unsorted monthly releases. A later availability day denotes a revision.
     pub monthly: Vec<MonthlyRelease>,
     /// Distinct target and indicator pairs. Each eligible equation gets one vote.
@@ -145,10 +146,51 @@ pub struct BridgeEstimate {
     pub reason: Option<String>,
 }
 
+/// Outcome of one historical attempt to measure joint forecast errors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NowcastStatus {
+    /// Refit succeeded and every scoreable target has matured.
+    Accepted,
+    /// The historical slot could not be reconstructed at the current cutoff.
+    Cutoff,
+    /// A first publication is unavailable or was already visible at the historical cutoff.
+    Outcome,
+    /// Historical monthly indicators cannot reproduce the current inputs.
+    Mask,
+    /// Quarterly availability or a required lag differs from the requested block.
+    Lag,
+    /// Too few eligible estimation rows were available at the historical cutoff.
+    InsufficientHistory,
+    /// A comparable historical fit exceeded its iteration budget.
+    Convergence,
+    /// A comparable fit or forecast error could not be computed reliably.
+    Numerical,
+}
+
+/// One historical block considered for the joint quarterly error covariance.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NowcastAttempt {
+    /// Last fiscal quarter ordinal of the historical block.
+    pub period: i32,
+    /// Inclusive historical cutoff in days since 1970-01-01, absent if unrepresentable.
+    pub cutoff: Option<i32>,
+    /// First-release IDs collected for pending targets in quarterly row order.
+    pub outcome_ids: Vec<String>,
+    /// Accepted or the first reason the joint block was excluded.
+    pub status: NowcastStatus,
+    /// Specific exclusion diagnostic, absent for accepted dates.
+    pub reason: Option<String>,
+}
+
 /// Ragged quarterly observations and estimates ordered by quarter then series.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NowcastFit {
+    /// Estimated dynamic factors and release provenance, absent for bridge equations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub factor: Option<crate::DynamicFactorFit>,
     /// Estimates or observations in original series units, null if unavailable.
     pub means: Vec<Option<f64>>,
     /// Row-major joint sample covariance in products of series units, conditional
@@ -157,6 +199,8 @@ pub struct NowcastFit {
     pub covariance: Option<Vec<f64>>,
     /// Source and equation diagnostics in the order of the means.
     pub rows: Vec<BridgeEstimate>,
+    /// All candidate historical blocks in fiscal order, including failures.
+    pub attempts: Vec<NowcastAttempt>,
     /// Number of prior complete, matured out-of-sample error vectors.
     pub errors: usize,
     /// Last quarter of each historical forecast block in the error sample.
@@ -166,6 +210,22 @@ pub struct NowcastFit {
     pub excluded_error_periods: Vec<i32>,
     /// Explanation when joint uncertainty is unavailable.
     pub reason: Option<String>,
+}
+
+impl NowcastFit {
+    pub(super) fn new(rows: Vec<BridgeEstimate>, factor: Option<crate::DynamicFactorFit>) -> Self {
+        Self {
+            means: rows.iter().map(|row| row.value).collect(),
+            factor,
+            rows,
+            covariance: None,
+            errors: 0,
+            attempts: Vec::new(),
+            error_periods: Vec::new(),
+            excluded_error_periods: Vec::new(),
+            reason: None,
+        }
+    }
 }
 
 pub(crate) struct NowcastRequest<'a> {
@@ -185,9 +245,10 @@ pub(crate) fn validate(spec: &NowcastSpec) -> Result<()> {
             .saturating_add(spec.rules.len())
             .saturating_mul(32),
     )?;
-    if spec.rules.is_empty() || spec.min_history < 4 || spec.min_errors < 2 {
+    if spec.rules.is_empty() != spec.factor.is_some() || spec.min_history < 4 || spec.min_errors < 2
+    {
         return Err(Error::Validation(
-            "Bridge equations require rules, at least four training quarters and two prior errors"
+            "Select bridge rules or factors with at least four training quarters and two prior errors"
                 .into(),
         ));
     }
@@ -229,10 +290,10 @@ pub(crate) fn validate(spec: &NowcastSpec) -> Result<()> {
 // The slot is a day offset from the end of the last mapped quarter. Historical
 // rows reapply that offset to each actual quarter end, including leap years.
 #[derive(Clone, Copy)]
-struct Slot {
-    last: i32,
+pub(super) struct Slot {
+    pub(super) last: i32,
     end: i32,
-    cutoff: i32,
+    pub(super) cutoff: i32,
     revised_through: i32,
     train_through: i32,
 }
@@ -248,20 +309,24 @@ impl Slot {
         }
     }
 
-    fn historical(self, last: i32, end: i32) -> Option<Self> {
+    pub(super) fn at(self, cutoff: i32) -> Self {
+        Self::new(self.last, self.end, cutoff)
+    }
+
+    pub(super) fn historical(self, last: i32, end: i32) -> Option<Self> {
         let day =
             i32::try_from(i64::from(end) + i64::from(self.cutoff) - i64::from(self.end)).ok()?;
         (day < self.train_through).then(|| Self::new(last, end, day))
     }
 }
 
-struct Archive<'a> {
-    spec: &'a NowcastSpec,
+pub(super) struct Archive<'a> {
+    pub(super) spec: &'a NowcastSpec,
     window: Option<u32>,
-    quarterly: BTreeMap<(&'a str, i32), Vec<&'a Release>>,
-    monthly: BTreeMap<(&'a str, i32, u8), Vec<&'a MonthlyRelease>>,
+    pub(super) quarterly: BTreeMap<(&'a str, i32), Vec<&'a Release>>,
+    pub(super) monthly: BTreeMap<(&'a str, i32, u8), Vec<&'a MonthlyRelease>>,
     // The second day is when this period end was first known.
-    ends: BTreeMap<i32, (i32, i32)>,
+    pub(super) ends: BTreeMap<i32, (i32, i32)>,
 }
 
 impl<'a> Archive<'a> {
@@ -319,18 +384,23 @@ impl<'a> Archive<'a> {
         Ok(data)
     }
 
-    fn start(&self, last: i32) -> i32 {
+    pub(super) fn start(&self, last: i32) -> i32 {
         self.window
             .map_or(i32::MIN, |n| last.saturating_sub_unsigned(n))
     }
 
-    fn outcome(&self, name: &str, period: i32, day: i32) -> Option<&'a Release> {
+    pub(super) fn outcome(&self, name: &str, period: i32, day: i32) -> Option<&'a Release> {
         let rows = self.quarterly.get(&(name, period))?;
         let n = rows.partition_point(|row| row.available <= day);
         n.checked_sub(1).map(|i| rows[i])
     }
 
-    fn months(&self, name: &str, period: i32, slot: Slot) -> [Option<&'a MonthlyRelease>; 3] {
+    pub(super) fn months(
+        &self,
+        name: &str,
+        period: i32,
+        slot: Slot,
+    ) -> [Option<&'a MonthlyRelease>; 3] {
         std::array::from_fn(|i| {
             let rows = self.monthly.get(&(name, period, i as u8 + 1))?;
             if rows.first()?.available > slot.cutoff {
@@ -372,7 +442,12 @@ fn aggregate<'a>(
     neumaier_sum(values).ok()
 }
 
-fn update(prior: f64, after_revisions: f64, after_news: f64, current: f64) -> Option<BridgeUpdate> {
+pub(super) fn update(
+    prior: f64,
+    after_revisions: f64,
+    after_news: f64,
+    current: f64,
+) -> Option<BridgeUpdate> {
     let revision = after_revisions - prior;
     let news = after_news - after_revisions;
     let refit = current - after_news;
@@ -428,7 +503,7 @@ impl<'a> Archive<'a> {
         slot: Slot,
         audit: bool,
         basis: Option<&BridgeEquation>,
-    ) -> BridgeEquation {
+    ) -> (BridgeEquation, NowcastStatus) {
         let start = self.start(slot.last);
         // During error replay only the selection travels back in time. All values,
         // including the prior quarter of a growth signal, come from the old cutoff.
@@ -459,7 +534,7 @@ impl<'a> Archive<'a> {
         };
         let Some(lag) = lag else {
             fit.reason = Some("Neither prior quarter has a released target".into());
-            return fit;
+            return (fit, NowcastStatus::Lag);
         };
         let mut ids = Vec::with_capacity(7);
         let inputs = self.predictors(rule, period, slot, lag, &fit.mask, &mut ids);
@@ -468,7 +543,7 @@ impl<'a> Archive<'a> {
         }
         let Some(inputs) = inputs else {
             fit.reason = Some("Indicator aggregation or comparable prior level unavailable".into());
-            return fit;
+            return (fit, NowcastStatus::Mask);
         };
         let width = if fit.mask.contains(&true) {
             fit.signal = Some(inputs[1]);
@@ -517,7 +592,7 @@ impl<'a> Archive<'a> {
         }
         if labels.len() < self.spec.min_history {
             fit.reason = Some("Insufficient matched quarterly history".into());
-            return fit;
+            return (fit, NowcastStatus::InsufficientHistory);
         }
         match LeastSquares::fit(&design, width, &labels, true, None) {
             Ok(solution) => {
@@ -532,7 +607,12 @@ impl<'a> Archive<'a> {
             }
             Err(error) => fit.reason = Some(error.to_string()),
         }
-        fit
+        let status = if fit.value.is_some() {
+            NowcastStatus::Accepted
+        } else {
+            NowcastStatus::Numerical
+        };
+        (fit, status)
     }
 
     fn estimate(&self, name: &str, period: i32, slot: Slot, audit: bool) -> Result<BridgeEstimate> {
@@ -552,7 +632,7 @@ impl<'a> Archive<'a> {
         }
         let mut values = Vec::new();
         for rule in self.spec.rules.iter().filter(|rule| rule.target == name) {
-            let equation = self.equation(rule, period, slot, audit, None);
+            let (equation, _) = self.equation(rule, period, slot, audit, None);
             values.extend(equation.value);
             row.equations.push(equation);
         }
@@ -574,7 +654,7 @@ impl<'a> Archive<'a> {
         if row.observed_id.is_some() {
             return Ok(());
         }
-        let old = Slot::new(slot.last, slot.end, previous);
+        let old = slot.at(previous);
         let revisions = Slot {
             revised_through: slot.cutoff,
             ..old
@@ -608,21 +688,12 @@ impl<'a> Archive<'a> {
         Ok(())
     }
 
-    fn matched_error(
+    fn refit_bridge(
         &self,
         current: &BridgeEstimate,
         period: i32,
         slot: Slot,
-    ) -> Result<Option<f64>> {
-        // The archive contains only outcomes released by today's cutoff.
-        let Some(first) = self
-            .quarterly
-            .get(&(current.target.as_str(), period))
-            .and_then(|rows| rows.first())
-            .filter(|row| row.available > slot.cutoff)
-        else {
-            return Ok(None);
-        };
+    ) -> std::result::Result<f64, (NowcastStatus, String)> {
         let rules = self
             .spec
             .rules
@@ -633,59 +704,136 @@ impl<'a> Archive<'a> {
             if basis.value.is_none() {
                 continue;
             }
-            // A different subset would change the median's definition.
-            let Some(value) = self.equation(rule, period, slot, false, Some(basis)).value else {
-                return Ok(None);
-            };
+            if period
+                .checked_sub(i32::from(basis.lag.unwrap_or_default()))
+                .and_then(|p| self.outcome(&current.target, p, slot.cutoff))
+                .is_none()
+            {
+                return Err((
+                    NowcastStatus::Lag,
+                    format!("Missing {} lag for {period}", current.target),
+                ));
+            }
+            let (fit, status) = self.equation(rule, period, slot, false, Some(basis));
+            let value = fit.value.ok_or_else(|| {
+                (
+                    status,
+                    format!(
+                        "{} in {period}: {}",
+                        rule.indicator,
+                        fit.reason.unwrap_or_default()
+                    ),
+                )
+            })?;
             values.push(value);
         }
-        Ok(median(&values)?.map(|estimate| estimate - first.value))
+        median(&values)
+            .map_err(|e| (NowcastStatus::Numerical, e.to_string()))?
+            .ok_or_else(|| (NowcastStatus::Mask, "No matched bridge equations".into()))
     }
 
-    fn errors(&self, fit: &mut NowcastFit, slot: Slot) -> Result<Vec<Vec<f64>>> {
-        let mut columns = vec![Vec::new(); fit.rows.len()];
-        let mut errors = Vec::with_capacity(fit.rows.len());
-        let start = self.start(slot.last);
-        for (&last, &(end, known)) in self.ends.range(start..slot.last) {
-            // A historical refit must see exactly the same calendar as a
-            // standalone replay, even when its previous quarter is pending.
-            if known > slot.train_through {
+    fn historical_errors(
+        &self,
+        now: Slot,
+        past: Slot,
+        rows: &[BridgeEstimate],
+        names: &[String],
+        ids: &mut Vec<String>,
+    ) -> std::result::Result<Vec<f64>, (NowcastStatus, String)> {
+        let start = self.start(now.last);
+        let mut outcomes = Vec::with_capacity(rows.len());
+        for row in rows {
+            if row.observed_id.is_some() {
+                outcomes.push(None);
                 continue;
             }
-            let Some(history) = slot.historical(last, end) else {
+            let p = past
+                .last
+                .checked_sub(now.last - row.period)
+                .filter(|&p| p >= start)
+                .ok_or_else(|| (NowcastStatus::Lag, "Block precedes rolling window".into()))?;
+            let first = self
+                .quarterly
+                .get(&(row.target.as_str(), p))
+                .and_then(|rows| rows.first())
+                .ok_or_else(|| {
+                    (
+                        NowcastStatus::Outcome,
+                        format!("{} in {p} has not matured", row.target),
+                    )
+                })?;
+            ids.push(first.id.clone());
+            if first.available <= past.cutoff {
+                return Err((
+                    NowcastStatus::Outcome,
+                    format!("{} already released at cutoff", first.id),
+                ));
+            }
+            outcomes.push(Some((p, first.value)));
+        }
+        let predictions = if let Some(settings) = &self.spec.factor {
+            Some(settings.refit(self, now, past, rows.len() / names.len(), names)?)
+        } else {
+            None
+        };
+        let mut errors = Vec::with_capacity(rows.len());
+        for (i, outcome) in outcomes.into_iter().enumerate() {
+            let Some((period, actual)) = outcome else {
+                errors.push(0.);
                 continue;
             };
-            errors.clear();
-            for row in &fit.rows {
-                if row.observed_id.is_some() {
-                    errors.push(0.0);
-                    continue;
-                }
-                let Some(p) = last
-                    .checked_sub(slot.last - row.period)
-                    .filter(|&p| p >= start)
-                else {
-                    break;
-                };
-                let Some(error) = self.matched_error(row, p, history)? else {
-                    break;
-                };
-                if !error.is_finite() {
-                    return Err(Error::Internal("Bridge error cannot be represented".into()));
-                }
-                errors.push(error);
+            let value = match &predictions {
+                Some(values) => values[i],
+                None => self.refit_bridge(&rows[i], period, past)?,
+            };
+            let error = value - actual;
+            if !error.is_finite() {
+                return Err((
+                    NowcastStatus::Numerical,
+                    "Forecast error exceeds finite range".into(),
+                ));
             }
-            // A single unsupported component disqualifies the whole joint block.
-            if errors.len() != fit.rows.len() {
-                fit.excluded_error_periods.push(last);
-                continue;
-            }
-            fit.error_periods.push(last);
-            for (column, &error) in columns.iter_mut().zip(&errors) {
-                column.push(error);
-            }
+            errors.push(error);
         }
-        Ok(columns)
+        Ok(errors)
+    }
+
+    fn errors(&self, fit: &mut NowcastFit, slot: Slot, names: &[String]) -> Vec<Vec<f64>> {
+        let mut columns = vec![Vec::new(); fit.rows.len()];
+        for (&last, &(end, known)) in self.ends.range(self.start(slot.last)..slot.last) {
+            let history = slot.historical(last, end);
+            let mut attempt = NowcastAttempt {
+                period: last,
+                cutoff: history.map(|s| s.cutoff),
+                outcome_ids: Vec::new(),
+                status: NowcastStatus::Accepted,
+                reason: None,
+            };
+            let result = match history {
+                Some(past) if known <= slot.train_through => {
+                    self.historical_errors(slot, past, &fit.rows, names, &mut attempt.outcome_ids)
+                }
+                _ => Err((
+                    NowcastStatus::Cutoff,
+                    "Historical cutoff unavailable".into(),
+                )),
+            };
+            match result {
+                Ok(errors) => {
+                    fit.error_periods.push(last);
+                    for (column, error) in columns.iter_mut().zip(errors) {
+                        column.push(error);
+                    }
+                }
+                Err((status, reason)) => {
+                    fit.excluded_error_periods.push(last);
+                    attempt.status = status;
+                    attempt.reason = Some(reason);
+                }
+            }
+            fit.attempts.push(attempt);
+        }
+        columns
     }
 }
 
@@ -760,51 +908,81 @@ pub(crate) fn nowcast(
             .saturating_add(index),
     )?;
     let slot = Slot::new(request.last, request.period_end, request.cutoff);
-    let mut rows = Vec::with_capacity(d);
-    for period in request.first..=request.last {
-        for name in names {
-            let mut row = archive.estimate(name, period, slot, true)?;
-            if let Some(previous) = request.previous_cutoff {
-                archive.explain(&mut row, slot, previous)?;
+    let mut fit = if let Some(settings) = &spec.factor {
+        factor::replay(
+            settings,
+            &archive,
+            slot,
+            quarters,
+            names,
+            request.previous_cutoff,
+        )?
+    } else {
+        let mut rows = Vec::with_capacity(d);
+        for period in request.first..=request.last {
+            for name in names {
+                let mut row = archive.estimate(name, period, slot, true)?;
+                if let Some(previous) = request.previous_cutoff {
+                    archive.explain(&mut row, slot, previous)?;
+                }
+                rows.push(row);
             }
-            rows.push(row);
         }
-    }
-    let mut fit = NowcastFit {
-        means: rows.iter().map(|r| r.value).collect(),
-        covariance: None,
-        rows,
-        errors: 0,
-        error_periods: Vec::new(),
-        excluded_error_periods: Vec::new(),
-        reason: None,
+        NowcastFit::new(rows, None)
     };
     if fit.means.contains(&None) {
         fit.reason = Some("A quarterly component is unavailable".into());
     } else if fit.rows.iter().all(|r| r.observed_id.is_some()) {
         fit.covariance = Some(vec![0.0; d * d]);
     } else {
-        let columns = archive.errors(&mut fit, slot)?;
-        fit.errors = fit.error_periods.len();
-        if fit.errors < spec.min_errors {
-            fit.reason = Some(format!(
-                "Only {} aligned bridge errors match current months, lags and equations, need {}",
-                fit.errors, spec.min_errors
-            ));
-        } else {
-            let mut matrix = vec![0.0; d * d];
-            for (i, x) in columns.iter().enumerate() {
-                for (j, y) in columns[..=i].iter().enumerate() {
-                    let value = covariance(x, y)?
-                        .ok_or_else(|| Error::Internal("Missing aligned covariance".into()))?;
-                    matrix[i * d + j] = value;
-                    matrix[j * d + i] = value;
-                }
-            }
-            fit.covariance = Some(matrix);
-        }
+        let columns = archive.errors(&mut fit, slot, names);
+        aligned_covariance(&mut fit, &columns, spec.min_errors)?;
     }
     Ok(fit)
+}
+
+fn aligned_covariance(fit: &mut NowcastFit, columns: &[Vec<f64>], minimum: usize) -> Result<()> {
+    fit.errors = fit.error_periods.len();
+    let failures = fit
+        .attempts
+        .iter()
+        .filter(|a| {
+            matches!(
+                a.status,
+                NowcastStatus::Convergence | NowcastStatus::Numerical
+            )
+        })
+        .count();
+    if failures > 0 {
+        fit.reason = Some(format!(
+            "{failures} comparable historical refits failed. Review attempts before using covariance or simulation."
+        ));
+        return Ok(());
+    }
+    if fit.errors < minimum {
+        let kind = if fit.factor.is_some() {
+            "factor"
+        } else {
+            "bridge"
+        };
+        fit.reason = Some(format!(
+            "Only {} aligned {kind} errors match current months, lags and equations, need {minimum}",
+            fit.errors
+        ));
+        return Ok(());
+    }
+    let d = columns.len();
+    let mut matrix = vec![0.0; d * d];
+    for (i, x) in columns.iter().enumerate() {
+        for (j, y) in columns[..=i].iter().enumerate() {
+            let value = covariance(x, y)?
+                .ok_or_else(|| Error::Internal("Missing aligned covariance".into()))?;
+            matrix[i * d + j] = value;
+            matrix[j * d + i] = value;
+        }
+    }
+    fit.covariance = Some(matrix);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -841,6 +1019,7 @@ mod tests {
             });
         }
         let spec = NowcastSpec {
+            factor: None,
             monthly,
             min_history: 4,
             min_errors: 3,
@@ -878,6 +1057,93 @@ mod tests {
                 window: None,
             },
         )
+    }
+
+    #[test]
+    fn factor_replay_refits_only_comparable_vintages() -> Result<()> {
+        use crate::{FactorAggregation, FactorSeries};
+        let (mut spec, releases) = study();
+        spec.rules.clear();
+        spec.factor = Some(NowcastFactors {
+            series: [
+                ("orders", FactorAggregation::Monthly),
+                ("prices", FactorAggregation::Monthly),
+                ("output", FactorAggregation::Average),
+            ]
+            .into_iter()
+            .map(|(name, aggregation)| FactorSeries {
+                name: name.into(),
+                aggregation,
+            })
+            .collect(),
+            factors: 1,
+            max_iterations: 160,
+            tolerance: 1e-3,
+        });
+        let prices: Vec<_> = spec
+            .monthly
+            .iter()
+            .map(|row| MonthlyRelease {
+                name: "prices".into(),
+                id: format!("p-{}", row.id),
+                value: (0.62 * row.value + f64::from(row.period)).sin(),
+                ..row.clone()
+            })
+            .collect();
+        spec.monthly.extend(prices);
+        crate::factors::REPORTS.with(|n| n.set(0));
+        let observed = run(&spec, &releases, 0, 15, None)?;
+        crate::factors::REPORTS.with(|n| assert_eq!(n.get(), 1));
+        let revised = run(&spec, &releases, 0, 15, Some(-10))?;
+        assert!(revised.rows[0].update.is_some());
+        let prior_missing = run(&spec, &releases, 0, 15, Some(-1350))?;
+        assert!(prior_missing.rows[0].update_reason.is_some());
+        assert_eq!(prior_missing.means, observed.means);
+        assert!(observed.factor.is_some());
+        assert!(observed.errors >= 3 && observed.covariance.is_some());
+        let mut revised = releases.clone();
+        revised[15].value = -1000.;
+        assert_eq!(run(&spec, &revised, 0, 15, None)?, observed);
+        let missing = observed.error_periods[0];
+        // Force a comparable old fit to run out of iterations even if future
+        // changes to the solver reduce the budget needed by the Juniper study.
+        let request = NowcastRequest {
+            calendar: &[],
+            first: 15,
+            last: 15,
+            period_end: 1350,
+            cutoff: 1350,
+            previous_cutoff: None,
+            window: None,
+        };
+        let archive = Archive::new(&spec, &releases, "macro", &request)?;
+        let mut forced = spec.factor.clone().unwrap();
+        forced.max_iterations = 1;
+        let failure = forced
+            .refit(
+                &archive,
+                Slot::new(15, 1350, 1350),
+                Slot::new(missing, missing * 90, missing * 90),
+                1,
+                &["output".into()],
+            )
+            .unwrap_err();
+        assert_eq!(failure.0, NowcastStatus::Convergence);
+        spec.monthly
+            .retain(|r| !(r.period == missing && r.month == 1 && r.name == "prices"));
+        spec.min_errors = 100;
+        let sparse = run(&spec, &releases, 0, 15, None)?;
+        assert!(sparse.excluded_error_periods.contains(&missing));
+        assert!(
+            sparse
+                .attempts
+                .iter()
+                .any(|a| a.period == missing && a.status == NowcastStatus::Mask)
+        );
+        assert!(
+            sparse.means[0].is_some() && sparse.covariance.is_none() && sparse.reason.is_some()
+        );
+        Ok(())
     }
 
     #[test]
@@ -1126,7 +1392,8 @@ mod tests {
     #[test]
     fn juniper_nowcast_uncertainty_tracks_the_current_monthly_outage() -> Result<()> {
         let mut spec: crate::QuarterlyForecastSpec =
-            serde_json::from_str(include_str!("../../examples/quarterly_borrower.json")).unwrap();
+            serde_json::from_str(include_str!("../../../examples/quarterly_borrower.json"))
+                .unwrap();
         spec.decisions.retain(|d| d.origin == 8102);
         spec.decisions[0].horizons = vec![1];
         spec.targets.retain(|t| t.name == "fcf");
@@ -1237,7 +1504,7 @@ mod tests {
             kalman: KalmanSpec,
         }
         let study: MonthlyStudy =
-            serde_json::from_str(include_str!("../../tests/golden/vintages.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/golden/vintages.json")).unwrap();
         let mut inputs: Vec<_> = study
             .history
             .as_flattened()

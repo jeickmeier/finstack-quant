@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "EventAsset": {
+      "additionalProperties": false,
+      "description": "One issuer's daily security returns and announcement sessions.",
+      "properties": {
+        "announcements": {
+          "description": "Distinct session IDs, one per announcement. Map after-close news to the next session.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "issuer": {
+          "description": "Unique nonempty issuer label, shared by all events on this series.",
+          "type": "string"
+        },
+        "returns": {
+          "description": "Simple decimal total returns on the market calendar. Null means unobserved.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "issuer",
+        "returns",
+        "announcements"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/event_study_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions.",
+  "examples": [
+    {
+      "after": 1,
+      "assets": [
+        {
+          "announcements": [
+            7
+          ],
+          "issuer": "A",
+          "returns": [
+            0.0,
+            0.02,
+            -0.04,
+            0.0,
+            0.02,
+            -0.02,
+            0.01,
+            0.04,
+            0.03,
+            0.0
+          ]
+        },
+        {
+          "announcements": [
+            8
+          ],
+          "issuer": "B",
+          "returns": [
+            0.0,
+            0.01,
+            -0.02,
+            0.0,
+            0.01,
+            -0.01,
+            0.0,
+            0.02,
+            -0.02,
+            -0.01
+          ]
+        }
+      ],
+      "before": 1,
+      "estimation": 5,
+      "gap": 1,
+      "level": 0.95,
+      "market": [
+        0.0,
+        0.01,
+        -0.02,
+        0.0,
+        0.01,
+        -0.01,
+        0.0,
+        0.01,
+        0.0,
+        0.0
+      ],
+      "sessions": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    }
+  ],
+  "properties": {
+    "after": {
+      "description": "Sessions after the announcement included in the cumulative abnormal return.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "assets": {
+      "description": "Issuer panels using the same trading calendar, currency and distribution treatment.",
+      "items": {
+        "$ref": "#/$defs/EventAsset"
+      },
+      "type": "array"
+    },
+    "before": {
+      "description": "Sessions before the announcement included in the cumulative abnormal return.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "estimation": {
+      "description": "Number of preceding sessions used to estimate each market model, at least three.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "gap": {
+      "description": "Sessions omitted between the estimation sample and start of the event window.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "description": "Two-sided coverage fraction in (0, 1) for the mean event effect.",
+      "format": "double",
+      "type": "number"
+    },
+    "market": {
+      "description": "Simple decimal total market returns, in session order, each at least −1.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sessions": {
+      "description": "Strictly increasing common trading-session IDs, with no omitted trading days.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sessions",
+    "market",
+    "assets",
+    "estimation",
+    "gap",
+    "before",
+    "after",
+    "level"
+  ],
+  "title": "EventStudySpec",
+  "type": "object"
+}

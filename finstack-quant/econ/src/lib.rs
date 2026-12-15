@@ -19,29 +19,51 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::panic))]
 
+mod bayesian;
+mod calibration;
 mod causal;
 mod checks;
 mod cointegration;
+mod correction;
+mod correlation;
 mod diagnostic;
+mod dynamic_panel;
 mod evaluation;
+mod factors;
 mod fit;
 mod forecast;
+mod hierarchical;
 mod joint;
 mod macro_econ;
+mod migration;
 mod optimize;
 mod panel;
 mod persistence;
+mod projection;
 mod regression;
+mod regularization;
+mod returns;
 mod risk;
 pub mod schema;
 mod selection;
 mod series;
+mod signal_evaluation;
 mod signals;
+mod structural_change;
+mod survival;
+mod switching;
 mod volatility;
 
 pub(crate) use checks::{check_level, check_names, check_workspace, normal_critical};
 use series::correlogram as hac;
 
+pub use bayesian::{BvarDraw, BvarFit, BvarSpec, bvar};
+pub use calibration::{
+    CalibrationFeed, CalibrationVintage, ComparisonSample, ConfidenceGroup, EncompassingFit,
+    EncompassingGroup, EncompassingSpec, EncompassingTest, ModelConfidenceSetFit,
+    ModelConfidenceSetSpec, RangeTest, RecalibrateFit, RecalibrateSpec, encompassing,
+    model_confidence_set, recalibrate,
+};
 pub use causal::did::{DidCell, DidEstimate, DidEvent, DidFit, DidSpec, did};
 pub use causal::gmm::{GmmFit, GmmSpec, GmmWeighting, gmm};
 pub use causal::iv::{ArTest, IvFit, IvSpec, TestLaw, anderson_rubin, iv, panel_iv};
@@ -50,10 +72,13 @@ pub use cointegration::{
     EngleGrangerSpec, EngleGrangerTest, JohansenRank, JohansenSpec, JohansenTest, engle_granger,
     johansen,
 };
+pub use correction::{EcmFit, EcmSpec, VecmFit, VecmSpec, ecm, vecm};
+pub use correlation::{DccEvaluationSpec, DccFit, DccForecast, DccLoss, DccScores, DccSpec, dcc};
 pub use diagnostic::{
     ReversionReport, ReversionSpec, SpreadStudy, SpreadStudySpec, StationarityEvidence,
     reversion_report, spread_study,
 };
+pub use dynamic_panel::{DynamicPanelFit, DynamicPanelSpec, SerialMomentTest, dynamic_panel};
 pub use evaluation::cohorts::{ForecastBlockComparison, ForecastCohort};
 pub use evaluation::events::{
     EventDecision, EventEvaluation, EventEvaluationSpec, EventMetrics, EventObservation,
@@ -65,6 +90,11 @@ pub use evaluation::forecast::{
     ForecastFrequency, ForecastIntervalScore, ForecastLoss, ForecastMatch, ForecastPoint,
     ForecastQuantileScore, ForecastSchedule, ForecastScore, ForecastSummary, ReleasePolicy,
     evaluate_forecasts,
+};
+pub use factors::{
+    DynamicFactorFit, DynamicFactorSpec, FactorAggregation, FactorNowcastFit, FactorNowcastSpec,
+    FactorRelease, FactorSeries, NewsFit, NewsSpec, ReleaseContribution, dynamic_factor,
+    factor_nowcast, news,
 };
 pub use fit::{
     ArchLmSpec, ArchLmTest, DistributionFamily, DistributionFit, DistributionSpec, MarkovFit,
@@ -80,15 +110,19 @@ pub use forecast::combination::{Combination, CombinationFit, CombinationMethod};
 pub use forecast::direct::{DirectEvidence, DirectExclusion};
 pub use forecast::nowcast::{
     Aggregation, BridgeEquation, BridgeEstimate, BridgeRule, BridgeUpdate, MonthlyRelease,
-    NowcastFit, NowcastSpec,
+    NowcastAttempt, NowcastFactors, NowcastFit, NowcastSpec, NowcastStatus,
 };
 pub use forecast::peers::PeerComparison;
 pub use forecast::scenarios::{MacroPath, Restriction, RestrictionResult, Scenario};
 pub use forecast::simulation::{PredictiveDistribution, ResidualDependence, SimulationSpec};
 pub use forecast::{
-    ArchivedForecast, Blend, Decision, DecisionResult, Driver, FiscalPeriod, ForecastFit,
-    ForecastRow, ForecastRun, Guidance, Membership, QuarterlyForecastSpec, Release, Target,
-    forecast,
+    ArchivedForecast, Blend, Decision, DecisionResult, Driver, FiscalPeriod, ForecastEvidence,
+    ForecastFit, ForecastRow, ForecastRun, Guidance, Membership, QuarterlyForecastSpec, Release,
+    Target, forecast,
+};
+pub use hierarchical::{
+    IssuerEffect, MixedAlternative, MixedEffectsFit, MixedEffectsSpec, MixedObservation,
+    PredictMixedFit, PredictMixedSpec, RandomIntercepts, mixed_effects, predict_mixed,
 };
 pub use joint::{
     Alternative, JointMetric, JointMetricSpec, JointMetricTest, MetricValues, PValueAdjustment,
@@ -104,12 +138,21 @@ pub use macro_econ::input_output::{
     IoSpec, Linkage, leontief,
 };
 pub use macro_econ::structural::{EconomySpec, EquilibriumFit, equilibrium};
+pub use migration::{
+    EvaluateMigrationFit, EvaluateMigrationSpec, MigrationFit, MigrationOutcome, MigrationRow,
+    MigrationSpec, PredictMigrationFit, PredictMigrationSpec, evaluate_migration, migration,
+    predict_migration,
+};
 pub use panel::dependence::{PanelDependence, PanelPair, panel_dependence};
 pub use panel::sample::{Sample, SampleReason, SampleRow, SampleSpec, sample};
 pub use panel::{FeFit, FeSpec, PanelIndex, PanelSummary, fixed_effects};
 pub use persistence::{
     HalfLifeInterval, HalfLifeSpec, KpssBound, KpssRegression, KpssSpec, KpssTest, OuFit,
     VarianceRatio, VarianceRatioTest, half_life_interval, kpss, ou_fit, variance_ratio,
+};
+pub use projection::{
+    LocalProjectionSpec, PanelProjectionSpec, ProjectionBand, ProjectionFit, ProjectionOptions,
+    ProjectionResponse, ProjectionRow, local_projection, panel_projection,
 };
 pub use regression::bootstrap::{BootstrapFit, BootstrapSpec};
 pub use regression::inference::{
@@ -123,6 +166,14 @@ pub use regression::quantile::{
 };
 pub use regression::report::{Prediction, coefficient_table, predict};
 pub use regression::robust::{RobustFit, RobustSpec, predict_robust, robust};
+pub use regularization::{
+    FoldRow, FoldsFit, FoldsSpec, PenalizedFit, PenalizedSpec, PenaltyCandidate, PenaltyModel,
+    PredictPenalizedFit, PredictPenalizedSpec, TimeFold, folds, penalized, predict_penalized,
+};
+pub use returns::{
+    AnnouncementEffect, EventAsset, EventStudyFit, EventStudySpec, PredictiveFit, PredictiveOrigin,
+    PredictiveSpec, event_study, predictive,
+};
 pub use risk::{
     RiskAttempt, RiskBacktest, RiskForecast, RiskModel, RiskReplay, RiskReplaySpec, RiskSpec,
     RiskTest, risk_backtest, risk_replay,
@@ -141,10 +192,27 @@ pub use series::sharpe::{SharpeSpec, SharpeTest, sharpe_test};
 pub use series::state_space::{KalmanFit, KalmanSpec, kalman};
 pub use series::transform::{inverse_transform, transform};
 pub use series::var::{GrangerTest, LagScore, LagSelection, VarFit, VarSpec, select_lags, var};
+pub use signal_evaluation::{
+    EvaluateSignalsFit, EvaluateSignalsSpec, SignalExit, SignalExitKind, SignalHorizon,
+    SignalOutcome, evaluate_signals,
+};
 pub use signals::{
     DateMean, FamaMacBethDate, FamaMacBethDelay, FamaMacBethFit, FamaMacBethSpec, ForwardReturns,
     ForwardRow, ForwardSpec, ReturnRelease, SignalDate, SignalDelay, SignalExclusion,
     SignalRelease, SignalSpec, SignalStudy, fama_macbeth, forward_returns, signal_study,
+};
+pub use structural_change::{
+    BreakAlarm, BreaksFit, BreaksSpec, NardlFit, NardlResponse, NardlSpec, breaks, nardl,
+};
+pub use survival::{
+    CompetingRisksFit, CompetingRisksSpec, EvaluateSurvivalFit, EvaluateSurvivalSpec, ExitCause,
+    FacilityPathFit, FacilityPathSpec, PredictSurvivalFit, PredictSurvivalSpec, RiskPopulation,
+    SurvivalFit, SurvivalForecast, SurvivalHistory, SurvivalPoint, SurvivalQuarter, SurvivalSpec,
+    competing_risks, evaluate_survival, facility_path, predict_survival, survival,
+};
+pub use switching::{
+    DynamicRegressionFit, DynamicRegressionSpec, RegimeFit, RegimeSpec, ThresholdFit,
+    ThresholdSpec, dynamic_regression, regime, threshold,
 };
 pub use volatility::{
     GarchFit, GarchModel, GarchSpec, VolatilityDistribution, VolatilityForecast, VolatilityMean,

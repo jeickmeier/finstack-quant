@@ -1,0 +1,215 @@
+{
+  "$defs": {
+    "AnnouncementEffect": {
+      "additionalProperties": false,
+      "description": "Market-adjusted results for one announcement, including unsupported events.",
+      "properties": {
+        "abnormal": {
+          "description": "Daily decimal return less fitted market-model return in event-window order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "car": {
+          "description": "Sum of daily abnormal returns in decimal units, absent for incomplete windows.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "coefficients": {
+          "description": "Estimated daily intercept and market beta, absent if the window failed.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "estimation_sessions": {
+          "description": "First and last session IDs of the pre-event regression when fitted.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "issuer": {
+          "description": "Issuer supplied with the announcement.",
+          "type": "string"
+        },
+        "overlaps": {
+          "description": "True if another announcement window for this issuer intersects this one.",
+          "type": "boolean"
+        },
+        "session": {
+          "description": "First trading session affected by the news.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "unavailable": {
+          "description": "Reason the event was excluded from the mean.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "issuer",
+        "session",
+        "overlaps",
+        "abnormal"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/event_study_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Event returns, cumulative abnormal returns and uncertainty with overlap diagnostics.",
+  "examples": [
+    {
+      "events": [
+        {
+          "abnormal": [
+            0.01,
+            0.02,
+            0.03
+          ],
+          "car": 0.06,
+          "coefficients": [
+            0.0,
+            2.0
+          ],
+          "estimation_sessions": [
+            0,
+            4
+          ],
+          "issuer": "A",
+          "overlaps": false,
+          "session": 7,
+          "unavailable": null
+        },
+        {
+          "abnormal": [
+            0.01,
+            -0.02,
+            -0.01
+          ],
+          "car": -0.02,
+          "coefficients": [
+            4.33680868994e-19,
+            1.0
+          ],
+          "estimation_sessions": [
+            1,
+            5
+          ],
+          "issuer": "B",
+          "overlaps": false,
+          "session": 8,
+          "unavailable": null
+        }
+      ],
+      "lower": -0.488248189447,
+      "matched": 2,
+      "mean_car": 0.02,
+      "p_value": 0.704832764699,
+      "std_error": 0.04,
+      "unavailable": null,
+      "upper": 0.528248189447,
+      "warnings": [
+        "Only 2 clusters. Small-sample inference may be unreliable."
+      ]
+    }
+  ],
+  "properties": {
+    "events": {
+      "description": "Event rows in asset and announcement input order, including overlapping windows.",
+      "items": {
+        "$ref": "#/$defs/AnnouncementEffect"
+      },
+      "type": "array"
+    },
+    "lower": {
+      "description": "Pointwise Student-t lower bound for the mean, if supported.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "matched": {
+      "description": "Number of complete event windows included in the mean.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mean_car": {
+      "description": "Equal-event mean cumulative abnormal return, in decimal units.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "p_value": {
+      "description": "Two-sided test probability for zero mean cumulative abnormal return.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "std_error": {
+      "description": "Two-way CR1 standard error by issuer and announcement session, when supported.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "unavailable": {
+      "description": "Reason for withholding mean inference, including unresolved market-model arithmetic.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "upper": {
+      "description": "Pointwise Student-t upper bound for the mean, if supported.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "warnings": {
+      "description": "Regression diagnostics and cautions about interpretation.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "events",
+    "matched",
+    "warnings"
+  ],
+  "title": "EventStudyFit",
+  "type": "object"
+}

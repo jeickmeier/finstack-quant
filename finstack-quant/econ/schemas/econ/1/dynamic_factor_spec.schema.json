@@ -1,0 +1,467 @@
+{
+  "$defs": {
+    "FactorAggregation": {
+      "description": "How a series measures the monthly common factors, newest month first.",
+      "oneOf": [
+        {
+          "const": "monthly",
+          "description": "One observation per month when released.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "Quarter-end stock, loading on the closing month only.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Quarterly flow, summing three months.",
+          "type": "string"
+        },
+        {
+          "const": "average",
+          "description": "Quarterly level, averaging three months.",
+          "type": "string"
+        },
+        {
+          "const": "growth",
+          "description": "Quarter-on-quarter log growth from monthly log changes with weights\n(1, 2, 3, 2, 1) / 3. Supply decimal log changes without annualizing.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorRelease": {
+      "additionalProperties": false,
+      "description": "One vintage of a measured monthly or quarterly observation.",
+      "properties": {
+        "available": {
+          "description": "First observable day in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Unique identifier of this particular publication.",
+          "type": "string"
+        },
+        "month": {
+          "description": "Monthly ordinal, three times the fiscal quarter plus 0, 1 or 2.\nQuarterly observations use the closing month (offset 2).",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Series identifier in the model's declared order.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Finite published amount in the series' own units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "month",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "FactorSeries": {
+      "additionalProperties": false,
+      "description": "One measured series, with fixed units across releases.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/FactorAggregation",
+          "description": "Frequency and aggregation of the monthly latent process."
+        },
+        "name": {
+          "description": "Unique, nonblank identifier matching the release archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "aggregation"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_factor_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence controls.",
+  "examples": [
+    {
+      "cutoff": 520,
+      "factors": 1,
+      "first_month": 0,
+      "last_month": 17,
+      "max_iterations": 200,
+      "releases": [
+        {
+          "available": 0,
+          "id": "orders-0",
+          "month": 0,
+          "name": "orders",
+          "value": 0.0
+        },
+        {
+          "available": 0,
+          "id": "survey-0",
+          "month": 0,
+          "name": "survey",
+          "value": 0.0
+        },
+        {
+          "available": 30,
+          "id": "orders-1",
+          "month": 1,
+          "name": "orders",
+          "value": 2.0
+        },
+        {
+          "available": 30,
+          "id": "survey-1",
+          "month": 1,
+          "name": "survey",
+          "value": 1.0
+        },
+        {
+          "available": 60,
+          "id": "orders-2",
+          "month": 2,
+          "name": "orders",
+          "value": 5.0
+        },
+        {
+          "available": 60,
+          "id": "survey-2",
+          "month": 2,
+          "name": "survey",
+          "value": 4.0
+        },
+        {
+          "available": 60,
+          "id": "output-2",
+          "month": 2,
+          "name": "output",
+          "value": 15.0
+        },
+        {
+          "available": 90,
+          "id": "orders-3",
+          "month": 3,
+          "name": "orders",
+          "value": 2.0
+        },
+        {
+          "available": 90,
+          "id": "survey-3",
+          "month": 3,
+          "name": "survey",
+          "value": 1.0
+        },
+        {
+          "available": 120,
+          "id": "orders-4",
+          "month": 4,
+          "name": "orders",
+          "value": 2.0
+        },
+        {
+          "available": 120,
+          "id": "survey-4",
+          "month": 4,
+          "name": "survey",
+          "value": 2.0
+        },
+        {
+          "available": 150,
+          "id": "orders-5",
+          "month": 5,
+          "name": "orders",
+          "value": 1.0
+        },
+        {
+          "available": 150,
+          "id": "survey-5",
+          "month": 5,
+          "name": "survey",
+          "value": -3.0
+        },
+        {
+          "available": 150,
+          "id": "output-5",
+          "month": 5,
+          "name": "output",
+          "value": 9.0
+        },
+        {
+          "available": 180,
+          "id": "orders-6",
+          "month": 6,
+          "name": "orders",
+          "value": -2.0
+        },
+        {
+          "available": 180,
+          "id": "survey-6",
+          "month": 6,
+          "name": "survey",
+          "value": -6.0
+        },
+        {
+          "available": 210,
+          "id": "orders-7",
+          "month": 7,
+          "name": "orders",
+          "value": 0.0
+        },
+        {
+          "available": 210,
+          "id": "survey-7",
+          "month": 7,
+          "name": "survey",
+          "value": -5.0
+        },
+        {
+          "available": 240,
+          "id": "orders-8",
+          "month": 8,
+          "name": "orders",
+          "value": 2.0
+        },
+        {
+          "available": 240,
+          "id": "survey-8",
+          "month": 8,
+          "name": "survey",
+          "value": 0.0
+        },
+        {
+          "available": 240,
+          "id": "output-8",
+          "month": 8,
+          "name": "output",
+          "value": 13.0
+        },
+        {
+          "available": 270,
+          "id": "orders-9",
+          "month": 9,
+          "name": "orders",
+          "value": 1.0
+        },
+        {
+          "available": 270,
+          "id": "survey-9",
+          "month": 9,
+          "name": "survey",
+          "value": 1.0
+        },
+        {
+          "available": 300,
+          "id": "orders-10",
+          "month": 10,
+          "name": "orders",
+          "value": 4.0
+        },
+        {
+          "available": 300,
+          "id": "survey-10",
+          "month": 10,
+          "name": "survey",
+          "value": 4.0
+        },
+        {
+          "available": 330,
+          "id": "orders-11",
+          "month": 11,
+          "name": "orders",
+          "value": 4.0
+        },
+        {
+          "available": 330,
+          "id": "survey-11",
+          "month": 11,
+          "name": "survey",
+          "value": 1.0
+        },
+        {
+          "available": 330,
+          "id": "output-11",
+          "month": 11,
+          "name": "output",
+          "value": 13.0
+        },
+        {
+          "available": 360,
+          "id": "orders-12",
+          "month": 12,
+          "name": "orders",
+          "value": 1.0
+        },
+        {
+          "available": 360,
+          "id": "survey-12",
+          "month": 12,
+          "name": "survey",
+          "value": 2.0
+        },
+        {
+          "available": 390,
+          "id": "orders-13",
+          "month": 13,
+          "name": "orders",
+          "value": 0.0
+        },
+        {
+          "available": 390,
+          "id": "survey-13",
+          "month": 13,
+          "name": "survey",
+          "value": -3.0
+        },
+        {
+          "available": 420,
+          "id": "orders-14",
+          "month": 14,
+          "name": "orders",
+          "value": 0.0
+        },
+        {
+          "available": 420,
+          "id": "survey-14",
+          "month": 14,
+          "name": "survey",
+          "value": -6.0
+        },
+        {
+          "available": 420,
+          "id": "output-14",
+          "month": 14,
+          "name": "output",
+          "value": 12.0
+        },
+        {
+          "available": 450,
+          "id": "orders-15",
+          "month": 15,
+          "name": "orders",
+          "value": -1.0
+        },
+        {
+          "available": 450,
+          "id": "survey-15",
+          "month": 15,
+          "name": "survey",
+          "value": -5.0
+        },
+        {
+          "available": 480,
+          "id": "orders-16",
+          "month": 16,
+          "name": "orders",
+          "value": 1.0
+        },
+        {
+          "available": 480,
+          "id": "survey-16",
+          "month": 16,
+          "name": "survey",
+          "value": 0.0
+        },
+        {
+          "available": 510,
+          "id": "orders-17",
+          "month": 17,
+          "name": "orders",
+          "value": 3.0
+        },
+        {
+          "available": 510,
+          "id": "survey-17",
+          "month": 17,
+          "name": "survey",
+          "value": 1.0
+        }
+      ],
+      "series": [
+        {
+          "aggregation": "monthly",
+          "name": "orders"
+        },
+        {
+          "aggregation": "monthly",
+          "name": "survey"
+        },
+        {
+          "aggregation": "average",
+          "name": "output"
+        }
+      ],
+      "tolerance": 0.0001
+    }
+  ],
+  "properties": {
+    "cutoff": {
+      "description": "Inclusive information cutoff in days since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "factors": {
+      "description": "Positive rank supported by the monthly indicators. Each series needs\nat least this many observations plus two at the selected cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "first_month": {
+      "description": "First inclusive monthly ordinal in the estimation grid.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "last_month": {
+      "description": "Last inclusive monthly ordinal. Keep pending months on the grid.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "max_iterations": {
+      "description": "Positive limit on expectation-maximization updates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "releases": {
+      "description": "Unsorted archive. Latest available publication per series and month wins.",
+      "items": {
+        "$ref": "#/$defs/FactorRelease"
+      },
+      "type": "array"
+    },
+    "series": {
+      "description": "Output order. Supply more monthly indicators than latent factors.",
+      "items": {
+        "$ref": "#/$defs/FactorSeries"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "Positive convergence tolerance below one on the likelihood change\ndivided by one plus the absolute previous standardized likelihood.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "series",
+    "releases",
+    "first_month",
+    "last_month",
+    "cutoff",
+    "factors",
+    "max_iterations",
+    "tolerance"
+  ],
+  "title": "DynamicFactorSpec",
+  "type": "object"
+}

@@ -1,0 +1,329 @@
+{
+  "$defs": {
+    "ExitCause": {
+      "description": "Mutually exclusive first exit from the risk set.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default of the entity at risk.",
+          "type": "string"
+        },
+        {
+          "const": "maturity",
+          "description": "Scheduled payoff of a loan.",
+          "type": "string"
+        },
+        {
+          "const": "prepayment",
+          "description": "Early retirement without refinancing.",
+          "type": "string"
+        },
+        {
+          "const": "refinancing",
+          "description": "Replacement of the loan by other funding.",
+          "type": "string"
+        }
+      ]
+    },
+    "RiskPopulation": {
+      "description": "Risk set. Never pool issuer and loan records in one sample.",
+      "oneOf": [
+        {
+          "const": "borrower",
+          "description": "One record per borrower, followed across refinancings.",
+          "type": "string"
+        },
+        {
+          "const": "facility",
+          "description": "Separate spells for each loan of a borrower.",
+          "type": "string"
+        }
+      ]
+    },
+    "SurvivalHistory": {
+      "additionalProperties": false,
+      "description": "One contiguous spell observed until its first exit or last completed quarter.",
+      "properties": {
+        "entry": {
+          "description": "One-based age in quarters at the first observed risk interval. Allows delayed entry.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "facility": {
+          "description": "Required loan identifier within issuer for facility records, absent for borrowers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issuer": {
+          "description": "Nonblank issuer identifier, shared across that issuer's loans.",
+          "type": "string"
+        },
+        "quarters": {
+          "description": "Consecutive intervals, oldest first. A final non-exit is right censored at the close.",
+          "items": {
+            "$ref": "#/$defs/SurvivalQuarter"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "issuer",
+        "entry",
+        "quarters"
+      ],
+      "type": "object"
+    },
+    "SurvivalQuarter": {
+      "additionalProperties": false,
+      "description": "One resolved quarter of exposure, with the information available at its start.",
+      "properties": {
+        "available": {
+          "description": "First calendar quarter when the outcome was known, at or after period.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "event": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExitCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exit at quarter end. Null denotes survival through this quarter."
+        },
+        "known": {
+          "description": "Last release quarter of the predictors, strictly before period.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period": {
+          "description": "Integer calendar quarter ordinal, increasing by one per quarter.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "x": {
+          "description": "Finite predictor levels in model order. Empty for baseline curves.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "period",
+        "available",
+        "known",
+        "x"
+      ],
+      "type": "object"
+    },
+    "SurvivalSpec": {
+      "additionalProperties": false,
+      "description": "Histories to reconstruct at one cutoff for a Kaplan–Meier or competing-exit curve.",
+      "properties": {
+        "as_of": {
+          "description": "Inclusive calendar quarter when training outcomes must already be known.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "causes": {
+          "description": "Unique cause labels in output order. Borrowers admit default only.",
+          "items": {
+            "$ref": "#/$defs/ExitCause"
+          },
+          "type": "array"
+        },
+        "histories": {
+          "description": "One record per entity at risk, including censored entities.",
+          "items": {
+            "$ref": "#/$defs/SurvivalHistory"
+          },
+          "type": "array"
+        },
+        "population": {
+          "$ref": "#/$defs/RiskPopulation",
+          "description": "Unit at risk for all histories."
+        }
+      },
+      "required": [
+        "population",
+        "causes",
+        "as_of",
+        "histories"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/competing_risks_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "At-risk observations, outcome causes and predictors available at the start of each period. Keep borrower and facility histories separate.",
+  "examples": [
+    {
+      "duration": false,
+      "maturity_age": null,
+      "names": [],
+      "ridge": 0.0,
+      "sample": {
+        "as_of": 2,
+        "causes": [
+          "default",
+          "refinancing"
+        ],
+        "histories": [
+          {
+            "entry": 1,
+            "facility": "loan",
+            "issuer": "issuer-0",
+            "quarters": [
+              {
+                "available": 1,
+                "event": "default",
+                "known": 0,
+                "period": 1,
+                "x": []
+              }
+            ]
+          },
+          {
+            "entry": 1,
+            "facility": "loan",
+            "issuer": "issuer-1",
+            "quarters": [
+              {
+                "available": 1,
+                "event": "refinancing",
+                "known": 0,
+                "period": 1,
+                "x": []
+              }
+            ]
+          },
+          {
+            "entry": 1,
+            "facility": "loan",
+            "issuer": "issuer-2",
+            "quarters": [
+              {
+                "available": 1,
+                "event": null,
+                "known": 0,
+                "period": 1,
+                "x": []
+              }
+            ]
+          },
+          {
+            "entry": 1,
+            "facility": "loan",
+            "issuer": "issuer-3",
+            "quarters": [
+              {
+                "available": 1,
+                "event": null,
+                "known": 0,
+                "period": 1,
+                "x": []
+              },
+              {
+                "available": 2,
+                "event": "default",
+                "known": 1,
+                "period": 2,
+                "x": []
+              }
+            ]
+          },
+          {
+            "entry": 1,
+            "facility": "loan",
+            "issuer": "issuer-4",
+            "quarters": [
+              {
+                "available": 1,
+                "event": null,
+                "known": 0,
+                "period": 1,
+                "x": []
+              },
+              {
+                "available": 2,
+                "event": "refinancing",
+                "known": 1,
+                "period": 2,
+                "x": []
+              }
+            ]
+          },
+          {
+            "entry": 1,
+            "facility": "loan",
+            "issuer": "issuer-5",
+            "quarters": [
+              {
+                "available": 1,
+                "event": null,
+                "known": 0,
+                "period": 1,
+                "x": []
+              },
+              {
+                "available": 2,
+                "event": null,
+                "known": 1,
+                "period": 2,
+                "x": []
+              }
+            ]
+          }
+        ],
+        "population": "facility"
+      }
+    }
+  ],
+  "properties": {
+    "duration": {
+      "description": "Include natural log age in quarters as the last predictor.",
+      "type": "boolean"
+    },
+    "maturity_age": {
+      "description": "Common contractual age in quarters. Require a maturity cause and\nsettle survivors then. Omit to estimate all hazards from the data.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "names": {
+      "description": "Ordered names of the raw predictors supplied in each quarter.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ridge": {
+      "description": "Nonnegative multiplier of half the squared raw slope norm on summed loss.",
+      "format": "double",
+      "type": "number"
+    },
+    "sample": {
+      "$ref": "#/$defs/SurvivalSpec",
+      "description": "Training histories and outcome cutoff."
+    }
+  },
+  "required": [
+    "sample",
+    "names",
+    "duration",
+    "ridge"
+  ],
+  "title": "CompetingRisksSpec",
+  "type": "object"
+}

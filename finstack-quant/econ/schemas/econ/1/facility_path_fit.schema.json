@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "ExitCause": {
+      "description": "Mutually exclusive first exit from the risk set.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default of the entity at risk.",
+          "type": "string"
+        },
+        {
+          "const": "maturity",
+          "description": "Scheduled payoff of a loan.",
+          "type": "string"
+        },
+        {
+          "const": "prepayment",
+          "description": "Early retirement without refinancing.",
+          "type": "string"
+        },
+        {
+          "const": "refinancing",
+          "description": "Replacement of the loan by other funding.",
+          "type": "string"
+        }
+      ]
+    },
+    "SurvivalPoint": {
+      "additionalProperties": false,
+      "description": "Conditional and cumulative probabilities at one quarter close.",
+      "properties": {
+        "hazards": {
+          "description": "Cause-specific conditional exit probabilities given survival to this quarter.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "incidence": {
+          "description": "Cumulative probability of each first exit, in the same cause order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "quarter": {
+          "description": "One-based age in the historical curve or forward step in a projection.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "survival": {
+          "description": "Probability of remaining at risk through this quarter, as a fraction.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "quarter",
+        "hazards",
+        "incidence",
+        "survival"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/facility_path_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Joint facility survival and cumulative default, maturity, refinancing and prepayment probabilities.",
+  "examples": [
+    {
+      "as_of": 10,
+      "causes": [
+        "default",
+        "maturity",
+        "refinancing",
+        "prepayment"
+      ],
+      "curve": [
+        {
+          "hazards": [
+            0.1,
+            0.0,
+            0.225,
+            0.135
+          ],
+          "incidence": [
+            0.1,
+            0.0,
+            0.225,
+            0.135
+          ],
+          "quarter": 1,
+          "survival": 0.54
+        },
+        {
+          "hazards": [
+            0.2,
+            0.8,
+            0.0,
+            0.0
+          ],
+          "incidence": [
+            0.208,
+            0.432,
+            0.225,
+            0.135
+          ],
+          "quarter": 2,
+          "survival": 0.0
+        },
+        {
+          "hazards": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "incidence": [
+            0.208,
+            0.432,
+            0.225,
+            0.135
+          ],
+          "quarter": 3,
+          "survival": 0.0
+        }
+      ],
+      "facility": "loan-1",
+      "issuer": "Juniper",
+      "scenario": "base"
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Origin quarter ordinal. Step one ends in the next quarter.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "causes": {
+      "description": "Columns in default, maturity, refinancing and prepayment order.",
+      "items": {
+        "$ref": "#/$defs/ExitCause"
+      },
+      "type": "array"
+    },
+    "curve": {
+      "description": "First-exit probabilities and remaining mass, with zero hazards after closure.",
+      "items": {
+        "$ref": "#/$defs/SurvivalPoint"
+      },
+      "type": "array"
+    },
+    "facility": {
+      "description": "Individual loan spell identifier.",
+      "type": "string"
+    },
+    "issuer": {
+      "description": "Borrower key common to both inputs.",
+      "type": "string"
+    },
+    "scenario": {
+      "description": "Common scenario name.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "issuer",
+    "facility",
+    "as_of",
+    "scenario",
+    "causes",
+    "curve"
+  ],
+  "title": "FacilityPathFit",
+  "type": "object"
+}

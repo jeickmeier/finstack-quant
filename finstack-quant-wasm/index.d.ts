@@ -3808,6 +3808,246 @@ export interface EconSchemaNamespace {
 export interface EconNamespace {
   readonly schema: EconSchemaNamespace;
   /**
+   * Build chronological training and validation folds with an issuer holdout.
+   * @param spec - Observation periods, outcome ends and publication dates on one ordinal grid, validation origins, holdout names and gap in periods.
+   * @returns Original training and validation row positions and exclusions for each cutoff.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly folds: typeof wasm.folds;
+  /**
+   * Select a ridge, lasso or elastic net regression on ordered validation folds.
+   * @param spec - Row-aligned predictors and outcomes, fold settings, mixing fraction from zero for ridge to one for lasso, penalties and training-only imputation choice.
+   * @returns Validation errors and a refitted model with original-unit coefficients and training transformations.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly penalized: typeof wasm.penalized;
+  /**
+   * Apply a fitted penalized regression to new observations.
+   * @param spec - Saved model, matching column names and new rows in training units. Missing cells require fitted imputation.
+   * @returns Predictions in response units in input order.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly predictPenalized: typeof wasm.predictPenalized;
+  /**
+   * Test whether residuals from one forecast contain information from another.
+   * @param spec - Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule.
+   * @returns Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly encompassing: typeof wasm.encompassing;
+  /**
+   * Identify models retained by a range test for equal predictive accuracy.
+   * @param spec - Named forecasts, outcomes, confidence level and block bootstrap settings. Block lengths count consecutive origins.
+   * @returns Model elimination sequence and retained competitors on matched dates, or reasons the test is unavailable.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly modelConfidenceSet: typeof wasm.modelConfidenceSet;
+  /**
+   * Estimate asymmetric forecast bounds from comparable earlier errors.
+   * @param spec - A forecast archive for one model, current schedule identifier, comparable month masks and lags, window and minimum sample sizes.
+   * @returns Original and calibrated intervals in outcome units with support counts and missing-result reasons.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly recalibrate: typeof wasm.recalibrate;
+  /**
+   * Measure signal decay against benchmark returns across holding horizons.
+   * @param spec - Dated security signals and decimal returns, benchmark and exit information, and holding horizons in periods.
+   * @returns Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1. Automatic Parzen inference uses a Student approximation and requires 16 disjoint holding windows, six effective date blocks and more dates than the bandwidth. Unsupported tests are null with a reason.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly evaluateSignals: typeof wasm.evaluateSignals;
+  /**
+   * Measure abnormal returns around issuer announcements.
+   * @param spec - Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions.
+   * @returns Daily and cumulative abnormal returns, their mean and overlap diagnostics. The mean test, standard error and bounds are null with a reason in unavailable when issuer and date clusters or the original return precision cannot resolve the variance.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly eventStudy: typeof wasm.eventStudy;
+  /**
+   * Test return predictability with persistent predictors and evaluate historical forecasts.
+   * @param spec - N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and zero-based first_forecast origin. Use log returns for multi-period growth.
+   * @returns Full-sample IVX estimates, direct OLS forecasts and historical means. A perfect or numerically unresolved historical-mean benchmark leaves out_of_sample_r2 null with a reason in comparison_unavailable. Dated forecasts remain available.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly predictive: typeof wasm.predictive;
+  /**
+   * Estimate sector effects and partially pooled issuer intercepts by restricted maximum likelihood.
+   * @param spec - Complete observations with stable sector labels and exogenous predictors in consistent units. Include repeated observations and issuer contrasts within sectors.
+   * @returns Fixed slopes, squared outcome variances and shrunken issuer effects. The random.competitors list reports other minima within two criterion units that change an offset by at least 0.1 residual standard deviations.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly mixedEffects: typeof wasm.mixedEffects;
+  /**
+   * Predict outcomes for established and unseen borrowers under partial pooling.
+   * @param spec - Live or serialized mixed fit, one predictor row in training order, issuer name and represented sector. Retain the fitted sector for a known issuer.
+   * @returns Population and conditional means in outcome units. Unseen issuers receive the population mean without an issuer offset.
+   * @throws Error - Throws for invalid labels, sectors, dimensions or estimates, including issuer weights inconsistent with counts and variances at the precision of the 12-digit examples.
+   */
+  readonly predictMixed: typeof wasm.predictMixed;
+  /**
+   * Search a regression history for changes in fitted coefficients.
+   * @param spec - Chronological responses and design rows, minimum segment support and bootstrap settings for the trimmed scan.
+   * @returns Estimated change locations, segment fits and search-adjusted evidence.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly breaks: typeof wasm.breaks;
+  /**
+   * Estimate asymmetric responses to increases and decreases in economic drivers.
+   * @param spec - Ordered outcome and predictor levels with autoregressive and distributed lag orders measured in periods.
+   * @returns Signed response paths, symmetry tests and supported long-run effects in outcome units per driver unit.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly nardl: typeof wasm.nardl;
+  /**
+   * Estimate a dynamic panel by Arellano–Bond difference GMM.
+   * @param spec - Issuer and period keys, outcomes, regressors, instrument lag bounds and estimation settings. Gaps remain missing.
+   * @returns Lag and driver slopes, instrument counts, raw sampling covariance and specification tests. A standard error is null if deleting one issuer removes identification of that term. See uncertainty_unavailable for the affected names and reasons.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly dynamicPanel: typeof wasm.dynamicPanel;
+  /**
+   * Estimate nonparametric survival and cumulative incidence with competing exits.
+   * @param spec - Dated risk histories with observed exit causes and censoring. Use one time grid and one risk population.
+   * @returns Risk counts, survival and cause-specific cumulative probabilities by period.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly survival: typeof wasm.survival;
+  /**
+   * Fit conditional exit probabilities for borrowers or individual facilities.
+   * @param spec - At-risk observations, outcome causes and predictors available at the start of each period. Keep borrower and facility histories separate.
+   * @returns Multinomial hazard coefficients and estimation diagnostics relative to continued exposure.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly competingRisks: typeof wasm.competingRisks;
+  /**
+   * Accumulate conditional hazards along a future predictor path.
+   * @param spec - A fitted hazard model and ordered scenario predictors in training units for each projection period.
+   * @returns Conditional exit probabilities, survival and cumulative incidence for each cause.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly predictSurvival: typeof wasm.predictSurvival;
+  /**
+   * Combine borrower default and survivor-only loan exits for an open facility.
+   * @param spec - Matching issuer and owner, loan ID, first risk quarter ordinal, one-based opening age and term in quarters. Both paths use the same origin, scenario and horizon. Supply default alone for the borrower and refinancing then prepayment for the facility, conditional on borrower survival before contractual maturity. Probabilities are fractions.
+   * @returns Quarterly exposure and cumulative incidence in default, maturity, refinancing and prepayment order. Default takes precedence at maturity. Exposure remains zero after payoff.
+   * @throws Error - Throws for inconsistent identifiers, ages, dates, cause order, path dimensions or probabilities.
+   */
+  readonly facilityPath: typeof wasm.facilityPath;
+  /**
+   * Compare survival predictions with observed events and censored histories.
+   * @param spec - Dated probability forecasts and follow-up through the scoring cutoff with issuer identifiers for repeated observations.
+   * @returns Horizon-specific calibration and discrimination with censoring and support diagnostics.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly evaluateSurvival: typeof wasm.evaluateSurvival;
+  /**
+   * Estimate ordered borrower grade changes conditional on survival.
+   * @param spec - Borrower observations, surviving grades ordered best to worst, starting grades, predictors and training cutoff.
+   * @returns Ordered probit slopes, grade thresholds and estimation evidence.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly migration: typeof wasm.migration;
+  /**
+   * Project rating probabilities with an absorbing default state.
+   * @param spec - Fitted grade model and future paths with matching borrower population and default probabilities in decimal units.
+   * @returns Transition probabilities by horizon including default.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly predictMigration: typeof wasm.predictMigration;
+  /**
+   * Evaluate frozen rating forecasts against matured borrower outcomes.
+   * @param spec - Grade distributions, observed transitions and issuer identifiers on the same ordered rating scale.
+   * @returns Transition counts, probabilistic scores and calibration diagnostics.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly evaluateMigration: typeof wasm.evaluateMigration;
+  /**
+   * Estimate responses at successive horizons after a dated shock.
+   * @param spec - Dated observations, shock and outcome units, lags, horizons and inference settings. Supply the current state on each row. Rust uses the preceding period.
+   * @returns Horizon-specific responses per unit shock, sample support and uncertainty. Unsupported tests and bands are null with a reason.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly localProjection: typeof wasm.localProjection;
+  /**
+   * Estimate responses to shocks across issuers with fixed effects.
+   * @param spec - Labelled panel observations on a common period grid, shocks, controls and projection settings. Supply the current state on each row. Rust uses the preceding period.
+   * @returns Responses in outcome units per shock unit and dependence-aware inference by horizon. Unsupported tests and bands are null with a reason.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly panelProjection: typeof wasm.panelProjection;
+  /**
+   * Estimate monthly latent factors from staggered monthly and quarterly releases.
+   * @param spec - Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence controls.
+   * @returns Fitted loadings, factor dynamics and states using the selected vintage.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly dynamicFactor: typeof wasm.dynamicFactor;
+  /**
+   * Estimate a target from the information available at a supplied cutoff.
+   * @param spec - Mixed-frequency factor specification, target series name and target month ordinal. Quarter ends use month three of the quarter.
+   * @returns Target estimate and conditional variance in original and squared units with release evidence.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly factorNowcast: typeof wasm.factorNowcast;
+  /**
+   * Explain a factor nowcast revision between two vintages.
+   * @param spec - Target nowcast request and earlier information cutoff in the same release calendar.
+   * @returns Changes attributable to historical revisions, incoming observations and model refitting in target units.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly news: typeof wasm.news;
+  /**
+   * Fit a two-state Markov switching regression with changing means and variances.
+   * @param spec - Chronological response levels, explanatory rows and autoregressive settings on a common time grid.
+   * @returns State estimates, transition probabilities and separate filtered and retrospective probabilities.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly regime: typeof wasm.regime;
+  /**
+   * Fit a threshold regression by searching admissible sample splits.
+   * @param spec - Ordered outcomes and threshold design, with lag and trimming constraints to preserve regime support.
+   * @returns Selected threshold, regime coefficients and fit diagnostics.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly threshold: typeof wasm.threshold;
+  /**
+   * Estimate changing factor exposures with random-walk coefficients.
+   * @param spec - Ordered responses, dated predictors and prior moments. Null observations skip the update.
+   *   Supplying train_rows fits variances on that prefix. Zero process variance fixes a coefficient,
+   *   while a positive start allows estimation including a supported optimum at zero.
+   * @returns Filtered and retrospective smoothed exposures and one-step predictions with strictly positive measurement noise.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly dynamicRegression: typeof wasm.dynamicRegression;
+  /**
+   * Estimate error correction around a fitted pairwise long-run relationship.
+   * @param spec - Aligned chronological levels, deterministic terms, lag settings and forecast inputs in original units.
+   * @returns Equilibrium residuals, adjustment speed and short-run responses with forecast evidence.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly ecm: typeof wasm.ecm;
+  /**
+   * Estimate a reduced-rank vector error correction model.
+   * @param spec - Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.
+   * @returns Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly vecm: typeof wasm.vecm;
+  /**
+   * Forecast conditional covariance using fitted volatility margins and constant or dynamic correlation.
+   * @param spec - Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods.
+   * @returns Conditional correlations and covariance forecasts in squared return units with fit diagnostics.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly dcc: typeof wasm.dcc;
+  /**
+   * Forecast a vector autoregression with conjugate shrinkage and posterior simulation.
+   * @param spec - Observation-major series, lag and prior settings, training scales, predictive horizon, seed and draw count.
+   * @returns Posterior estimates, draws, quantiles, stability counts and optional holdout scores. Horizon-major mean cells are null from posterior df minus the series count plus one onward. The forecast_unavailable array gives one reason per unsupported horizon and null otherwise. Draws, quantiles and scores remain available.
+   * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
+   */
+  readonly bvar: typeof wasm.bvar;
+  /**
    * Select the latest available revision per entity and period and compute exact-period changes.
    * @param spec - Named columns, matching units, peers, positive lag and lead distances, and complete row revisions. Use signed days since 1970-01-01 for period ends, release dates and inclusive cutoffs. Periods are integer ordinals. Missing cells are null.
    * @returns Selected rows, zero-based source positions and exclusions, presence masks, lags, leads, differences and reasons for unavailable cells. Missing periods remain gaps.
@@ -3816,12 +4056,13 @@ export interface EconNamespace {
   readonly sample: typeof wasm.sample;
   /**
    * Generate quarterly borrower forecasts from the information available at each decision.
-   * A decision's source_ids cover its latest snapshot. Direct quantile fits retain their
-   * historical vintages separately. Resolve direct.features, labels and current as
-   * zero-based indices into direct.release_ids and join those IDs to the supplied releases.
+   * A decision's source_ids cover its latest snapshot. Each fit's evidence.kind selects
+   * a dynamic equation, panel estimates or a direct quantile fit. For direct quantiles,
+   * evidence.lineage records features, labels and current as zero-based positions in
+   * its release_ids. Look up these IDs in the supplied release archive.
    * Historical exclusion reasons follow the input calendar order.
-   * @param spec - Issuers, targets with units, model names, quarterly decisions and dated releases. Use fiscal quarter ordinals, nonnegative quarter horizons and signed days since 1970-01-01. Each cutoff precedes its decision. Supply a fiscal calendar for forward horizons. Select seasonal, arima, dynamic, pooled, within, quantile or a named external model. The training window expands by default. Optional driver scenarios, combinations and simulations use the same information cutoff.
-   * @returns Scheduled rows, decisions and actual releases. Each row.point holds the schedule ID, model, issue day, prediction in target units, quantiles and crossing flag. Unavailable points have a null value and an explanatory reason. The row records source_available separately from issue day and reserves distribution for simulation diagnostics. Pass selected points as forecasts to evaluateForecasts and keep base releases in actuals. Check nowcast.error_periods, excluded_error_periods and reason when matching months and lags support only a bridge point. Issuer names are own enumerable keys in intercept and excluded-peer objects.
+   * @param spec - Issuers, targets with units, model names, quarterly decisions and dated releases. Use fiscal quarter ordinals, nonnegative quarter horizons and signed days since 1970-01-01. Each cutoff precedes its decision. Supply a fiscal calendar for forward horizons. Select seasonal, arima, dynamic, pooled, mixed, nardl, within, quantile or a named external model. The training window expands by default. Use nowcast.factor with named series and empty bridge rules to estimate joint macro factors. Optional driver scenarios, combinations and simulations use the same information cutoff.
+   * @returns Scheduled rows, decisions and actual releases. Each row.point holds the schedule ID, model, issue day, prediction in target units, quantiles and crossing flag. Unavailable points have a null value and an explanatory reason. The row records source_available separately from issue day and reserves distribution for simulation diagnostics. Pass selected points as forecasts to evaluateForecasts and keep base releases in actuals. Inspect nowcast.attempts for historical cutoffs, first-release IDs, statuses and reasons. Comparable refit failures withhold covariance and dependent simulation without changing current nowcasts. With previous_cutoff, each pending row reports revision, news and refit effects or an update_reason. Issuer names are own enumerable keys in intercept and excluded-peer objects.
    * @throws Error - Throws for malformed inputs, invalid timing, duplicate identifiers, unsupported model settings, nonfinite values or excessive workspace.
    */
   readonly forecast: typeof wasm.forecast;
@@ -4144,7 +4385,7 @@ export interface EconNamespace {
    * Evaluate signal strength, decay and quantile returns at each execution delay.
    * @param panel - ForwardReturns from forwardReturns or a prepared panel of dated signals with aligned decimal forward returns and the holding horizon.
    * @param spec - Signal label, at least two quantile portfolios, Bartlett bandwidth in periods of at least horizon minus one and optional confidence level (default 0.95).
-   * @returns Cross-sectional Pearson and rank information coefficients, quantile returns, high-minus-low spreads and date-level inference by delay. Unsupported observations carry reasons.
+   * @returns Cross-sectional Pearson and rank information coefficients, quantile returns, high-minus-low spreads and date-level inference by delay. Normal inference needs 16 disjoint holding windows and more usable dates than the bandwidth. Unsupported observations carry reasons.
    * @throws Error - Throws for invalid panels, unknown signals, unsupported quantile counts or bandwidths and numerical failure.
    */
   readonly signalStudy: typeof wasm.signalStudy;
@@ -4152,7 +4393,7 @@ export interface EconNamespace {
    * Estimate Fama–MacBeth risk premia from dated cross-sectional regressions.
    * @param panel - ForwardReturns or a prepared panel with named characteristics and aligned decimal forward outcomes per entity, period and delay.
    * @param spec - Bartlett bandwidth in periods of at least horizon minus one and optional confidence level (default 0.95).
-   * @returns Per-date regressions, equally date-weighted mean coefficients, joint HAC covariance and supported inference for each execution delay.
+   * @returns Per-date regressions, equally date-weighted mean coefficients, joint HAC covariance and supported inference for each execution delay. Normal inference needs 16 disjoint holding windows and more usable dates than the bandwidth.
    * @throws Error - Throws for malformed observations, invalid horizons, confidence or bandwidth, or numerical failure.
    */
   readonly famaMacbeth: typeof wasm.famaMacbeth;
@@ -4268,10 +4509,10 @@ export interface EconNamespace {
    */
   readonly distributionFit: typeof wasm.distributionFit;
   /**
-   * Estimate a conditional GARCH(1,1) or asymmetric EGARCH(1,1,1) variance model.
+   * Estimate a conditional GARCH(1,1), GJR-GARCH or asymmetric EGARCH(1,1,1) variance model.
    * @param y - At least twelve nonconstant finite returns or innovations at consecutive periods, oldest first, such as daily decimal returns. Zero-mean GARCH also requires variation in absolute shock sizes.
-   * @param spec - Variance model "garch" (default) or "egarch", shock distribution "normal" (default) or "student_t" and mean "zero" (default) or "constant".
-   * @returns Fitted coefficients and supported standard errors, one-period variance history in squared input units, standardized residuals, likelihood and next-period variance.
+   * @param spec - Variance model "garch" (default), "gjr_garch" for asymmetric variance or "egarch", shock distribution "normal" (default) or "student_t" and mean "zero" (default) or "constant".
+   * @returns Fitted coefficients, standard errors (null at active constraints or unresolved curvature), one-period variance history in squared input units, standardized residuals, likelihood and next-period variance.
    * @throws Error - Throws for invalid settings, insufficient data, nonfinite observations, failed optimization or numerical failure.
    */
   readonly garch: typeof wasm.garch;

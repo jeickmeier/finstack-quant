@@ -100,7 +100,12 @@ def _explain(spec, run, review):
     # Rerun the frozen equation using first macro releases only. Do this after
     # scoring so the new observations never enter the original decision.
     fit = next(
-        f["ardl"] for f in review["fits"] if f["issuer"] == ISSUER and f["model"] == "ardl" and f["target"] == "fcf"
+        f["evidence"]["equation"]
+        for f in review["fits"]
+        if f["evidence"]["kind"] == "dynamic"
+        and f["issuer"] == ISSUER
+        and f["model"] == "ardl"
+        and f["target"] == "fcf"
     )
     initial = next(
         r["projection"]

@@ -70,13 +70,31 @@ def test_axes_creation_does_not_show_or_modify_an_existing_panel(monkeypatch: py
         plt.close(first.figure)
 
 
-@pytest.fixture
-def study() -> SignalStudy:
+def _signal_study(copies: int) -> SignalStudy:
     panel = json.loads(econ.schema.get("forward_returns.schema.json"))["examples"][0]
+    # Repeat the three one-period cross sections on distinct dates for the interval test.
+    panel["rows"] = [{**row, "period": row["period"] + 3 * i} for i in range(copies) for row in panel["rows"]]
     return econ.signal_study(panel, {"signal": panel["names"][0], "quantiles": 2, "bandwidth": 0})
 
 
-def test_signal_estimates_use_engine_limits_and_quantile_order(study: SignalStudy) -> None:
+@pytest.fixture
+def study() -> SignalStudy:
+    return _signal_study(1)
+
+
+def test_short_signal_study_shows_mean_without_an_interval(study: SignalStudy) -> None:
+    summary = study["delays"][0]["rank_ic"]
+    assert summary["disjoint_windows"] == 3
+    assert summary["lower"] is None
+    assert summary["upper"] is None
+    ax = plots.signal_decay(study, metric="rank_ic", ax=Figure().subplots())
+    assert ax.lines[1].get_ydata()[0] == summary["mean"]
+    assert not ax.collections
+    assert "CI unavailable" in ax.get_legend_handles_labels()[1]
+
+
+def test_signal_estimates_use_engine_limits_and_quantile_order() -> None:
+    study = _signal_study(6)
     fig = Figure()
     left, middle, right = fig.subplots(1, 3)
     profile = study["delays"][0]

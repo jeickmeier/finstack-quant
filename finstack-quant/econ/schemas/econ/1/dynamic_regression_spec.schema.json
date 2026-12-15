@@ -1,0 +1,156 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_regression_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered responses and observation-specific predictor rows with state and variance settings.",
+  "examples": [
+    {
+      "initial_covariance": [
+        1.0
+      ],
+      "initial_mean": [
+        0.0
+      ],
+      "measurement_variance": 1.0,
+      "names": [
+        "market"
+      ],
+      "process_variance": [
+        0.5
+      ],
+      "train_rows": null,
+      "x": [
+        1.0,
+        2.0,
+        3.0
+      ],
+      "y": [
+        1.0,
+        4.0,
+        null
+      ]
+    },
+    {
+      "initial_covariance": [
+        1.0
+      ],
+      "initial_mean": [
+        0.0
+      ],
+      "measurement_variance": 1.0,
+      "names": [
+        "market"
+      ],
+      "process_variance": [
+        0.5
+      ],
+      "train_rows": 10,
+      "x": [
+        -2.0,
+        2.0,
+        1.0,
+        0.0,
+        -1.0,
+        -2.0,
+        2.0,
+        1.0,
+        0.0,
+        -1.0,
+        -2.0,
+        2.0
+      ],
+      "y": [
+        -2.0,
+        6.0,
+        -5.0,
+        4.0,
+        -6.0,
+        4.0,
+        -5.0,
+        6.0,
+        -2.0,
+        -3.0,
+        3.0,
+        3.0
+      ]
+    }
+  ],
+  "properties": {
+    "initial_covariance": {
+      "description": "Row-major positive semidefinite covariance of the prior coefficients.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "initial_mean": {
+      "description": "Prior coefficient means immediately before the first measurement.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "measurement_variance": {
+      "description": "Positive measurement variance in squared response units or its ML starting value.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "One unique name per exposure. Supply a constant column explicitly for an intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "process_variance": {
+      "description": "Nonnegative coefficient innovation variances per period. Zeros fix the\ncorresponding coefficient through time. Positive values initialize ML if requested. Estimated innovations may settle at zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "train_rows": {
+      "default": null,
+      "description": "If supplied, estimate variances by prediction-error likelihood on\nthis many leading dates and keep them fixed afterwards. Otherwise use given values.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "Finite known predictors by row, including dates with missing responses.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "One response per consecutive period, oldest first. Missing responses skip updating.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "names",
+    "x",
+    "initial_mean",
+    "initial_covariance",
+    "process_variance",
+    "measurement_variance"
+  ],
+  "title": "DynamicRegressionSpec",
+  "type": "object"
+}

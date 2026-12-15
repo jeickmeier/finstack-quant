@@ -1,0 +1,373 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/predictive_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and zero-based first_forecast origin. Use log returns for multi-period growth.",
+  "examples": [
+    {
+      "first_forecast": 24,
+      "horizon": 3,
+      "names": [
+        "spread",
+        "yield"
+      ],
+      "periods": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ],
+      "returns": [
+        0.05,
+        -0.09,
+        0.14,
+        0.0,
+        -0.14,
+        0.09,
+        -0.05,
+        0.18,
+        0.04,
+        -0.1,
+        0.13,
+        -0.01,
+        -0.15,
+        0.08,
+        -0.06,
+        0.17,
+        0.03,
+        -0.11,
+        0.12,
+        -0.02,
+        -0.16,
+        0.07,
+        -0.07,
+        0.16,
+        0.02,
+        -0.12,
+        0.11,
+        -0.03,
+        -0.17,
+        0.06,
+        -0.08,
+        0.15,
+        0.01,
+        -0.13,
+        0.1,
+        -0.04,
+        -0.18,
+        0.05,
+        -0.09,
+        0.14,
+        0.0,
+        -0.14,
+        0.09,
+        -0.05,
+        0.18,
+        0.04,
+        -0.1,
+        0.13
+      ],
+      "x": [
+        [
+          -6.0,
+          -8.0
+        ],
+        [
+          -7.0,
+          -9.0
+        ],
+        [
+          -3.0,
+          -3.0
+        ],
+        [
+          -7.0,
+          -7.0
+        ],
+        [
+          -6.0,
+          -4.0
+        ],
+        [
+          0.0,
+          -11.0
+        ],
+        [
+          -2.0,
+          -11.0
+        ],
+        [
+          1.0,
+          -4.0
+        ],
+        [
+          -4.0,
+          -7.0
+        ],
+        [
+          -4.0,
+          -3.0
+        ],
+        [
+          1.0,
+          -9.0
+        ],
+        [
+          -2.0,
+          -8.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          -6.0,
+          -2.0
+        ],
+        [
+          -7.0,
+          3.0
+        ],
+        [
+          -3.0,
+          -2.0
+        ],
+        [
+          -7.0,
+          0.0
+        ],
+        [
+          -6.0,
+          -8.0
+        ],
+        [
+          0.0,
+          -9.0
+        ],
+        [
+          -2.0,
+          -3.0
+        ],
+        [
+          1.0,
+          -7.0
+        ],
+        [
+          -4.0,
+          -4.0
+        ],
+        [
+          -4.0,
+          -11.0
+        ],
+        [
+          1.0,
+          -11.0
+        ],
+        [
+          -2.0,
+          -4.0
+        ],
+        [
+          0.0,
+          -7.0
+        ],
+        [
+          -6.0,
+          -3.0
+        ],
+        [
+          -7.0,
+          -9.0
+        ],
+        [
+          -3.0,
+          -8.0
+        ],
+        [
+          -7.0,
+          0.0
+        ],
+        [
+          -6.0,
+          -2.0
+        ],
+        [
+          0.0,
+          3.0
+        ],
+        [
+          -2.0,
+          -2.0
+        ],
+        [
+          1.0,
+          0.0
+        ],
+        [
+          -4.0,
+          -8.0
+        ],
+        [
+          -4.0,
+          -9.0
+        ],
+        [
+          1.0,
+          -3.0
+        ],
+        [
+          -2.0,
+          -7.0
+        ],
+        [
+          0.0,
+          -4.0
+        ],
+        [
+          -6.0,
+          -11.0
+        ],
+        [
+          -7.0,
+          -11.0
+        ],
+        [
+          -3.0,
+          -4.0
+        ],
+        [
+          -7.0,
+          -7.0
+        ],
+        [
+          -6.0,
+          -3.0
+        ],
+        [
+          0.0,
+          -9.0
+        ],
+        [
+          -2.0,
+          -8.0
+        ],
+        [
+          1.0,
+          0.0
+        ],
+        [
+          -4.0,
+          -2.0
+        ],
+        [
+          -4.0,
+          3.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "first_forecast": {
+      "description": "Zero-based index of the first forecast origin, with at least names.len() + 2 complete training windows.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "horizon": {
+      "description": "Positive number of periods to sum, including the first return after each origin.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Distinct predictor labels in column order. Exclude the intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Consecutive period ordinals including the initial observation and final return date.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "returns": {
+      "description": "N one-period decimal returns, observed at periods 1 through N. Use log returns for additive multi-period growth.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "x": {
+      "description": "One finite predictor row frozen at each period close. Row i predicts the next return.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "periods",
+    "x",
+    "returns",
+    "horizon",
+    "first_forecast"
+  ],
+  "title": "PredictiveSpec",
+  "type": "object"
+}

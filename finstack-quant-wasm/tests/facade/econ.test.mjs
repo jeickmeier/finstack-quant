@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import init, { analytics, econ } from '../../index.js';
+import { investmentCases } from './econ_investment.mjs';
 import { econCases } from './econ_cases.mjs';
 import { financeCases } from './econ_finance.mjs';
 
@@ -9,7 +10,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-for (const [name, check] of Object.entries({ ...econCases, ...financeCases })) {
+for (const [name, check] of Object.entries({ ...econCases, ...financeCases, ...investmentCases })) {
   test(`econ: ${name}`, () => check(econ));
 }
 

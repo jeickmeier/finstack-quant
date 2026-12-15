@@ -214,6 +214,7 @@ pub(crate) struct Equation<'a> {
     pub y: Series,
     pub last: Option<i32>,
     pub fit: Option<ArdlFit>,
+    asymmetric: Option<Result<ArdlFit>>,
     pub error: Option<String>,
     x: Matrix,
     columns: Vec<Column>,
@@ -264,6 +265,7 @@ impl<'a> Equation<'a> {
             y,
             last,
             fit: None,
+            asymmetric: None,
             error: None,
             x: Matrix::new(),
             columns: Vec::new(),
@@ -276,23 +278,19 @@ impl<'a> Equation<'a> {
             .names
             .iter()
             .map(|n| {
-                snapshot
-                    .spec
-                    .drivers
-                    .iter()
-                    .position(|v| v.name == *n)
-                    .map_or_else(
-                        || Column::Exposure(snapshot.series(issuer, n)),
-                        Column::Common,
-                    )
+                snapshot.spec.macro_index(n).map_or_else(
+                    || Column::Exposure(snapshot.series(issuer, n)),
+                    Column::Common,
+                )
             })
             .collect();
-        if !snapshot
+        let symmetric = snapshot
             .spec
             .models
             .iter()
-            .any(|m| matches!(m.as_str(), "dynamic" | "arima"))
-        {
+            .any(|m| matches!(m.as_str(), "dynamic" | "arima"));
+        let asymmetric = snapshot.spec.models.iter().any(|m| m == "nardl");
+        if !symmetric && !asymmetric {
             return eq;
         }
         // The common VAR sample can be shorter than this equation's observed
@@ -312,24 +310,34 @@ impl<'a> Equation<'a> {
                 eq.x.insert(t, row);
             }
         }
-        match ardl::fit(spec, &eq.y, &eq.x, snapshot.start) {
-            Ok(fit) => {
-                evidence.fits.push(ForecastFit {
-                    target: target.name.clone(),
-                    model: "ardl".into(),
-                    issuer: Some(issuer.into()),
-                    observations: fit.residuals.len(),
-                    terms: fit.terms.clone(),
-                    coefficients: fit.coefficients.clone(),
-                    excluded: fit.excluded.clone(),
-                    orders: fit.scores.clone(),
-                    spectral_radius: Some(fit.spectral_radius),
-                    ardl: Some(fit.clone()),
-                    ..Default::default()
-                });
-                eq.fit = Some(fit);
+        let mut record = |model: &str, fit: &ArdlFit| {
+            evidence.fits.push(ForecastFit {
+                target: target.name.clone(),
+                model: model.into(),
+                issuer: Some(issuer.into()),
+                observations: fit.residuals.len(),
+                warnings: Vec::new(),
+                evidence: crate::ForecastEvidence::Dynamic {
+                    equation: fit.clone(),
+                },
+            });
+        };
+        if symmetric {
+            match ardl::fit(spec, &eq.y, &eq.x, snapshot.start) {
+                Ok(fit) => {
+                    record("ardl", &fit);
+                    eq.fit = Some(fit);
+                }
+                Err(e) => eq.error = Some(e.to_string()),
             }
-            Err(e) => eq.error = Some(e.to_string()),
+        }
+        if asymmetric {
+            let fit = crate::structural_change::select_nardl(spec, &eq.y, &eq.x, snapshot.start)
+                .map(ardl::Selection::into_fit);
+            if let Ok(f) = &fit {
+                record("nardl", f);
+            }
+            eq.asymmetric = Some(fit);
         }
         eq
     }
@@ -389,23 +397,53 @@ impl<'a> Equation<'a> {
         Ok((ardl::project(fit, &self.y, &drivers, end)?, drivers))
     }
 
-    pub fn predict(&self, path: &Matrix, end: i32) -> Result<(Series, Matrix)> {
-        let fit = self.fitted()?;
+    pub fn predict(
+        &self,
+        path: Option<&Matrix>,
+        end: i32,
+        asymmetric: bool,
+    ) -> Result<(Series, Matrix)> {
+        let fit = if asymmetric {
+            self.asymmetric
+                .as_ref()
+                .ok_or_else(|| Error::Validation("Missing NARDL specification".into()))?
+                .as_ref()
+                .map_err(Clone::clone)?
+        } else {
+            self.fitted()?
+        };
         let (first, last) = self.driver_window(fit)?;
-        let mut drivers = Matrix::new();
-        for t in first..=end {
-            let row = match path.get(&t) {
+        // Keep the same cumulative-change origin and signed histories used at fit time.
+        let mut drivers: Matrix = if asymmetric {
+            self.x
+                .range(..=last)
+                .map(|(&t, row)| (t, row.clone()))
+                .collect()
+        } else {
+            Matrix::new()
+        };
+        let begin = if asymmetric { last + 1 } else { first };
+        for t in begin..=end {
+            let row = match path.and_then(|p| p.get(&t)) {
                 Some(values) => self.row(t, values, t > last),
+                None if t > last && path.is_none() => self.row(t, &[], true),
                 None => self.x.get(&t).cloned(),
             }
             .ok_or_else(|| Error::Validation(format!("Missing predictor at quarter {t}")))?;
             drivers.insert(t, row);
         }
+        if asymmetric {
+            drivers = crate::structural_change::signed_sums(&drivers, i32::MIN)?;
+        }
         Ok((ardl::project(fit, &self.y, &drivers, end)?, drivers))
     }
 
-    pub fn projection(&self, x: &Matrix, t: i32) -> Option<ProjectionPath> {
-        let order = self.fit.as_ref()?.order;
+    pub fn projection(&self, x: &Matrix, t: i32, asymmetric: bool) -> Option<ProjectionPath> {
+        let order = if asymmetric {
+            self.asymmetric.as_ref()?.as_ref().ok()?.order
+        } else {
+            self.fit.as_ref()?.order
+        };
         let last = self.last?;
         let first = last.checked_sub_unsigned(order.p.saturating_sub(1) as u32)?;
         let start = last.checked_add(1)?.checked_sub_unsigned(order.q as u32)?;

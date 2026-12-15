@@ -5,7 +5,7 @@
 ## Choice and scope
 
 Supply `nowcast` in [the quarterly specification](../../../../finstack-quant/econ/src/forecast/engine.rs)
-to estimate pending economic observations. Each [bridge equation](../../../../finstack-quant/econ/src/forecast/nowcast.rs)
+to estimate pending economic observations. Each [bridge equation](../../../../finstack-quant/econ/src/forecast/nowcast/bridge.rs)
 uses one monthly indicator. This exposes which releases moved an estimate,
 at the cost of fitting separate small regressions. A released quarterly
 value takes precedence. See [bridge equations](../../../REFERENCES.md#econ-forecast).
@@ -54,6 +54,12 @@ components aligned across one or two pending quarters. Estimate their
 joint sample covariance from these errors with divisor `errors − 1`.
 Observed cells have zero variance and covariance. The last quarter of each
 candidate block appears in `error_periods` or `excluded_error_periods`.
+Each entry in `attempts` identifies the quarter, reconstructed cutoff,
+collected first-release IDs, status and reason. Historical cutoff, outcome,
+mask, lag and insufficient-history exclusions count against support.
+A numerical failure or a factor fit that reaches its iteration limit
+withholds covariance even if the remaining dates meet the minimum.
+Dependent simulated paths require identified covariance.
 Below `min_errors` (minimum two), retain the point estimates, report the
 support shortfall and withhold the covariance. The
 [conditional path](26-conditional-paths.md) requires both means and

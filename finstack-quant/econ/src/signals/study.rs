@@ -6,7 +6,7 @@ use crate::{
 use finstack_quant_core::{
     Error, Result,
     math::{
-        special_functions::norm_cdf,
+        special_functions::{norm_cdf, student_t_cdf, student_t_inv_cdf},
         stats::{LeastSquares, correlation, mean, std_dev},
     },
 };
@@ -21,7 +21,7 @@ pub struct SignalSpec {
     pub signal: String,
     /// At least two equally weighted portfolios, sorted low to high.
     pub quantiles: usize,
-    /// Largest Bartlett lag in decision periods, at least the holding horizon minus one.
+    /// Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
     pub bandwidth: usize,
     /// Two-sided pointwise confidence level in (0, 1), default 0.95.
     #[serde(default = "default_level")]
@@ -32,6 +32,15 @@ pub struct SignalSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DateMean {
+    /// Kernel used to weight calendar lag products of date-level summaries.
+    pub kernel: HacKernel,
+    /// Highest lag in decision periods, regardless of any gaps in the sample.
+    pub bandwidth: usize,
+    /// Maximum count of mutually nonoverlapping windows on retained dates.
+    pub disjoint_windows: usize,
+    /// Approximate Student degrees of freedom for automatic Parzen inference.
+    /// Absent for direct Bartlett studies and unsupported date panels.
+    pub reference_df: Option<f64>,
     /// Count of decision dates with a valid estimate.
     pub n_dates: usize,
     /// Mean in the original units, absent if there were no valid dates.
@@ -40,15 +49,15 @@ pub struct DateMean {
     pub std_dev: Option<f64>,
     /// Mean divided by sample deviation without annualization, when resolved.
     pub information_ratio: Option<f64>,
-    /// Bartlett HAC standard error of the mean with no degrees-of-freedom correction.
+    /// Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.
     pub std_error: Option<f64>,
     /// Mean divided by HAC standard error, when supported.
     pub statistic: Option<f64>,
-    /// Asymptotic two-sided standard normal probability.
+    /// Two-sided probability under the reported reference distribution.
     pub p_value: Option<f64>,
-    /// Lower normal confidence bound in mean units.
+    /// Lower pointwise confidence bound in mean units.
     pub lower: Option<f64>,
-    /// Upper normal confidence bound in mean units.
+    /// Upper pointwise confidence bound in mean units.
     pub upper: Option<f64>,
     /// Reason for withholding inference, absent when the test is supported.
     pub unavailable: Option<String>,
@@ -108,8 +117,7 @@ pub struct SignalStudy {
     pub delays: Vec<SignalDelay>,
 }
 
-fn groups(panel: &ForwardReturns, bandwidth: usize, width: usize) -> Result<Vec<&ForwardRow>> {
-    panel.validate(bandwidth)?;
+pub(crate) fn groups(panel: &ForwardReturns, width: usize) -> Result<Vec<&ForwardRow>> {
     let n = panel.rows.len();
     check_workspace(n.saturating_mul(64usize.saturating_add(24usize.saturating_mul(width))))?;
     let mut rows: Vec<_> = panel.rows.iter().collect();
@@ -124,23 +132,84 @@ fn groups(panel: &ForwardReturns, bandwidth: usize, width: usize) -> Result<Vec<
     Ok(rows)
 }
 
-fn covariance(
-    dates: &[i64],
-    columns: &[&[f64]],
+// Automatic studies use the same kernel across the whole cross section.
+// The date grid and disjoint support can vary by statistic within a delay.
+struct Inference {
+    kernel: HacKernel,
     bandwidth: usize,
-) -> Result<Option<Vec<Vec<f64>>>> {
-    if dates.len() < 2 || dates.len() <= bandwidth {
-        return Ok(None);
-    }
-    let mut cov = long_run(dates, columns, bandwidth, HacKernel::Bartlett, true)?;
-    for x in cov.iter_mut().flatten() {
-        *x /= dates.len() as f64;
-    }
-    Ok(Some(cov))
+    disjoint_windows: usize,
+    df: Option<f64>,
+    critical: f64,
+    covariance: Option<Vec<Vec<f64>>>,
 }
 
-fn summary(values: &[f64], variance: Option<f64>, critical: f64) -> Result<DateMean> {
+fn inference(
+    dates: &[i64],
+    columns: &[&[f64]],
+    horizon: usize,
+    kernel: HacKernel,
+    bandwidth: usize,
+    level: f64,
+) -> Result<Inference> {
+    let mut next = i64::MIN;
+    let mut disjoint_windows = 0;
+    for &t in dates {
+        if t >= next {
+            disjoint_windows += 1;
+            next = t + horizon as i64;
+        }
+    }
+    let mut out = Inference {
+        kernel,
+        bandwidth,
+        disjoint_windows,
+        df: None,
+        critical: normal_critical(level)?,
+        covariance: None,
+    };
+    if disjoint_windows < 16 || dates.len() <= bandwidth {
+        return Ok(out);
+    }
+    let n = dates.len() as f64;
+    let mut cov = long_run(dates, columns, bandwidth, kernel, true)?;
+    let mut divisor = n;
+    if kernel == HacKernel::Parzen {
+        // W contains exact-period kernel weights. Under independent scores,
+        // demeaning reduces E[x'Wx] by a fraction d = 1'W1 / N². Use 1/d
+        // as an approximate number of blocks for a finite-sample t reference.
+        // The simulation in tests/golden/signal_evaluation.R checks its size.
+        let mut mass = n;
+        for (i, &t) in dates.iter().enumerate() {
+            for &later in &dates[i + 1..] {
+                let lag = (later - t) as usize;
+                if lag > bandwidth {
+                    break;
+                }
+                mass += 2. * kernel.weight(lag as f64 / (bandwidth + 1) as f64);
+            }
+        }
+        let d = mass / (n * n);
+        let df = 1. / d - 1.;
+        if df < 5. {
+            return Ok(out);
+        }
+        divisor *= 1. - d;
+        out.df = Some(df);
+        out.critical = -student_t_inv_cdf((1. - level) * 0.5, df)?;
+    }
+    for x in cov.iter_mut().flatten() {
+        *x /= divisor;
+    }
+    out.covariance = Some(cov);
+    Ok(out)
+}
+
+fn summary(values: &[f64], fit: &Inference, column: usize) -> Result<DateMean> {
     let mut result = DateMean {
+        kernel: fit.kernel,
+        bandwidth: fit.bandwidth,
+        disjoint_windows: fit.disjoint_windows,
+        reference_df: fit.df,
         n_dates: values.len(),
         mean: mean(values)?,
         std_dev: std_dev(values)?,
@@ -160,15 +229,22 @@ fn summary(values: &[f64], variance: Option<f64>, critical: f64) -> Result<DateM
     if sd > noise {
         result.information_ratio = Some(avg / sd);
     }
-    let Some(v) = variance else {
-        result.unavailable = Some("Too few usable dates for the requested lag".into());
+    let Some(cov) = &fit.covariance else {
+        result.unavailable = Some(if fit.disjoint_windows < 16 {
+            "Fewer than 16 disjoint holding windows".into()
+        } else if values.len() <= fit.bandwidth {
+            "Too few usable dates for the requested lag".into()
+        } else {
+            "Fewer than six effective date blocks".into()
+        });
         return Ok(result);
     };
-    let se = v.sqrt();
+    let se = cov[column][column].sqrt();
     if sd <= noise || se <= noise {
         result.unavailable = Some("Unresolved variation across dates".into());
         return Ok(result);
     }
+    let critical = fit.critical;
     let (z, lower, upper) = (avg / se, avg - critical * se, avg + critical * se);
     if !z.is_finite() || !lower.is_finite() || !upper.is_finite() {
         return Err(Error::Internal(
@@ -177,7 +253,12 @@ fn summary(values: &[f64], variance: Option<f64>, critical: f64) -> Result<DateM
     }
     result.std_error = Some(se);
     result.statistic = Some(z);
-    result.p_value = Some(2.0 * norm_cdf(-z.abs())?);
+    result.p_value = Some(
+        2.0 * match fit.df {
+            Some(df) => student_t_cdf(-z.abs(), df)?,
+            None => norm_cdf(-z.abs())?,
+        },
+    );
     result.lower = Some(lower);
     result.upper = Some(upper);
     Ok(result)
@@ -256,7 +337,8 @@ fn signal_delay(
     rows: &[&ForwardRow],
     column: usize,
     spec: &SignalSpec,
-    critical: f64,
+    horizon: usize,
+    kernel: HacKernel,
 ) -> Result<SignalDelay> {
     let dates = rows
         .chunk_by(|a, b| a.period == b.period)
@@ -267,8 +349,15 @@ fn signal_delay(
             .iter()
             .filter_map(|d| Some((i64::from(d.period), field(d)?)))
             .unzip();
-        let variance = covariance(&times, &[&values], spec.bandwidth)?.map(|m| m[0][0]);
-        summary(&values, variance, critical)
+        let fit = inference(
+            &times,
+            &[&values],
+            horizon,
+            kernel,
+            spec.bandwidth,
+            spec.level,
+        )?;
+        summary(&values, &fit, 0)
     };
     let quantiles = (0..spec.quantiles)
         .map(|q| summarize(&|d| d.quantiles[q]))
@@ -288,7 +377,8 @@ fn signal_delay(
 /// Bucket membership uses the midpoint of each tied group's percentile
 /// interval, with exact cutoffs joining the higher bucket. Missing returns
 /// invalidate that portfolio. Correlations use pairwise complete entities.
-/// Date means have equal date weights and pointwise Bartlett HAC inference.
+/// Date means have equal date weights and pointwise Bartlett HAC inference
+/// when at least 16 disjoint holding windows support the statistic.
 ///
 /// # Arguments
 ///
@@ -301,7 +391,23 @@ fn signal_delay(
 /// Rejects invalid names, values, duplicate keys, insufficient overlap
 /// bandwidth, invalid coverage or quantiles, excessive work and numerical errors.
 pub fn signal_study(panel: &ForwardReturns, spec: &SignalSpec) -> Result<SignalStudy> {
-    let critical = normal_critical(spec.level)?;
+    panel.validate(spec.bandwidth)?;
+    summarize_signal(
+        panel,
+        spec,
+        &groups(panel, spec.quantiles)?,
+        HacKernel::Bartlett,
+    )
+}
+
+// Internal benchmark-relative outcomes can be below −1. The public raw-return API checks that bound.
+pub(crate) fn summarize_signal(
+    panel: &ForwardReturns,
+    spec: &SignalSpec,
+    rows: &[&ForwardRow],
+    kernel: HacKernel,
+) -> Result<SignalStudy> {
+    normal_critical(spec.level)?;
     let column = panel
         .names
         .iter()
@@ -312,10 +418,9 @@ pub fn signal_study(panel: &ForwardReturns, spec: &SignalSpec) -> Result<SignalS
             "At least two portfolios are required".into(),
         ));
     }
-    let rows = groups(panel, spec.bandwidth, spec.quantiles)?;
     let delays = rows
         .chunk_by(|a, b| a.delay == b.delay)
-        .map(|s| signal_delay(s, column, spec, critical))
+        .map(|s| signal_delay(s, column, spec, panel.horizon, kernel))
         .collect::<Result<Vec<_>>>()?;
     Ok(SignalStudy {
         spec: spec.clone(),
@@ -328,7 +433,7 @@ pub fn signal_study(panel: &ForwardReturns, spec: &SignalSpec) -> Result<SignalS
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FamaMacBethSpec {
-    /// Bartlett bandwidth in decision periods, at least the holding horizon minus one.
+    /// Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
     pub bandwidth: usize,
     /// Two-sided pointwise confidence level in (0, 1), default 0.95.
     #[serde(default = "default_level")]
@@ -361,8 +466,8 @@ pub struct FamaMacBethDelay {
     pub dates: Vec<FamaMacBethDate>,
     /// Average intercept and premia in decimal return per predictor unit.
     pub coefficients: Vec<DateMean>,
-    /// Bartlett HAC covariance of mean coefficients in the same order on both axes.
-    /// Absent if fewer than two dates support estimation or bandwidth exceeds N−1.
+    /// Calendar HAC covariance of mean coefficients in the same order on both axes.
+    /// Absent when calendar support is insufficient for inference.
     pub covariance: Option<Vec<Vec<f64>>>,
 }
 
@@ -409,7 +514,8 @@ fn premia_delay(
     rows: &[&ForwardRow],
     k: usize,
     spec: &FamaMacBethSpec,
-    critical: f64,
+    horizon: usize,
+    kernel: HacKernel,
 ) -> Result<FamaMacBethDelay> {
     let dates = rows
         .chunk_by(|a, b| a.period == b.period)
@@ -426,17 +532,17 @@ fn premia_delay(
         }
     }
     let refs: Vec<_> = columns.iter().map(Vec::as_slice).collect();
-    let covariance = covariance(&times, &refs, spec.bandwidth)?;
+    let fit = inference(&times, &refs, horizon, kernel, spec.bandwidth, spec.level)?;
     let coefficients = columns
         .iter()
         .enumerate()
-        .map(|(i, x)| summary(x, covariance.as_ref().map(|m| m[i][i]), critical))
+        .map(|(i, x)| summary(x, &fit, i))
         .collect::<Result<Vec<_>>>()?;
     Ok(FamaMacBethDelay {
         delay: rows[0].delay,
         dates,
         coefficients,
-        covariance,
+        covariance: fit.covariance,
     })
 }
 
@@ -446,7 +552,7 @@ fn premia_delay(
 /// characteristics. A usable cross section needs a full-rank design and
 /// more complete entities than coefficients, including the intercept.
 /// Report unsupported dates without bridging calendar gaps. Each usable
-/// date gets equal weight.
+/// date gets equal weight. Inference needs at least 16 disjoint holding windows.
 ///
 /// # Arguments
 ///
@@ -459,9 +565,24 @@ fn premia_delay(
 /// Rejects malformed panels, invalid confidence, insufficient overlap
 /// bandwidth, excessive workspace or work, and unresolved numerical fits.
 pub fn fama_macbeth(panel: &ForwardReturns, spec: &FamaMacBethSpec) -> Result<FamaMacBethFit> {
-    let critical = normal_critical(spec.level)?;
+    panel.validate(spec.bandwidth)?;
+    summarize_premia(
+        panel,
+        spec,
+        &groups(panel, panel.names.len())?,
+        HacKernel::Bartlett,
+    )
+}
+
+// Internal benchmark-relative outcomes can be below −1. The public raw-return API checks that bound.
+pub(crate) fn summarize_premia(
+    panel: &ForwardReturns,
+    spec: &FamaMacBethSpec,
+    rows: &[&ForwardRow],
+    kernel: HacKernel,
+) -> Result<FamaMacBethFit> {
+    normal_critical(spec.level)?;
     let k = panel.names.len();
-    let rows = groups(panel, spec.bandwidth, k)?;
     if rows.len().saturating_mul(k).saturating_mul(k) > 1_000_000_000 {
         return Err(Error::Validation(
             "Fama–MacBeth regression work limit exceeded".into(),
@@ -469,7 +590,7 @@ pub fn fama_macbeth(panel: &ForwardReturns, spec: &FamaMacBethSpec) -> Result<Fa
     }
     let delays = rows
         .chunk_by(|a, b| a.delay == b.delay)
-        .map(|s| premia_delay(s, k, spec, critical))
+        .map(|s| premia_delay(s, k, spec, panel.horizon, kernel))
         .collect::<Result<Vec<_>>>()?;
     Ok(FamaMacBethFit {
         spec: spec.clone(),
@@ -479,4 +600,74 @@ pub fn fama_macbeth(panel: &ForwardReturns, spec: &FamaMacBethSpec) -> Result<Fa
         horizon: panel.horizon,
         delays,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::math::random::Pcg64Rng;
+
+    #[test]
+    fn exact_gaps_control_date_support() -> Result<()> {
+        let x = (0..48).map(|i| (i % 4) as f64).collect::<Vec<_>>();
+        let dates = (0..48).collect::<Vec<_>>();
+        let fit = inference(&dates, &[&x], 3, HacKernel::Parzen, 11, 0.95)?;
+        assert_eq!(fit.disjoint_windows, 16);
+        let result = summary(&x, &fit, 0)?;
+        assert_eq!(result.mean, Some(1.5));
+        assert!(result.p_value.is_none());
+        assert!(result.unavailable.is_some_and(|s| s.contains("effective")));
+        let dates = dates.into_iter().map(|t| t * 12).collect::<Vec<_>>();
+        let fit = inference(&dates, &[&x], 3, HacKernel::Parzen, 11, 0.95)?;
+        assert_eq!(fit.disjoint_windows, 48);
+        let result = summary(&x, &fit, 0)?;
+        assert_eq!(result.reference_df, Some(47.));
+        let independent_se = (60.0_f64 / (47. * 48.)).sqrt();
+        assert!((result.std_error.unwrap() - independent_se).abs() < 1e-13);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "2,000 held-out monthly panels with four overlapping horizons"]
+    fn signal_spread_null_size_and_power() -> Result<()> {
+        // Keep this independent of the Python audit seed. The full 64-cell
+        // calibration family is in tests/golden/signal_evaluation.R --slow.
+        let dates: Vec<i64> = (0..240).collect();
+        let mut rejections = [0; 4];
+        let mut power = [0; 4];
+        for stream in 0..2000 {
+            let mut rng = Pcg64Rng::new(75006, stream);
+            let mut gross = vec![[1.; 4]; 251];
+            for r in gross.iter_mut().flatten() {
+                *r += rng.normal(0., 0.01)?;
+            }
+            for (j, h) in [1, 3, 6, 12].into_iter().enumerate() {
+                let spreads: Vec<_> = gross
+                    .windows(h)
+                    .take(240)
+                    .map(|window| {
+                        let total = |a: usize| window.iter().map(|row| row[a]).product::<f64>();
+                        (total(3) + total(2) - total(1) - total(0)) * 0.5
+                    })
+                    .collect();
+                let fit = inference(
+                    &dates,
+                    &[&spreads],
+                    h,
+                    HacKernel::Parzen,
+                    (4 * h).max(14) - 1,
+                    0.95,
+                )?;
+                let stat = summary(&spreads, &fit, 0)?;
+                rejections[j] += usize::from(stat.p_value.unwrap() < 0.05);
+                power[j] += usize::from(stat.lower.unwrap() + 0.003 * h as f64 > 0.);
+            }
+        }
+        eprintln!("Signal null rejections {rejections:?}, shifted rejections {power:?}");
+        for i in 0..4 {
+            assert!((65..=139).contains(&rejections[i]));
+            assert!(power[i] > 1800);
+        }
+        Ok(())
+    }
 }

@@ -182,7 +182,7 @@ pub struct QuarterlyForecastSpec {
     /// Common macroeconomic series in path order.
     #[serde(default)]
     pub drivers: Vec<Driver>,
-    /// Named external models or seasonal, arima, dynamic, pooled, within and quantile.
+    /// Named external models or seasonal, arima, dynamic, nardl, pooled, within, mixed and quantile.
     pub models: Vec<String>,
     /// Additional forecasts with weights frozen at each decision.
     #[serde(default)]
@@ -209,53 +209,88 @@ pub struct QuarterlyForecastSpec {
     pub policy: ReleasePolicy,
 }
 
+pub(super) fn supports_scenario(model: &str) -> bool {
+    matches!(model, "dynamic" | "nardl" | "pooled" | "within" | "mixed")
+}
+
 impl QuarterlyForecastSpec {
+    // Driver positions are shared by historical fit and projection. Interactions
+    // can only use names already present in this target's equation.
+    pub(super) fn macro_index(&self, name: &str) -> Option<usize> {
+        self.drivers.iter().position(|d| d.name == name)
+    }
+
+    pub(super) fn needs_macro(&self, target: &Target) -> bool {
+        target
+            .dynamics
+            .as_ref()
+            .is_some_and(|d| d.names.iter().any(|n| self.macro_index(n).is_some()))
+    }
+
     pub(super) fn needs_var(&self) -> bool {
-        self.models
-            .iter()
-            .any(|m| matches!(m.as_str(), "dynamic" | "pooled" | "within"))
+        !self.scenarios.is_empty()
+            || (self.models.iter().any(|m| supports_scenario(m))
+                && self.targets.iter().any(|t| self.needs_macro(t)))
     }
 }
 
 /// Reproducible fit evidence shared across forecast horizons and scenarios.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastFit {
-    /// Distinct retained issuers in a panel fit.
-    pub issuer_count: Option<usize>,
-    /// Distinct retained quarters in a panel fit.
-    pub period_count: Option<usize>,
-    /// Recovered static intercepts for retained issuers only.
-    pub intercepts: std::collections::BTreeMap<String, f64>,
-    /// Frozen autoregressive fit for projections with later driver information.
-    pub ardl: Option<crate::ArdlFit>,
-    /// Historical feature vintages and labels, present only for direct quantile fits.
-    pub direct: Option<crate::DirectEvidence>,
     /// Name of the modeled series.
     pub target: String,
     /// Estimator producing the terms.
     pub model: String,
-    /// Focal name for individual fits, absent for a pooled sample.
+    /// Focal name for individual fits, absent for a panel sample.
     pub issuer: Option<String>,
-    /// Forecast horizon for direct horizon-specific fits.
-    pub horizon: Option<u32>,
-    /// Coefficient names in fitted order.
-    pub terms: Vec<String>,
-    /// Point estimates, quantile-major for direct percentile forecasts.
-    pub coefficients: Vec<f64>,
-    /// Standard errors in coefficient order. Empty when unavailable, with null
-    /// entries for zero or numerically unresolved panel standard errors.
-    pub std_errors: Vec<Option<f64>>,
     /// Number of retained estimation records.
     pub observations: usize,
-    /// Training periods omitted due to unavailable lags or outcomes.
-    pub excluded: Vec<i32>,
-    /// Selected lag design and BIC values, for dynamic regressions.
-    pub orders: Vec<crate::ArdlScore>,
-    /// Largest companion root magnitude for a dynamic fit.
-    pub spectral_radius: Option<f64>,
     /// Diagnostic messages from the fit.
     pub warnings: Vec<String>,
+    /// Fitted equation, panel estimates or direct quantile evidence, tagged by kind.
+    pub evidence: ForecastEvidence,
+}
+
+/// Estimator-specific evidence with a single authoritative coefficient vector.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ForecastEvidence {
+    /// Frozen symmetric or signed-lag equation used for scenario and attribution reruns.
+    Dynamic {
+        /// Coefficients, lag selection, diagnostics and dated residuals.
+        equation: crate::ArdlFit,
+    },
+    /// Sector pooling, issuer fixed effects or issuer random intercepts.
+    Panel {
+        /// Distinct retained issuers.
+        issuer_count: usize,
+        /// Distinct retained fiscal quarters.
+        period_count: usize,
+        /// Recovered static intercepts for retained issuers only.
+        intercepts: std::collections::BTreeMap<String, f64>,
+        /// REML variances and issuer shrinkage estimates for a mixed fit.
+        random: Option<crate::RandomIntercepts>,
+        /// Coefficient names in fitted order.
+        terms: Vec<String>,
+        /// Point estimates in term order.
+        coefficients: Vec<f64>,
+        /// Standard errors in term order, null for unresolved terms and empty if unavailable.
+        std_errors: Vec<Option<f64>>,
+    },
+    /// One direct forecast horizon with predictors reconstructed at historical cutoffs.
+    Direct {
+        /// Forecast horizon in quarters.
+        horizon: u32,
+        /// Historical feature vintages, origins, exclusions and release positions.
+        lineage: crate::DirectEvidence,
+        /// Coefficient names in fitted order.
+        terms: Vec<String>,
+        /// Estimates in quantile-major order and then term order.
+        coefficients: Vec<f64>,
+        /// Bootstrap standard errors in coefficient order. Empty when unavailable.
+        std_errors: Vec<f64>,
+    },
 }
 
 /// Evidence shared by forecasts made at one decision.
@@ -269,7 +304,7 @@ pub struct DecisionResult {
     /// Selected original quarterly release indices in stable series order.
     pub source_rows: Vec<usize>,
     /// Stable IDs of the latest visible snapshot. Historical versions used by
-    /// direct fits are recorded separately in each fit's `direct.release_ids`.
+    /// direct fits are recorded separately in `evidence.lineage.release_ids`.
     pub source_ids: Vec<String>,
     /// IDs of the membership records active at this cutoff.
     pub membership_ids: Vec<String>,
@@ -348,7 +383,10 @@ pub struct ForecastRun {
 ///   vintages, external guidance and named estimators. Use days since 1970-01-01,
 ///   consecutive quarter ordinals and one consistent unit per series. The inclusive
 ///   information cutoff must precede the decision. Missing inputs or unsupported
-///   fits retain the requested case with a diagnostic.
+///   fits retain the requested case with a diagnostic. Select `mixed` for sector
+///   slopes with shrunken issuer intercepts and `nardl` for separate cumulative
+///   increases and decreases of each driver. Both support conditional scenarios.
+///   The simulation option applies to `dynamic` and `pooled` only.
 ///
 /// # Errors
 ///

@@ -1,0 +1,369 @@
+{
+  "$defs": {
+    "ReturnRelease": {
+      "additionalProperties": false,
+      "description": "Realized total return over a single period, including any distributions.",
+      "properties": {
+        "available": {
+          "description": "First observable period, at or after the end of the return interval.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Security identifier, matched exactly to the investment universe.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Period ending the return interval, on the decision grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "value": {
+          "description": "Simple decimal return of at least −1, or an explicit missing value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "available"
+      ],
+      "type": "object"
+    },
+    "SignalExit": {
+      "additionalProperties": false,
+      "description": "Exit of a security with proceeds measured by its last return observation.",
+      "properties": {
+        "available": {
+          "description": "First observable period of the event, at or after the exit.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Security identifier. Use a new identifier following any relisting.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SignalExitKind",
+          "description": "Economic reason the security ceases trading."
+        },
+        "period": {
+          "description": "Last period earning a security return, inclusive.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "available",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "SignalExitKind": {
+      "description": "Terminal event for a traded security. The issuer may continue to trade other instruments.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default with realized recovery included in the terminal total return.",
+          "type": "string"
+        },
+        {
+          "const": "delisting",
+          "description": "Delisting, including acquisition proceeds if applicable.",
+          "type": "string"
+        }
+      ]
+    },
+    "SignalRelease": {
+      "additionalProperties": false,
+      "description": "Characteristic snapshot and universe membership for one investment decision.",
+      "properties": {
+        "available": {
+          "description": "First observable period. A release after t cannot revise the historical decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Security identifier, matched exactly to realized returns.",
+          "type": "string"
+        },
+        "member": {
+          "default": true,
+          "description": "Membership at this release, defaulting to true.",
+          "type": "boolean"
+        },
+        "period": {
+          "description": "Decision period t, on the common consecutive integer grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "values": {
+          "description": "One finite value or explicit missing observation per characteristic in declared order.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entity",
+        "period",
+        "available",
+        "values"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_signals_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated security signals and decimal returns, benchmark and exit information, and holding horizons in periods.",
+  "examples": [
+    {
+      "as_of": 2,
+      "benchmark": "Index",
+      "cash": "Cash",
+      "delays": [
+        0
+      ],
+      "exits": [
+        {
+          "available": 1,
+          "entity": "A",
+          "kind": "default",
+          "period": 1
+        },
+        {
+          "available": 1,
+          "entity": "B",
+          "kind": "delisting",
+          "period": 1
+        }
+      ],
+      "horizons": [
+        1,
+        2
+      ],
+      "level": 0.95,
+      "names": [
+        "revision"
+      ],
+      "quantiles": 2,
+      "returns": [
+        {
+          "available": 1,
+          "entity": "A",
+          "period": 1,
+          "value": -1.0
+        },
+        {
+          "available": 2,
+          "entity": "A",
+          "period": 2,
+          "value": null
+        },
+        {
+          "available": 1,
+          "entity": "B",
+          "period": 1,
+          "value": -0.3
+        },
+        {
+          "available": 2,
+          "entity": "B",
+          "period": 2,
+          "value": null
+        },
+        {
+          "available": 1,
+          "entity": "C",
+          "period": 1,
+          "value": 0.1
+        },
+        {
+          "available": 2,
+          "entity": "C",
+          "period": 2,
+          "value": -0.02
+        },
+        {
+          "available": 1,
+          "entity": "D",
+          "period": 1,
+          "value": 0.03
+        },
+        {
+          "available": 2,
+          "entity": "D",
+          "period": 2,
+          "value": 0.04
+        },
+        {
+          "available": 1,
+          "entity": "Index",
+          "period": 1,
+          "value": 0.02
+        },
+        {
+          "available": 2,
+          "entity": "Index",
+          "period": 2,
+          "value": 0.01
+        },
+        {
+          "available": 1,
+          "entity": "Cash",
+          "period": 1,
+          "value": 0.005
+        },
+        {
+          "available": 2,
+          "entity": "Cash",
+          "period": 2,
+          "value": 0.005
+        }
+      ],
+      "signal": "revision",
+      "signals": [
+        {
+          "available": 0,
+          "entity": "A",
+          "member": true,
+          "period": 0,
+          "values": [
+            1.0
+          ]
+        },
+        {
+          "available": 0,
+          "entity": "B",
+          "member": true,
+          "period": 0,
+          "values": [
+            1.0
+          ]
+        },
+        {
+          "available": 0,
+          "entity": "C",
+          "member": true,
+          "period": 0,
+          "values": [
+            2.0
+          ]
+        },
+        {
+          "available": 0,
+          "entity": "D",
+          "member": true,
+          "period": 0,
+          "values": [
+            3.0
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Last inclusive scoring period for returns and events.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "benchmark": {
+      "description": "Identifier of the common benchmark in returns, for example an index or cash.",
+      "type": "string"
+    },
+    "cash": {
+      "description": "Identifier of the reinvestment series after an exit. May equal benchmark.",
+      "type": "string"
+    },
+    "delays": {
+      "description": "Distinct waiting periods after each decision before investing. Zero enters immediately.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "exits": {
+      "default": [],
+      "description": "At most one terminal event per security. Missing returns never imply an exit.",
+      "items": {
+        "$ref": "#/$defs/SignalExit"
+      },
+      "type": "array"
+    },
+    "horizons": {
+      "description": "Distinct positive holding lengths, for example 1, 3, 6 and 12 on a monthly grid.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "level": {
+      "description": "Pointwise two-sided confidence level strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Column names for all predictors and controls in the cross-sectional regression.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "quantiles": {
+      "description": "Count of equally weighted portfolios sorted low to high, at least two.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "returns": {
+      "description": "Single-period simple decimal total returns for securities, benchmark and cash.\nA terminal return must include the value of exit proceeds.",
+      "items": {
+        "$ref": "#/$defs/ReturnRelease"
+      },
+      "type": "array"
+    },
+    "signal": {
+      "description": "Exact name in names for correlations and sorted portfolios.",
+      "type": "string"
+    },
+    "signals": {
+      "description": "Membership and characteristics available at each decision, including revisions.",
+      "items": {
+        "$ref": "#/$defs/SignalRelease"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "signals",
+    "returns",
+    "benchmark",
+    "cash",
+    "as_of",
+    "signal",
+    "horizons",
+    "delays",
+    "quantiles",
+    "level"
+  ],
+  "title": "EvaluateSignalsSpec",
+  "type": "object"
+}

@@ -21,6 +21,40 @@ pub(super) struct Estimate {
     pub(super) intersection_count: Option<usize>,
 }
 
+// Include roundoff in the derivative itself, even for a mathematically
+// zero weight. Return a bound per row so grouped scores can aggregate it.
+pub(crate) fn score_bounds(
+    scores: &mut [f64],
+    multipliers: &[(f64, f64)],
+    classical: bool,
+) -> Vec<f64> {
+    let n = multipliers.len();
+    let relative = 8.0 * f64::EPSILON * n as f64;
+    let mut bounds = Vec::with_capacity(scores.len());
+    for column in scores.chunks_exact_mut(n) {
+        // Even a theoretically zero derivative may contain solve noise.
+        // Keep this scale specific to the coefficient and its original units.
+        let db = if classical {
+            0.0
+        } else {
+            relative * column.iter().map(|b| b.abs()).fold(0.0, f64::max)
+        };
+        for (b, &(m, dm)) in column.iter_mut().zip(multipliers) {
+            bounds.push(b.abs() * dm + db * (m.abs() + dm));
+            *b *= m;
+        }
+    }
+
+    bounds
+}
+
+// The symmetric kernel's absolute row sums are at most 2L + 1.
+pub(crate) fn hac_bound(scores: &[f64], bounds: &[f64], bandwidth: usize) -> f64 {
+    let norm = |v: &[f64]| v.iter().fold(0.0_f64, |a, x| a.hypot(*x));
+    let delta = norm(bounds);
+    (2.0 * bandwidth as f64 + 1.0) * delta * (2.0 * norm(scores) + delta)
+}
+
 // The coefficient-major Jacobian B = d(beta)/dy already contains the full
 // analytic weights. Each multiplier and its resolution share the same
 // leverage correction. Reuse the scores and bounds across partitions.
@@ -59,20 +93,11 @@ pub(super) fn estimate(
         ));
     }
     let relative = 8.0 * f64::EPSILON * n as f64;
-    let mut bounds = Vec::with_capacity(scores.len());
-    for column in scores.chunks_exact_mut(n) {
-        // Even a theoretically zero derivative may contain solve noise.
-        // Keep this scale specific to the coefficient and its original units.
-        let db = if spec.covariance == Covariance::Classical {
-            0.0
-        } else {
-            relative * column.iter().map(|b| b.abs()).fold(0.0, f64::max)
-        };
-        for (b, &(m, dm)) in column.iter_mut().zip(multipliers) {
-            bounds.push(b.abs() * dm + db * (m.abs() + dm));
-            *b *= m;
-        }
-    }
+    let bounds = score_bounds(
+        &mut scores,
+        multipliers,
+        spec.covariance == Covariance::Classical,
+    );
 
     if let Covariance::Hac { bandwidth, kernel } = spec.covariance
         && bandwidth != 0
@@ -97,16 +122,10 @@ pub(super) fn estimate(
                 }
             }
         }
-        // The symmetric kernel's absolute row sums are at most 2L + 1.
-        // Bound cross-lag sensitivity even if a score cancels at lag zero.
-        let norm = |v: &[f64]| v.iter().fold(0.0_f64, |a, x| a.hypot(*x));
         let variance_bound = columns
             .iter()
             .zip(bounds.chunks_exact(n))
-            .map(|(s, d)| {
-                let delta = norm(d);
-                (2.0 * bandwidth as f64 + 1.0) * delta * (2.0 * norm(s) + delta)
-            })
+            .map(|(s, d)| hac_bound(s, d, bandwidth))
             .collect();
         return Ok(Estimate {
             matrix,

@@ -26,7 +26,7 @@ pub enum HacKernel {
 }
 
 impl HacKernel {
-    fn weight(self, u: f64) -> f64 {
+    pub(crate) fn weight(self, u: f64) -> f64 {
         match self {
             Self::Bartlett => 1.0 - u,
             Self::Parzen if u <= 0.5 => 1.0 - 6.0 * u * u * (1.0 - u),

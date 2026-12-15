@@ -1,0 +1,652 @@
+{
+  "$defs": {
+    "DccForecast": {
+      "additionalProperties": false,
+      "description": "Expected one-period covariance conditional on the original training sample.",
+      "properties": {
+        "correlation": {
+          "description": "Correlation implied by the expected covariance, in the same row-major order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Row-major asset covariance in squared decimal return units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Target period ordinal, starting immediately after the last training period.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "covariance",
+        "correlation"
+      ],
+      "type": "object"
+    },
+    "DccLoss": {
+      "additionalProperties": false,
+      "description": "One-period loss against the same observed, mean-adjusted return vector.",
+      "properties": {
+        "negative_log_score": {
+          "description": "Joint Gaussian negative log density, including the normalizing constant.",
+          "format": "double",
+          "type": "number"
+        },
+        "qlike": {
+          "description": "Average over assets of log variance plus squared innovation divided by variance.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "qlike",
+        "negative_log_score"
+      ],
+      "type": "object"
+    },
+    "DccScores": {
+      "additionalProperties": false,
+      "description": "Matched one-step losses. Lower is better for both scoring rules.",
+      "properties": {
+        "covariance_change": {
+          "description": "Frobenius norm of the one-step covariance change divided by the previous\nforecast's norm. Absent for the first held-out observation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "covered_95": {
+          "description": "Inclusive central 95% interval hits under each fitted marginal, in asset order.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "ewma": {
+          "$ref": "#/$defs/DccLoss",
+          "description": "EWMA initialized at the training covariance, then updated on each realized innovation."
+        },
+        "historical": {
+          "$ref": "#/$defs/DccLoss",
+          "description": "Demeaned historical covariance over the preceding training-length window, divisor N."
+        },
+        "model": {
+          "$ref": "#/$defs/DccLoss",
+          "description": "Fitted CCC or DCC losses, computed before updating with this period's return."
+        },
+        "period": {
+          "description": "Period of the withheld observation.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "shrinkage": {
+          "$ref": "#/$defs/DccLoss",
+          "description": "Rolling Ledoit–Wolf shrinkage toward a scaled identity, using the historical window."
+        }
+      },
+      "required": [
+        "period",
+        "model",
+        "covered_95",
+        "historical",
+        "ewma",
+        "shrinkage"
+      ],
+      "type": "object"
+    },
+    "GarchFit": {
+      "additionalProperties": false,
+      "description": "Fitted conditional return distribution, in original observation units.",
+      "properties": {
+        "alpha": {
+          "description": "Coefficient on squared residuals or centered absolute standardized shocks.",
+          "format": "double",
+          "type": "number"
+        },
+        "beta": {
+          "description": "Loading on lagged conditional variance or log variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "gamma": {
+          "description": "Extra squared-shock loading for negative residuals in GJR-GARCH,\nsigned standardized shock loading for EGARCH, absent for GARCH.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "iterations": {
+          "description": "Iterations of the best converged deterministic start.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Sum of log densities in original units, conditional on the initial variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "One-period expected return, zero for a fixed mean.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_obs": {
+          "description": "Number of observations including the initialization row.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Names of estimated parameters in standard-error order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "next_variance": {
+          "description": "One-step conditional variance after the final observation.",
+          "format": "double",
+          "type": "number"
+        },
+        "nu": {
+          "description": "Fitted Student-t degrees of freedom, absent for normal draws.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "omega": {
+          "description": "Intercept in variance units for GARCH, in log variance for EGARCH.",
+          "format": "double",
+          "type": "number"
+        },
+        "persistence": {
+          "description": "Alpha plus beta for GARCH, plus gamma/2 in GJR, or beta for EGARCH.",
+          "format": "double",
+          "type": "number"
+        },
+        "spec": {
+          "$ref": "#/$defs/GarchSpec",
+          "description": "Model used in the conditional likelihood."
+        },
+        "standardized_residuals": {
+          "description": "Mean-adjusted returns divided by conditional standard deviations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Model-based standard errors from observed information, absent near a\nboundary or if curvature is numerically unresolved.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "variance": {
+          "description": "Conditional variances at the observations, including the fixed initialization.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec",
+        "n_obs",
+        "mean",
+        "omega",
+        "alpha",
+        "beta",
+        "persistence",
+        "variance",
+        "standardized_residuals",
+        "next_variance",
+        "log_likelihood",
+        "iterations",
+        "names"
+      ],
+      "type": "object"
+    },
+    "GarchModel": {
+      "description": "Variance recursion driven by the last standardized shock and variance.",
+      "oneOf": [
+        {
+          "const": "garch",
+          "description": "Stationary GARCH(1,1) in squared return units.",
+          "type": "string"
+        },
+        {
+          "const": "gjr_garch",
+          "description": "GJR-GARCH(1,1,1) with separate squared-shock effects by sign.",
+          "type": "string"
+        },
+        {
+          "const": "egarch",
+          "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "GarchSpec": {
+      "additionalProperties": false,
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/VolatilityDistribution",
+          "default": "normal",
+          "description": "Distribution of the independent standardized innovations."
+        },
+        "mean": {
+          "$ref": "#/$defs/VolatilityMean",
+          "default": "zero",
+          "description": "Fixed zero or estimated constant mean."
+        },
+        "model": {
+          "$ref": "#/$defs/GarchModel",
+          "default": "garch",
+          "description": "Equation for the conditional variance."
+        }
+      },
+      "type": "object"
+    },
+    "VolatilityDistribution": {
+      "description": "Unit-variance shock density used for fitting and prediction.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Standard Gaussian shocks.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Standardized Student t with estimated degrees of freedom in (2, 500].",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityMean": {
+      "description": "Location of the conditional return distribution.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "The supplied series has zero conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Estimate one common mean jointly with volatility.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conditional correlations and covariance forecasts in squared return units with fit diagnostics.",
+  "examples": [
+    {
+      "alpha": 0.764287789262,
+      "beta": 0.0,
+      "correlation_log_likelihood": 7.19689240695,
+      "forecasts": [
+        {
+          "correlation": [
+            1.0,
+            0.680155111771,
+            0.680155111771,
+            1.0
+          ],
+          "covariance": [
+            0.000600752656197,
+            0.000378195411822,
+            0.000378195411822,
+            0.000514660549185
+          ],
+          "period": 22
+        }
+      ],
+      "frequency": "monthly",
+      "iterations": 15,
+      "margins": [
+        {
+          "alpha": 1.46773823021e-10,
+          "beta": 0.992745627346,
+          "gamma": null,
+          "iterations": 41,
+          "log_likelihood": 46.5126774762,
+          "mean": 0.0,
+          "n_obs": 21,
+          "names": [
+            "omega",
+            "alpha",
+            "beta"
+          ],
+          "next_variance": 0.000600752656197,
+          "nu": null,
+          "omega": 1.3103035736e-12,
+          "persistence": 0.992745627493,
+          "spec": {
+            "distribution": "normal",
+            "mean": "zero",
+            "model": "garch"
+          },
+          "standardized_residuals": [
+            0.755928946018,
+            0.379342924608,
+            -0.761452806968,
+            1.52845971179,
+            1.15052554909,
+            1.9245359364,
+            0.772621918265,
+            0.387719850684,
+            -1.16740164159,
+            -1.56221226944,
+            0.391977429988,
+            1.18022096216,
+            -0.7896835168,
+            0.7925635242,
+            0.397727017548,
+            -0.399177543911,
+            2.003166802,
+            -0.804188972381,
+            0.807121881725,
+            0.405032743751,
+            -0.813019828748
+          ],
+          "std_errors": null,
+          "variance": [
+            0.0007,
+            0.000694921940511,
+            0.000689880719115,
+            0.00068487606866,
+            0.000679907723982,
+            0.000674975421424,
+            0.000670078899862,
+            0.000665217899184,
+            0.000660392161973,
+            0.000655601432575,
+            0.000650845457015,
+            0.000646123982855,
+            0.000641436760145,
+            0.000636783540222,
+            0.000632164076491,
+            0.000627578124027,
+            0.000623025439771,
+            0.000618505782735,
+            0.000614018912667,
+            0.000609564592028,
+            0.000605142584645
+          ]
+        },
+        {
+          "alpha": 5.6899970637e-14,
+          "beta": 0.999160955025,
+          "gamma": null,
+          "iterations": 52,
+          "log_likelihood": 49.523788167,
+          "mean": 0.0,
+          "n_obs": 21,
+          "names": [
+            "omega",
+            "alpha",
+            "beta"
+          ],
+          "next_variance": 0.000514660549185,
+          "nu": null,
+          "omega": 1.67610681479e-10,
+          "persistence": 0.999160955025,
+          "spec": {
+            "distribution": "normal",
+            "mean": "zero",
+            "model": "garch"
+          },
+          "standardized_residuals": [
+            0.436931448753,
+            0.874229593515,
+            -1.31189466492,
+            0.874963446871,
+            0.875330604347,
+            1.31354687366,
+            0.876065381215,
+            0.438216500368,
+            0.876800774402,
+            2.19292175569,
+            -0.438768392212,
+            -0.438952510454,
+            1.31741011769,
+            -0.439320978575,
+            -0.439505328518,
+            0.439689755758,
+            -1.75949704132,
+            -0.440058842264,
+            1.32073050478,
+            0.440428238349,
+            -0.881226105131
+          ],
+          "std_errors": null,
+          "variance": [
+            0.00052380952381,
+            0.000523370191671,
+            0.000522931228153,
+            0.000522492632944,
+            0.000522054405737,
+            0.000521616546222,
+            0.000521179054091,
+            0.000520741929035,
+            0.000520305170747,
+            0.000519868778919,
+            0.000519432753243,
+            0.000518997093412,
+            0.00051856179912,
+            0.000518126870059,
+            0.000517692305923,
+            0.000517258106406,
+            0.000516824271202,
+            0.000516390800005,
+            0.00051595769251,
+            0.000515524948411,
+            0.000515092567404
+          ]
+        }
+      ],
+      "names": [
+        "credit",
+        "stocks"
+      ],
+      "origin": 21,
+      "paths": 0,
+      "scores": [
+        {
+          "covariance_change": null,
+          "covered_95": [
+            false,
+            true
+          ],
+          "ewma": {
+            "negative_log_score": -2.37671981058,
+            "qlike": -4.59398760956
+          },
+          "historical": {
+            "negative_log_score": -2.37671981058,
+            "qlike": -4.59398760956
+          },
+          "model": {
+            "negative_log_score": -3.88263856648,
+            "qlike": -4.53957918965
+          },
+          "period": 22,
+          "shrinkage": {
+            "negative_log_score": -2.60269446178,
+            "qlike": -4.44057152819
+          }
+        },
+        {
+          "covariance_change": 0.164586552895,
+          "covered_95": [
+            true,
+            true
+          ],
+          "ewma": {
+            "negative_log_score": -4.1432191769,
+            "qlike": -5.92783045958
+          },
+          "historical": {
+            "negative_log_score": -4.00181435503,
+            "qlike": -5.89741227967
+          },
+          "model": {
+            "negative_log_score": -4.34994247289,
+            "qlike": -5.76839938669
+          },
+          "period": 23,
+          "shrinkage": {
+            "negative_log_score": -3.92120539084,
+            "qlike": -5.75908245725
+          }
+        },
+        {
+          "covariance_change": 0.070995401019,
+          "covered_95": [
+            true,
+            true
+          ],
+          "ewma": {
+            "negative_log_score": -4.80914897236,
+            "qlike": -6.70455163527
+          },
+          "historical": {
+            "negative_log_score": -4.86313552533,
+            "qlike": -6.69529006543
+          },
+          "model": {
+            "negative_log_score": -2.70434700441,
+            "qlike": -6.64542273488
+          },
+          "period": 24,
+          "shrinkage": {
+            "negative_log_score": -4.73902381803,
+            "qlike": -6.57690088444
+          }
+        }
+      ],
+      "target": [
+        1.06958246348,
+        -0.0337180129461,
+        -0.0337180129461,
+        1.00834487558
+      ]
+    }
+  ],
+  "properties": {
+    "alpha": {
+      "description": "Weight on the previous standardized innovation outer product.",
+      "format": "double",
+      "type": "number"
+    },
+    "beta": {
+      "description": "Weight on the previous unnormalized conditional covariance.",
+      "format": "double",
+      "type": "number"
+    },
+    "correlation_log_likelihood": {
+      "description": "Gaussian correlation log likelihood relative to independent margins.",
+      "format": "double",
+      "type": "number"
+    },
+    "forecasts": {
+      "description": "One covariance per future period, with no future realizations incorporated.",
+      "items": {
+        "$ref": "#/$defs/DccForecast"
+      },
+      "type": "array"
+    },
+    "frequency": {
+      "description": "Frequency label of each return.",
+      "type": "string"
+    },
+    "iterations": {
+      "description": "Iterations for the best converged deterministic start, zero for CCC.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "margins": {
+      "description": "Fitted univariate volatility models in asset order.",
+      "items": {
+        "$ref": "#/$defs/GarchFit"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Asset order in every marginal vector and matrix.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "origin": {
+      "description": "Final training period, excluding the complete holdout.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "paths": {
+      "description": "Number of simulated paths beyond the analytic one-step forecast, zero at horizon one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "scores": {
+      "description": "Chronological one-step comparison, empty if no holdout was requested.",
+      "items": {
+        "$ref": "#/$defs/DccScores"
+      },
+      "type": "array"
+    },
+    "target": {
+      "description": "Uncentered standardized second moments used as Q target and initial state, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "frequency",
+    "origin",
+    "margins",
+    "alpha",
+    "beta",
+    "target",
+    "correlation_log_likelihood",
+    "iterations",
+    "paths",
+    "forecasts",
+    "scores"
+  ],
+  "title": "DccFit",
+  "type": "object"
+}

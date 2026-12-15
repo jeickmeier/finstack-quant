@@ -25,12 +25,13 @@ pub fn sample(
 }
 
 /// Generate quarterly borrower forecasts from the information available at each decision.
-/// A decision's source_ids cover its latest snapshot. Direct quantile fits retain their
-/// historical vintages separately. Resolve direct.features, labels and current as
-/// zero-based indices into direct.release_ids and join those IDs to the supplied releases.
+/// A decision's source_ids cover its latest snapshot. Each fit's evidence.kind selects
+/// a dynamic equation, panel estimates or a direct quantile fit. For direct quantiles,
+/// evidence.lineage records features, labels and current as zero-based positions in
+/// its release_ids. Look up these IDs in the supplied release archive.
 /// Historical exclusion reasons follow the input calendar order.
-/// @param spec - Issuers, targets with units, model names, quarterly decisions and dated releases. Use fiscal quarter ordinals, nonnegative quarter horizons and signed days since 1970-01-01. Each cutoff precedes its decision. Supply a fiscal calendar for forward horizons. Select seasonal, arima, dynamic, pooled, within, quantile or a named external model. The training window expands by default. Optional driver scenarios, combinations and simulations use the same information cutoff.
-/// @returns Scheduled rows, decisions and actual releases. Each row.point holds the schedule ID, model, issue day, prediction in target units, quantiles and crossing flag. Unavailable points have a null value and an explanatory reason. The row records source_available separately from issue day and reserves distribution for simulation diagnostics. Pass selected points as forecasts to evaluateForecasts and keep base releases in actuals. Check nowcast.error_periods, excluded_error_periods and reason when matching months and lags support only a bridge point. Issuer names are own enumerable keys in intercept and excluded-peer objects.
+/// @param spec - Issuers, targets with units, model names, quarterly decisions and dated releases. Use fiscal quarter ordinals, nonnegative quarter horizons and signed days since 1970-01-01. Each cutoff precedes its decision. Supply a fiscal calendar for forward horizons. Select seasonal, arima, dynamic, pooled, mixed, nardl, within, quantile or a named external model. The training window expands by default. Use nowcast.factor with named series and empty bridge rules to estimate joint macro factors. Optional driver scenarios, combinations and simulations use the same information cutoff.
+/// @returns Scheduled rows, decisions and actual releases. Each row.point holds the schedule ID, model, issue day, prediction in target units, quantiles and crossing flag. Unavailable points have a null value and an explanatory reason. The row records source_available separately from issue day and reserves distribution for simulation diagnostics. Pass selected points as forecasts to evaluateForecasts and keep base releases in actuals. Inspect nowcast.attempts for historical cutoffs, first-release IDs, statuses and reasons. Comparable refit failures withhold covariance and dependent simulation without changing current nowcasts. With previous_cutoff, each pending row reports revision, news and refit effects or an update_reason. Issuer names are own enumerable keys in intercept and excluded-peer objects.
 /// @throws Error - Throws for malformed inputs, invalid timing, duplicate identifiers, unsupported model settings, nonfinite values or excessive workspace.
 #[wasm_bindgen(js_name = forecast, unchecked_return_type = "generated.econ.ForecastRun")]
 pub fn forecast(

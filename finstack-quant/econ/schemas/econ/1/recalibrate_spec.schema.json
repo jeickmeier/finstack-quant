@@ -1,0 +1,1049 @@
+{
+  "$defs": {
+    "CalibrationFeed": {
+      "additionalProperties": false,
+      "description": "One indicator's month availability and target lag at forecast issue.",
+      "properties": {
+        "lag": {
+          "description": "Positive quarterly lag of the target release used alongside this indicator.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "months": {
+          "description": "Visible indicator months in fiscal quarter order. All false means lag only.",
+          "items": {
+            "type": "boolean"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "description": "Distinct series label, including its aggregation convention.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "months",
+        "lag"
+      ],
+      "type": "object"
+    },
+    "CalibrationVintage": {
+      "additionalProperties": false,
+      "description": "Information available to a frozen forecast.",
+      "properties": {
+        "feeds": {
+          "description": "Unordered indicators, empty for a model without monthly inputs.",
+          "items": {
+            "$ref": "#/$defs/CalibrationFeed"
+          },
+          "type": "array"
+        },
+        "schedule_id": {
+          "description": "Exact scheduled comparison to which this evidence belongs.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id",
+        "feeds"
+      ],
+      "type": "object"
+    },
+    "ForecastActual": {
+      "additionalProperties": false,
+      "description": "A dated release or revision of one realized target.",
+      "properties": {
+        "available": {
+          "description": "Publication day since 1970-01-01, at or after the target period end.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Stable identifier unique to this actual release.",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "Entity identifier from the schedule.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Fiscal period measured by this release.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "target": {
+          "description": "Measure identifier from the schedule.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Finite observed outcome in target units, including legitimate zeros.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "issuer",
+        "target",
+        "period",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ForecastBootstrap": {
+      "additionalProperties": false,
+      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "properties": {
+        "block_length": {
+          "description": "Positive number of consecutive fiscal periods in one block.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replications": {
+          "description": "Number of replication draws, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "block_length"
+      ],
+      "type": "object"
+    },
+    "ForecastEvaluationSpec": {
+      "additionalProperties": false,
+      "description": "Inputs for one reproducible as-of comparison over rolling origins.",
+      "properties": {
+        "actuals": {
+          "description": "Dated outcomes and revisions. May be empty before the first publication.",
+          "items": {
+            "$ref": "#/$defs/ForecastActual"
+          },
+          "type": "array"
+        },
+        "as_of": {
+          "description": "Inclusive scoring day in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "bootstrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForecastBootstrap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional common-date block bootstrap for cohort comparisons."
+        },
+        "forecasts": {
+          "description": "Frozen attempts, possibly empty. Missing models remain visible as exclusions.",
+          "items": {
+            "$ref": "#/$defs/ForecastPoint"
+          },
+          "type": "array"
+        },
+        "frequency": {
+          "$ref": "#/$defs/ForecastFrequency",
+          "default": "quarterly",
+          "description": "Fiscal grid, quarterly by default."
+        },
+        "loss": {
+          "$ref": "#/$defs/ForecastLoss",
+          "default": "absolute",
+          "description": "Loss function for paired comparisons. Defaults to absolute error."
+        },
+        "models": {
+          "description": "Ordered list of at least two unique nonblank names. Every comparison requires all named models.\nThe key `__proto__` is reserved for JavaScript object transport.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "policy": {
+          "$ref": "#/$defs/ReleasePolicy",
+          "default": "latest",
+          "description": "Actual revision rule, latest available by default."
+        },
+        "schedule": {
+          "description": "Required schedule. Each row expects every named model at one common cutoff.",
+          "items": {
+            "$ref": "#/$defs/ForecastSchedule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "as_of",
+        "models",
+        "schedule",
+        "forecasts",
+        "actuals"
+      ],
+      "type": "object"
+    },
+    "ForecastFrequency": {
+      "description": "Frequency of the fiscal ordinal grid used to calculate forecast horizons.",
+      "oneOf": [
+        {
+          "const": "quarterly",
+          "description": "Each ordinal advances by one fiscal quarter.",
+          "type": "string"
+        },
+        {
+          "const": "monthly",
+          "description": "Each ordinal advances by one month.",
+          "type": "string"
+        }
+      ]
+    },
+    "ForecastLoss": {
+      "description": "Loss used to compare pairs of predictions on their common sample.",
+      "oneOf": [
+        {
+          "const": "absolute",
+          "description": "Absolute forecast error in target units.",
+          "type": "string"
+        },
+        {
+          "const": "squared",
+          "description": "Squared forecast error in squared target units.",
+          "type": "string"
+        }
+      ]
+    },
+    "ForecastPoint": {
+      "additionalProperties": false,
+      "description": "One frozen point prediction or an explicit failed attempt.",
+      "properties": {
+        "base_id": {
+          "description": "ID of the issuer and target release already available at issue.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_period": {
+          "description": "Fiscal ordinal of that base. Supply together with `base_id` and `steps`.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "crossed": {
+          "default": false,
+          "description": "True if the submitted quantiles crossed, including when the endpoints were\nsuppressed. Defaults to false. Raw inverted levels are also counted.",
+          "type": "boolean"
+        },
+        "issued": {
+          "description": "Issue day since 1970-01-01, at or before the common cutoff.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "lower": {
+          "description": "Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "Model name from the evaluation specification, unique within each scheduled comparison.",
+          "type": "string"
+        },
+        "p10": {
+          "description": "Optional predictive 10th percentile in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p50": {
+          "description": "Optional predictive median in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p90": {
+          "description": "Optional predictive 90th percentile in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Nonblank reason for a failed fit. Must be absent when a forecast was supplied.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schedule_id": {
+          "description": "Stable identifier of the comparison this prediction belongs to.",
+          "type": "string"
+        },
+        "steps": {
+          "description": "Fiscal steps from the observable reporting base at issue to the target.\nA count alone does not establish eligibility for inference.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive finite upper interval endpoint, at least as large as the lower endpoint.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "Finite point forecast in the target units. Absent only for a failed attempt.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schedule_id",
+        "model",
+        "issued"
+      ],
+      "type": "object"
+    },
+    "ForecastSchedule": {
+      "additionalProperties": false,
+      "description": "One expected comparison across all requested models, including missing attempts.",
+      "properties": {
+        "cohort": {
+          "description": "Comparable group for equal-issuer aggregation.",
+          "type": "string"
+        },
+        "cutoff": {
+          "description": "Inclusive information cutoff in days since 1970-01-01, strictly before the decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "decision": {
+          "description": "Decision day since 1970-01-01. Must precede the first release for a proposed forecast.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Stable, unique identifier shared by the forecasts at this information cutoff.",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "Entity identifier used to match forecasts with released actuals.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Fiscal decision ordinal. Use the original target ordinal for a post-close decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "origin_end": {
+          "description": "Last day of the origin period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period": {
+          "description": "Target fiscal ordinal on the calendar specified by frequency.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Last day of the target fiscal period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "scenario": {
+          "description": "Scenario name. Conditional paths are scored separately from baseline forecasts.",
+          "type": "string"
+        },
+        "slot": {
+          "description": "Recurring update label distinguishing successive estimates of a realization.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Nonblank series key including reporting basis.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of forecasts, actuals and signed errors for this series.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "issuer",
+        "target",
+        "unit",
+        "slot",
+        "scenario",
+        "cohort",
+        "origin",
+        "origin_end",
+        "period",
+        "period_end",
+        "decision",
+        "cutoff"
+      ],
+      "type": "object"
+    },
+    "ReleasePolicy": {
+      "description": "Version of each outcome to use for scoring.",
+      "oneOf": [
+        {
+          "const": "first",
+          "description": "Score the first publication once it has appeared.",
+          "type": "string"
+        },
+        {
+          "const": "latest",
+          "description": "Score the latest revision available through the inclusive scoring day.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/recalibrate_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A forecast archive for one model, current schedule identifier, comparable month masks and lags, window and minimum sample sizes.",
+  "examples": [
+    {
+      "archive": {
+        "actuals": [
+          {
+            "available": 20,
+            "id": "a0",
+            "issuer": "Juniper",
+            "period": 0,
+            "target": "FCF",
+            "value": 10.0
+          },
+          {
+            "available": 110,
+            "id": "a1",
+            "issuer": "Juniper",
+            "period": 1,
+            "target": "FCF",
+            "value": 11.0
+          },
+          {
+            "available": 200,
+            "id": "a2",
+            "issuer": "Juniper",
+            "period": 2,
+            "target": "FCF",
+            "value": 12.0
+          },
+          {
+            "available": 290,
+            "id": "a3",
+            "issuer": "Juniper",
+            "period": 3,
+            "target": "FCF",
+            "value": 13.0
+          },
+          {
+            "available": 380,
+            "id": "a4",
+            "issuer": "Juniper",
+            "period": 4,
+            "target": "FCF",
+            "value": 14.0
+          },
+          {
+            "available": 470,
+            "id": "a5",
+            "issuer": "Juniper",
+            "period": 5,
+            "target": "FCF",
+            "value": 15.0
+          },
+          {
+            "available": 560,
+            "id": "a6",
+            "issuer": "Juniper",
+            "period": 6,
+            "target": "FCF",
+            "value": 16.0
+          },
+          {
+            "available": 650,
+            "id": "a7",
+            "issuer": "Juniper",
+            "period": 7,
+            "target": "FCF",
+            "value": 17.0
+          },
+          {
+            "available": 740,
+            "id": "a8",
+            "issuer": "Juniper",
+            "period": 8,
+            "target": "FCF",
+            "value": 18.0
+          },
+          {
+            "available": 830,
+            "id": "a9",
+            "issuer": "Juniper",
+            "period": 9,
+            "target": "FCF",
+            "value": 19.0
+          },
+          {
+            "available": 920,
+            "id": "a10",
+            "issuer": "Juniper",
+            "period": 10,
+            "target": "FCF",
+            "value": 20.0
+          },
+          {
+            "available": 1010,
+            "id": "a11",
+            "issuer": "Juniper",
+            "period": 11,
+            "target": "FCF",
+            "value": 21.0
+          }
+        ],
+        "as_of": 899,
+        "bootstrap": null,
+        "forecasts": [
+          {
+            "base_id": "a0",
+            "base_period": 0,
+            "crossed": false,
+            "issued": 89,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-1",
+            "steps": 2,
+            "upper": null,
+            "value": 12.0
+          },
+          {
+            "base_id": "a1",
+            "base_period": 1,
+            "crossed": false,
+            "issued": 179,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-2",
+            "steps": 2,
+            "upper": null,
+            "value": 15.0
+          },
+          {
+            "base_id": "a2",
+            "base_period": 2,
+            "crossed": false,
+            "issued": 269,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-3",
+            "steps": 2,
+            "upper": null,
+            "value": 13.0
+          },
+          {
+            "base_id": "a3",
+            "base_period": 3,
+            "crossed": false,
+            "issued": 359,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-4",
+            "steps": 2,
+            "upper": null,
+            "value": 15.0
+          },
+          {
+            "base_id": "a4",
+            "base_period": 4,
+            "crossed": false,
+            "issued": 449,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-5",
+            "steps": 2,
+            "upper": null,
+            "value": 17.0
+          },
+          {
+            "base_id": "a5",
+            "base_period": 5,
+            "crossed": false,
+            "issued": 539,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-6",
+            "steps": 2,
+            "upper": null,
+            "value": 16.0
+          },
+          {
+            "base_id": "a6",
+            "base_period": 6,
+            "crossed": false,
+            "issued": 629,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-7",
+            "steps": 2,
+            "upper": null,
+            "value": 16.0
+          },
+          {
+            "base_id": "a7",
+            "base_period": 7,
+            "crossed": false,
+            "issued": 719,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-8",
+            "steps": 2,
+            "upper": null,
+            "value": 20.0
+          },
+          {
+            "base_id": "a8",
+            "base_period": 8,
+            "crossed": false,
+            "issued": 809,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-9",
+            "steps": 2,
+            "upper": null,
+            "value": 19.0
+          },
+          {
+            "base_id": "a9",
+            "base_period": 9,
+            "crossed": false,
+            "issued": 899,
+            "lower": null,
+            "model": "analyst",
+            "p10": null,
+            "p50": null,
+            "p90": null,
+            "reason": null,
+            "schedule_id": "review-10",
+            "steps": 2,
+            "upper": null,
+            "value": 21.0
+          }
+        ],
+        "frequency": "quarterly",
+        "loss": "absolute",
+        "models": [
+          "analyst"
+        ],
+        "policy": "first",
+        "schedule": [
+          {
+            "cohort": "packaging",
+            "cutoff": 89,
+            "decision": 90,
+            "id": "review-1",
+            "issuer": "Juniper",
+            "origin": 1,
+            "origin_end": 90,
+            "period": 2,
+            "period_end": 180,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 179,
+            "decision": 180,
+            "id": "review-2",
+            "issuer": "Juniper",
+            "origin": 2,
+            "origin_end": 180,
+            "period": 3,
+            "period_end": 270,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 269,
+            "decision": 270,
+            "id": "review-3",
+            "issuer": "Juniper",
+            "origin": 3,
+            "origin_end": 270,
+            "period": 4,
+            "period_end": 360,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 359,
+            "decision": 360,
+            "id": "review-4",
+            "issuer": "Juniper",
+            "origin": 4,
+            "origin_end": 360,
+            "period": 5,
+            "period_end": 450,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 449,
+            "decision": 450,
+            "id": "review-5",
+            "issuer": "Juniper",
+            "origin": 5,
+            "origin_end": 450,
+            "period": 6,
+            "period_end": 540,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 539,
+            "decision": 540,
+            "id": "review-6",
+            "issuer": "Juniper",
+            "origin": 6,
+            "origin_end": 540,
+            "period": 7,
+            "period_end": 630,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 629,
+            "decision": 630,
+            "id": "review-7",
+            "issuer": "Juniper",
+            "origin": 7,
+            "origin_end": 630,
+            "period": 8,
+            "period_end": 720,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 719,
+            "decision": 720,
+            "id": "review-8",
+            "issuer": "Juniper",
+            "origin": 8,
+            "origin_end": 720,
+            "period": 9,
+            "period_end": 810,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 809,
+            "decision": 810,
+            "id": "review-9",
+            "issuer": "Juniper",
+            "origin": 9,
+            "origin_end": 810,
+            "period": 10,
+            "period_end": 900,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          },
+          {
+            "cohort": "packaging",
+            "cutoff": 899,
+            "decision": 900,
+            "id": "review-10",
+            "issuer": "Juniper",
+            "origin": 10,
+            "origin_end": 900,
+            "period": 11,
+            "period_end": 990,
+            "scenario": "base",
+            "slot": "close",
+            "target": "FCF",
+            "unit": "USD"
+          }
+        ]
+      },
+      "min_errors": 6,
+      "schedule_id": "review-10",
+      "vintages": [
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-1"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-2"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-3"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-4"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-5"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-6"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-7"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-8"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-9"
+        },
+        {
+          "feeds": [
+            {
+              "lag": 1,
+              "months": [
+                true,
+                true,
+                false
+              ],
+              "name": "orders"
+            }
+          ],
+          "schedule_id": "review-10"
+        }
+      ],
+      "window": 8
+    }
+  ],
+  "properties": {
+    "archive": {
+      "$ref": "#/$defs/ForecastEvaluationSpec",
+      "description": "One-model archive including the current forecast. Set as_of to the current\ncutoff. The release policy applies to prior errors. Omit cohort bootstrap."
+    },
+    "min_errors": {
+      "description": "Required count of comparable historical errors, from two to window.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schedule_id": {
+      "description": "Current schedule ID. Its decision must follow the cutoff.",
+      "type": "string"
+    },
+    "vintages": {
+      "description": "One record per schedule, including the current forecast.",
+      "items": {
+        "$ref": "#/$defs/CalibrationVintage"
+      },
+      "type": "array"
+    },
+    "window": {
+      "description": "Maximum number of most recent comparable, matured observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "archive",
+    "schedule_id",
+    "vintages",
+    "window",
+    "min_errors"
+  ],
+  "title": "RecalibrateSpec",
+  "type": "object"
+}

@@ -3,7 +3,7 @@
 use crate::evaluation::forecast::{
     ForecastAdjustment, ForecastCalibration, ForecastComparison, ForecastEvaluationSpec,
     ForecastIntervalScore, ForecastLoss, ForecastMatch, ForecastPoint, ForecastQuantileScore,
-    ForecastScore, ForecastSummary,
+    ForecastScore, ForecastSummary, series,
 };
 use crate::{
     regression::linear::negligible_residual,
@@ -94,33 +94,85 @@ pub(crate) fn distribution(
     Ok((quantiles, interval, crossings))
 }
 
-pub(crate) fn point_difference(
-    loss: ForecastLoss,
-    first: f64,
-    second: f64,
-    actual: f64,
-) -> Result<f64> {
-    let (x, y) = (first - actual, second - actual);
-    // Pair before subtracting the actual. If it dwarfs both forecasts their
-    // separately rounded errors may be identical.
-    let delta = x.signum()
-        * if x.signum() == y.signum() {
-            first - second
-        } else {
-            neumaier_sum([first, -actual, second, -actual])?
-        };
-    match loss {
-        ForecastLoss::Absolute => Ok(delta),
-        ForecastLoss::Squared if delta == 0.0 => Ok(0.0),
-        ForecastLoss::Squared => {
-            let value = delta * (x.abs() + y.abs());
-            if !value.is_finite() || value == 0.0 {
-                return Err(Error::Internal(
-                    "Squared loss difference cannot be represented".into(),
-                ));
-            }
-            Ok(value)
+// Use absolute rounding radii in source units. The extra subnormal step
+// prevents a nonzero input from receiving a zero radius after underflow.
+fn rounding(x: f64) -> f64 {
+    f64::EPSILON * x.abs() + f64::from_bits(1)
+}
+
+// A constant is compatible with the sample if all error intervals overlap.
+pub(crate) struct Variation {
+    lower: f64,
+    upper: f64,
+}
+
+impl Variation {
+    pub(crate) fn new() -> Self {
+        Self {
+            lower: f64::NEG_INFINITY,
+            upper: f64::INFINITY,
         }
+    }
+
+    fn observe(&mut self, value: f64, radius: f64) {
+        self.lower = self.lower.max(value - radius);
+        self.upper = self.upper.min(value + radius);
+    }
+
+    pub(crate) fn resolved(&self) -> bool {
+        self.lower > self.upper
+    }
+
+    pub(crate) fn forecast(&mut self, first: f64, second: f64) -> f64 {
+        let delta = first - second;
+        self.observe(delta, rounding(first) + rounding(second) + rounding(delta));
+        delta
+    }
+
+    pub(crate) fn loss(
+        &mut self,
+        loss: ForecastLoss,
+        first: f64,
+        second: f64,
+        actual: f64,
+    ) -> Result<f64> {
+        let (x, y) = (first - actual, second - actual);
+        let forecasts = rounding(first) + rounding(second);
+        // The common actual cancels on the same side, even if it dwarfs both
+        // forecasts. Exact opposite forecasts likewise cancel in their sum.
+        let (gap, radius) = if x.signum() == y.signum() {
+            (first - second, forecasts)
+        } else if first == -second {
+            (-2. * actual, 2. * rounding(actual))
+        } else {
+            (
+                neumaier_sum([first, -actual, second, -actual])?,
+                forecasts + 2. * rounding(actual),
+            )
+        };
+        let delta = x.signum() * gap;
+        let radius = radius + rounding(delta);
+        // Squared loss contrasts factor as the absolute difference times
+        // the sum of error magnitudes. Propagate errors through both factors.
+        let (value, bound) = match loss {
+            ForecastLoss::Absolute => (delta, radius),
+            ForecastLoss::Squared if delta == 0. => (0., 0.),
+            ForecastLoss::Squared => {
+                let total = x.abs() + y.abs();
+                let value = delta * total;
+                let uncertainty =
+                    forecasts + 2. * rounding(actual) + rounding(x) + rounding(y) + rounding(total);
+                let bound = radius * total + (delta.abs() + radius) * uncertainty + rounding(value);
+                (value, bound)
+            }
+        };
+        if !value.is_finite() || !bound.is_finite() || (delta != 0. && value == 0.) {
+            return Err(Error::Internal(
+                "Forecast loss difference cannot be represented".into(),
+            ));
+        }
+        self.observe(value, bound);
+        Ok(if value.abs() <= bound { 0. } else { value })
     }
 }
 
@@ -318,8 +370,9 @@ fn comparisons(
     for (i, a) in losses.iter().enumerate() {
         for (j, b) in losses.iter().enumerate().skip(i + 1) {
             differences.clear();
+            let mut variation = Variation::new();
             for (row, &actual) in actuals.iter().enumerate() {
-                differences.push(point_difference(
+                differences.push(variation.loss(
                     spec.loss,
                     a.forecasts[row],
                     b.forecasts[row],
@@ -343,7 +396,9 @@ fn comparisons(
                 adjustment,
             };
             if let Some(depth) = summary.tested_depth {
-                if pair.test(dates, depth, &differences).is_err() {
+                if !variation.resolved() {
+                    pair.unavailable = Some("The paired loss difference has zero variance".into());
+                } else if pair.test(dates, depth, &differences).is_err() {
                     pair.unavailable = Some("Paired loss test is numerically unresolved".into());
                 }
             } else {
@@ -392,17 +447,67 @@ impl ReportingDepth {
     }
 }
 
-pub(crate) fn summarize(
-    rows: &[ForecastMatch],
-    spec: &ForecastEvaluationSpec,
-    work: &mut usize,
-) -> Result<ForecastSummary> {
+// Matched rows refer directly to the validated schedule, submissions and releases.
+// Keep the first (possibly excluded) schedule record to identify an empty group.
+pub(crate) struct ForecastGroup<'a> {
+    pub first: &'a ForecastMatch,
+    pub rows: Vec<&'a ForecastMatch>,
+    pub excluded: usize,
+    pub depth: std::result::Result<usize, &'static str>,
+}
+
+pub(crate) fn groups<'a>(
+    spec: &'a ForecastEvaluationSpec,
+    rows: &'a [ForecastMatch],
+) -> impl Iterator<Item = Result<ForecastGroup<'a>>> {
+    let mut work = 0usize;
     let k = spec.models.len();
-    let mut losses: Vec<_> = (0..k).map(|_| Losses::default()).collect();
+    rows.chunk_by(|a, b| series(a) == series(b))
+        .map(move |group| {
+            let first = &group[0];
+            let mut depth = ReportingDepth::default();
+            let mut rows = Vec::new();
+            for row in group.iter().filter(|r| r.exclusion.is_none()) {
+                for &i in row.forecast_rows.iter().flatten() {
+                    depth.observe(&spec.forecasts[i]);
+                }
+                rows.push(row);
+            }
+            let depth = depth
+                .verified(first.horizon, first.post_close)
+                .and_then(|d| {
+                    (rows.len() > d)
+                        .then_some(d)
+                        .ok_or("Matched count must exceed reporting depth")
+                });
+            work = work.saturating_add(
+                k.saturating_mul(k)
+                    .saturating_mul(rows.len())
+                    .saturating_mul(depth.unwrap_or(1)),
+            );
+            if work > 1_000_000_000 {
+                return Err(Error::Validation(
+                    "Forecast comparison exceeds the lag work limit".into(),
+                ));
+            }
+            Ok(ForecastGroup {
+                first,
+                excluded: group.len() - rows.len(),
+                rows,
+                depth,
+            })
+        })
+}
+
+pub(super) fn summarize(
+    group: ForecastGroup<'_>,
+    spec: &ForecastEvaluationSpec,
+) -> Result<ForecastSummary> {
+    let mut losses: Vec<_> = (0..spec.models.len()).map(|_| Losses::default()).collect();
     let mut dates = Vec::new();
-    let mut depth = ReportingDepth::default();
     let mut actuals = Vec::new();
-    for row in rows.iter().filter(|r| r.exclusion.is_none()) {
+    let first = group.first;
+    for row in group.rows {
         let actual = row
             .actual_row
             .ok_or_else(|| Error::Internal("Missing matched actual".into()))?;
@@ -410,22 +515,12 @@ pub(crate) fn summarize(
         actuals.push(value);
         for (index, column) in row.forecast_rows.iter().zip(&mut losses) {
             let i = index.ok_or_else(|| Error::Internal("Missing matched forecast".into()))?;
-            let p = &spec.forecasts[i];
-            depth.observe(p);
-            column.push(p, value)?;
+            column.push(&spec.forecasts[i], value)?;
         }
         dates.push(i64::from(row.origin));
     }
     let matched = dates.len();
-    let first = &rows[0];
-    let tested = depth
-        .verified(first.horizon, first.post_close)
-        .and_then(|d| {
-            (matched > d)
-                .then_some(d)
-                .ok_or("Matched count must exceed reporting depth")
-        });
-    let suppression = tested.err();
+    let suppression = group.depth.err();
     let mut summary = ForecastSummary {
         issuer: first.issuer.clone(),
         unit: first.unit.clone(),
@@ -435,27 +530,17 @@ pub(crate) fn summarize(
         post_close: first.post_close,
         policy: spec.policy,
         inference_unavailable: suppression.map(str::to_owned),
-        tested_depth: tested.ok(),
-        target: rows[0].target.clone(),
-        horizon: rows[0].horizon,
+        tested_depth: group.depth.ok(),
+        target: first.target.clone(),
+        horizon: first.horizon,
         matched,
-        excluded: rows.len() - matched,
+        excluded: group.excluded,
         scores: BTreeMap::new(),
         comparisons: Vec::new(),
         lag_pairs: Vec::new(),
     };
     if matched > 0 {
         let lags = summary.tested_depth.unwrap_or(1);
-        *work = work.saturating_add(
-            k.saturating_mul(k)
-                .saturating_mul(matched)
-                .saturating_mul(lags),
-        );
-        if *work > 1_000_000_000 {
-            return Err(Error::Validation(
-                "Forecast comparison exceeds the lag work limit".into(),
-            ));
-        }
         if let Some(depth) = summary.tested_depth {
             summary.lag_pairs = lag_counts(&dates, depth);
         }
@@ -523,13 +608,14 @@ mod tests {
                     .iter()
                     .enumerate()
                     .map(|(i, &y)| {
-                        point_difference(
-                            case.loss,
-                            case.predictions[&pair.first][i],
-                            case.predictions[&pair.second][i],
-                            y,
-                        )
-                        .unwrap()
+                        Variation::new()
+                            .loss(
+                                case.loss,
+                                case.predictions[&pair.first][i],
+                                case.predictions[&pair.second][i],
+                                y,
+                            )
+                            .unwrap()
                     })
                     .collect();
                 close(

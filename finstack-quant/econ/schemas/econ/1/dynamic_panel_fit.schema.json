@@ -1,0 +1,347 @@
+{
+  "$defs": {
+    "SerialMomentTest": {
+      "additionalProperties": false,
+      "description": "Arellano–Bond serial dependence test on fitted first-difference residuals.",
+      "properties": {
+        "p_value": {
+          "description": "Asymptotic two-sided normal probability.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pairs": {
+          "description": "Number of within-issuer residual pairs separated by the requested number of periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Signed normal statistic for zero autocorrelation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Why the moment could not be tested, if applicable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pairs"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_panel_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Lag and driver slopes, instrument counts, sampling covariance and specification tests.",
+  "examples": [
+    {
+      "ar1": {
+        "p_value": 0.462940930735,
+        "pairs": 36,
+        "statistic": -0.734012810171,
+        "unavailable": null
+      },
+      "ar2": {
+        "p_value": 0.856329221561,
+        "pairs": 24,
+        "statistic": 0.181048864292,
+        "unavailable": null
+      },
+      "coefficients": [
+        0.418812080171,
+        0.263722040771
+      ],
+      "covariance": [
+        [
+          0.592269406878,
+          0.0483330567883
+        ],
+        [
+          0.0483330567883,
+          0.0196549200547
+        ]
+      ],
+      "df": 2,
+      "entities": 12,
+      "hansen_j": 1.08357395785,
+      "instrument_rows": [
+        48,
+        36,
+        24,
+        48
+      ],
+      "instruments": [
+        "level_y_2",
+        "level_y_3",
+        "level_y_4",
+        "difference_growth"
+      ],
+      "names": [
+        "lag_y",
+        "growth"
+      ],
+      "p_value": 0.581707823419,
+      "residuals": [
+        3.93667983413,
+        5.96519302388,
+        -4.13634192352,
+        -3.01499060202,
+        -7.70269240223,
+        8.49857827786,
+        0.739554867237,
+        -9.03873689632,
+        -0.433541624797,
+        4.83383481655,
+        -1.32351682573,
+        4.09467782765,
+        11.5773369717,
+        -5.27795651732,
+        1.8598861004,
+        -2.66154261987,
+        5.25242734826,
+        -10.8763610567,
+        11.4820706417,
+        -3.63948013286,
+        -8.10278716869,
+        2.63672721737,
+        2.00761136748,
+        1.13873744186,
+        8.81675501799,
+        -2.34806741537,
+        -1.87786175086,
+        -0.801424386521,
+        7.16723429165,
+        -2.00787720809,
+        0.157873757066,
+        3.01118491828,
+        -1.40123909126,
+        3.10956053317,
+        -4.70222813633,
+        0.00252078254156,
+        -4.52773884659,
+        2.13007330612,
+        -3.9075192654,
+        2.38015415591,
+        -1.39051843889,
+        -5.92538701936,
+        2.50929893024,
+        -1.01579489737,
+        -5.63880007396,
+        4.9530468939,
+        2.97394871616,
+        1.5438564057
+      ],
+      "rows": [
+        2,
+        3,
+        4,
+        5,
+        8,
+        9,
+        10,
+        11,
+        14,
+        15,
+        16,
+        17,
+        20,
+        21,
+        22,
+        23,
+        26,
+        27,
+        28,
+        29,
+        32,
+        33,
+        34,
+        35,
+        38,
+        39,
+        40,
+        41,
+        44,
+        45,
+        46,
+        47,
+        50,
+        51,
+        52,
+        53,
+        56,
+        57,
+        58,
+        59,
+        62,
+        63,
+        64,
+        65,
+        68,
+        69,
+        70,
+        71
+      ],
+      "std_errors": [
+        0.769590415012,
+        0.140196005844
+      ],
+      "two_step": true,
+      "unavailable": null,
+      "uncertainty_unavailable": null
+    }
+  ],
+  "properties": {
+    "ar1": {
+      "$ref": "#/$defs/SerialMomentTest",
+      "description": "First-order serial correlation, normally expected after differencing."
+    },
+    "ar2": {
+      "$ref": "#/$defs/SerialMomentTest",
+      "description": "Second-order serial correlation, which can invalidate lagged instruments."
+    },
+    "coefficients": {
+      "description": "Level equation slopes in original outcome units per input unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Raw issuer-robust covariance in coefficient order, even for unsupported terms.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "df": {
+      "description": "Instrument count minus parameter count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "entities": {
+      "description": "Number of distinct issuers contributing moments.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "hansen_j": {
+      "description": "Efficient quadratic form of summed issuer moments for overidentified two-step fits.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "instrument_rows": {
+      "description": "Count of available observations per instrument, including observed zeros.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "instruments": {
+      "description": "Instruments in order, first lagged levels then differenced controls.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Lagged outcome first, then contemporaneous controls.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "p_value": {
+      "description": "Upper-tail chi-square probability for Hansen's test.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "residuals": {
+      "description": "Observed minus fitted first differences in retained row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Zero-based source indices of retained equation dates, sorted by entity and period.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Robust standard errors. Null for unresolved variance or a slope\nunidentified after deleting a single issuer.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "two_step": {
+      "description": "Whether the efficient second step and Windmeijer correction were used.",
+      "type": "boolean"
+    },
+    "unavailable": {
+      "description": "Reason for withholding the overidentification test.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "uncertainty_unavailable": {
+      "description": "Why one or more standard errors are unavailable.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "instruments",
+    "instrument_rows",
+    "rows",
+    "entities",
+    "two_step",
+    "coefficients",
+    "covariance",
+    "std_errors",
+    "residuals",
+    "ar1",
+    "ar2",
+    "df"
+  ],
+  "title": "DynamicPanelFit",
+  "type": "object"
+}

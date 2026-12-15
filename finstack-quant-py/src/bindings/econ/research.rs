@@ -1,8 +1,9 @@
 //! Inference on portfolio metrics, strategy selection and investment signals.
 
-use super::{diagnostics::metric_value, estimators::design, input::model_rows, vector};
+use super::input::{model_rows, py_to_serde, vector};
+use super::{diagnostics::metric_value, estimators::design};
 use crate::bindings::dataframe_utils::integer;
-use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, type_error};
 use finstack_quant_econ as econ;

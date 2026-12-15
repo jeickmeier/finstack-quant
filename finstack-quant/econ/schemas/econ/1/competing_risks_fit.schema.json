@@ -1,0 +1,165 @@
+{
+  "$defs": {
+    "ExitCause": {
+      "description": "Mutually exclusive first exit from the risk set.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Default of the entity at risk.",
+          "type": "string"
+        },
+        {
+          "const": "maturity",
+          "description": "Scheduled payoff of a loan.",
+          "type": "string"
+        },
+        {
+          "const": "prepayment",
+          "description": "Early retirement without refinancing.",
+          "type": "string"
+        },
+        {
+          "const": "refinancing",
+          "description": "Replacement of the loan by other funding.",
+          "type": "string"
+        }
+      ]
+    },
+    "RiskPopulation": {
+      "description": "Risk set. Never pool issuer and loan records in one sample.",
+      "oneOf": [
+        {
+          "const": "borrower",
+          "description": "One record per borrower, followed across refinancings.",
+          "type": "string"
+        },
+        {
+          "const": "facility",
+          "description": "Separate spells for each loan of a borrower.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/competing_risks_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Multinomial hazard coefficients and estimation diagnostics relative to continued exposure.",
+  "examples": [
+    {
+      "as_of": 2,
+      "causes": [
+        "default",
+        "refinancing"
+      ],
+      "coefficients": [
+        [
+          -0.916290731874
+        ],
+        [
+          -0.916290731874
+        ]
+      ],
+      "counts": [
+        5,
+        2,
+        2
+      ],
+      "duration": false,
+      "iterations": 0,
+      "log_likelihood": -8.95524291162,
+      "maturity_age": null,
+      "names": [],
+      "population": "facility",
+      "ridge": 0.0
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Training cutoff in calendar quarters.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "causes": {
+      "description": "Outcome order excluding continued exposure.",
+      "items": {
+        "$ref": "#/$defs/ExitCause"
+      },
+      "type": "array"
+    },
+    "coefficients": {
+      "description": "Rows in cause order excluding deterministic maturity. Each row holds\nthe intercept, named slopes and optional log age slope.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "counts": {
+      "description": "Counts in training, starting with continued exposure, then each cause.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "duration": {
+      "description": "Whether the final slope multiplies log age.",
+      "type": "boolean"
+    },
+    "iterations": {
+      "description": "Number of optimizer iterations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Sum of unpenalized log probabilities over resolved intervals.",
+      "format": "double",
+      "type": "number"
+    },
+    "maturity_age": {
+      "description": "Fixed facility term in quarters when scheduled payoff is deterministic.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "names": {
+      "description": "Raw predictor labels, excluding the intercept and optional log age.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "population": {
+      "$ref": "#/$defs/RiskPopulation",
+      "description": "Population of the training sample."
+    },
+    "ridge": {
+      "description": "Nonnegative slope penalty used in training.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "population",
+    "causes",
+    "as_of",
+    "names",
+    "duration",
+    "ridge",
+    "coefficients",
+    "counts",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "CompetingRisksFit",
+  "type": "object"
+}

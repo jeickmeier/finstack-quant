@@ -1,0 +1,351 @@
+{
+  "$defs": {
+    "DynamicFactorFit": {
+      "additionalProperties": false,
+      "description": "Estimated AR(1) factors and loadings from one information vintage.",
+      "properties": {
+        "filtered": {
+          "description": "Month by factor, conditioned on measurements through that month at\nthis vintage's parameters. Refit by vintage for historical decisions.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Number of completed EM updates at convergence.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loadings": {
+          "description": "Series by factor slopes in original units per aggregated factor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of observed cells in original measurement units.",
+          "format": "double",
+          "type": "number"
+        },
+        "means": {
+          "description": "Training means in original series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "persistence": {
+          "description": "Factor autoregressive coefficients in initialization order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residual_variance": {
+          "description": "White measurement error variances in the squared units of each series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scales": {
+          "description": "Training sample standard deviations in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "smoothed": {
+          "description": "Retrospective month by factor estimates using the full selected vintage.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "source_ids": {
+          "description": "Release identifiers by month then series, null for missing cells.",
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "source_ids",
+        "means",
+        "scales",
+        "persistence",
+        "loadings",
+        "residual_variance",
+        "filtered",
+        "smoothed",
+        "log_likelihood",
+        "iterations"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/factor_nowcast_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Target estimate and conditional variance in original and squared units with release evidence.",
+  "examples": [
+    {
+      "model": {
+        "filtered": [
+          [
+            0.0172573208191
+          ],
+          [
+            0.565940510861
+          ],
+          [
+            1.87538042498
+          ],
+          [
+            0.644893228788
+          ],
+          [
+            0.897299786345
+          ],
+          [
+            -0.748425448006
+          ],
+          [
+            -2.085877082
+          ],
+          [
+            -1.59478619716
+          ],
+          [
+            0.196353594049
+          ],
+          [
+            0.451936588299
+          ],
+          [
+            1.74171061528
+          ],
+          [
+            0.882890842911
+          ],
+          [
+            0.785796737231
+          ],
+          [
+            -0.863391429928
+          ],
+          [
+            -1.84785477024
+          ],
+          [
+            -1.70628732918
+          ],
+          [
+            0.0664052981058
+          ],
+          [
+            0.689645790108
+          ]
+        ],
+        "iterations": 25,
+        "loadings": [
+          [
+            1.26455676314
+          ],
+          [
+            2.52782094471
+          ],
+          [
+            0.4420542979
+          ]
+        ],
+        "log_likelihood": -78.6974529159,
+        "means": [
+          1.38888888889,
+          -0.611111111111,
+          12.4
+        ],
+        "persistence": [
+          0.558996702002
+        ],
+        "residual_variance": [
+          0.809582974572,
+          0.64595085834,
+          3.69193301773
+        ],
+        "scales": [
+          1.81946627238,
+          3.23835268378,
+          2.19089023002
+        ],
+        "smoothed": [
+          [
+            0.0506655238133
+          ],
+          [
+            0.63850591189
+          ],
+          [
+            1.85864364461
+          ],
+          [
+            0.654234606799
+          ],
+          [
+            0.830093075617
+          ],
+          [
+            -0.819782706969
+          ],
+          [
+            -2.09859924174
+          ],
+          [
+            -1.54433700448
+          ],
+          [
+            0.213584482322
+          ],
+          [
+            0.515492513748
+          ],
+          [
+            1.73870941954
+          ],
+          [
+            0.892832808423
+          ],
+          [
+            0.727634094213
+          ],
+          [
+            -0.922834042106
+          ],
+          [
+            -1.87455978079
+          ],
+          [
+            -1.66176105936
+          ],
+          [
+            0.0941307005293
+          ],
+          [
+            0.689645790108
+          ]
+        ],
+        "source_ids": [
+          "orders-0",
+          "survey-0",
+          null,
+          "orders-1",
+          "survey-1",
+          null,
+          "orders-2",
+          "survey-2",
+          "output-2",
+          "orders-3",
+          "survey-3",
+          null,
+          "orders-4",
+          "survey-4",
+          null,
+          "orders-5",
+          "survey-5",
+          "output-5",
+          "orders-6",
+          "survey-6",
+          null,
+          "orders-7",
+          "survey-7",
+          null,
+          "orders-8",
+          "survey-8",
+          "output-8",
+          "orders-9",
+          "survey-9",
+          null,
+          "orders-10",
+          "survey-10",
+          null,
+          "orders-11",
+          "survey-11",
+          "output-11",
+          "orders-12",
+          "survey-12",
+          null,
+          "orders-13",
+          "survey-13",
+          null,
+          "orders-14",
+          "survey-14",
+          "output-14",
+          "orders-15",
+          "survey-15",
+          null,
+          "orders-16",
+          "survey-16",
+          null,
+          "orders-17",
+          "survey-17",
+          null
+        ]
+      },
+      "observed_id": null,
+      "value": 12.270627716,
+      "variance": 3.69722056618
+    }
+  ],
+  "properties": {
+    "model": {
+      "$ref": "#/$defs/DynamicFactorFit",
+      "description": "Parameter estimates, release mask and factor paths used for the estimate."
+    },
+    "observed_id": {
+      "description": "Selected publication when known, null for an estimate.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "value": {
+      "description": "Published value when known, otherwise the conditional observation mean.",
+      "format": "double",
+      "type": "number"
+    },
+    "variance": {
+      "description": "Model variance in squared target units at fixed fitted parameters,\nincluding measurement noise for unpublished outcomes. Zero once known.\nThis is distinct from empirical coverage measured by vintage replay.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "value",
+    "variance",
+    "model"
+  ],
+  "title": "FactorNowcastFit",
+  "type": "object"
+}

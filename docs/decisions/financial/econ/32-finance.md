@@ -83,9 +83,11 @@ and average-rank Spearman correlations use matched pairs. Compare delays
 at fixed horizon for decay. Fama–MacBeth averages the dated cross-sectional
 slopes and intercept with equal weight per estimable date. Each fit needs
 more complete securities than coefficients, including the intercept.
-Use a Bartlett bandwidth of at least h − 1 for overlapping outcomes and
-longer if warranted.
-Pointwise inference uses the asymptotic normal law. Review support counts
+Direct studies require a Bartlett bandwidth of at least h − 1. Pointwise
+normal inference requires at least 16 disjoint holding windows and more
+usable dates than the bandwidth. For benchmark-relative signals,
+[`evaluate_signals`](expansion-2.md#calendar-inference-for-overlapping-returns)
+uses automatic calendar Parzen inference with a Student approximation. Review support counts
 and exclusions before comparing signals or horizons.
 
 ## Persistent series and frozen hedges

@@ -62,7 +62,7 @@ pub struct PeerComparison {
 /// Common shape for estimation and held-out projection. The first ordered
 /// sector supplies the reference intercept and reference slopes.
 #[derive(Debug)]
-struct Design {
+pub(crate) struct Design {
     width: usize,
     sectors: Vec<String>,
     interactions: Vec<usize>,
@@ -70,7 +70,47 @@ struct Design {
 }
 
 impl Design {
-    fn encode(&self, sector: &str, x: &[f64], out: &mut Vec<f64>) -> Result<()> {
+    pub(crate) fn new(
+        sectors: Vec<String>,
+        drivers: &[String],
+        interactions: &[String],
+        within: bool,
+    ) -> Result<Self> {
+        if (within || sectors.len() < 2) && !interactions.is_empty() {
+            return Err(Error::Validation(
+                "sector interactions require multiple represented sectors in a population fit"
+                    .into(),
+            ));
+        }
+        Ok(Self {
+            width: drivers.len(),
+            sectors,
+            interactions: interactions
+                .iter()
+                .map(|term| {
+                    drivers.iter().position(|name| name == term).ok_or_else(|| {
+                        Error::Validation(format!("unsupported panel interaction driver {term:?}"))
+                    })
+                })
+                .collect::<Result<_>>()?,
+            within,
+        })
+    }
+
+    pub(crate) fn terms(&self, drivers: &[String]) -> Vec<String> {
+        let mut names = drivers.to_vec();
+        for sector in self.sectors.iter().skip(1) {
+            names.push(format!("sector[{sector}]"));
+            names.extend(
+                self.interactions
+                    .iter()
+                    .map(|&k| format!("sector[{sector}] × {}", drivers[k])),
+            );
+        }
+        names
+    }
+
+    pub(crate) fn encode(&self, sector: &str, x: &[f64], out: &mut Vec<f64>) -> Result<()> {
         if x.len() != self.width || x.iter().any(|v| !v.is_finite()) {
             return Err(Error::Validation(
                 "panel forecast requires complete finite driver values".into(),
@@ -102,6 +142,7 @@ pub(crate) struct Model {
     pub terms: Vec<String>,
     pub coefficients: Vec<f64>,
     pub intercepts: BTreeMap<String, f64>,
+    pub random: Option<crate::RandomIntercepts>,
     pub residuals: BTreeMap<(String, i32), f64>,
     pub issuer_count: usize,
     pub period_count: usize,
@@ -127,7 +168,7 @@ pub(crate) fn prepare<'a>(snapshot: &Snapshot<'_>, target: &'a Target) -> Result
         .names;
     let is_macro: Vec<_> = drivers
         .iter()
-        .map(|name| snapshot.spec.drivers.iter().any(|d| d.name == *name))
+        .map(|name| snapshot.spec.macro_index(name).is_some())
         .collect();
     let mut rows = Vec::new();
     let mut missing = 0;
@@ -186,8 +227,9 @@ pub(crate) fn prepare<'a>(snapshot: &Snapshot<'_>, target: &'a Target) -> Result
 }
 
 impl Sample<'_> {
-    pub(crate) fn estimate(&self, within: bool) -> Result<Model> {
-        if within && self.drivers.contains(&self.target.name) {
+    pub(crate) fn estimate(&self, name: &str) -> Result<Model> {
+        let within = name == "within";
+        if (within || name == "mixed") && self.drivers.contains(&self.target.name) {
             return Err(Error::Validation(
                 "static issuer effects exclude lagged outcomes".into(),
             ));
@@ -197,7 +239,11 @@ impl Sample<'_> {
         } else {
             &self.target.interactions
         };
-        let mut model = fit(&self.rows, self.drivers, interactions, within, self.two_way)?;
+        let mut model = if name == "mixed" {
+            self.mixed()?
+        } else {
+            fit(&self.rows, self.drivers, interactions, within, self.two_way)?
+        };
         if self.missing > 0 {
             model.warnings.push(format!(
                 "Excluded {} issuer-quarters with incomplete panel drivers.",
@@ -209,6 +255,43 @@ impl Sample<'_> {
             model
                 .warnings
                 .push(format!("Removed {pruned} singleton issuer-quarters."));
+        }
+        Ok(model)
+    }
+
+    fn mixed(&self) -> Result<Model> {
+        let fit = crate::mixed_effects(&crate::MixedEffectsSpec {
+            names: self.drivers.to_vec(),
+            interactions: self.target.interactions.clone(),
+            rows: self
+                .rows
+                .iter()
+                .map(|row| crate::MixedObservation {
+                    issuer: row.entity.clone(),
+                    sector: row.sector.clone(),
+                    x: row.x.clone(),
+                    y: row.y,
+                })
+                .collect(),
+        })?;
+        let mut model = Model {
+            design: Design::new(fit.sectors, self.drivers, &fit.interactions, false)?,
+            terms: fit.terms,
+            coefficients: fit.coefficients,
+            intercepts: BTreeMap::new(),
+            residuals: BTreeMap::new(),
+            issuer_count: fit.random.effects.len(),
+            period_count: self.rows.iter().map(|r| r.period).collect::<BTreeSet<_>>().len(),
+            random: Some(fit.random),
+            std_errors: Vec::new(),
+            warnings: vec!["Mixed model uses independent Gaussian issuer and row errors. Clustered coefficient errors are unavailable.".into()],
+        };
+        for r in &self.rows {
+            let prediction = model.predict(&r.sector, &r.entity, &r.x)?;
+            model.residuals.insert(
+                (r.entity.clone(), r.period),
+                neumaier_sum([r.y, -prediction])?,
+            );
         }
         Ok(model)
     }
@@ -232,7 +315,7 @@ pub(crate) fn subjects(
     let positions: Vec<_> = dynamics
         .names
         .iter()
-        .map(|name| snapshot.spec.drivers.iter().position(|d| d.name == *name))
+        .map(|name| snapshot.spec.macro_index(name))
         .collect();
     snapshot
         .members
@@ -303,11 +386,6 @@ pub(crate) fn fit(
         sectors.insert(r.sector.as_str());
         y.push(r.y);
     }
-    if (within || sectors.len() < 2) && !interactions.is_empty() {
-        return Err(Error::Validation(
-            "sector interactions require a pooled fit with multiple represented sectors".into(),
-        ));
-    }
     let width = drivers.len();
     let columns = if within {
         width
@@ -322,19 +400,12 @@ pub(crate) fn fit(
                 .saturating_add(32),
         ),
     )?;
-    let design = Design {
-        width,
-        sectors: sectors.into_iter().map(str::to_owned).collect(),
-        interactions: interactions
-            .iter()
-            .map(|term| {
-                drivers.iter().position(|name| name == term).ok_or_else(|| {
-                    Error::Validation(format!("unsupported panel interaction driver {term:?}"))
-                })
-            })
-            .collect::<Result<_>>()?,
+    let design = Design::new(
+        sectors.into_iter().map(str::to_owned).collect(),
+        drivers,
+        interactions,
         within,
-    };
+    )?;
     let mut x = Vec::with_capacity(rows.len() * columns);
     for r in &data {
         design.encode(&r.sector, &r.x, &mut x)?;
@@ -361,15 +432,7 @@ pub(crate) fn fit(
         )?
         .fit
     } else {
-        let mut names = drivers.to_vec();
-        for sector in design.sectors.iter().skip(1) {
-            names.push(format!("sector[{sector}]"));
-            names.extend(
-                interactions
-                    .iter()
-                    .map(|name| format!("sector[{sector}] × {name}")),
-            );
-        }
+        let names = design.terms(drivers);
         linear(
             &x,
             &y,
@@ -419,6 +482,7 @@ pub(crate) fn fit(
     Ok(Model {
         design,
         intercepts,
+        random: None,
         residuals,
         period_count,
         issuer_count: fitted
@@ -447,7 +511,10 @@ impl Model {
             })?
         } else {
             row.push(1.0);
-            0.0
+            match &self.random {
+                Some(random) => random.offset(entity, sector)?.unwrap_or(0.0),
+                None => 0.0,
+            }
         };
         self.design.encode(sector, x, &mut row)?;
         neumaier_sum(
@@ -636,7 +703,7 @@ mod tests {
                 ("B", 3, &[2., 3.][..], 13.)
             ]
         );
-        let model = sample.estimate(false).unwrap();
+        let model = sample.estimate("pooled").unwrap();
         assert_eq!(model.residuals.len(), 4);
         assert_eq!(model.issuer_count, 2);
         assert_eq!(model.terms, ["intercept", "debt", "demand"]);
@@ -671,7 +738,7 @@ mod tests {
         spec.membership.reverse();
         let replay = prepare(&Snapshot::new(&spec, d), target)
             .unwrap()
-            .estimate(false)
+            .estimate("pooled")
             .unwrap();
         assert_eq!(replay.coefficients, model.coefficients);
         let peers = subjects(&Snapshot::new(&spec, d), target, &[4.], d.origin);
@@ -698,7 +765,10 @@ mod tests {
         let day = &spec.decisions[0];
         let target = &spec.targets[0];
         let snapshot = Snapshot::new(&spec, day);
-        let model = prepare(&snapshot, target).unwrap().estimate(false).unwrap();
+        let model = prepare(&snapshot, target)
+            .unwrap()
+            .estimate("pooled")
+            .unwrap();
         let equation = crate::forecast::projection::Equation::new(
             &snapshot,
             "A",
@@ -727,7 +797,7 @@ mod tests {
         let snapshot = Snapshot::new(&spec, &spec.decisions[0]);
         let fitted = prepare(&snapshot, &spec.targets[0])
             .unwrap()
-            .estimate(false)
+            .estimate("pooled")
             .unwrap();
         assert_eq!(fitted.residuals.len(), 5);
         assert!(!fitted.residuals.contains_key(&("A".to_owned(), 2)));
@@ -743,7 +813,7 @@ mod tests {
         let snapshot = Snapshot::new(&spec, &spec.decisions[0]);
         let err = prepare(&snapshot, &spec.targets[0])
             .unwrap()
-            .estimate(true)
+            .estimate("within")
             .unwrap_err();
         assert!(err.to_string().contains("exclude lagged outcomes"));
     }

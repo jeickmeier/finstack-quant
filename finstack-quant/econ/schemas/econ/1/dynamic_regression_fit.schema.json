@@ -1,0 +1,387 @@
+{
+  "$defs": {
+    "KalmanFit": {
+      "additionalProperties": false,
+      "description": "Conditional moments in chronological order. Means use the original units\nand covariance entries the product of their coordinates' units. Every\ncovariance block is row-major and describes a single date.",
+      "properties": {
+        "filtered_covariance": {
+          "description": "k × k state covariance per date after the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "filtered_mean": {
+          "description": "k state means per date including measurements at that date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_covariance": {
+          "description": "m × m observation covariance per horizon, including measurement noise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_mean": {
+          "description": "m observation means per horizon, starting one period past the sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of the observed cells, including normalizing constants.",
+          "format": "double",
+          "type": "number"
+        },
+        "observed": {
+          "description": "Total number of observed scalar measurements in the likelihood.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "description": "In-sample period count, including completely missing dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predicted_covariance": {
+          "description": "k × k state covariance per date before the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "predicted_mean": {
+          "description": "k state means per date given all strictly earlier observations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "series": {
+          "description": "Number m of series per date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "smoothed_covariance": {
+          "description": "k × k state covariance per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "smoothed_mean": {
+          "description": "k state means per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "description": "State dimension k.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "periods",
+        "states",
+        "series",
+        "observed",
+        "log_likelihood",
+        "predicted_mean",
+        "predicted_covariance",
+        "filtered_mean",
+        "filtered_covariance",
+        "smoothed_mean",
+        "smoothed_covariance",
+        "forecast_mean",
+        "forecast_covariance"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_regression_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Filtered and smoothed exposure estimates and prediction uncertainty.",
+  "examples": [
+    {
+      "iterations": null,
+      "measurement_variance": 1.0,
+      "names": [
+        "market"
+      ],
+      "predicted": [
+        0.0,
+        1.0,
+        5.1
+      ],
+      "process_variance": [
+        0.5
+      ],
+      "states": {
+        "filtered_covariance": [
+          0.5,
+          0.2,
+          0.7
+        ],
+        "filtered_mean": [
+          0.5,
+          1.7,
+          1.7
+        ],
+        "forecast_covariance": [],
+        "forecast_mean": [],
+        "log_likelihood": -4.13916961291,
+        "observed": 2,
+        "periods": 3,
+        "predicted_covariance": [
+          1.0,
+          1.0,
+          0.7
+        ],
+        "predicted_mean": [
+          0.0,
+          0.5,
+          1.7
+        ],
+        "series": 1,
+        "smoothed_covariance": [
+          0.3,
+          0.2,
+          0.7
+        ],
+        "smoothed_mean": [
+          1.1,
+          1.7,
+          1.7
+        ],
+        "states": 1
+      },
+      "train_rows": null,
+      "variance": [
+        2.0,
+        5.0,
+        7.3
+      ]
+    },
+    {
+      "iterations": 10,
+      "measurement_variance": 21.5020889663,
+      "names": [
+        "market"
+      ],
+      "predicted": [
+        0.0,
+        0.313699791832,
+        0.542334477341,
+        0.0,
+        -0.360631037834,
+        -1.07929350452,
+        0.507012418821,
+        -0.0253151169006,
+        0.0,
+        -0.123450422623,
+        -0.385522762794,
+        0.087908051935
+      ],
+      "process_variance": [
+        0.0
+      ],
+      "states": {
+        "filtered_covariance": [
+          0.843150104084,
+          0.728832761329,
+          0.704938241773,
+          0.704938241773,
+          0.682560733966,
+          0.605657007583,
+          0.544327895789,
+          0.530888394033,
+          0.530888394033,
+          0.518096546508,
+          0.47255168839,
+          0.434367304801
+        ],
+        "filtered_mean": [
+          0.156849895916,
+          0.542334477341,
+          0.360631037834,
+          0.360631037834,
+          0.539646752258,
+          0.253506209411,
+          -0.0253151169006,
+          0.123450422623,
+          0.123450422623,
+          0.192761381397,
+          0.0439540259675,
+          0.161609341486
+        ],
+        "forecast_covariance": [],
+        "forecast_mean": [],
+        "log_likelihood": -35.0550811915,
+        "observed": 12,
+        "periods": 12,
+        "predicted_covariance": [
+          1.0,
+          0.843150104084,
+          0.728832761329,
+          0.704938241773,
+          0.704938241773,
+          0.682560733966,
+          0.605657007583,
+          0.544327895789,
+          0.530888394033,
+          0.530888394033,
+          0.518096546508,
+          0.47255168839
+        ],
+        "predicted_mean": [
+          0.0,
+          0.156849895916,
+          0.542334477341,
+          0.360631037834,
+          0.360631037834,
+          0.539646752258,
+          0.253506209411,
+          -0.0253151169006,
+          0.123450422623,
+          0.123450422623,
+          0.192761381397,
+          0.0439540259675
+        ],
+        "series": 1,
+        "smoothed_covariance": [
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801,
+          0.434367304801
+        ],
+        "smoothed_mean": [
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486,
+          0.161609341486
+        ],
+        "states": 1
+      },
+      "train_rows": 10,
+      "variance": [
+        25.5020889663,
+        24.8746893826,
+        22.2309217276,
+        21.5020889663,
+        22.2070272081,
+        24.2323319021,
+        23.9247169966,
+        22.0464168621,
+        21.5020889663,
+        22.0329773603,
+        23.5744751523,
+        23.3922957198
+      ]
+    }
+  ],
+  "properties": {
+    "iterations": {
+      "description": "Likelihood optimizer iterations, absent for fixed variances.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "measurement_variance": {
+      "description": "Final observation variance in squared response units.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "State names in the same order as predictors.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "predicted": {
+      "description": "One conditional response mean per date, before observing that response.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "process_variance": {
+      "description": "Final variance of each exposure innovation per observation period.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "states": {
+      "$ref": "#/$defs/KalmanFit",
+      "description": "Predicted, filtered and retrospective coefficient paths with their covariances."
+    },
+    "train_rows": {
+      "description": "Number of initial dates used to estimate variances, absent for fixed parameters.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "variance": {
+      "description": "Predicted response variance per date including measurement noise.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "process_variance",
+    "measurement_variance",
+    "predicted",
+    "variance",
+    "states"
+  ],
+  "title": "DynamicRegressionFit",
+  "type": "object"
+}

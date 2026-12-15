@@ -34,6 +34,14 @@ export type BellmanMethod = "value_iteration" | "policy_iteration";
  */
 export type CombinationMethod = "equal" | "inverse_mse";
 /**
+ * Mutually exclusive first exit from the risk set.
+ */
+export type ExitCause = "default" | "maturity" | "prepayment" | "refinancing";
+/**
+ * Risk set. Never pool issuer and loan records in one sample.
+ */
+export type RiskPopulation = "borrower" | "facility";
+/**
  * Weight at lag h, with u equal to h divided by one plus the bandwidth.
  */
 export type HacKernel = "bartlett" | "parzen";
@@ -63,10 +71,94 @@ export type Covariance =
   | "cr0_two_way"
   | "cr1_two_way";
 /**
+ * Unit-variance shock density used for fitting and prediction.
+ */
+export type VolatilityDistribution = "normal" | "student_t";
+/**
+ * Location of the conditional return distribution.
+ */
+export type VolatilityMean = "zero" | "constant";
+/**
+ * Variance recursion driven by the last standardized shock and variance.
+ */
+export type GarchModel = "garch" | "gjr_garch" | "egarch";
+/**
+ * Estimator-specific evidence with a single authoritative coefficient vector.
+ */
+export type ForecastEvidence =
+  | {
+      /**
+       * Coefficients, lag selection, diagnostics and dated residuals.
+       */
+      equation: ArdlFit;
+      kind: "dynamic";
+    }
+  | {
+      /**
+       * Point estimates in term order.
+       */
+      coefficients: number[];
+      /**
+       * Recovered static intercepts for retained issuers only.
+       */
+      intercepts: {
+        [k: string]: number;
+      };
+      /**
+       * Distinct retained issuers.
+       */
+      issuer_count: number;
+      kind: "panel";
+      /**
+       * Distinct retained fiscal quarters.
+       */
+      period_count: number;
+      /**
+       * REML variances and issuer shrinkage estimates for a mixed fit.
+       */
+      random?: RandomIntercepts | null;
+      /**
+       * Standard errors in term order, null for unresolved terms and empty if unavailable.
+       */
+      std_errors: (number | null)[];
+      /**
+       * Coefficient names in fitted order.
+       */
+      terms: string[];
+    }
+  | {
+      /**
+       * Estimates in quantile-major order and then term order.
+       */
+      coefficients: number[];
+      /**
+       * Forecast horizon in quarters.
+       */
+      horizon: number;
+      kind: "direct";
+      /**
+       * Historical feature vintages, origins, exclusions and release positions.
+       */
+      lineage: DirectEvidence;
+      /**
+       * Bootstrap standard errors in coefficient order. Empty when unavailable.
+       */
+      std_errors: number[];
+      /**
+       * Coefficient names in fitted order.
+       */
+      terms: string[];
+    };
+/**
  * Why a historical origin was left out of one direct forecast fit.
  */
 export type DirectExclusion =
   "out_of_range" | "missing_label" | "missing_filing" | "invalid_slot" | "published" | "missing_predictor";
+/**
+ * Outcome of one historical attempt to measure joint forecast errors.
+ */
+export type NowcastStatus =
+  "accepted" | "cutoff" | "outcome" | "mask" | "lag" | "insufficient_history" | "convergence" | "numerical";
 /**
  * Determinants switched between the two years in the requested sequence.
  */
@@ -84,13 +176,9 @@ export type ExtractionMode = "complete" | "backward" | "forward" | "partial";
  */
 export type DistributionFamily = "normal" | "student_t";
 /**
- * Design used to estimate a vector of coefficients.
+ * How a series measures the monthly common factors, newest month first.
  */
-export type LinearDesign = "with_intercept" | "through_origin" | "absorbed" | "instrumented";
-/**
- * Reference law and adjustment applied to the Diebold–Mariano statistic.
- */
-export type ForecastAdjustment = "hln" | "asymptotic";
+export type FactorAggregation = "monthly" | "stock" | "sum" | "average" | "growth";
 /**
  * Frequency of the fiscal ordinal grid used to calculate forecast horizons.
  */
@@ -104,21 +192,21 @@ export type ForecastLoss = "absolute" | "squared";
  */
 export type ReleasePolicy = "first" | "latest";
 /**
+ * Terminal event for a traded security. The issuer may continue to trade other instruments.
+ */
+export type SignalExitKind = "default" | "delisting";
+/**
+ * Design used to estimate a vector of coefficients.
+ */
+export type LinearDesign = "with_intercept" | "through_origin" | "absorbed" | "instrumented";
+/**
+ * Reference law and adjustment applied to the Diebold–Mariano statistic.
+ */
+export type ForecastAdjustment = "hln" | "asymptotic";
+/**
  * Diagnostic for a prediction set outside the common evaluation sample.
  */
 export type ForecastExclusion = "incomplete" | "failed" | "superseded" | "unmatured" | "actual_unavailable";
-/**
- * Unit-variance shock density used for fitting and prediction.
- */
-export type VolatilityDistribution = "normal" | "student_t";
-/**
- * Location of the conditional return distribution.
- */
-export type VolatilityMean = "zero" | "constant";
-/**
- * Variance recursion driven by the last standardized shock and variance.
- */
-export type GarchModel = "garch" | "egarch";
 /**
  * Weight on the vector of sample mean moments.
  */
@@ -216,6 +304,49 @@ export interface AdfTest {
    * Lagged-level coefficient divided by its classical OLS standard error.
    */
   statistic: number;
+}
+/**
+ * Market-adjusted results for one announcement, including unsupported events.
+ */
+export interface AnnouncementEffect {
+  /**
+   * Daily decimal return less fitted market-model return in event-window order.
+   */
+  abnormal: number[];
+  /**
+   * Sum of daily abnormal returns in decimal units, absent for incomplete windows.
+   */
+  car?: number | null;
+  /**
+   * Estimated daily intercept and market beta, absent if the window failed.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  coefficients?: [number, number] | null;
+  /**
+   * First and last session IDs of the pre-event regression when fitted.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  estimation_sessions?: [number, number] | null;
+  /**
+   * Issuer supplied with the announcement.
+   */
+  issuer: string;
+  /**
+   * True if another announcement window for this issuer intersects this one.
+   */
+  overlaps: boolean;
+  /**
+   * First trading session affected by the news.
+   */
+  session: number;
+  /**
+   * Reason the event was excluded from the mean.
+   */
+  unavailable?: string | null;
 }
 /**
  * Anderson-Rubin test result for a specified structural effect.
@@ -912,6 +1043,135 @@ export interface BootstrapSpec {
   seed: number;
 }
 /**
+ * First significant change found by monitoring expanding prefixes.
+ */
+export interface BreakAlarm {
+  /**
+   * Conservative upper bound on a sequential, search-adjusted p-value.
+   */
+  adjusted_p_value: number;
+  /**
+   * Publication day when the prefix first became available.
+   */
+  detected_on: number;
+  /**
+   * First period assigned to the new regime as estimated on this prefix.
+   */
+  estimated_period: number;
+  /**
+   * Number of chronological observations in this prefix.
+   */
+  observations: number;
+}
+/**
+ * Estimated change locations, segment fits and search-adjusted evidence.
+ */
+export interface BreaksFit {
+  /**
+   * First alert, or null when no prefix clears the repeated-testing threshold.
+   */
+  alarm?: BreakAlarm | null;
+  /**
+   * BIC of the best partition with zero through max_breaks changes.
+   */
+  bic: number[];
+  /**
+   * First period of each new segment in the minimum-BIC partition, in chronological order.
+   */
+  break_periods: number[];
+  /**
+   * Segment coefficients in chronological order, constant then slopes in the supplied units.
+   */
+  coefficients: number[][];
+  /**
+   * OLS residual CUSUM for the full dated sample.
+   */
+  cusum: CusumTest;
+  /**
+   * Observations visible by the cutoff.
+   */
+  n_obs: number;
+  /**
+   * Bootstrap upper-tail probability accounting for the search over splits at this cutoff.
+   */
+  p_value: number;
+  /**
+   * First period after the best single split, irrespective of significance.
+   */
+  split_period: number;
+  /**
+   * Largest Chow statistic over all admissible single splits.
+   */
+  sup_f: number;
+}
+/**
+ * OLS residual CUSUM test of parameter stability.
+ */
+export interface CusumTest {
+  /**
+   * Number of observations in the fitted regression.
+   */
+  n_obs: number;
+  /**
+   * Asymptotic upper-tail probability for a two-sided Brownian bridge.
+   */
+  p_value: number;
+  /**
+   * Maximum absolute cumulative residual divided by the residual
+   * standard error times the square root of the sample size.
+   */
+  statistic: number;
+}
+/**
+ * Chronological responses and design rows, minimum segment support and bootstrap settings for the trimmed scan.
+ */
+export interface BreaksSpec {
+  /**
+   * Family-wise false alarm probability for the sequential monitor, strictly between 0 and 1.
+   */
+  alpha: number;
+  /**
+   * Last publication day admissible at this decision, inclusive.
+   */
+  as_of: number;
+  /**
+   * Day each row first became complete, measured from 1970-01-01 in nondecreasing order.
+   */
+  available: number[];
+  /**
+   * Highest positive break count compared by BIC. All segments must fit.
+   */
+  max_breaks: number;
+  /**
+   * Minimum observations on each side, strictly more than the coefficient count.
+   */
+  min_segment: number;
+  /**
+   * Names of regressors excluding the constant. Empty for a change in mean.
+   */
+  names: string[];
+  /**
+   * Consecutive period ordinals from oldest to newest.
+   */
+  periods: number[];
+  /**
+   * Number of Gaussian bootstrap paths for the single-look supremum F test.
+   */
+  replications: number;
+  /**
+   * Deterministic PCG seed for the simulated null distribution.
+   */
+  seed: number;
+  /**
+   * One row per consecutive period, with columns in name order. Use empty rows for means.
+   */
+  x: number[][];
+  /**
+   * Outcomes observed at first publication in one consistent unit.
+   */
+  y: number[];
+}
+/**
  * Evidence for one slot-specific bridge, including unsupported equations.
  */
 export interface BridgeEquation {
@@ -1055,6 +1315,212 @@ export interface BridgeRule {
   weights?: number[] | null;
 }
 /**
+ * One independent posterior parameter draw and a trajectory conditional on it.
+ */
+export interface BvarDraw {
+  /**
+   * Coefficients by equation, then optional intercept and lag blocks in series order.
+   */
+  coefficients: number[];
+  /**
+   * Innovation covariance in squared and cross-series units, row-major.
+   */
+  covariance: number[];
+  /**
+   * Simulated path including parameter uncertainty and future shocks, by date then series.
+   */
+  forecasts: number[];
+  /**
+   * Future shocks in series units, by date then series.
+   */
+  innovations: number[];
+  /**
+   * Maximum absolute companion eigenvalue. Draws at or above the stability boundary remain included.
+   */
+  spectral_radius: number;
+}
+/**
+ * Posterior estimates, predictive draws and quantiles in series units, stability counts and optional holdout scores.
+ */
+export interface BvarFit {
+  /**
+   * Posterior mean coefficients in the equation-major order used by VAR.
+   */
+  coefficients: number[];
+  /**
+   * Posterior mean innovation covariance in row-major series order.
+   */
+  covariance: number[];
+  /**
+   * Fraction of supplied future cells inside their inclusive simulated P10 to P90 interval.
+   */
+  coverage?: number | null;
+  /**
+   * Posterior degrees of freedom for the inverse-Wishart distribution.
+   */
+  df: number;
+  /**
+   * Independent posterior draws in generation order, empty unless requested.
+   */
+  draws: BvarDraw[];
+  /**
+   * One reason per horizon, in chronological order. Null when every series has a supported mean.
+   */
+  forecast_unavailable: (string | null)[];
+  /**
+   * Simulated predictive means by horizon then series. Null cells have no supported mean.
+   */
+  forecasts: (number | null)[];
+  /**
+   * Conditional training log marginal likelihoods in input grid order.
+   */
+  log_evidence: number[];
+  /**
+   * Joint log predictive density of the entire supplied holdout conditional on training. Higher is better.
+   */
+  log_score?: number | null;
+  /**
+   * Series order, lag count, intercept and forecast horizon.
+   */
+  model: VarSpec;
+  /**
+   * Training dates after conditioning on the initial lag observations.
+   */
+  nobs: number;
+  /**
+   * Pointwise simulated predictive tenth percentiles, flattened by horizon then series.
+   */
+  p10: number[];
+  /**
+   * Pointwise simulated predictive medians, flattened by horizon then series.
+   */
+  p50: number[];
+  /**
+   * Pointwise simulated predictive ninetieth percentiles, flattened by horizon then series.
+   */
+  p90: number[];
+  /**
+   * Prior standard deviations used, in series order.
+   */
+  scales: number[];
+  /**
+   * Maximum absolute companion eigenvalue of the posterior mean coefficients.
+   */
+  spectral_radius: number;
+  /**
+   * Row-major term covariance factor V. Conditional coefficient covariance is Sigma ⊗ V in equation-major order.
+   */
+  term_covariance: number[];
+  /**
+   * Maximizing prior tightness, conditional on the chosen training scales.
+   */
+  tightness: number;
+  /**
+   * Number of draws at or above the VAR stability boundary, including numerically unresolved unit roots.
+   */
+  unstable_draws: number;
+}
+/**
+ * Specification of an unrestricted VAR with a common lag order.
+ */
+export interface VarSpec {
+  /**
+   * Positive number H of future periods for forecasts and variance shares.
+   * Responses include impact (period zero) and continue through H.
+   */
+  horizon: number;
+  /**
+   * Include a separate unrestricted constant in each equation when true.
+   */
+  intercept: boolean;
+  /**
+   * Positive number of consecutive past periods used by every equation.
+   */
+  lags: number;
+  /**
+   * Nonempty, unique series labels in observation and Cholesky shock order.
+   */
+  names: string[];
+}
+/**
+ * Observation-major series, lag and prior settings, training scales, predictive horizon, seed and draw count.
+ */
+export interface BvarSpec {
+  /**
+   * Optional H subsequent rows in training column order, for scoring only.
+   */
+  actuals?: number[] | null;
+  /**
+   * Nonnegative exponent on lag number in prior standard deviation decay.
+   */
+  decay: number;
+  /**
+   * Number of posterior predictive paths, at least two.
+   */
+  draws: number;
+  /**
+   * Names in column order, positive lag count, optional intercept and positive horizon H.
+   */
+  model: VarSpec;
+  /**
+   * First own-lag prior coefficient per series, commonly one for levels or zero for growth. Other means are zero.
+   */
+  own_lag: number[];
+  /**
+   * Include parameters, shocks and forecasts for each draw. Defaults to false.
+   */
+  retain_draws?: boolean;
+  /**
+   * Positive prior innovation standard deviations in series units. Omit to estimate training AR(1) residual RMS with intercept.
+   */
+  scales?: number[] | null;
+  /**
+   * Seed for independent parameter and future innovation streams.
+   */
+  seed: number;
+  /**
+   * Positive shrinkage scales. Maximize training log evidence, selecting the first maximizer.
+   */
+  tightness: number[];
+  /**
+   * Finite training rows, oldest first, flattened by date then series. Resolve missing periods before fitting.
+   */
+  x: number[];
+}
+/**
+ * One indicator's month availability and target lag at forecast issue.
+ */
+export interface CalibrationFeed {
+  /**
+   * Positive quarterly lag of the target release used alongside this indicator.
+   */
+  lag: number;
+  /**
+   * Visible indicator months in fiscal quarter order. All false means lag only.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  months: [boolean, boolean, boolean];
+  /**
+   * Distinct series label, including its aggregation convention.
+   */
+  name: string;
+}
+/**
+ * Information available to a frozen forecast.
+ */
+export interface CalibrationVintage {
+  /**
+   * Unordered indicators, empty for a model without monthly inputs.
+   */
+  feeds: CalibrationFeed[];
+  /**
+   * Exact scheduled comparison to which this evidence belongs.
+   */
+  schedule_id: string;
+}
+/**
  * Classical test of regression stability across a specified split.
  */
 export interface ChowTest {
@@ -1111,6 +1577,212 @@ export interface CombinationFit {
    * Nonnegative weights summing to one, empty for an unavailable fit.
    */
   weights: number[];
+}
+/**
+ * Matched fiscal sample for one issuer, target, horizon, scenario and update slot.
+ */
+export interface ComparisonSample {
+  /**
+   * Count excluded by the common forecast evaluation, including pending outcomes.
+   */
+  excluded: number;
+  /**
+   * First zero-based schedule index in this group, even when no dates match.
+   */
+  first_row: number;
+  /**
+   * Zero-based schedule indices on common support in chronological order.
+   */
+  rows: number[];
+  /**
+   * Verified common reporting span in fiscal periods, absent without support.
+   */
+  tested_depth?: number | null;
+}
+/**
+ * Multinomial hazard coefficients and estimation diagnostics relative to continued exposure.
+ */
+export interface CompetingRisksFit {
+  /**
+   * Training cutoff in calendar quarters.
+   */
+  as_of: number;
+  /**
+   * Outcome order excluding continued exposure.
+   */
+  causes: ExitCause[];
+  /**
+   * Rows in cause order excluding deterministic maturity. Each row holds
+   * the intercept, named slopes and optional log age slope.
+   */
+  coefficients: number[][];
+  /**
+   * Counts in training, starting with continued exposure, then each cause.
+   */
+  counts: number[];
+  /**
+   * Whether the final slope multiplies log age.
+   */
+  duration: boolean;
+  /**
+   * Number of optimizer iterations.
+   */
+  iterations: number;
+  /**
+   * Sum of unpenalized log probabilities over resolved intervals.
+   */
+  log_likelihood: number;
+  /**
+   * Fixed facility term in quarters when scheduled payoff is deterministic.
+   */
+  maturity_age?: number | null;
+  /**
+   * Raw predictor labels, excluding the intercept and optional log age.
+   */
+  names: string[];
+  /**
+   * Population of the training sample.
+   */
+  population: RiskPopulation;
+  /**
+   * Nonnegative slope penalty used in training.
+   */
+  ridge: number;
+}
+/**
+ * At-risk observations, outcome causes and predictors available at the start of each period. Keep borrower and facility histories separate.
+ */
+export interface CompetingRisksSpec {
+  /**
+   * Include natural log age in quarters as the last predictor.
+   */
+  duration: boolean;
+  /**
+   * Common contractual age in quarters. Require a maturity cause and
+   * settle survivors then. Omit to estimate all hazards from the data.
+   */
+  maturity_age?: number | null;
+  /**
+   * Ordered names of the raw predictors supplied in each quarter.
+   */
+  names: string[];
+  /**
+   * Nonnegative multiplier of half the squared raw slope norm on summed loss.
+   */
+  ridge: number;
+  /**
+   * Training histories and outcome cutoff.
+   */
+  sample: SurvivalSpec;
+}
+/**
+ * Histories to reconstruct at one cutoff for a Kaplan–Meier or competing-exit curve.
+ */
+export interface SurvivalSpec {
+  /**
+   * Inclusive calendar quarter when training outcomes must already be known.
+   */
+  as_of: number;
+  /**
+   * Unique cause labels in output order. Borrowers admit default only.
+   */
+  causes: ExitCause[];
+  /**
+   * One record per entity at risk, including censored entities.
+   */
+  histories: SurvivalHistory[];
+  /**
+   * Unit at risk for all histories.
+   */
+  population: RiskPopulation;
+}
+/**
+ * One contiguous spell observed until its first exit or last completed quarter.
+ */
+export interface SurvivalHistory {
+  /**
+   * One-based age in quarters at the first observed risk interval. Allows delayed entry.
+   */
+  entry: number;
+  /**
+   * Required loan identifier within issuer for facility records, absent for borrowers.
+   */
+  facility?: string | null;
+  /**
+   * Nonblank issuer identifier, shared across that issuer's loans.
+   */
+  issuer: string;
+  /**
+   * Consecutive intervals, oldest first. A final non-exit is right censored at the close.
+   */
+  quarters: SurvivalQuarter[];
+}
+/**
+ * One resolved quarter of exposure, with the information available at its start.
+ */
+export interface SurvivalQuarter {
+  /**
+   * First calendar quarter when the outcome was known, at or after period.
+   */
+  available: number;
+  /**
+   * Exit at quarter end. Null denotes survival through this quarter.
+   */
+  event?: ExitCause | null;
+  /**
+   * Last release quarter of the predictors, strictly before period.
+   */
+  known: number;
+  /**
+   * Integer calendar quarter ordinal, increasing by one per quarter.
+   */
+  period: number;
+  /**
+   * Finite predictor levels in model order. Empty for baseline curves.
+   */
+  x: number[];
+}
+/**
+ * Surviving candidates at the requested level for one forecast series.
+ */
+export interface ConfidenceGroup {
+  /**
+   * Surviving names in input order. Empty if inference is unsupported.
+   */
+  retained: string[];
+  /**
+   * Shared observation dates indexed into the input schedule.
+   */
+  sample: ComparisonSample;
+  /**
+   * Sequential joint tests up to the first nonrejection or one remaining model.
+   */
+  tests: RangeTest[];
+  /**
+   * Reason a confidence set could not be constructed.
+   */
+  unavailable?: string | null;
+}
+/**
+ * One range test before eliminating the candidate with greatest standardized loss.
+ */
+export interface RangeTest {
+  /**
+   * Running maximum of the test probabilities through this step.
+   */
+  adjusted_p_value: number;
+  /**
+   * Eliminated name, absent if the test stopped without rejection.
+   */
+  eliminated?: string | null;
+  /**
+   * Resampled upper-tail probability including a plus-one correction.
+   */
+  p_value: number;
+  /**
+   * Maximum absolute studentized paired loss difference.
+   */
+  statistic: number;
 }
 /**
  * Pair counts, autocorrelations, serial-dependence test and long-run covariance.
@@ -1211,33 +1883,27 @@ export interface CorrelogramSpec {
   periods?: number[] | null;
 }
 /**
- * Stability test from cumulative regression residuals.
- */
-export interface CusumTest {
-  /**
-   * Number of observations in the fitted regression.
-   */
-  n_obs: number;
-  /**
-   * Asymptotic upper-tail probability for a two-sided Brownian bridge.
-   */
-  p_value: number;
-  /**
-   * Maximum absolute cumulative residual divided by the residual
-   * standard error times the square root of the sample size.
-   */
-  statistic: number;
-}
-/**
  * Equally weighted mean across valid dates and a pointwise test of zero.
  */
 export interface DateMean {
+  /**
+   * Highest lag in decision periods, regardless of any gaps in the sample.
+   */
+  bandwidth: number;
+  /**
+   * Maximum count of mutually nonoverlapping windows on retained dates.
+   */
+  disjoint_windows: number;
   /**
    * Mean divided by sample deviation without annualization, when resolved.
    */
   information_ratio?: number | null;
   /**
-   * Lower normal confidence bound in mean units.
+   * Kernel used to weight calendar lag products of date-level summaries.
+   */
+  kernel: HacKernel;
+  /**
+   * Lower pointwise confidence bound in mean units.
    */
   lower?: number | null;
   /**
@@ -1249,9 +1915,14 @@ export interface DateMean {
    */
   n_dates: number;
   /**
-   * Asymptotic two-sided standard normal probability.
+   * Two-sided probability under the reported reference distribution.
    */
   p_value?: number | null;
+  /**
+   * Approximate Student degrees of freedom for automatic Parzen inference.
+   * Absent for direct Bartlett studies and unsupported date panels.
+   */
+  reference_df?: number | null;
   /**
    * Mean divided by HAC standard error, when supported.
    */
@@ -1261,7 +1932,7 @@ export interface DateMean {
    */
   std_dev?: number | null;
   /**
-   * Bartlett HAC standard error of the mean with no degrees-of-freedom correction.
+   * Calendar HAC standard error, adjusted for demeaning for automatic Parzen studies.
    */
   std_error?: number | null;
   /**
@@ -1269,9 +1940,281 @@ export interface DateMean {
    */
   unavailable?: string | null;
   /**
-   * Upper normal confidence bound in mean units.
+   * Upper pointwise confidence bound in mean units.
    */
   upper?: number | null;
+}
+/**
+ * Compare fixed-parameter, updating one-step forecasts on later returns.
+ */
+export interface DccEvaluationSpec {
+  /**
+   * Weight of the prior EWMA covariance, strictly between zero and one.
+   */
+  decay: number;
+  /**
+   * Positive count of final rows excluded from every fitted parameter and initial state.
+   */
+  holdout: number;
+}
+/**
+ * Conditional correlations and covariance forecasts in squared return units with fit diagnostics.
+ */
+export interface DccFit {
+  /**
+   * Weight on the previous standardized innovation outer product.
+   */
+  alpha: number;
+  /**
+   * Weight on the previous unnormalized conditional covariance.
+   */
+  beta: number;
+  /**
+   * Gaussian correlation log likelihood relative to independent margins.
+   */
+  correlation_log_likelihood: number;
+  /**
+   * One covariance per future period, with no future realizations incorporated.
+   */
+  forecasts: DccForecast[];
+  /**
+   * Frequency label of each return.
+   */
+  frequency: string;
+  /**
+   * Iterations for the best converged deterministic start, zero for CCC.
+   */
+  iterations: number;
+  /**
+   * Fitted univariate volatility models in asset order.
+   */
+  margins: GarchFit[];
+  /**
+   * Asset order in every marginal vector and matrix.
+   */
+  names: string[];
+  /**
+   * Final training period, excluding the complete holdout.
+   */
+  origin: number;
+  /**
+   * Number of simulated paths beyond the analytic one-step forecast, zero at horizon one.
+   */
+  paths: number;
+  /**
+   * Chronological one-step comparison, empty if no holdout was requested.
+   */
+  scores: DccScores[];
+  /**
+   * Uncentered standardized second moments used as Q target and initial state, row-major.
+   */
+  target: number[];
+}
+/**
+ * Expected one-period covariance conditional on the original training sample.
+ */
+export interface DccForecast {
+  /**
+   * Correlation implied by the expected covariance, in the same row-major order.
+   */
+  correlation: number[];
+  /**
+   * Row-major asset covariance in squared decimal return units.
+   */
+  covariance: number[];
+  /**
+   * Target period ordinal, starting immediately after the last training period.
+   */
+  period: number;
+}
+/**
+ * Fitted conditional return distribution, in original observation units.
+ */
+export interface GarchFit {
+  /**
+   * Coefficient on squared residuals or centered absolute standardized shocks.
+   */
+  alpha: number;
+  /**
+   * Loading on lagged conditional variance or log variance.
+   */
+  beta: number;
+  /**
+   * Extra squared-shock loading for negative residuals in GJR-GARCH,
+   * signed standardized shock loading for EGARCH, absent for GARCH.
+   */
+  gamma?: number | null;
+  /**
+   * Iterations of the best converged deterministic start.
+   */
+  iterations: number;
+  /**
+   * Sum of log densities in original units, conditional on the initial variance.
+   */
+  log_likelihood: number;
+  /**
+   * One-period expected return, zero for a fixed mean.
+   */
+  mean: number;
+  /**
+   * Number of observations including the initialization row.
+   */
+  n_obs: number;
+  /**
+   * Names of estimated parameters in standard-error order.
+   */
+  names: string[];
+  /**
+   * One-step conditional variance after the final observation.
+   */
+  next_variance: number;
+  /**
+   * Fitted Student-t degrees of freedom, absent for normal draws.
+   */
+  nu?: number | null;
+  /**
+   * Intercept in variance units for GARCH, in log variance for EGARCH.
+   */
+  omega: number;
+  /**
+   * Alpha plus beta for GARCH, plus gamma/2 in GJR, or beta for EGARCH.
+   */
+  persistence: number;
+  /**
+   * Model used in the conditional likelihood.
+   */
+  spec: GarchSpec;
+  /**
+   * Mean-adjusted returns divided by conditional standard deviations.
+   */
+  standardized_residuals: number[];
+  /**
+   * Model-based standard errors from observed information, absent near a
+   * boundary or if curvature is numerically unresolved.
+   */
+  std_errors?: number[] | null;
+  /**
+   * Conditional variances at the observations, including the fixed initialization.
+   */
+  variance: number[];
+}
+/**
+ * Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.
+ */
+export interface GarchSpec {
+  /**
+   * Distribution of the independent standardized innovations.
+   */
+  distribution?: VolatilityDistribution;
+  /**
+   * Fixed zero or estimated constant mean.
+   */
+  mean?: VolatilityMean;
+  /**
+   * Equation for the conditional variance.
+   */
+  model?: GarchModel;
+}
+/**
+ * Matched one-step losses. Lower is better for both scoring rules.
+ */
+export interface DccScores {
+  /**
+   * Frobenius norm of the one-step covariance change divided by the previous
+   * forecast's norm. Absent for the first held-out observation.
+   */
+  covariance_change?: number | null;
+  /**
+   * Inclusive central 95% interval hits under each fitted marginal, in asset order.
+   */
+  covered_95: boolean[];
+  /**
+   * EWMA initialized at the training covariance, then updated on each realized innovation.
+   */
+  ewma: DccLoss;
+  /**
+   * Demeaned historical covariance over the preceding training-length window, divisor N.
+   */
+  historical: DccLoss;
+  /**
+   * Fitted CCC or DCC losses, computed before updating with this period's return.
+   */
+  model: DccLoss;
+  /**
+   * Period of the withheld observation.
+   */
+  period: number;
+  /**
+   * Rolling Ledoit–Wolf shrinkage toward a scaled identity, using the historical window.
+   */
+  shrinkage: DccLoss;
+}
+/**
+ * One-period loss against the same observed, mean-adjusted return vector.
+ */
+export interface DccLoss {
+  /**
+   * Joint Gaussian negative log density, including the normalizing constant.
+   */
+  negative_log_score: number;
+  /**
+   * Average over assets of log variance plus squared innovation divided by variance.
+   */
+  qlike: number;
+}
+/**
+ * Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods.
+ */
+export interface DccSpec {
+  /**
+   * Set true for constant correlation (both dynamic coefficients fixed to zero).
+   */
+  constant?: boolean;
+  /**
+   * Exclude and score a trailing panel. Omit to fit through the last return.
+   */
+  evaluation?: DccEvaluationSpec | null;
+  /**
+   * Positive horizon, path count and PCG seed. Use Gaussian margins beyond one period.
+   */
+  forecast: VolatilitySpec;
+  /**
+   * Nonempty period label such as monthly. No annualization is applied.
+   */
+  frequency: string;
+  /**
+   * Common specification fitted separately to each column.
+   */
+  marginal: GarchSpec;
+  /**
+   * Distinct asset labels, in column order. At least two.
+   */
+  names: string[];
+  /**
+   * Consecutive increasing period ordinals, including any held-out observations.
+   */
+  periods: number[];
+  /**
+   * One row per period, one finite simple decimal return per asset.
+   */
+  returns: number[][];
+}
+/**
+ * Variance forecast settings. Horizon is always in observation periods.
+ */
+export interface VolatilitySpec {
+  /**
+   * Number of future one-period variances, at least one.
+   */
+  horizon: number;
+  /**
+   * PCG stream seed for multi-step EGARCH simulation.
+   */
+  seed: number;
+  /**
+   * Independent paths for multi-step EGARCH, at least two. Defaults to 999.
+   */
+  simulations?: number;
 }
 /**
  * A decision and the information available to it.
@@ -1340,7 +2283,7 @@ export interface DecisionResult {
   paths: MacroPath[];
   /**
    * Stable IDs of the latest visible snapshot. Historical versions used by
-   * direct fits are recorded separately in each fit's `direct.release_ids`.
+   * direct fits are recorded separately in `evidence.lineage.release_ids`.
    */
   source_ids: string[];
   /**
@@ -1379,39 +2322,13 @@ export interface ResidualDependence {
  */
 export interface ForecastFit {
   /**
-   * Frozen autoregressive fit for projections with later driver information.
+   * Fitted equation, panel estimates or direct quantile evidence, tagged by kind.
    */
-  ardl?: ArdlFit | null;
+  evidence: ForecastEvidence;
   /**
-   * Point estimates, quantile-major for direct percentile forecasts.
-   */
-  coefficients: number[];
-  /**
-   * Historical feature vintages and labels, present only for direct quantile fits.
-   */
-  direct?: DirectEvidence | null;
-  /**
-   * Training periods omitted due to unavailable lags or outcomes.
-   */
-  excluded: number[];
-  /**
-   * Forecast horizon for direct horizon-specific fits.
-   */
-  horizon?: number | null;
-  /**
-   * Recovered static intercepts for retained issuers only.
-   */
-  intercepts: {
-    [k: string]: number;
-  };
-  /**
-   * Focal name for individual fits, absent for a pooled sample.
+   * Focal name for individual fits, absent for a panel sample.
    */
   issuer?: string | null;
-  /**
-   * Distinct retained issuers in a panel fit.
-   */
-  issuer_count?: number | null;
   /**
    * Estimator producing the terms.
    */
@@ -1421,34 +2338,85 @@ export interface ForecastFit {
    */
   observations: number;
   /**
-   * Selected lag design and BIC values, for dynamic regressions.
-   */
-  orders: ArdlScore[];
-  /**
-   * Distinct retained quarters in a panel fit.
-   */
-  period_count?: number | null;
-  /**
-   * Largest companion root magnitude for a dynamic fit.
-   */
-  spectral_radius?: number | null;
-  /**
-   * Standard errors in coefficient order. Empty when unavailable, with null
-   * entries for zero or numerically unresolved panel standard errors.
-   */
-  std_errors: (number | null)[];
-  /**
    * Name of the modeled series.
    */
   target: string;
   /**
-   * Coefficient names in fitted order.
-   */
-  terms: string[];
-  /**
    * Diagnostic messages from the fit.
    */
   warnings: string[];
+}
+/**
+ * Estimated variance components and conditional issuer effects.
+ */
+export interface RandomIntercepts {
+  /**
+   * Other minima within two criterion units that change an issuer offset
+   * by at least a tenth of the selected residual standard deviation.
+   */
+  competitors: MixedAlternative[];
+  /**
+   * Shrunken intercept adjustments in lexical issuer order.
+   */
+  effects: IssuerEffect[];
+  /**
+   * Between-issuer variance in squared outcome units, possibly zero.
+   */
+  issuer_variance: number;
+  /**
+   * Idiosyncratic variance in squared outcome units.
+   */
+  residual_variance: number;
+}
+/**
+ * Another nearby REML minimum with a material impact on an issuer forecast.
+ */
+export interface MixedAlternative {
+  /**
+   * Increase in minus twice the profiled log likelihood from the selected minimum.
+   */
+  criterion_gap: number;
+  /**
+   * Issuer with the largest absolute offset change.
+   */
+  issuer: string;
+  /**
+   * Alternative issuer adjustment in original outcome units.
+   */
+  offset: number;
+  /**
+   * Alternative between-issuer variance divided by its residual variance.
+   */
+  variance_ratio: number;
+  /**
+   * Alternative weight on this issuer's mean residual.
+   */
+  weight: number;
+}
+/**
+ * Partial pooling of one issuer's deviation from the fitted population.
+ */
+export interface IssuerEffect {
+  /**
+   * Number of retained issuer observations.
+   */
+  count: number;
+  /**
+   * Training issuer identifier.
+   */
+  issuer: string;
+  /**
+   * Conditional issuer intercept adjustment in outcome units.
+   */
+  offset: number;
+  /**
+   * Sector used when estimating the effect.
+   */
+  sector: string;
+  /**
+   * Weight on the issuer's mean residual. Zero means complete pooling.
+   */
+  weight: number;
 }
 /**
  * Original release evidence for a direct quantile fit.
@@ -1508,6 +2476,10 @@ export interface DirectEvidence {
  */
 export interface NowcastFit {
   /**
+   * All candidate historical blocks in fiscal order, including failures.
+   */
+  attempts: NowcastAttempt[];
+  /**
    * Row-major joint sample covariance in products of series units, conditional
    * on each current contributing equation's month positions and target lag.
    * Known components have zero variance. Absent for inadequate aligned history.
@@ -1527,6 +2499,10 @@ export interface NowcastFit {
    */
   excluded_error_periods: number[];
   /**
+   * Estimated dynamic factors and release provenance, absent for bridge equations.
+   */
+  factor?: DynamicFactorFit | null;
+  /**
    * Estimates or observations in original series units, null if unavailable.
    */
   means: (number | null)[];
@@ -1538,6 +2514,77 @@ export interface NowcastFit {
    * Source and equation diagnostics in the order of the means.
    */
   rows: BridgeEstimate[];
+}
+/**
+ * One historical block considered for the joint quarterly error covariance.
+ */
+export interface NowcastAttempt {
+  /**
+   * Inclusive historical cutoff in days since 1970-01-01, absent if unrepresentable.
+   */
+  cutoff?: number | null;
+  /**
+   * First-release IDs collected for pending targets in quarterly row order.
+   */
+  outcome_ids: string[];
+  /**
+   * Last fiscal quarter ordinal of the historical block.
+   */
+  period: number;
+  /**
+   * Specific exclusion diagnostic, absent for accepted dates.
+   */
+  reason?: string | null;
+  /**
+   * Accepted or the first reason the joint block was excluded.
+   */
+  status: NowcastStatus;
+}
+/**
+ * Fitted loadings, factor dynamics and states using the selected vintage.
+ */
+export interface DynamicFactorFit {
+  /**
+   * Month by factor, conditioned on measurements through that month at
+   * this vintage's parameters. Refit by vintage for historical decisions.
+   */
+  filtered: number[][];
+  /**
+   * Number of completed EM updates at convergence.
+   */
+  iterations: number;
+  /**
+   * Series by factor slopes in original units per aggregated factor.
+   */
+  loadings: number[][];
+  /**
+   * Gaussian log likelihood of observed cells in original measurement units.
+   */
+  log_likelihood: number;
+  /**
+   * Training means in original series units.
+   */
+  means: number[];
+  /**
+   * Factor autoregressive coefficients in initialization order.
+   */
+  persistence: number[];
+  /**
+   * White measurement error variances in the squared units of each series.
+   */
+  residual_variance: number[];
+  /**
+   * Training sample standard deviations in original units.
+   */
+  scales: number[];
+  /**
+   * Retrospective month by factor estimates using the full selected vintage.
+   */
+  smoothed: number[][];
+  /**
+   * Release identifiers by month then series, null for missing cells.
+   */
+  source_ids: (string | null)[];
 }
 /**
  * Joint quarterly moments at fixed fitted parameters for a base or scenario path.
@@ -2162,62 +3209,393 @@ export interface Driver {
   unit: string;
 }
 /**
- * Structural economy model specification.
+ * Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence controls.
  */
-export interface EconomySpec {
+export interface DynamicFactorSpec {
   /**
-   * Constant c in equation units, one value per equation.
+   * Inclusive information cutoff in days since 1970-01-01.
    */
-  constant: number[];
+  cutoff: number;
   /**
-   * Invertible n × n matrix A of current coefficients on the left side.
+   * Positive rank supported by the monthly indicators. Each series needs
+   * at least this many observations plus two at the selected cutoff.
    */
-  current: number[];
+  factors: number;
   /**
-   * Positive number H of response periods, counting the impact period as the first.
+   * First inclusive monthly ordinal in the estimation grid.
    */
-  horizon: number;
+  first_month: number;
   /**
-   * Levels of the n variables immediately before period zero. Omit to start at steady state.
+   * Last inclusive monthly ordinal. Keep pending months on the grid.
    */
-  initial?: number[] | null;
+  last_month: number;
   /**
-   * Supplied shocks in chronological T × k order. An empty path skips simulation.
+   * Positive limit on expectation-maximization updates.
    */
-  innovations: number[];
+  max_iterations: number;
   /**
-   * Matrix B of n × n lag coefficients on the right side.
+   * Unsorted archive. Latest available publication per series and month wins.
    */
-  lagged: number[];
+  releases: FactorRelease[];
   /**
-   * Matrix D of n × k innovation coefficients on the right side.
+   * Output order. Supply more monthly indicators than latent factors.
    */
-  loadings: number[];
+  series: FactorSeries[];
   /**
-   * Nonempty, unique names for the k exogenous shocks in column order.
+   * Positive convergence tolerance below one on the likelihood change
+   * divided by one plus the absolute previous standardized likelihood.
    */
-  shocks: string[];
-  /**
-   * Nonempty, unique names for the n endogenous variables in column order.
-   */
-  variables: string[];
+  tolerance: number;
 }
 /**
- * Deterministic terms and lag order for a two-series residual unit-root test.
+ * One vintage of a measured monthly or quarterly observation.
  */
-export interface EngleGrangerSpec {
+export interface FactorRelease {
   /**
-   * Fixed number of lagged residual changes in the second step.
+   * First observable day in days since 1970-01-01.
    */
-  lags: number;
+  available: number;
   /**
-   * First-step constant or constant and linear trend. Both are excluded
-   * from the second step. The no-intercept case has no tabulated cutoffs here.
+   * Unique identifier of this particular publication.
    */
-  regression: AdfRegression;
+  id: string;
+  /**
+   * Monthly ordinal, three times the fiscal quarter plus 0, 1 or 2.
+   * Quarterly observations use the closing month (offset 2).
+   */
+  month: number;
+  /**
+   * Series identifier in the model's declared order.
+   */
+  name: string;
+  /**
+   * Finite published amount in the series' own units.
+   */
+  value: number;
 }
 /**
- * Hedge coefficients, residuals and Engle–Granger cointegration test.
+ * One measured series, with fixed units across releases.
+ */
+export interface FactorSeries {
+  /**
+   * Frequency and aggregation of the monthly latent process.
+   */
+  aggregation: FactorAggregation;
+  /**
+   * Unique, nonblank identifier matching the release archive.
+   */
+  name: string;
+}
+/**
+ * Lag and driver slopes, instrument counts, sampling covariance and specification tests.
+ */
+export interface DynamicPanelFit {
+  /**
+   * First-order serial correlation, normally expected after differencing.
+   */
+  ar1: SerialMomentTest;
+  /**
+   * Second-order serial correlation, which can invalidate lagged instruments.
+   */
+  ar2: SerialMomentTest;
+  /**
+   * Level equation slopes in original outcome units per input unit.
+   */
+  coefficients: number[];
+  /**
+   * Raw issuer-robust covariance in coefficient order, even for unsupported terms.
+   */
+  covariance: number[][];
+  /**
+   * Instrument count minus parameter count.
+   */
+  df: number;
+  /**
+   * Number of distinct issuers contributing moments.
+   */
+  entities: number;
+  /**
+   * Efficient quadratic form of summed issuer moments for overidentified two-step fits.
+   */
+  hansen_j?: number | null;
+  /**
+   * Count of available observations per instrument, including observed zeros.
+   */
+  instrument_rows: number[];
+  /**
+   * Instruments in order, first lagged levels then differenced controls.
+   */
+  instruments: string[];
+  /**
+   * Lagged outcome first, then contemporaneous controls.
+   */
+  names: string[];
+  /**
+   * Upper-tail chi-square probability for Hansen's test.
+   */
+  p_value?: number | null;
+  /**
+   * Observed minus fitted first differences in retained row order.
+   */
+  residuals: number[];
+  /**
+   * Zero-based source indices of retained equation dates, sorted by entity and period.
+   */
+  rows: number[];
+  /**
+   * Robust standard errors. Null for unresolved variance or a slope
+   * unidentified after deleting a single issuer.
+   */
+  std_errors: (number | null)[];
+  /**
+   * Whether the efficient second step and Windmeijer correction were used.
+   */
+  two_step: boolean;
+  /**
+   * Reason for withholding the overidentification test.
+   */
+  unavailable?: string | null;
+  /**
+   * Why one or more standard errors are unavailable.
+   */
+  uncertainty_unavailable?: string | null;
+}
+/**
+ * Arellano–Bond serial dependence test on fitted first-difference residuals.
+ */
+export interface SerialMomentTest {
+  /**
+   * Asymptotic two-sided normal probability.
+   */
+  p_value?: number | null;
+  /**
+   * Number of within-issuer residual pairs separated by the requested number of periods.
+   */
+  pairs: number;
+  /**
+   * Signed normal statistic for zero autocorrelation.
+   */
+  statistic?: number | null;
+  /**
+   * Why the moment could not be tested, if applicable.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Issuer and period keys, outcomes, regressors, instrument lag bounds and estimation settings. Gaps remain missing.
+ */
+export interface DynamicPanelSpec {
+  /**
+   * Issuer identifiers, one per level observation, in any input order.
+   */
+  entities: number[];
+  /**
+   * Last instrument lag, inclusive. One instrument column per lag across all dates.
+   */
+  max_lag: number;
+  /**
+   * First instrument lag in periods, at least two. Every equation needs this much history.
+   */
+  min_lag: number;
+  /**
+   * Strictly exogenous control names in column order, excluding the lag and intercept.
+   */
+  names: string[];
+  /**
+   * Integer calendar periods, unique within each issuer. Gaps start new runs.
+   */
+  periods: number[];
+  /**
+   * Update the weight with one-step issuer moment products and correct the covariance.
+   */
+  two_step: boolean;
+  /**
+   * Finite control levels, flat by row. Use an empty array for no controls.
+   */
+  x: number[];
+  /**
+   * Finite outcome levels, one per entity and period in consistent units.
+   */
+  y: number[];
+}
+/**
+ * Filtered and smoothed exposure estimates and prediction uncertainty.
+ */
+export interface DynamicRegressionFit {
+  /**
+   * Likelihood optimizer iterations, absent for fixed variances.
+   */
+  iterations?: number | null;
+  /**
+   * Final observation variance in squared response units.
+   */
+  measurement_variance: number;
+  /**
+   * State names in the same order as predictors.
+   */
+  names: string[];
+  /**
+   * One conditional response mean per date, before observing that response.
+   */
+  predicted: number[];
+  /**
+   * Final variance of each exposure innovation per observation period.
+   */
+  process_variance: number[];
+  /**
+   * Predicted, filtered and retrospective coefficient paths with their covariances.
+   */
+  states: KalmanFit;
+  /**
+   * Number of initial dates used to estimate variances, absent for fixed parameters.
+   */
+  train_rows?: number | null;
+  /**
+   * Predicted response variance per date including measurement noise.
+   */
+  variance: number[];
+}
+/**
+ * Conditional moments in chronological order. Means use the original units
+ * and covariance entries the product of their coordinates' units. Every
+ * covariance block is row-major and describes a single date.
+ */
+export interface KalmanFit {
+  /**
+   * k × k state covariance per date after the measurement update.
+   */
+  filtered_covariance: number[];
+  /**
+   * k state means per date including measurements at that date.
+   */
+  filtered_mean: number[];
+  /**
+   * m × m observation covariance per horizon, including measurement noise.
+   */
+  forecast_covariance: number[];
+  /**
+   * m observation means per horizon, starting one period past the sample.
+   */
+  forecast_mean: number[];
+  /**
+   * Gaussian log likelihood of the observed cells, including normalizing constants.
+   */
+  log_likelihood: number;
+  /**
+   * Total number of observed scalar measurements in the likelihood.
+   */
+  observed: number;
+  /**
+   * In-sample period count, including completely missing dates.
+   */
+  periods: number;
+  /**
+   * k × k state covariance per date before the measurement update.
+   */
+  predicted_covariance: number[];
+  /**
+   * k state means per date given all strictly earlier observations.
+   */
+  predicted_mean: number[];
+  /**
+   * Number m of series per date.
+   */
+  series: number;
+  /**
+   * k × k state covariance per date given the entire sample.
+   */
+  smoothed_covariance: number[];
+  /**
+   * k state means per date given the entire sample.
+   */
+  smoothed_mean: number[];
+  /**
+   * State dimension k.
+   */
+  states: number;
+}
+/**
+ * Ordered responses and observation-specific predictor rows with state and variance settings.
+ */
+export interface DynamicRegressionSpec {
+  /**
+   * Row-major positive semidefinite covariance of the prior coefficients.
+   */
+  initial_covariance: number[];
+  /**
+   * Prior coefficient means immediately before the first measurement.
+   */
+  initial_mean: number[];
+  /**
+   * Positive measurement variance in squared response units or its ML starting value.
+   */
+  measurement_variance: number;
+  /**
+   * One unique name per exposure. Supply a constant column explicitly for an intercept.
+   */
+  names: string[];
+  /**
+   * Nonnegative coefficient innovation variances per period. Zeros fix the
+   * corresponding coefficient through time. Positive values initialize ML if requested. Estimated innovations may settle at zero.
+   */
+  process_variance: number[];
+  /**
+   * If supplied, estimate variances by prediction-error likelihood on
+   * this many leading dates and keep them fixed afterwards. Otherwise use given values.
+   */
+  train_rows?: number | null;
+  /**
+   * Finite known predictors by row, including dates with missing responses.
+   */
+  x: number[];
+  /**
+   * One response per consecutive period, oldest first. Missing responses skip updating.
+   */
+  y: (number | null)[];
+}
+/**
+ * Equilibrium residuals, adjustment speed and short-run responses with forecast evidence.
+ */
+export interface EcmFit {
+  /**
+   * Loading on the previous period's fitted spread.
+   */
+  adjustment: number;
+  /**
+   * Conditional dependent levels, one for each supplied future hedge value if supported.
+   */
+  forecasts?: number[] | null;
+  /**
+   * Effect per unit of contemporaneous hedge change.
+   */
+  impact: number;
+  /**
+   * Unrestricted intercept of the change equation in dependent units per period.
+   */
+  intercept: number;
+  /**
+   * Estimated levels equation, training spreads and residual-based cointegration test.
+   */
+  relation: EngleGrangerTest;
+  /**
+   * One-step errors in dependent units, starting after the first lags + 1 observations.
+   */
+  residuals: number[];
+  /**
+   * Change coefficients by increasing lag, dependent then hedge at each lag.
+   */
+  short_run: number[];
+  /**
+   * Largest absolute root of the conditional levels companion, holding the hedge path fixed.
+   */
+  spectral_radius: number;
+  /**
+   * Reason the forecast is withheld, if any.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Left-tailed Engle–Granger test of the null of no cointegration.
  */
 export interface EngleGrangerTest {
   /**
@@ -2270,6 +3648,238 @@ export interface EngleGrangerTest {
   trend: number;
 }
 /**
+ * Aligned chronological levels, deterministic terms, lag settings and forecast inputs in original units.
+ */
+export interface EcmSpec {
+  /**
+   * Assumed future hedge levels starting one step after training. Empty for estimation only.
+   */
+  future_x: number[];
+  /**
+   * Number of lagged changes of each series in the second step. Zero is allowed.
+   */
+  lags: number;
+  /**
+   * First-step deterministic terms and residual unit-root test lags.
+   */
+  relation: EngleGrangerSpec;
+  /**
+   * Weakly exogenous hedge levels on the same dates, in one consistent unit.
+   */
+  x: number[];
+  /**
+   * Dependent levels on consecutive equally spaced dates, oldest first.
+   */
+  y: number[];
+}
+/**
+ * Ordered two-security cointegrating regression and residual test.
+ */
+export interface EngleGrangerSpec {
+  /**
+   * Fixed number of lagged residual changes in the second step.
+   */
+  lags: number;
+  /**
+   * First-step constant or constant and linear trend. Both are excluded
+   * from the second step. The no-intercept case has no tabulated cutoffs here.
+   */
+  regression: AdfRegression;
+}
+/**
+ * Structural economy model specification.
+ */
+export interface EconomySpec {
+  /**
+   * Constant c in equation units, one value per equation.
+   */
+  constant: number[];
+  /**
+   * Invertible n × n matrix A of current coefficients on the left side.
+   */
+  current: number[];
+  /**
+   * Positive number H of response periods, counting the impact period as the first.
+   */
+  horizon: number;
+  /**
+   * Levels of the n variables immediately before period zero. Omit to start at steady state.
+   */
+  initial?: number[] | null;
+  /**
+   * Supplied shocks in chronological T × k order. An empty path skips simulation.
+   */
+  innovations: number[];
+  /**
+   * Matrix B of n × n lag coefficients on the right side.
+   */
+  lagged: number[];
+  /**
+   * Matrix D of n × k innovation coefficients on the right side.
+   */
+  loadings: number[];
+  /**
+   * Nonempty, unique names for the k exogenous shocks in column order.
+   */
+  shocks: string[];
+  /**
+   * Nonempty, unique names for the n endogenous variables in column order.
+   */
+  variables: string[];
+}
+/**
+ * Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.
+ */
+export interface EncompassingFit {
+  /**
+   * Each group uses one issuer and reporting calendar.
+   */
+  groups: EncompassingGroup[];
+}
+/**
+ * Pairwise directional tests for one forecast series.
+ */
+export interface EncompassingGroup {
+  /**
+   * Common origins for all directions and models.
+   */
+  sample: ComparisonSample;
+  /**
+   * Ordered model pairs. Empty if no origins matched.
+   */
+  tests: EncompassingTest[];
+}
+/**
+ * Incremental value of one challenger after allowing constant bias in the baseline.
+ */
+export interface EncompassingTest {
+  /**
+   * Model whose actual-minus-forecast error is the response.
+   */
+  baseline: string;
+  /**
+   * Model supplying the challenger-minus-baseline regressor.
+   */
+  challenger: string;
+  /**
+   * Bias term in target units, absent for an unidentified regression.
+   */
+  intercept?: number | null;
+  /**
+   * Two-sided Student t test of a zero weight with N minus two degrees of freedom.
+   */
+  p_value?: number | null;
+  /**
+   * Unrestricted challenger weight, absent for an unidentified regression.
+   */
+  slope?: number | null;
+  /**
+   * Bartlett HAC standard error of the weight when supported.
+   */
+  std_error?: number | null;
+  /**
+   * Reason the test is unavailable, even when descriptive coefficients exist.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule.
+ */
+export interface EncompassingSpec {
+  /**
+   * Frozen forecast schedule, at least two named models and dated outcomes.
+   */
+  evaluation: ForecastEvaluationSpec;
+}
+/**
+ * Inputs for one reproducible as-of comparison over rolling origins.
+ */
+export interface ForecastEvaluationSpec {
+  /**
+   * Dated outcomes and revisions. May be empty before the first publication.
+   */
+  actuals: ForecastActual[];
+  /**
+   * Inclusive scoring day in whole days since 1970-01-01.
+   */
+  as_of: number;
+  /**
+   * Optional common-date block bootstrap for cohort comparisons.
+   */
+  bootstrap?: ForecastBootstrap | null;
+  /**
+   * Frozen attempts, possibly empty. Missing models remain visible as exclusions.
+   */
+  forecasts: ForecastPoint[];
+  /**
+   * Fiscal grid, quarterly by default.
+   */
+  frequency?: ForecastFrequency;
+  /**
+   * Loss function for paired comparisons. Defaults to absolute error.
+   */
+  loss?: ForecastLoss;
+  /**
+   * Ordered list of at least two unique nonblank names. Every comparison requires all named models.
+   * The key `__proto__` is reserved for JavaScript object transport.
+   */
+  models: string[];
+  /**
+   * Actual revision rule, latest available by default.
+   */
+  policy?: ReleasePolicy;
+  /**
+   * Required schedule. Each row expects every named model at one common cutoff.
+   */
+  schedule: ForecastSchedule[];
+}
+/**
+ * A dated release or revision of one realized target.
+ */
+export interface ForecastActual {
+  /**
+   * Publication day since 1970-01-01, at or after the target period end.
+   */
+  available: number;
+  /**
+   * Stable identifier unique to this actual release.
+   */
+  id: string;
+  /**
+   * Entity identifier from the schedule.
+   */
+  issuer: string;
+  /**
+   * Fiscal period measured by this release.
+   */
+  period: number;
+  /**
+   * Measure identifier from the schedule.
+   */
+  target: string;
+  /**
+   * Finite observed outcome in target units, including legitimate zeros.
+   */
+  value: number;
+}
+/**
+ * Moving-block uncertainty for common-date cohort loss differences.
+ */
+export interface ForecastBootstrap {
+  /**
+   * Positive number of consecutive fiscal periods in one block.
+   */
+  block_length: number;
+  /**
+   * Number of replication draws, at least two.
+   */
+  replications: number;
+  /**
+   * Seed for deterministic resampling of aligned issuer panels.
+   */
+  seed: number;
+}
+/**
  * Solved equilibrium values and convergence diagnostics.
  */
 export interface EquilibriumFit {
@@ -2318,6 +3928,647 @@ export interface EquilibriumFit {
    * Variable labels in level, transition, impact and path order.
    */
   variables: string[];
+}
+/**
+ * Transition counts, probabilistic scores and calibration diagnostics.
+ */
+export interface EvaluateMigrationFit {
+  /**
+   * Mean sum of squared errors over grades, absent without mature observations.
+   */
+  brier?: number | null;
+  /**
+   * Issuer-clustered CR1 standard error of mean Brier loss.
+   */
+  brier_se?: number | null;
+  /**
+   * Downgrade ROC area including defaults, absent unless both classes occur.
+   */
+  downgrade_auc?: number | null;
+  /**
+   * Sum of forecast probabilities in the same layout as observed counts.
+   */
+  expected: number[][];
+  /**
+   * Grade labels in matrix order with default last.
+   */
+  grades: string[];
+  /**
+   * Number of outcomes assigned zero probability.
+   */
+  impossible: number;
+  /**
+   * Distinct issuers represented among scored observations.
+   */
+  issuers: number;
+  /**
+   * Mean negative log probability in nats, absent with no rows or any impossible outcome.
+   */
+  log_loss?: number | null;
+  /**
+   * Realized counts by performing starting grade and all ending states.
+   */
+  observed: number[][];
+  /**
+   * Zero-based indices used in all metrics.
+   */
+  scored_rows: number[];
+  /**
+   * Pending or censored observations excluded from scoring.
+   */
+  unavailable: number;
+  /**
+   * Reason for missing clustered uncertainty.
+   */
+  uncertainty_unavailable?: string | null;
+}
+/**
+ * Grade distributions, observed transitions and issuer identifiers on the same ordered rating scale.
+ */
+export interface EvaluateMigrationSpec {
+  /**
+   * Inclusive outcome publication cutoff as a quarter ordinal.
+   */
+  as_of: number;
+  /**
+   * Best-to-worst performing grade labels, excluding the implicit default state.
+   */
+  grades: string[];
+  /**
+   * Positive forecast horizon in quarters shared by every prediction.
+   */
+  horizon: number;
+  /**
+   * One frozen forecast for each issuer and origin.
+   */
+  rows: MigrationOutcome[];
+}
+/**
+ * Frozen borrower prediction and its observed horizon-end state.
+ */
+export interface MigrationOutcome {
+  /**
+   * Quarter the mature endpoint was available, required for observed states.
+   */
+  available?: number | null;
+  /**
+   * Realized grade including default, absent for incomplete follow-up.
+   */
+  end?: number | null;
+  /**
+   * Stable obligor identifier for clustered uncertainty.
+   */
+  issuer: string;
+  /**
+   * Decision quarter ordinal. Training and predictors must be frozen by then.
+   */
+  origin: number;
+  /**
+   * Predicted probabilities for every grade including default, summing to one.
+   */
+  probabilities: number[];
+  /**
+   * Zero-based starting grade, excluding default.
+   */
+  start: number;
+}
+/**
+ * Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1.
+ */
+export interface EvaluateSignalsFit {
+  /**
+   * Scoring period used to select returns and exits.
+   */
+  as_of: number;
+  /**
+   * Benchmark series used throughout.
+   */
+  benchmark: string;
+  /**
+   * Cash series used after terminal proceeds are received.
+   */
+  cash: string;
+  /**
+   * Unselected signal releases, common to every horizon.
+   */
+  exclusions: SignalExclusion[];
+  /**
+   * Horizon-specific samples and estimates in requested order.
+   */
+  horizons: SignalHorizon[];
+}
+/**
+ * A decision snapshot excluded before forming forward returns.
+ */
+export interface SignalExclusion {
+  /**
+   * Reason for exclusion from the decision universe.
+   */
+  reason: string;
+  /**
+   * Index in the original signal release list.
+   */
+  source_row: number;
+}
+/**
+ * Signal evidence over one holding period, using all available decisions at that horizon.
+ */
+export interface SignalHorizon {
+  /**
+   * Number of periods held after entry.
+   */
+  horizon: number;
+  /**
+   * Outcomes by decision, security and requested delay, including unusable rows.
+   */
+  outcomes: SignalOutcome[];
+  /**
+   * Intercept and all characteristic slopes on complete excess-return rows.
+   */
+  premia: FamaMacBethFit;
+  /**
+   * Correlations and quantile returns based on arithmetic excess returns.
+   */
+  study: SignalStudy;
+}
+/**
+ * Security and benchmark returns over exactly the same investment window.
+ */
+export interface SignalOutcome {
+  /**
+   * Compounded simple decimal return of the benchmark.
+   */
+  benchmark?: number | null;
+  /**
+   * Number of waiting periods before entry.
+   */
+  delay: number;
+  /**
+   * Security identifier from the decision snapshot.
+   */
+  entity: string;
+  /**
+   * Total minus benchmark, in decimal units. This can be below −1.
+   */
+  excess?: number | null;
+  /**
+   * Terminal event known at scoring through the end of this window, if any.
+   */
+  exit?: SignalExitKind | null;
+  /**
+   * Integer decision period before entry delay.
+   */
+  period: number;
+  /**
+   * Security total return in decimals, including cash reinvestment after exit.
+   */
+  total?: number | null;
+  /**
+   * Explanation for a missing excess return.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Fama–MacBeth cross-sectional results by entry delay.
+ */
+export interface FamaMacBethFit {
+  /**
+   * Results sorted by entry delay.
+   */
+  delays: FamaMacBethDelay[];
+  /**
+   * Number of periods held after each delay.
+   */
+  horizon: number;
+  /**
+   * Labels for coefficients and both covariance axes. Intercept first.
+   */
+  names: string[];
+  /**
+   * Bandwidth and interval coverage.
+   */
+  spec: FamaMacBethSpec;
+}
+/**
+ * Date-weighted estimates and their joint covariance at a single entry delay.
+ */
+export interface FamaMacBethDelay {
+  /**
+   * Average intercept and premia in decimal return per predictor unit.
+   */
+  coefficients: DateMean[];
+  /**
+   * Calendar HAC covariance of mean coefficients in the same order on both axes.
+   * Absent when calendar support is insufficient for inference.
+   */
+  covariance?: number[][] | null;
+  /**
+   * Time-ordered coefficient estimates, including failed dates.
+   */
+  dates: FamaMacBethDate[];
+  /**
+   * Waiting periods before the holding window begins.
+   */
+  delay: number;
+}
+/**
+ * One cross-sectional regression using the available entities at a date.
+ */
+export interface FamaMacBethDate {
+  /**
+   * Intercept followed by slopes in panel order, absent for unsupported fits.
+   */
+  coefficients?: number[] | null;
+  /**
+   * Number of entities in the decision universe.
+   */
+  eligible: number;
+  /**
+   * Number with observed returns and complete characteristics.
+   */
+  matched: number;
+  /**
+   * Historical decision period.
+   */
+  period: number;
+  /**
+   * Reason this date was excluded from cross-date inference.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Cross-sectional regression inference settings.
+ */
+export interface FamaMacBethSpec {
+  /**
+   * Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
+   */
+  bandwidth: number;
+  /**
+   * Two-sided pointwise confidence level in (0, 1), default 0.95.
+   */
+  level?: number;
+}
+/**
+ * Signal predictiveness by entry delay, keeping the investment horizon fixed.
+ */
+export interface SignalStudy {
+  /**
+   * Signal decay profile, sorted by delay.
+   */
+  delays: SignalDelay[];
+  /**
+   * Number of periods held after each delay.
+   */
+  horizon: number;
+  /**
+   * Characteristic, quantile count, confidence and inference settings.
+   */
+  spec: SignalSpec;
+}
+/**
+ * Cross-sectional history and independent date averages at a fixed entry delay.
+ */
+export interface SignalDelay {
+  /**
+   * Each decision cross section, oldest first.
+   */
+  dates: SignalDate[];
+  /**
+   * Number of periods waited before entry.
+   */
+  delay: number;
+  /**
+   * Mean information coefficient across dates.
+   */
+  ic: DateMean;
+  /**
+   * Mean holding-period returns in ascending signal order.
+   */
+  quantiles: DateMean[];
+  /**
+   * Mean rank information coefficient across dates.
+   */
+  rank_ic: DateMean;
+  /**
+   * Mean paired high-minus-low return over dates with both portfolios.
+   */
+  spread: DateMean;
+}
+/**
+ * A single cross section of signal and holding-period performance.
+ */
+export interface SignalDate {
+  /**
+   * Number initially assigned to each quantile from low to high.
+   */
+  counts: number[];
+  /**
+   * Members with an observable signal at the decision.
+   */
+  eligible: number;
+  /**
+   * Pearson correlation on matched entities.
+   */
+  ic?: number | null;
+  /**
+   * Members with both signal and realized return.
+   */
+  matched: number;
+  /**
+   * Decision period before waiting and holding.
+   */
+  period: number;
+  /**
+   * Decimal mean returns. Empty and incompletely observed portfolios are absent.
+   */
+  quantiles: (number | null)[];
+  /**
+   * Spearman correlation using average ranks for ties on matched entities.
+   */
+  rank_ic?: number | null;
+  /**
+   * Highest minus lowest portfolio return when both are observed.
+   */
+  spread?: number | null;
+  /**
+   * Reason for missing correlations.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Characteristics and portfolio choices for signal research.
+ */
+export interface SignalSpec {
+  /**
+   * Largest lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
+   */
+  bandwidth: number;
+  /**
+   * Two-sided pointwise confidence level in (0, 1), default 0.95.
+   */
+  level?: number;
+  /**
+   * At least two equally weighted portfolios, sorted low to high.
+   */
+  quantiles: number;
+  /**
+   * Exact name of a panel characteristic. Larger scores enter higher portfolios.
+   */
+  signal: string;
+}
+/**
+ * Dated security signals and decimal returns, benchmark and exit information, and holding horizons in periods.
+ */
+export interface EvaluateSignalsSpec {
+  /**
+   * Last inclusive scoring period for returns and events.
+   */
+  as_of: number;
+  /**
+   * Identifier of the common benchmark in returns, for example an index or cash.
+   */
+  benchmark: string;
+  /**
+   * Identifier of the reinvestment series after an exit. May equal benchmark.
+   */
+  cash: string;
+  /**
+   * Distinct waiting periods after each decision before investing. Zero enters immediately.
+   */
+  delays: number[];
+  /**
+   * At most one terminal event per security. Missing returns never imply an exit.
+   */
+  exits?: SignalExit[];
+  /**
+   * Distinct positive holding lengths, for example 1, 3, 6 and 12 on a monthly grid.
+   */
+  horizons: number[];
+  /**
+   * Pointwise two-sided confidence level strictly between zero and one.
+   */
+  level: number;
+  /**
+   * Column names for all predictors and controls in the cross-sectional regression.
+   */
+  names: string[];
+  /**
+   * Count of equally weighted portfolios sorted low to high, at least two.
+   */
+  quantiles: number;
+  /**
+   * Single-period simple decimal total returns for securities, benchmark and cash.
+   * A terminal return must include the value of exit proceeds.
+   */
+  returns: ReturnRelease[];
+  /**
+   * Exact name in names for correlations and sorted portfolios.
+   */
+  signal: string;
+  /**
+   * Membership and characteristics available at each decision, including revisions.
+   */
+  signals: SignalRelease[];
+}
+/**
+ * Exit of a security with proceeds measured by its last return observation.
+ */
+export interface SignalExit {
+  /**
+   * First observable period of the event, at or after the exit.
+   */
+  available: number;
+  /**
+   * Security identifier. Use a new identifier following any relisting.
+   */
+  entity: string;
+  /**
+   * Economic reason the security ceases trading.
+   */
+  kind: SignalExitKind;
+  /**
+   * Last period earning a security return, inclusive.
+   */
+  period: number;
+}
+/**
+ * Realized total return over a single period, including any distributions.
+ */
+export interface ReturnRelease {
+  /**
+   * First observable period, at or after the end of the return interval.
+   */
+  available: number;
+  /**
+   * Security identifier, matched exactly to the investment universe.
+   */
+  entity: string;
+  /**
+   * Period ending the return interval, on the decision grid.
+   */
+  period: number;
+  /**
+   * Simple decimal return of at least −1, or an explicit missing value.
+   */
+  value?: number | null;
+}
+/**
+ * Characteristic snapshot and universe membership for one investment decision.
+ */
+export interface SignalRelease {
+  /**
+   * First observable period. A release after t cannot revise the historical decision.
+   */
+  available: number;
+  /**
+   * Security identifier, matched exactly to realized returns.
+   */
+  entity: string;
+  /**
+   * Membership at this release, defaulting to true.
+   */
+  member?: boolean;
+  /**
+   * Decision period t, on the common consecutive integer grid.
+   */
+  period: number;
+  /**
+   * One finite value or explicit missing observation per characteristic in declared order.
+   */
+  values: (number | null)[];
+}
+/**
+ * Horizon-specific calibration and discrimination with censoring and support diagnostics.
+ */
+export interface EvaluateSurvivalFit {
+  /**
+   * Weighted concordance of cases versus all known controls, half credit for ties.
+   */
+  auc?: number | null;
+  /**
+   * Delete-issuer jackknife standard error of concordance.
+   */
+  auc_se?: number | null;
+  /**
+   * Mean squared error adjusted for right censoring.
+   */
+  brier?: number | null;
+  /**
+   * Delete-issuer jackknife standard error of the Brier score.
+   */
+  brier_se?: number | null;
+  /**
+   * Number right censored before the horizon in the mature sample.
+   */
+  censored: number;
+  /**
+   * Number of mature and available records, including censored records.
+   */
+  count: number;
+  /**
+   * Mean forecast probability across the mature sample.
+   */
+  expected?: number | null;
+  /**
+   * Distinct issuer clusters among the evaluated records.
+   */
+  issuers: number;
+  /**
+   * Estimated cumulative incidence of the target.
+   */
+  observed?: number | null;
+  /**
+   * Delete-issuer jackknife standard error of cumulative incidence.
+   */
+  observed_se?: number | null;
+  /**
+   * Number awaiting horizon maturity or release.
+   */
+  pending: number;
+  /**
+   * Reasons that particular scores or sampling uncertainties could not be resolved.
+   */
+  warnings: string[];
+}
+/**
+ * Dated probability forecasts and follow-up through the scoring cutoff with issuer identifiers for repeated observations.
+ */
+export interface EvaluateSurvivalSpec {
+  /**
+   * Inclusive quarter ordinal through which results may be observed.
+   */
+  as_of: number;
+  /**
+   * Target exit. Other first exits are controls in the probability forecast.
+   */
+  cause: ExitCause;
+  /**
+   * Positive number of quarters in every forecast window.
+   */
+  horizon: number;
+  /**
+   * Common risk population of all predictions.
+   */
+  population: RiskPopulation;
+  /**
+   * One record per risk entity and origin. Keep censored records.
+   */
+  rows: SurvivalForecast[];
+}
+/**
+ * One frozen prediction and first-exit follow-up through a common horizon.
+ */
+export interface SurvivalForecast {
+  /**
+   * First quarter when this follow-up record was known.
+   */
+  available: number;
+  /**
+   * First exit at the end of observed follow-up. Null means no exit was seen.
+   */
+  event?: ExitCause | null;
+  /**
+   * Required loan key within issuer for facilities, absent for borrowers.
+   */
+  facility?: string | null;
+  /**
+   * Borrower key for ownership and uncertainty clustering.
+   */
+  issuer: string;
+  /**
+   * Completed quarters after origin up to first exit, censoring or horizon.
+   */
+  observed: number;
+  /**
+   * Calendar quarter ordinal at whose close the forecast was frozen.
+   */
+  origin: number;
+  /**
+   * Predicted cumulative probability of the specified cause by the horizon, from zero to one inclusive.
+   */
+  probability: number;
+  /**
+   * Latest quarter of training information, at or before origin.
+   */
+  trained_through: number;
+}
+/**
+ * One issuer's daily security returns and announcement sessions.
+ */
+export interface EventAsset {
+  /**
+   * Distinct session IDs, one per announcement. Map after-close news to the next session.
+   */
+  announcements: number[];
+  /**
+   * Unique nonempty issuer label, shared by all events on this series.
+   */
+  issuer: string;
+  /**
+   * Simple decimal total returns on the market calendar. Null means unobserved.
+   */
+  returns: (number | null)[];
 }
 /**
  * One decision's allocation and scoring status, indexed to the source row.
@@ -2572,6 +4823,84 @@ export interface EventObservation {
   vintage: string;
 }
 /**
+ * Event returns, cumulative abnormal returns and uncertainty with overlap diagnostics.
+ */
+export interface EventStudyFit {
+  /**
+   * Event rows in asset and announcement input order, including overlapping windows.
+   */
+  events: AnnouncementEffect[];
+  /**
+   * Pointwise Student-t lower bound for the mean, if supported.
+   */
+  lower?: number | null;
+  /**
+   * Number of complete event windows included in the mean.
+   */
+  matched: number;
+  /**
+   * Equal-event mean cumulative abnormal return, in decimal units.
+   */
+  mean_car?: number | null;
+  /**
+   * Two-sided test probability for zero mean cumulative abnormal return.
+   */
+  p_value?: number | null;
+  /**
+   * Two-way CR1 standard error by issuer and announcement session, when supported.
+   */
+  std_error?: number | null;
+  /**
+   * Reason for withholding mean inference, including unresolved market-model arithmetic.
+   */
+  unavailable?: string | null;
+  /**
+   * Pointwise Student-t upper bound for the mean, if supported.
+   */
+  upper?: number | null;
+  /**
+   * Regression diagnostics and cautions about interpretation.
+   */
+  warnings: string[];
+}
+/**
+ * Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions.
+ */
+export interface EventStudySpec {
+  /**
+   * Sessions after the announcement included in the cumulative abnormal return.
+   */
+  after: number;
+  /**
+   * Issuer panels using the same trading calendar, currency and distribution treatment.
+   */
+  assets: EventAsset[];
+  /**
+   * Sessions before the announcement included in the cumulative abnormal return.
+   */
+  before: number;
+  /**
+   * Number of preceding sessions used to estimate each market model, at least three.
+   */
+  estimation: number;
+  /**
+   * Sessions omitted between the estimation sample and start of the event window.
+   */
+  gap: number;
+  /**
+   * Two-sided coverage fraction in (0, 1) for the mean event effect.
+   */
+  level: number;
+  /**
+   * Simple decimal total market returns, in session order, each at least −1.
+   */
+  market: number[];
+  /**
+   * Strictly increasing common trading-session IDs, with no omitted trading days.
+   */
+  sessions: number[];
+}
+/**
  * Frozen component forecasts, update contributions, weights and realized releases.
  */
 export interface ExplanationSpec {
@@ -2652,7 +4981,7 @@ export interface ForecastComponent {
  */
 export interface FrozenProjection {
   /**
-   * Original fitted equation. Hindsight calculations never re-estimate it.
+   * Original equation from [`crate::ForecastEvidence::Dynamic`]. Hindsight calculations never re-estimate it.
    */
   fit: ArdlFit;
   /**
@@ -2772,85 +5101,159 @@ export interface ExtractionLoss {
   total_loss: number;
 }
 /**
- * One cross-sectional regression using the available entities at a date.
+ * Joint facility survival and cumulative default, maturity, refinancing and prepayment probabilities.
  */
-export interface FamaMacBethDate {
+export interface FacilityPathFit {
   /**
-   * Intercept followed by slopes in panel order, absent for unsupported fits.
+   * Origin quarter ordinal. Step one ends in the next quarter.
    */
-  coefficients?: number[] | null;
+  as_of: number;
   /**
-   * Number of entities in the decision universe.
+   * Columns in default, maturity, refinancing and prepayment order.
    */
-  eligible: number;
+  causes: ExitCause[];
   /**
-   * Number with observed returns and complete characteristics.
+   * First-exit probabilities and remaining mass, with zero hazards after closure.
    */
-  matched: number;
+  curve: SurvivalPoint[];
   /**
-   * Historical decision period.
+   * Individual loan spell identifier.
    */
-  period: number;
+  facility: string;
   /**
-   * Reason this date was excluded from cross-date inference.
+   * Borrower key common to both inputs.
    */
-  unavailable?: string | null;
+  issuer: string;
+  /**
+   * Common scenario name.
+   */
+  scenario: string;
 }
 /**
- * Date-weighted estimates and their joint covariance at a single entry delay.
+ * Conditional and cumulative probabilities at one quarter close.
  */
-export interface FamaMacBethDelay {
+export interface SurvivalPoint {
   /**
-   * Average intercept and premia in decimal return per predictor unit.
+   * Cause-specific conditional exit probabilities given survival to this quarter.
    */
-  coefficients: DateMean[];
+  hazards: number[];
   /**
-   * Bartlett HAC covariance of mean coefficients in the same order on both axes.
-   * Absent if fewer than two dates support estimation or bandwidth exceeds N−1.
+   * Cumulative probability of each first exit, in the same cause order.
    */
-  covariance?: number[][] | null;
+  incidence: number[];
   /**
-   * Time-ordered coefficient estimates, including failed dates.
+   * One-based age in the historical curve or forward step in a projection.
    */
-  dates: FamaMacBethDate[];
+  quarter: number;
   /**
-   * Waiting periods before the holding window begins.
+   * Probability of remaining at risk through this quarter, as a fraction.
    */
-  delay: number;
+  survival: number;
 }
 /**
- * Cross-sectional coefficient histories, average risk premia and joint covariance.
+ * Opening loan and matched borrower default and survivor-only loan exit paths in quarterly probabilities.
  */
-export interface FamaMacBethFit {
+export interface FacilityPathSpec {
   /**
-   * Results sorted by entry delay.
+   * Borrower path with default as its only cause. Its as_of quarter is the origin.
    */
-  delays: FamaMacBethDelay[];
+  borrower: PredictSurvivalFit;
   /**
-   * Number of periods held after each delay.
+   * Facility path given borrower survival, with refinancing then prepayment.
+   * Fit on open pre-maturity intervals, excluding borrower defaults and contractual
+   * payoffs. Match the borrower origin, horizon and scenario. Only pre-maturity
+   * hazards enter the joint calculation.
    */
-  horizon: number;
+  conditional: PredictSurvivalFit;
   /**
-   * Labels for coefficients and both covariance axes. Intercept first.
+   * One-based loan age at step one, equal to the origin quarter plus two minus start.
    */
-  names: string[];
+  entry: number;
   /**
-   * Bandwidth and interval coverage.
+   * Nonblank ID of this loan spell. Use a new ID for a replacement facility.
    */
-  spec: FamaMacBethSpec;
+  facility: string;
+  /**
+   * Borrower identifier associated with the default projection.
+   */
+  issuer: string;
+  /**
+   * Last contractual quarter of exposure in one-based loan age, at least entry.
+   */
+  maturity_age: number;
+  /**
+   * Issuer owning the facility in the loan records. Must match issuer.
+   */
+  owner: string;
+  /**
+   * Calendar quarter ordinal of this loan's first at-risk interval.
+   */
+  start: number;
 }
 /**
- * Cross-sectional regression inference settings.
+ * Quarterly conditional and cumulative first-exit probabilities.
  */
-export interface FamaMacBethSpec {
+export interface PredictSurvivalFit {
   /**
-   * Bartlett bandwidth in decision periods, at least the holding horizon minus one.
+   * Inclusive training cutoff in quarter ordinals.
    */
-  bandwidth: number;
+  as_of: number;
   /**
-   * Two-sided pointwise confidence level in (0, 1), default 0.95.
+   * Cause order for probabilities.
    */
-  level?: number;
+  causes: ExitCause[];
+  /**
+   * One row per future quarter in increasing horizon order.
+   */
+  curve: SurvivalPoint[];
+  /**
+   * Original risk population.
+   */
+  population: RiskPopulation;
+  /**
+   * Scenario label copied from the request.
+   */
+  scenario: string;
+}
+/**
+ * Target estimate and conditional variance in original and squared units with release evidence.
+ */
+export interface FactorNowcastFit {
+  /**
+   * Parameter estimates, release mask and factor paths used for the estimate.
+   */
+  model: DynamicFactorFit;
+  /**
+   * Selected publication when known, null for an estimate.
+   */
+  observed_id?: string | null;
+  /**
+   * Published value when known, otherwise the conditional observation mean.
+   */
+  value: number;
+  /**
+   * Model variance in squared target units at fixed fitted parameters,
+   * including measurement noise for unpublished outcomes. Zero once known.
+   * This is distinct from empirical coverage measured by vintage replay.
+   */
+  variance: number;
+}
+/**
+ * Mixed-frequency factor specification, target series name and target month ordinal. Quarter ends use month three of the quarter.
+ */
+export interface FactorNowcastSpec {
+  /**
+   * Joint indicator and target archive, including pending periods.
+   */
+  model: DynamicFactorSpec;
+  /**
+   * Target month on the grid, a closing month for quarterly measurements.
+   */
+  month: number;
+  /**
+   * Declared series whose original units should be returned.
+   */
+  target: string;
 }
 /**
  * Fixed-effects estimates, covariance and panel support diagnostics.
@@ -3090,33 +5493,100 @@ export interface FiscalPeriod {
   period_end: number;
 }
 /**
- * A dated release or revision of one realized target.
+ * A decision with predictors frozen at issuance and a subsequently measured outcome.
  */
-export interface ForecastActual {
+export interface FoldRow {
   /**
-   * Publication day since 1970-01-01, at or after the target period end.
+   * First period the supplied vintage could be used, at or after through. Null if pending.
    */
-  available: number;
+  available?: number | null;
   /**
-   * Stable identifier unique to this actual release.
+   * Stable issuer or series label, unique in combination with period.
    */
-  id: string;
+  entity: string;
   /**
-   * Entity identifier from the schedule.
-   */
-  issuer: string;
-  /**
-   * Fiscal period measured by this release.
+   * Decision period on a consecutive integer grid.
    */
   period: number;
   /**
-   * Measure identifier from the schedule.
+   * Last period covered by the outcome, at or after the decision.
    */
-  target: string;
+  through: number;
+}
+/**
+ * Original training and validation row positions and exclusions for each cutoff.
+ */
+export interface FoldsFit {
   /**
-   * Finite observed outcome in target units, including legitimate zeros.
+   * Walk-forward partitions in chronological order.
    */
-  value: number;
+  folds: TimeFold[];
+  /**
+   * All reserved issuer rows, regardless of maturity.
+   */
+  holdout: number[];
+  /**
+   * Final estimation rows inside the window ending at as_of, without a validation embargo.
+   */
+  refit: number[];
+}
+/**
+ * One fold of original zero-based row indices in source order.
+ */
+export interface TimeFold {
+  /**
+   * Last allowed training release, equal to origin − 1 − gap.
+   */
+  cutoff: number;
+  /**
+   * Decision period for all validation rows.
+   */
+  origin: number;
+  /**
+   * Rows at origin whose labels remain unavailable at as_of.
+   */
+  pending: number[];
+  /**
+   * Prior rows excluded for embargo, overlapping outcome or late publication, within the window.
+   */
+  purged: number[];
+  /**
+   * Eligible observations inside the training window.
+   */
+  training: number[];
+  /**
+   * Rows at origin with labels released by as_of.
+   */
+  validation: number[];
+}
+/**
+ * Observation periods, outcome ends and publication dates on one ordinal grid, validation origins, holdout names and gap in periods.
+ */
+export interface FoldsSpec {
+  /**
+   * Inclusive cutoff for scoring validation outcomes and fitting the final model.
+   */
+  as_of: number;
+  /**
+   * Number of embargo periods between training cutoff and validation, default zero.
+   */
+  gap?: number;
+  /**
+   * Distinct issuers in the data reserved for external testing. Excluded from estimation and tuning.
+   */
+  holdouts?: string[];
+  /**
+   * Distinct increasing periods. Each period is scored in its own validation fold.
+   */
+  origins: number[];
+  /**
+   * Unsorted decision rows, one per entity and origin.
+   */
+  rows: FoldRow[];
+  /**
+   * Number of calendar periods ending at each training cutoff. Omit to expand.
+   */
+  window?: number | null;
 }
 /**
  * Equal-issuer mean losses and a paired 95% moving-block percentile interval.
@@ -3170,23 +5640,6 @@ export interface ForecastBlockComparison {
    * Upper 97.5th percentile of resampled differences when supported.
    */
   upper?: number | null;
-}
-/**
- * Moving-block uncertainty for common-date cohort loss differences.
- */
-export interface ForecastBootstrap {
-  /**
-   * Positive number of consecutive fiscal periods in one block.
-   */
-  block_length: number;
-  /**
-   * Number of replication draws, at least two.
-   */
-  replications: number;
-  /**
-   * Seed for deterministic resampling of aligned issuer panels.
-   */
-  seed: number;
 }
 /**
  * Mincer–Zarnowitz calibration on the common sample with Bartlett HAC inference.
@@ -3742,48 +6195,6 @@ export interface ForecastScore {
   rmse: number;
 }
 /**
- * Expected forecast schedule, submissions, releases and scoring policy.
- */
-export interface ForecastEvaluationSpec {
-  /**
-   * Dated outcomes and revisions. May be empty before the first publication.
-   */
-  actuals: ForecastActual[];
-  /**
-   * Inclusive scoring day in whole days since 1970-01-01.
-   */
-  as_of: number;
-  /**
-   * Optional common-date block bootstrap for cohort comparisons.
-   */
-  bootstrap?: ForecastBootstrap | null;
-  /**
-   * Frozen attempts, possibly empty. Missing models remain visible as exclusions.
-   */
-  forecasts: ForecastPoint[];
-  /**
-   * Fiscal grid, quarterly by default.
-   */
-  frequency?: ForecastFrequency;
-  /**
-   * Loss function for paired comparisons. Defaults to absolute error.
-   */
-  loss?: ForecastLoss;
-  /**
-   * Ordered list of at least two unique nonblank names. Every comparison requires all named models.
-   * The key `__proto__` is reserved for JavaScript object transport.
-   */
-  models: string[];
-  /**
-   * Actual revision rule, latest available by default.
-   */
-  policy?: ReleasePolicy;
-  /**
-   * Required schedule. Each row expects every named model at one common cutoff.
-   */
-  schedule: ForecastSchedule[];
-}
-/**
  * Reconciliation of forecast changes and errors against first and revised outcomes.
  */
 export interface ForecastExplanation {
@@ -4063,19 +6474,6 @@ export interface ForwardReturns {
   rows: ForwardRow[];
 }
 /**
- * A decision snapshot excluded before forming forward returns.
- */
-export interface SignalExclusion {
-  /**
-   * Reason for exclusion from the decision universe.
-   */
-  reason: string;
-  /**
-   * Index in the original signal release list.
-   */
-  source_row: number;
-}
-/**
  * A characteristic vector fixed at the decision, paired with a later outcome.
  */
 export interface ForwardRow {
@@ -4132,139 +6530,6 @@ export interface ForwardSpec {
    * Decision snapshots, possibly including multiple vintages at different availability dates.
    */
   signals: SignalRelease[];
-}
-/**
- * Realized total return over a single period, including any distributions.
- */
-export interface ReturnRelease {
-  /**
-   * First observable period, at or after the end of the return interval.
-   */
-  available: number;
-  /**
-   * Security identifier, matched exactly to the investment universe.
-   */
-  entity: string;
-  /**
-   * Period ending the return interval, on the decision grid.
-   */
-  period: number;
-  /**
-   * Simple decimal return of at least −1, or an explicit missing value.
-   */
-  value?: number | null;
-}
-/**
- * Characteristic snapshot and universe membership for one investment decision.
- */
-export interface SignalRelease {
-  /**
-   * First observable period. A release after t cannot revise the historical decision.
-   */
-  available: number;
-  /**
-   * Security identifier, matched exactly to realized returns.
-   */
-  entity: string;
-  /**
-   * Membership at this release, defaulting to true.
-   */
-  member?: boolean;
-  /**
-   * Decision period t, on the common consecutive integer grid.
-   */
-  period: number;
-  /**
-   * One finite value or explicit missing observation per characteristic in declared order.
-   */
-  values: (number | null)[];
-}
-/**
- * Fitted conditional volatility model with residuals and estimation diagnostics.
- */
-export interface GarchFit {
-  /**
-   * Coefficient on squared residuals or centered absolute standardized shocks.
-   */
-  alpha: number;
-  /**
-   * Loading on lagged conditional variance or log variance.
-   */
-  beta: number;
-  /**
-   * Signed standardized shock loading, present only for EGARCH.
-   */
-  gamma?: number | null;
-  /**
-   * Iterations of the best converged deterministic start.
-   */
-  iterations: number;
-  /**
-   * Sum of log densities in original units, conditional on the initial variance.
-   */
-  log_likelihood: number;
-  /**
-   * One-period expected return, zero for a fixed mean.
-   */
-  mean: number;
-  /**
-   * Number of observations including the initialization row.
-   */
-  n_obs: number;
-  /**
-   * Names of estimated parameters in standard-error order.
-   */
-  names: string[];
-  /**
-   * One-step conditional variance after the final observation.
-   */
-  next_variance: number;
-  /**
-   * Fitted Student-t degrees of freedom, absent for normal draws.
-   */
-  nu?: number | null;
-  /**
-   * Intercept in variance units for GARCH, in log variance for EGARCH.
-   */
-  omega: number;
-  /**
-   * Sum of alpha and beta for GARCH, log-variance coefficient beta for EGARCH.
-   */
-  persistence: number;
-  /**
-   * Model used in the conditional likelihood.
-   */
-  spec: GarchSpec;
-  /**
-   * Mean-adjusted returns divided by conditional standard deviations.
-   */
-  standardized_residuals: number[];
-  /**
-   * Model-based standard errors from observed information, absent near a
-   * boundary or if curvature is numerically unresolved.
-   */
-  std_errors?: number[] | null;
-  /**
-   * Conditional variances at the observations, including the fixed initialization.
-   */
-  variance: number[];
-}
-/**
- * Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.
- */
-export interface GarchSpec {
-  /**
-   * Distribution of the independent standardized innovations.
-   */
-  distribution?: VolatilityDistribution;
-  /**
-   * Fixed zero or estimated constant mean.
-   */
-  mean?: VolatilityMean;
-  /**
-   * Equation for the conditional variance.
-   */
-  model?: GarchModel;
 }
 /**
  * Linear moment estimates with covariance and overidentification diagnostics.
@@ -4887,63 +7152,6 @@ export interface JointMetricTest {
   spec: JointMetricSpec;
 }
 /**
- * State-space filtered and smoothed estimates with likelihood diagnostics.
- */
-export interface KalmanFit {
-  /**
-   * k × k state covariance per date after the measurement update.
-   */
-  filtered_covariance: number[];
-  /**
-   * k state means per date including measurements at that date.
-   */
-  filtered_mean: number[];
-  /**
-   * m × m observation covariance per horizon, including measurement noise.
-   */
-  forecast_covariance: number[];
-  /**
-   * m observation means per horizon, starting one period past the sample.
-   */
-  forecast_mean: number[];
-  /**
-   * Gaussian log likelihood of the observed cells, including normalizing constants.
-   */
-  log_likelihood: number;
-  /**
-   * Total number of observed scalar measurements in the likelihood.
-   */
-  observed: number;
-  /**
-   * In-sample period count, including completely missing dates.
-   */
-  periods: number;
-  /**
-   * k × k state covariance per date before the measurement update.
-   */
-  predicted_covariance: number[];
-  /**
-   * k state means per date given all strictly earlier observations.
-   */
-  predicted_mean: number[];
-  /**
-   * Number m of series per date.
-   */
-  series: number;
-  /**
-   * k × k state covariance per date given the entire sample.
-   */
-  smoothed_covariance: number[];
-  /**
-   * k state means per date given the entire sample.
-   */
-  smoothed_mean: number[];
-  /**
-   * State dimension k.
-   */
-  states: number;
-}
-/**
  * Linear Gaussian state-space model specification.
  */
 export interface KalmanSpec {
@@ -5125,6 +7333,82 @@ export interface LinearSpec {
    * Positive finite inverse-variance weights, one per row. None gives OLS.
    */
   weights?: number[] | null;
+}
+/**
+ * Dated observations, shock and outcome units, lags, horizons and inference settings. Supply each current state. The estimator uses the preceding period.
+ */
+export interface LocalProjectionSpec {
+  /**
+   * Which horizons, lag controls and confidence bands to estimate.
+   */
+  options: ProjectionOptions;
+  /**
+   * Distinct dates in any order, with consistent instrument, state and control columns.
+   */
+  rows: ProjectionRow[];
+}
+/**
+ * Horizon grid, conditioning and uncertainty for a local projection.
+ */
+export interface ProjectionOptions {
+  /**
+   * Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
+   */
+  bandwidth: number;
+  /**
+   * Circular blocks of calendar dates for simultaneous bands. Use more than the largest
+   * horizon and at most half the date range as the block length.
+   */
+  bootstrap?: ForecastBootstrap | null;
+  /**
+   * Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
+   */
+  cumulative: boolean;
+  /**
+   * Unique nonnegative horizons in calendar periods. Zero includes impact.
+   */
+  horizons: number[];
+  /**
+   * Caller-supplied justification for external identification. Omit for associations.
+   */
+  identification?: string | null;
+  /**
+   * Number of consecutive past periods of the outcome and shock to control for.
+   */
+  lags: number;
+  /**
+   * Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
+   */
+  level: number;
+}
+/**
+ * One dated observation. Use the same sampling frequency and measurement units throughout.
+ */
+export interface ProjectionRow {
+  /**
+   * Predetermined controls known before this shock, in a fixed order without a constant.
+   */
+  controls?: number[];
+  /**
+   * One excluded instrument for the current shock. Set for every row or none.
+   */
+  instrument?: number | null;
+  /**
+   * Finite response in original units. Supply increments for a cumulative response.
+   */
+  outcome: number;
+  /**
+   * Calendar period ordinal. A gap of two means one period is missing.
+   */
+  period: number;
+  /**
+   * Finite shock at this date, e.g. 0.01 for a one percentage point rate surprise.
+   */
+  shock: number;
+  /**
+   * Observable state at this date. If set throughout, split by the state one period earlier.
+   */
+  state?: boolean | null;
 }
 /**
  * Log odds coefficients, event probabilities, log likelihood and optional standard errors.
@@ -5380,6 +7664,198 @@ export interface MetricTest {
   upper: number;
 }
 /**
+ * Ordered probit slopes, grade thresholds and estimation evidence.
+ */
+export interface MigrationFit {
+  /**
+   * Last quarter whose released outcomes could enter the fit.
+   */
+  as_of: number;
+  /**
+   * Starting-grade slope followed by the additional slopes in original units.
+   */
+  coefficients: number[];
+  /**
+   * Increasing thresholds for a unit-variance latent score with no constant.
+   */
+  cutpoints: number[];
+  /**
+   * Number of observed defaults excluded from the survivor likelihood.
+   */
+  defaults: number;
+  /**
+   * Performing grade names, from best to worst.
+   */
+  grades: string[];
+  /**
+   * Accepted quasi-Newton updates.
+   */
+  iterations: number;
+  /**
+   * Summed probit log likelihood excluding regularization.
+   */
+  log_likelihood: number;
+  /**
+   * Additional predictor names, in fitted order.
+   */
+  names: string[];
+  /**
+   * Applied penalty on standardized slopes.
+   */
+  ridge: number;
+  /**
+   * Zero-based input rows of mature surviving borrowers used in estimation.
+   */
+  training_rows: number[];
+  /**
+   * Rows with incomplete or unpublished follow-up at the cutoff.
+   */
+  unavailable: number;
+}
+/**
+ * A borrower and its outcome one quarter after the forecast origin.
+ */
+export interface MigrationRow {
+  /**
+   * First quarter the outcome was available, required exactly for observed outcomes.
+   */
+  available?: number | null;
+  /**
+   * Next grade index, number of performing grades for default, null for incomplete follow-up.
+   */
+  end?: number | null;
+  /**
+   * Nonblank borrower key, shared across facilities.
+   */
+  issuer: string;
+  /**
+   * Integer quarter ordinal at which the inputs were frozen.
+   */
+  origin: number;
+  /**
+   * Performing grade index at the origin, starting with zero for the best grade.
+   */
+  start: number;
+  /**
+   * Finite exposures in column order known at the origin.
+   */
+  x: number[];
+}
+/**
+ * Borrower observations, surviving grades ordered best to worst, starting grades, predictors and training cutoff.
+ */
+export interface MigrationSpec {
+  /**
+   * Inclusive information cutoff as an integer quarter ordinal.
+   */
+  as_of: number;
+  /**
+   * Performing grade names from best to worst. Reserve "default" for the absorbing state.
+   */
+  grades: string[];
+  /**
+   * Additional predictor names in order. Starting grade enters automatically.
+   */
+  names: string[];
+  /**
+   * Nonnegative coefficient on half the squared standardized slopes, on summed loss.
+   */
+  ridge?: number;
+  /**
+   * One row per borrower and origin, with no duplicated facilities.
+   */
+  rows: MigrationRow[];
+}
+/**
+ * Fixed slopes, estimated variance components and shrunken issuer effects.
+ */
+export interface MixedEffectsFit {
+  /**
+   * Fixed effects in original units.
+   */
+  coefficients: number[];
+  /**
+   * Predictors with sector-specific slopes.
+   */
+  interactions: string[];
+  /**
+   * Input predictor labels in training order.
+   */
+  names: string[];
+  /**
+   * Variance components and issuer-level shrinkage estimates.
+   */
+  random: RandomIntercepts;
+  /**
+   * Ordered training sectors. The first is the reference level.
+   */
+  sectors: string[];
+  /**
+   * Intercept, slopes and sector contrasts in coefficient order.
+   */
+  terms: string[];
+}
+/**
+ * Aligned outcomes, predictor rows, issuer identities and sector labels. Keep each column in consistent units.
+ */
+export interface MixedEffectsSpec {
+  /**
+   * Predictors given separate slopes per sector. Omit for common slopes.
+   */
+  interactions?: string[];
+  /**
+   * Distinct predictor labels. Empty fits sector means with issuer offsets.
+   */
+  names: string[];
+  /**
+   * Complete observations, with one frozen sector classification per issuer.
+   */
+  rows: MixedObservation[];
+}
+/**
+ * One released observation of an issuer in a frozen sector classification.
+ */
+export interface MixedObservation {
+  /**
+   * Stable, nonempty borrower identifier across observations.
+   */
+  issuer: string;
+  /**
+   * Nonempty sector name, constant within each issuer.
+   */
+  sector: string;
+  /**
+   * Finite predictors in the declared order, excluding the intercept.
+   */
+  x: number[];
+  /**
+   * Finite outcome in common units, for example decimal EBITDA margin.
+   */
+  y: number;
+}
+/**
+ * Model elimination sequence and retained competitors on matched dates, or reasons the test is unavailable.
+ */
+export interface ModelConfidenceSetFit {
+  /**
+   * Series-specific tests and support diagnostics.
+   */
+  groups: ConfidenceGroup[];
+}
+/**
+ * Named forecasts, outcomes, confidence level and block bootstrap settings. Block lengths count consecutive origins.
+ */
+export interface ModelConfidenceSetSpec {
+  /**
+   * Dated forecasts, releases, loss and required moving-block bootstrap options.
+   */
+  evaluation: ForecastEvaluationSpec;
+  /**
+   * Desired coverage as a fraction strictly between zero and one.
+   */
+  level: number;
+}
+/**
  * One vintage of an indicator already mapped to a fiscal quarter by date.
  */
 export interface MonthlyRelease {
@@ -5409,9 +7885,205 @@ export interface MonthlyRelease {
   value: number;
 }
 /**
+ * Signed response paths, symmetry tests and supported long-run effects in outcome units per driver unit.
+ */
+export interface NardlFit {
+  /**
+   * Selected model on cumulative increases (+) and cumulative signed decreases (−).
+   */
+  equation: ArdlFit;
+  /**
+   * One pair of signed step responses per original driver, in column order.
+   */
+  responses: NardlResponse[];
+}
+/**
+ * Dynamic response to a permanent one-unit change in one original driver.
+ */
+export interface NardlResponse {
+  /**
+   * Outcome changes after a −1 step, including the sign of the change.
+   */
+  decrease: number[];
+  /**
+   * Outcome changes after a +1 step from impact to the requested horizon.
+   */
+  increase: number[];
+  /**
+   * Classical F test that the positive and negative coefficients coincide at every lag.
+   */
+  lag_symmetry?: WaldTest | null;
+  /**
+   * Limiting effect of a −1 step, absent for unresolved adjustment.
+   */
+  long_run_decrease?: number | null;
+  /**
+   * Limiting effect of a +1 step, absent for unresolved adjustment.
+   */
+  long_run_increase?: number | null;
+  /**
+   * Classical F test that their sums coincide, conditional on stable adjustment.
+   */
+  long_run_symmetry?: WaldTest | null;
+  /**
+   * Driver label before the partial-sum decomposition.
+   */
+  name: string;
+  /**
+   * Explanations for missing multiplier estimates or unsupported restrictions.
+   */
+  warnings: string[];
+}
+/**
+ * Joint test of linear coefficient restrictions.
+ */
+export interface WaldTest {
+  /**
+   * Residual degrees of freedom for an F test, otherwise absent.
+   */
+  denominator_df?: number | null;
+  /**
+   * F numerator or chi-squared degrees of freedom.
+   */
+  df: number;
+  /**
+   * Fitted linear combinations minus the supplied targets in restriction order.
+   */
+  differences: number[];
+  /**
+   * Classical F or asymptotic chi-squared reference.
+   */
+  law: TestLaw;
+  /**
+   * Upper-tail probability under the joint null.
+   */
+  p_value: number;
+  /**
+   * Wald quadratic form divided by the number of restrictions for an F test.
+   */
+  statistic: number;
+}
+/**
+ * Ordered outcome and predictor levels with autoregressive and distributed lag orders measured in periods.
+ */
+export interface NardlSpec {
+  /**
+   * Driver names, BIC candidate orders and optional seasonal effects.
+   */
+  dynamics: ArdlSpec;
+  /**
+   * Last reported response horizon in quarters. Zero returns only the impact.
+   */
+  horizon: number;
+  /**
+   * Consecutive fiscal quarter ordinals. Q1 is divisible by four.
+   */
+  periods: number[];
+  /**
+   * Complete raw driver levels in period-major order, one column per dynamics name.
+   */
+  x: number[][];
+  /**
+   * Released outcomes in one unit per quarter. A missing value excludes affected lags.
+   */
+  y: (number | null)[];
+}
+/**
+ * Changes attributable to historical revisions, incoming observations and model refitting in target units.
+ */
+export interface NewsFit {
+  /**
+   * Changed cells in chronological and declared series order.
+   */
+  contributions: ReleaseContribution[];
+  /**
+   * Target estimate at the current cutoff, in original units.
+   */
+  current: number;
+  /**
+   * Change from conditioning jointly on newly available observations.
+   */
+  news: number;
+  /**
+   * Target estimate at the previous cutoff.
+   */
+  prior: number;
+  /**
+   * Remaining change from refitting parameters and training transformations.
+   */
+  refit: number;
+  /**
+   * Change from updating previously released values at frozen parameters.
+   */
+  revision: number;
+}
+/**
+ * Contribution of one revision or one previously missing observation.
+ */
+export interface ReleaseContribution {
+  /**
+   * Latest publication at the new cutoff.
+   */
+  id: string;
+  /**
+   * Weight times surprise, in target units.
+   */
+  impact: number;
+  /**
+   * Superseded publication for revisions, null for new observations.
+   */
+  previous_id?: string | null;
+  /**
+   * Published change or surprise relative to the revised prior, in series units.
+   */
+  surprise: number;
+  /**
+   * Conditional projection coefficient in target units per series unit.
+   */
+  weight: number;
+}
+/**
+ * Target nowcast request and earlier information cutoff in the same release calendar.
+ */
+export interface NewsSpec {
+  /**
+   * Target and estimation archive with the current inclusive cutoff.
+   */
+  nowcast: FactorNowcastSpec;
+  /**
+   * Strictly earlier cutoff in days since 1970-01-01, applied to the same archive.
+   */
+  previous_cutoff: number;
+}
+/**
+ * Factor estimation settings for the quarterly replay's own release archive.
+ */
+export interface NowcastFactors {
+  /**
+   * Positive number of factors below the monthly indicator count.
+   */
+  factors: number;
+  /**
+   * Maximum EM iterations per vintage, including historical refits.
+   */
+  max_iterations: number;
+  /**
+   * Monthly indicator names plus each quarterly driver and its measurement rule.
+   */
+  series: FactorSeries[];
+  /**
+   * Relative likelihood tolerance strictly between zero and one.
+   */
+  tolerance: number;
+}
+/**
  * Point-in-time bridge inputs shared by decisions on one fiscal calendar.
  */
 export interface NowcastSpec {
+  /**
+   * Use jointly estimated monthly factors with an empty rules list. Omit for bridges.
+   */
+  factor?: NowcastFactors | null;
   /**
    * Minimum aligned prior forecast errors for sample covariance, at least two.
    */
@@ -5534,6 +8206,23 @@ export interface PanelPair {
   right: number;
 }
 /**
+ * Labelled panel observations on a common period grid, shocks, controls and projection settings.
+ */
+export interface PanelProjectionSpec {
+  /**
+   * Integer entity codes aligned with the rows. Each entity gets its own intercept.
+   */
+  entities: number[];
+  /**
+   * Which horizons, lag controls and confidence bands to estimate.
+   */
+  options: ProjectionOptions;
+  /**
+   * Distinct entity-period observations in any order, with consistent columns.
+   */
+  rows: ProjectionRow[];
+}
+/**
  * Training means and scales, loadings, scores, residuals and retained variance.
  */
 export interface PcaFit {
@@ -5612,6 +8301,258 @@ export interface PcaSpec {
   threshold?: number | null;
 }
 /**
+ * Validation errors and a refitted model with original-unit coefficients and training transformations.
+ */
+export interface PenalizedFit {
+  /**
+   * Selected coefficients for prediction.
+   */
+  model: PenaltyModel;
+  /**
+   * Penalties and estimates in decreasing penalty order.
+   */
+  path: PenaltyCandidate[];
+  /**
+   * Zero-based path index minimizing validation MSE, preferring stronger penalties on ties.
+   */
+  selected: number;
+  /**
+   * Final training and tuning row evidence.
+   */
+  splits: FoldsFit;
+}
+/**
+ * Original-unit coefficients and the optional training-only imputation rule.
+ */
+export interface PenaltyModel {
+  /**
+   * Slopes per original unit of each named predictor.
+   */
+  coefficients: number[];
+  /**
+   * Column means in training units, present only when imputation was requested.
+   */
+  imputation?: number[] | null;
+  /**
+   * Unpenalized constant in original response units.
+   */
+  intercept: number;
+  /**
+   * Distinct predictor labels in slope order.
+   */
+  names: string[];
+}
+/**
+ * One point of the penalty path fitted on the final training rows.
+ */
+export interface PenaltyCandidate {
+  /**
+   * Original-unit slopes on the final training window.
+   */
+  coefficients: number[];
+  /**
+   * Mean squared error for each validation date, in squared response units.
+   */
+  fold_mse: number[];
+  /**
+   * Original-unit fitted intercept.
+   */
+  intercept: number;
+  /**
+   * Coordinate sweeps to convergence, warm-started along the path.
+   */
+  iterations: number;
+  /**
+   * Maximum absolute free intercept or standardized slope optimality violation.
+   */
+  kkt_error: number;
+  /**
+   * Positive regularization strength.
+   */
+  lambda: number;
+  /**
+   * Half training MSE plus the penalty on standardized slopes.
+   */
+  objective: number;
+  /**
+   * Equal-date average validation error. Absent for a fixed penalty without validation.
+   */
+  validation_mse?: number | null;
+}
+/**
+ * Row-aligned predictors and outcomes, fold settings, mixing fraction from zero for ridge to one for lasso, penalties and training-only imputation choice.
+ */
+export interface PenalizedSpec {
+  /**
+   * Penalty mixture. Zero gives ridge, one gives lasso, intermediate values give elastic net.
+   */
+  alpha: number;
+  /**
+   * Fill missing predictors with each training sample's column means. Defaults to false.
+   */
+  impute?: boolean;
+  /**
+   * Strictly decreasing positive penalties on standardized slopes, with unscaled responses.
+   */
+  lambdas: number[];
+  /**
+   * Predictor labels in column order, excluding the fitted constant.
+   */
+  names: string[];
+  /**
+   * Frozen decision dates and label availability in matrix row order.
+   */
+  splits: FoldsSpec;
+  /**
+   * Decision-time predictors, one row per split record, null for missing values.
+   */
+  x: (number | null)[][];
+  /**
+   * Label for each row in response units. Pending labels can be null.
+   */
+  y: (number | null)[];
+}
+/**
+ * Transition probabilities by horizon including default.
+ */
+export interface PredictMigrationFit {
+  /**
+   * Origin quarter ordinal.
+   */
+  as_of: number;
+  /**
+   * Ordered grades including the absorbing default state last.
+   */
+  grades: string[];
+  /**
+   * Scenario used for all quarterly inputs.
+   */
+  scenario: string;
+  /**
+   * Cumulative matrices by increasing horizon, starting at one quarter.
+   * In each matrix rows index original grade and columns index current grade.
+   */
+  transitions: number[][][];
+}
+/**
+ * Fitted grade model and future paths with matching borrower population and default probabilities in decimal units.
+ */
+export interface PredictMigrationSpec {
+  /**
+   * Borrower-only conditional hazards with matching origin, scenario and horizon.
+   */
+  default_risk: PredictSurvivalFit;
+  /**
+   * Fitted survivor equation at the projection origin.
+   */
+  fit: MigrationFit;
+  /**
+   * Predictor names matching the training columns in order.
+   */
+  names: string[];
+  /**
+   * Nonblank scenario name shared with the default curve.
+   */
+  scenario: string;
+  /**
+   * Future exposures in training units, one row per consecutive quarter from step one.
+   */
+  x: number[][];
+}
+/**
+ * Predicted levels in outcome units and evidence of the issuer effect used.
+ */
+export interface PredictMixedFit {
+  /**
+   * Conditional mean in the training outcome units.
+   */
+  mean: number;
+  /**
+   * Estimated issuer offset, absent for an unseen issuer.
+   */
+  offset?: number | null;
+  /**
+   * Sector prediction before applying the issuer adjustment.
+   */
+  population: number;
+}
+/**
+ * Fitted mixed model, one predictor row in training order, issuer name and represented sector.
+ */
+export interface PredictMixedSpec {
+  /**
+   * Frozen fit, estimated before the prediction date.
+   */
+  fit: MixedEffectsFit;
+  /**
+   * Stable borrower ID. Unseen borrowers receive zero offset.
+   */
+  issuer: string;
+  /**
+   * Predictor names matching the training order.
+   */
+  names: string[];
+  /**
+   * A represented sector, matching the fitted one for known borrowers.
+   */
+  sector: string;
+  /**
+   * One row of finite predictors, in original training units.
+   */
+  x: number[];
+}
+/**
+ * Predictions in response units in input order.
+ */
+export interface PredictPenalizedFit {
+  /**
+   * Predicted responses in original units and input row order.
+   */
+  mean: number[];
+}
+/**
+ * Saved model, matching column names and new rows in training units. Missing cells require fitted imputation.
+ */
+export interface PredictPenalizedSpec {
+  /**
+   * Selected model produced by penalized.
+   */
+  model: PenaltyModel;
+  /**
+   * New predictor labels in exactly the training order.
+   */
+  names: string[];
+  /**
+   * New rows in original predictor units. Nulls require fitted imputation means.
+   */
+  x: (number | null)[][];
+}
+/**
+ * A fitted hazard model and ordered scenario predictors in training units for each projection period.
+ */
+export interface PredictSurvivalSpec {
+  /**
+   * One-based age at the first projected interval.
+   */
+  entry: number;
+  /**
+   * Saved quarterly logit model.
+   */
+  fit: CompetingRisksFit;
+  /**
+   * Predictor labels matching the fitted order.
+   */
+  names: string[];
+  /**
+   * Nonblank label such as base or downside.
+   */
+  scenario: string;
+  /**
+   * One row per future quarter, with predictors in the fitted units.
+   */
+  x: number[][];
+}
+/**
  * Conditional means with pointwise confidence intervals for new linear design rows.
  */
 export interface Prediction {
@@ -5635,6 +8576,225 @@ export interface Prediction {
    * Pointwise upper bounds in response units.
    */
   upper: number[];
+}
+/**
+ * IVX estimates and inference, rolling forecast errors and performance relative to the historical mean.
+ */
+export interface PredictiveFit {
+  /**
+   * Bartlett lag limit for the innovation correction, floor of the cube root of N.
+   */
+  bandwidth: number;
+  /**
+   * Full-sample IVX estimates on horizon sums of the lagged predictors. For inference only.
+   */
+  coefficients: number[];
+  /**
+   * Reason for withholding the forecast comparison.
+   */
+  comparison_unavailable?: string | null;
+  /**
+   * Corrected IVX covariance in slope order, absent for unsupported inference.
+   */
+  covariance?: number[][] | null;
+  /**
+   * Fraction of forecast signs matching the realized sign. Exact zeros match only exact zeros.
+   */
+  directional_accuracy: number;
+  /**
+   * Walk-forward OLS forecasts and historical-mean comparisons.
+   */
+  forecasts: PredictiveOrigin[];
+  /**
+   * Number of periods in each additive outcome.
+   */
+  horizon: number;
+  /**
+   * Number of complete, possibly overlapping windows in the full-sample test.
+   */
+  n_obs: number;
+  /**
+   * Predictor order for IVX slopes, covariance and direct OLS slopes.
+   */
+  names: string[];
+  /**
+   * Full-sample direct fit of forward sums on origin levels, intercept first.
+   */
+  ordinary: number[];
+  /**
+   * One minus the ratio of OLS to historical-mean squared errors, absent for a perfect or numerically unresolved benchmark.
+   */
+  out_of_sample_r2?: number | null;
+  /**
+   * Asymptotic upper-tail chi-squared probability of the joint IVX statistic.
+   */
+  p_value?: number | null;
+  /**
+   * Persistence of the IVX instrument, 1 − N^(-0.95).
+   */
+  rho: number;
+  /**
+   * IVX coefficient standard errors, absent with the covariance.
+   */
+  std_errors?: number[] | null;
+  /**
+   * Reason for withholding IVX uncertainty, if any.
+   */
+  unavailable?: string | null;
+  /**
+   * Joint Wald test of zero slopes with one degree of freedom per predictor.
+   */
+  wald?: number | null;
+}
+/**
+ * One expanding-window direct regression forecast, in additive return units.
+ */
+export interface PredictiveOrigin {
+  /**
+   * Subsequently realized sum over the requested horizon.
+   */
+  actual: number;
+  /**
+   * Expanding historical mean of the same training outcomes.
+   */
+  benchmark: number;
+  /**
+   * Direct OLS prediction using only origin levels and earlier information.
+   */
+  forecast: number;
+  /**
+   * Calendar period of the last known return and current predictor snapshot.
+   */
+  origin: number;
+  /**
+   * Last period of the forward return window.
+   */
+  target: number;
+  /**
+   * Number of overlapping training outcomes fully observed by the origin.
+   */
+  training: number;
+}
+/**
+ * N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and zero-based first_forecast origin. Use log returns for multi-period growth.
+ */
+export interface PredictiveSpec {
+  /**
+   * Zero-based index of the first forecast origin, with at least names.len() + 2 complete training windows.
+   */
+  first_forecast: number;
+  /**
+   * Positive number of periods to sum, including the first return after each origin.
+   */
+  horizon: number;
+  /**
+   * Distinct predictor labels in column order. Exclude the intercept.
+   */
+  names: string[];
+  /**
+   * Consecutive period ordinals including the initial observation and final return date.
+   */
+  periods: number[];
+  /**
+   * N one-period decimal returns, observed at periods 1 through N. Use log returns for additive multi-period growth.
+   */
+  returns: number[];
+  /**
+   * One finite predictor row frozen at each period close. Row i predicts the next return.
+   */
+  x: number[][];
+}
+/**
+ * Two-sided interval in outcome units per unit of shock.
+ */
+export interface ProjectionBand {
+  /**
+   * Lower bound.
+   */
+  lower: number;
+  /**
+   * Upper bound.
+   */
+  upper: number;
+}
+/**
+ * Responses in outcome units per shock unit and dependence-aware inference by horizon.
+ */
+export interface ProjectionFit {
+  /**
+   * Reason requested simultaneous bands could not be estimated on common origins.
+   */
+  band_unavailable?: string | null;
+  /**
+   * Common maximum-statistic critical value, absent without supported joint inference.
+   */
+  critical_value?: number | null;
+  /**
+   * True when estimating one endogenous shock with one excluded instrument.
+   */
+  instrumented: boolean;
+  /**
+   * Analysis settings, including any external identification assumption.
+   */
+  options: ProjectionOptions;
+  /**
+   * Responses with their own dated estimation samples.
+   */
+  responses: ProjectionResponse[];
+}
+/**
+ * One response conditional on a horizon and optional pre-shock state.
+ */
+export interface ProjectionResponse {
+  /**
+   * Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.
+   */
+  ar_p_value?: number | null;
+  /**
+   * Effective Bartlett lag in periods.
+   */
+  bandwidth: number;
+  /**
+   * Distinct retained shock dates.
+   */
+  dates: number;
+  /**
+   * Slope in outcome units per shock unit, if the design supports it.
+   */
+  effect?: number | null;
+  /**
+   * HAC Wald statistic for a zero first-stage instrument slope in the IV design.
+   */
+  first_stage_wald?: number | null;
+  /**
+   * Periods from shock date to end of the response.
+   */
+  horizon: number;
+  /**
+   * Asymptotic normal interval for this response.
+   */
+  pointwise?: ProjectionBand | null;
+  /**
+   * Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.
+   */
+  rows: number[];
+  /**
+   * Joint band over all requested states and horizons if all are supported.
+   */
+  simultaneous?: ProjectionBand | null;
+  /**
+   * State at the previous period, or absent if the model is pooled across states.
+   */
+  state?: boolean | null;
+  /**
+   * Date-summed HAC standard error, absent when deleting a date loses identification,
+   * influence is unresolved or the first stage is weak.
+   */
+  std_error?: number | null;
+  /**
+   * Reason for a missing estimate or suppressed uncertainty.
+   */
+  unavailable?: string | null;
 }
 /**
  * Conditional quantile coefficients, fitted values and solver diagnostics.
@@ -5772,7 +8932,7 @@ export interface QuarterlyForecastSpec {
    */
   membership?: Membership[];
   /**
-   * Named external models or seasonal, arima, dynamic, pooled, within and quantile.
+   * Named external models or seasonal, arima, dynamic, nardl, pooled, within, mixed and quantile.
    */
   models: string[];
   /**
@@ -6030,6 +9190,151 @@ export interface RdSpec {
    * Two-sided normal interval coverage, strictly between zero and one.
    */
   level: number;
+}
+/**
+ * Original and calibrated intervals in outcome units with support counts and missing-result reasons.
+ */
+export interface RecalibrateFit {
+  /**
+   * Zero-based input release indices, one per retained schedule index.
+   */
+  actual_rows: number[];
+  /**
+   * Forecast reissued at the cutoff with adjusted P10/P90 and interval bounds.
+   * Its point and any submitted median are preserved.
+   */
+  adjusted?: ForecastPoint | null;
+  /**
+   * Original forecast, with any submitted quantiles and bounds unchanged.
+   */
+  original: ForecastPoint;
+  /**
+   * Zero-based input schedule indices in chronological order.
+   */
+  rows: number[];
+  /**
+   * Reason for withholding an adjusted interval.
+   */
+  unavailable?: string | null;
+}
+/**
+ * A forecast archive for one model, current schedule identifier, comparable month masks and lags, window and minimum sample sizes.
+ */
+export interface RecalibrateSpec {
+  /**
+   * One-model archive including the current forecast. Set as_of to the current
+   * cutoff. The release policy applies to prior errors. Omit cohort bootstrap.
+   */
+  archive: ForecastEvaluationSpec;
+  /**
+   * Required count of comparable historical errors, from two to window.
+   */
+  min_errors: number;
+  /**
+   * Current schedule ID. Its decision must follow the cutoff.
+   */
+  schedule_id: string;
+  /**
+   * One record per schedule, including the current forecast.
+   */
+  vintages: CalibrationVintage[];
+  /**
+   * Maximum number of most recent comparable, matured observations.
+   */
+  window: number;
+}
+/**
+ * State estimates, transition probabilities and separate filtered and retrospective probabilities.
+ */
+export interface RegimeFit {
+  /**
+   * One coefficient vector per state in original units and term order.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  coefficients: [number[], number[]];
+  /**
+   * State probabilities after each outcome. Only dates from the training endpoint
+   * onwards avoid using later data to estimate parameters.
+   */
+  filtered: [number, number][];
+  /**
+   * Zero-based first modeled date, equal to the lag order.
+   */
+  first: number;
+  /**
+   * BFGS iterations polishing the chosen deterministic initialization.
+   */
+  iterations: number;
+  /**
+   * Conditional log likelihood of training outcomes after the initial lag dates.
+   */
+  log_likelihood: number;
+  /**
+   * State means holding all predictors at their training averages, in outcome units.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  means: [number, number];
+  /**
+   * State probabilities before observing each modeled outcome, starting at first.
+   */
+  predicted: [number, number][];
+  /**
+   * Retrospective probabilities using all supplied dates, including holdout rows.
+   */
+  smoothed: [number, number][];
+  /**
+   * Intercept, supplied variables, then observed outcome lags from newest to oldest.
+   */
+  terms: string[];
+  /**
+   * Number of initial dates used for fitting, including lag history.
+   */
+  train_rows: number;
+  /**
+   * Transition probabilities from row state to column state.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  transition: [[number, number], [number, number]];
+  /**
+   * Conditional innovation variances in squared outcome units.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  variances: [number, number];
+}
+/**
+ * Chronological response levels, explanatory rows and autoregressive settings on a common time grid.
+ */
+export interface RegimeSpec {
+  /**
+   * Number of observed outcome lags in both equations. At most 13 slopes in total.
+   */
+  lags: number;
+  /**
+   * Unique predictor names, excluding the automatic intercept and lag terms.
+   */
+  names: string[];
+  /**
+   * Number of initial dates used to estimate all parameters, including lag history.
+   * Later rows update probabilities with the fitted parameters held fixed.
+   */
+  train_rows: number;
+  /**
+   * Known predictors by date, flattened by row including the initial lag dates.
+   * Supply an empty vector for an intercept-only or autoregressive equation.
+   */
+  x: number[];
+  /**
+   * Finite consecutive outcomes, oldest first, in one consistent unit.
+   */
+  y: number[];
 }
 /**
  * Stationarity evidence, shock decay, deviation from equilibrium and stability diagnostics.
@@ -6778,114 +10083,6 @@ export interface SharpeTest {
   upper: number;
 }
 /**
- * A single cross section of signal and holding-period performance.
- */
-export interface SignalDate {
-  /**
-   * Number initially assigned to each quantile from low to high.
-   */
-  counts: number[];
-  /**
-   * Members with an observable signal at the decision.
-   */
-  eligible: number;
-  /**
-   * Pearson correlation on matched entities.
-   */
-  ic?: number | null;
-  /**
-   * Members with both signal and realized return.
-   */
-  matched: number;
-  /**
-   * Decision period before waiting and holding.
-   */
-  period: number;
-  /**
-   * Decimal mean returns. Empty and incompletely observed portfolios are absent.
-   */
-  quantiles: (number | null)[];
-  /**
-   * Spearman correlation using average ranks for ties on matched entities.
-   */
-  rank_ic?: number | null;
-  /**
-   * Highest minus lowest portfolio return when both are observed.
-   */
-  spread?: number | null;
-  /**
-   * Reason for missing correlations.
-   */
-  unavailable?: string | null;
-}
-/**
- * Cross-sectional history and independent date averages at a fixed entry delay.
- */
-export interface SignalDelay {
-  /**
-   * Each decision cross section, oldest first.
-   */
-  dates: SignalDate[];
-  /**
-   * Number of periods waited before entry.
-   */
-  delay: number;
-  /**
-   * Mean information coefficient across dates.
-   */
-  ic: DateMean;
-  /**
-   * Mean holding-period returns in ascending signal order.
-   */
-  quantiles: DateMean[];
-  /**
-   * Mean rank information coefficient across dates.
-   */
-  rank_ic: DateMean;
-  /**
-   * Mean paired high-minus-low return over dates with both portfolios.
-   */
-  spread: DateMean;
-}
-/**
- * Signal name, quantile portfolio count and inference settings.
- */
-export interface SignalSpec {
-  /**
-   * Largest Bartlett lag in decision periods, at least the holding horizon minus one.
-   */
-  bandwidth: number;
-  /**
-   * Two-sided pointwise confidence level in (0, 1), default 0.95.
-   */
-  level?: number;
-  /**
-   * At least two equally weighted portfolios, sorted low to high.
-   */
-  quantiles: number;
-  /**
-   * Exact name of a panel characteristic. Larger scores enter higher portfolios.
-   */
-  signal: string;
-}
-/**
- * Signal correlations, quantile performance and decay across execution delays.
- */
-export interface SignalStudy {
-  /**
-   * Signal decay profile, sorted by delay.
-   */
-  delays: SignalDelay[];
-  /**
-   * Number of periods held after each delay.
-   */
-  horizon: number;
-  /**
-   * Characteristic, quantile count, confidence and inference settings.
-   */
-  spec: SignalSpec;
-}
-/**
  * Training hedge, frozen weights and out-of-sample spread diagnostics.
  */
 export interface SpreadStudy {
@@ -6952,6 +10149,119 @@ export interface SpreadStudySpec {
    * Last training period inclusive. Holdout begins one period later.
    */
   train_end: number;
+}
+/**
+ * Risk counts, survival and cause-specific cumulative probabilities by period.
+ */
+export interface SurvivalFit {
+  /**
+   * Inclusive calendar quarter cutoff.
+   */
+  as_of: number;
+  /**
+   * Counts immediately before each quarter's exits.
+   */
+  at_risk: number[];
+  /**
+   * Cause order used throughout the result.
+   */
+  causes: ExitCause[];
+  /**
+   * Right censorings at the close, after exits.
+   */
+  censored: number[];
+  /**
+   * Probabilities conditional on survival to the earliest observed age.
+   */
+  curve: SurvivalPoint[];
+  /**
+   * Number of histories without any known outcomes at the cutoff.
+   */
+  pending: number;
+  /**
+   * Population of the observed risk sets.
+   */
+  population: RiskPopulation;
+}
+/**
+ * Selected threshold, regime coefficients and fit diagnostics.
+ */
+export interface ThresholdFit {
+  /**
+   * Full-rank splits evaluated across all delays.
+   */
+  candidates: number;
+  /**
+   * Estimated coefficients for the lower and upper regimes in original units.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  coefficients: [number[], number[]];
+  /**
+   * Count in each regime, lower first.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  counts: [number, number];
+  /**
+   * Largest observed driver value in the lower regime, in driver units.
+   */
+  cutoff: number;
+  /**
+   * Selected delay in periods for SETAR, absent for an external driver.
+   */
+  delay?: number | null;
+  /**
+   * Zero-based first fitted date after the common lag and delay history.
+   */
+  first: number;
+  /**
+   * Sum of squared residuals in squared outcome units.
+   */
+  rss: number;
+  /**
+   * Regime indicator at each fitted date, zero for driver at or below cutoff.
+   */
+  states: number[];
+  /**
+   * Intercept, exogenous variables, then lagged outcomes from newest to oldest.
+   */
+  terms: string[];
+}
+/**
+ * Ordered outcomes and threshold design, with lag and trimming constraints to preserve regime support.
+ */
+export interface ThresholdSpec {
+  /**
+   * Distinct positive outcome delays for SETAR. Empty with an external driver.
+   */
+  delays: number[];
+  /**
+   * One known threshold variable per date. If absent, use past outcomes.
+   */
+  driver?: number[] | null;
+  /**
+   * Number of outcome lags in both regimes, zero for a static regression.
+   */
+  lags: number;
+  /**
+   * Predictor labels in column order without the intercept or lag terms.
+   */
+  names: string[];
+  /**
+   * Minimum fraction of fitted dates in each regime, strictly between zero and one half.
+   */
+  trim: number;
+  /**
+   * Finite row-major predictors, one row per date including lag history.
+   */
+  x: number[];
+  /**
+   * Consecutive finite outcomes in chronological order.
+   */
+  y: number[];
 }
 /**
  * Vector autoregression coefficients, covariance and stability diagnostics.
@@ -7035,26 +10345,74 @@ export interface VarFit {
   stable: boolean;
 }
 /**
- * Specification of an unrestricted VAR with a common lag order.
+ * Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.
  */
-export interface VarSpec {
+export interface VecmFit {
   /**
-   * Positive number H of future periods for forecasts and variance shares.
-   * Responses include impact (period zero) and continue through H.
+   * Adjustment matrix alpha, flattened by equation then relation.
+   */
+  adjustment: number[];
+  /**
+   * Maximum-likelihood residual covariance, row-major with divisor n_obs.
+   */
+  covariance: number[];
+  /**
+   * Future levels by horizon then series in original units if supported.
+   */
+  forecasts?: number[] | null;
+  /**
+   * Intercept per change equation in original units, zero when excluded.
+   */
+  intercept: number[];
+  /**
+   * Number of relations imposed at estimation.
+   */
+  rank: number;
+  /**
+   * Rank tests and directions. The first rank vectors give the rows of beta transpose.
+   */
+  relation: JohansenTest;
+  /**
+   * Innovation rows by date then series after dropping p initial observations.
+   */
+  residuals: number[];
+  /**
+   * Coefficients on lagged changes by equation, lag 1 through p − 1, then series.
+   */
+  short_run: number[];
+  /**
+   * Radius of the spread and lagged-change dynamics excluding the common unit roots.
+   */
+  transitory_radius: number;
+  /**
+   * Linear time coefficient per equation, with time one at the first level observation.
+   */
+  trend: number[];
+  /**
+   * Reason the forecast is withheld, if any.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.
+ */
+export interface VecmSpec {
+  /**
+   * Number of periods to project, zero for estimation only.
    */
   horizon: number;
   /**
-   * Include a separate unrestricted constant in each equation when true.
+   * Consecutive equally spaced levels, flattened by date then series, oldest first.
    */
-  intercept: boolean;
+  levels: number[];
   /**
-   * Positive number of consecutive past periods used by every equation.
+   * Prespecified number of cointegrating relations, strictly between zero and the series count.
    */
-  lags: number;
+  rank: number;
   /**
-   * Nonempty, unique series labels in observation and Cholesky shock order.
+   * Column names, positive levels order p and unrestricted deterministic terms.
    */
-  names: string[];
+  system: JohansenSpec;
 }
 /**
  * Conditional variance and volatility predictions at each forecast horizon.
@@ -7078,23 +10436,6 @@ export interface VolatilityForecast {
   volatility: number[];
 }
 /**
- * Variance forecast settings. Horizon is always in observation periods.
- */
-export interface VolatilitySpec {
-  /**
-   * Number of future one-period variances, at least one.
-   */
-  horizon: number;
-  /**
-   * PCG stream seed for multi-step EGARCH simulation.
-   */
-  seed: number;
-  /**
-   * Independent paths for multi-step EGARCH, at least two. Defaults to 999.
-   */
-  simulations?: number;
-}
-/**
  * Linear restrictions and their target values in coefficient order.
  */
 export interface WaldSpec {
@@ -7106,33 +10447,4 @@ export interface WaldSpec {
    * Right-hand side r in the same order and units as the linear combinations.
    */
   targets: number[];
-}
-/**
- * Joint test of restrictions using the fitted coefficient covariance.
- */
-export interface WaldTest {
-  /**
-   * Residual degrees of freedom for an F test, otherwise absent.
-   */
-  denominator_df?: number | null;
-  /**
-   * F numerator or chi-squared degrees of freedom.
-   */
-  df: number;
-  /**
-   * Fitted linear combinations minus the supplied targets in restriction order.
-   */
-  differences: number[];
-  /**
-   * Classical F or asymptotic chi-squared reference.
-   */
-  law: TestLaw;
-  /**
-   * Upper-tail probability under the joint null.
-   */
-  p_value: number;
-  /**
-   * Wald quadratic form divided by the number of restrictions for an F test.
-   */
-  statistic: number;
 }

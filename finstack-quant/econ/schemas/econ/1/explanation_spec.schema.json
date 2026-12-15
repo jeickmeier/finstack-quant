@@ -281,7 +281,7 @@
       "properties": {
         "fit": {
           "$ref": "#/$defs/ArdlFit",
-          "description": "Original fitted equation. Hindsight calculations never re-estimate it."
+          "description": "Original equation from [`crate::ForecastEvidence::Dynamic`]. Hindsight calculations never re-estimate it."
         },
         "initial": {
           "$ref": "#/$defs/ProjectionPath",

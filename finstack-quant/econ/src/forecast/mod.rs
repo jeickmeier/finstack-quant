@@ -14,7 +14,7 @@ pub(crate) mod simulation;
 pub(crate) mod validation;
 
 pub use engine::{
-    ArchivedForecast, Blend, Decision, DecisionResult, Driver, FiscalPeriod, ForecastFit,
-    ForecastRow, ForecastRun, Guidance, Membership, QuarterlyForecastSpec, Release, Target,
-    forecast,
+    ArchivedForecast, Blend, Decision, DecisionResult, Driver, FiscalPeriod, ForecastEvidence,
+    ForecastFit, ForecastRow, ForecastRun, Guidance, Membership, QuarterlyForecastSpec, Release,
+    Target, forecast,
 };

@@ -1,0 +1,80 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/regime_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Chronological response levels, explanatory rows and autoregressive settings on a common time grid.",
+  "examples": [
+    {
+      "lags": 0,
+      "names": [],
+      "train_rows": 16,
+      "x": [],
+      "y": [
+        -2.0,
+        -1.4,
+        -1.8,
+        -2.1,
+        1.4,
+        1.9,
+        2.3,
+        1.7,
+        -2.3,
+        -1.8,
+        -1.6,
+        -1.9,
+        2.3,
+        1.8,
+        1.6,
+        2.1,
+        1.7,
+        -1.9
+      ]
+    }
+  ],
+  "properties": {
+    "lags": {
+      "description": "Number of observed outcome lags in both equations. At most 13 slopes in total.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Unique predictor names, excluding the automatic intercept and lag terms.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "train_rows": {
+      "description": "Number of initial dates used to estimate all parameters, including lag history.\nLater rows update probabilities with the fitted parameters held fixed.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "x": {
+      "description": "Known predictors by date, flattened by row including the initial lag dates.\nSupply an empty vector for an intercept-only or autoregressive equation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite consecutive outcomes, oldest first, in one consistent unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "names",
+    "x",
+    "lags",
+    "train_rows"
+  ],
+  "title": "RegimeSpec",
+  "type": "object"
+}

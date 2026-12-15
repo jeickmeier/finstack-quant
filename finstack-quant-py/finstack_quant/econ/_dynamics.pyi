@@ -1,0 +1,445 @@
+"""Shock responses, mixed-frequency estimation and multivariate forecasts."""
+
+from __future__ import annotations
+
+from finstack_quant._wire.econ import (
+    BvarFit,
+    BvarSpec,
+    DccFit,
+    DccSpec,
+    DynamicFactorFit,
+    DynamicFactorSpec,
+    DynamicRegressionFit,
+    DynamicRegressionSpec,
+    EcmFit,
+    EcmSpec,
+    FactorNowcastFit,
+    FactorNowcastSpec,
+    LocalProjectionSpec,
+    NewsFit,
+    NewsSpec,
+    PanelProjectionSpec,
+    ProjectionFit,
+    RegimeFit,
+    RegimeSpec,
+    ThresholdFit,
+    ThresholdSpec,
+    VecmFit,
+    VecmSpec,
+)
+
+def bvar(spec: BvarSpec) -> BvarFit:
+    """Forecast a vector autoregression with conjugate shrinkage and posterior simulation.
+
+    Parameters
+    ----------
+    spec : BvarSpec
+        Observation-major series, lag and prior settings, training scales, predictive horizon, seed and draw
+        count.
+
+    Returns
+    -------
+    BvarFit
+        Posterior estimates, predictive draws and quantiles in series units, stability counts and optional
+        holdout scores. Forecast means are in horizon-major order. Cells at horizon h are None
+        when h reaches posterior df minus the series count plus one. The forecast_unavailable
+        list records one reason per unsupported horizon and None for supported horizons.
+        Individual paths, quantiles and scores remain available.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("bvar_spec.schema.json"))["examples"][0]
+    >>> result = econ.bvar(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def dcc(spec: DccSpec) -> DccFit:
+    """Forecast conditional covariance using fitted volatility margins and constant or dynamic correlation.
+
+    Parameters
+    ----------
+    spec : DccSpec
+        Aligned decimal return series, marginal volatility specifications, correlation model and horizon in
+        observation periods.
+
+    Returns
+    -------
+    DccFit
+        Conditional correlations and covariance forecasts in squared return units with fit diagnostics.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("dcc_spec.schema.json"))["examples"][0]
+    >>> result = econ.dcc(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def dynamic_factor(spec: DynamicFactorSpec) -> DynamicFactorFit:
+    """Estimate monthly latent factors from staggered monthly and quarterly releases.
+
+    Parameters
+    ----------
+    spec : DynamicFactorSpec
+        Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence
+        controls.
+
+    Returns
+    -------
+    DynamicFactorFit
+        Fitted loadings, factor dynamics and states using the selected vintage.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("dynamic_factor_spec.schema.json"))["examples"][0]
+    >>> result = econ.dynamic_factor(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def dynamic_regression(spec: DynamicRegressionSpec) -> DynamicRegressionFit:
+    """Estimate changing factor exposures with random-walk coefficients.
+
+    Parameters
+    ----------
+    spec : DynamicRegressionSpec
+        Ordered responses, known predictor rows, initial coefficient moments and variances.
+        Missing responses skip the update. If train_rows is set, only this prefix estimates
+        variances. Zero process variance fixes an exposure through time. A positive starting
+        value allows estimation, including a supported optimum at zero.
+
+    Returns
+    -------
+    DynamicRegressionFit
+        Filtered and smoothed exposures, one-step forecasts and variances including
+        measurement noise. Smoothing uses later responses. Measurement variance remains
+        strictly positive, including when a fitted exposure is constant.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("dynamic_regression_spec.schema.json"))["examples"][0]
+    >>> result = econ.dynamic_regression(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def ecm(spec: EcmSpec) -> EcmFit:
+    """Estimate error correction around a fitted pairwise long-run relationship.
+
+    Parameters
+    ----------
+    spec : EcmSpec
+        Aligned chronological levels, deterministic terms, lag settings and forecast inputs in original
+        units.
+
+    Returns
+    -------
+    EcmFit
+        Equilibrium residuals, adjustment speed and short-run responses with forecast evidence.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("ecm_spec.schema.json"))["examples"][0]
+    >>> result = econ.ecm(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def factor_nowcast(spec: FactorNowcastSpec) -> FactorNowcastFit:
+    """Estimate a target from the information available at a supplied cutoff.
+
+    Parameters
+    ----------
+    spec : FactorNowcastSpec
+        Mixed-frequency factor specification, target series name and target month ordinal. Quarter ends use
+        month three of the quarter.
+
+    Returns
+    -------
+    FactorNowcastFit
+        Target estimate and conditional variance in original and squared units with release evidence.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("factor_nowcast_spec.schema.json"))["examples"][0]
+    >>> result = econ.factor_nowcast(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def local_projection(spec: LocalProjectionSpec) -> ProjectionFit:
+    """Estimate responses at successive horizons after a dated shock.
+
+    Parameters
+    ----------
+    spec : LocalProjectionSpec
+        Dated observations, shock and outcome units, lags, horizons and inference settings. Supply the
+        current state on each row. The estimator uses the preceding period.
+
+    Returns
+    -------
+    ProjectionFit
+        Horizon-specific responses per unit shock, sample support and uncertainty.
+        Unsupported tests and bands are absent with a reason.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("local_projection_spec.schema.json"))["examples"][0]
+    >>> result = econ.local_projection(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def news(spec: NewsSpec) -> NewsFit:
+    """Explain a factor nowcast revision between two vintages.
+
+    Parameters
+    ----------
+    spec : NewsSpec
+        Target nowcast request and earlier information cutoff in the same release calendar.
+
+    Returns
+    -------
+    NewsFit
+        Changes attributable to historical revisions, incoming observations and model refitting in target
+        units.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("news_spec.schema.json"))["examples"][0]
+    >>> result = econ.news(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def panel_projection(spec: PanelProjectionSpec) -> ProjectionFit:
+    """Estimate responses to shocks across issuers with fixed effects.
+
+    Parameters
+    ----------
+    spec : PanelProjectionSpec
+        Labelled panel observations on a common period grid, shocks, controls and projection settings.
+        Supply the current state on each row. The estimator uses the preceding period.
+
+    Returns
+    -------
+    ProjectionFit
+        Responses in outcome units per shock unit and dependence-aware inference by horizon.
+        Unsupported tests and bands are absent with a reason.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("panel_projection_spec.schema.json"))["examples"][0]
+    >>> result = econ.panel_projection(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def regime(spec: RegimeSpec) -> RegimeFit:
+    """Fit a two-state Markov switching regression with changing means and variances.
+
+    Parameters
+    ----------
+    spec : RegimeSpec
+        Chronological response levels, explanatory rows and autoregressive settings on a common time grid.
+
+    Returns
+    -------
+    RegimeFit
+        State estimates, transition probabilities and separate filtered and retrospective probabilities.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("regime_spec.schema.json"))["examples"][0]
+    >>> result = econ.regime(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def threshold(spec: ThresholdSpec) -> ThresholdFit:
+    """Fit a threshold regression by searching admissible sample splits.
+
+    Parameters
+    ----------
+    spec : ThresholdSpec
+        Ordered outcomes and threshold design, with lag and trimming constraints to preserve regime support.
+
+    Returns
+    -------
+    ThresholdFit
+        Selected threshold, regime coefficients and fit diagnostics.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("threshold_spec.schema.json"))["examples"][0]
+    >>> result = econ.threshold(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def vecm(spec: VecmSpec) -> VecmFit:
+    """Estimate a reduced-rank vector error correction model.
+
+    Parameters
+    ----------
+    spec : VecmSpec
+        Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in
+        periods.
+
+    Returns
+    -------
+    VecmFit
+        Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("vecm_spec.schema.json"))["examples"][0]
+    >>> result = econ.vecm(spec)
+    >>> bool(result)
+    True
+    """
+    ...

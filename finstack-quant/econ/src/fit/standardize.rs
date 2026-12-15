@@ -6,14 +6,14 @@ use finstack_quant_core::{
 
 // Center in units that keep both very large and very small input series usable.
 // Likelihoods acquire a log-scale Jacobian when converted back to original units.
-pub(super) struct Standardized {
-    pub(super) values: Vec<f64>,
-    pub(super) location: f64,
-    pub(super) scale: f64,
+pub(crate) struct Standardized {
+    pub(crate) values: Vec<f64>,
+    pub(crate) location: f64,
+    pub(crate) scale: f64,
 }
 
 impl Standardized {
-    pub(super) fn new(y: &[f64]) -> Result<Self> {
+    pub(crate) fn new(y: &[f64]) -> Result<Self> {
         if y.is_empty() || y.iter().any(|v| !v.is_finite()) {
             return Err(Error::Validation("Requires nonempty finite data".into()));
         }

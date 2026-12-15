@@ -5,7 +5,7 @@
 
 use super::{
     cohorts::{ForecastCohort, cohorts},
-    scoring::summarize,
+    scoring::{groups, summarize},
 };
 use crate::check_workspace;
 use finstack_quant_core::{Error, Result};
@@ -131,7 +131,7 @@ impl ForecastPoint {
         !levels.is_sorted()
     }
 
-    pub(super) fn has_crossing(&self) -> bool {
+    pub(crate) fn has_crossing(&self) -> bool {
         self.crossed || self.inverted()
     }
 
@@ -480,38 +480,7 @@ pub struct ForecastEvaluation {
 /// workspace. Unsupported tests preserve descriptive scores and carry reasons.
 pub fn evaluate_forecasts(spec: &ForecastEvaluationSpec) -> Result<ForecastEvaluation> {
     let k = spec.models.len();
-    if spec.schedule.is_empty() || k < 2 {
-        return Err(Error::Validation(
-            "Forecast evaluation requires a schedule and at least two models".into(),
-        ));
-    }
-    if spec
-        .bootstrap
-        .as_ref()
-        .is_some_and(|s| s.block_length == 0 || s.replications < 2)
-    {
-        return Err(Error::Validation(
-            "Forecast bootstrap requires positive block length and at least two draws".into(),
-        ));
-    }
-    let elements = alignment_workspace(spec);
-    check_workspace(elements)?;
-    let rows = align(spec)?;
-    // A matched issuer summary produces one point comparison per pair.
-    // The corresponding cohort adds at most four comparisons per pair,
-    // including three quantiles. Charge once per series, not per date.
-    let groups = || rows.chunk_by(|a, b| series(a) == series(b));
-    let scored_groups = groups()
-        .filter(|group| group.iter().any(|row| row.exclusion.is_none()))
-        .count();
-    let labels = spec
-        .models
-        .iter()
-        .fold(0usize, |n, s| n.saturating_add(s.len()));
-    let pairs = scored_groups
-        .saturating_mul(k)
-        .saturating_mul(k.saturating_mul(96).saturating_add(labels));
-    check_workspace(elements.saturating_add(pairs))?;
+    let rows = comparison_rows(spec)?;
     let mut counts = ForecastCounts::default();
     for row in &rows {
         for i in &row.forecast_rows {
@@ -535,11 +504,9 @@ pub fn evaluate_forecasts(spec: &ForecastEvaluationSpec) -> Result<ForecastEvalu
         }
     }
     let matched = counts.matched / k;
-    let mut summaries = Vec::new();
-    let mut work = 0;
-    for group in groups() {
-        summaries.push(summarize(group, spec, &mut work)?);
-    }
+    let summaries = groups(spec, &rows)
+        .map(|group| summarize(group?, spec))
+        .collect::<Result<_>>()?;
     Ok(ForecastEvaluation {
         as_of: spec.as_of,
         models: spec.models.clone(),
@@ -556,9 +523,48 @@ pub fn evaluate_forecasts(spec: &ForecastEvaluationSpec) -> Result<ForecastEvalu
     })
 }
 
+// Common validation and workspace budget for every multiple-model operation.
+// In particular, an encompassing test never needs to score a cohort bootstrap.
+pub(crate) fn comparison_rows(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>> {
+    let k = spec.models.len();
+    if spec.schedule.is_empty() || k < 2 {
+        return Err(Error::Validation(
+            "Forecast evaluation requires a schedule and at least two models".into(),
+        ));
+    }
+    if spec
+        .bootstrap
+        .as_ref()
+        .is_some_and(|s| s.block_length == 0 || s.replications < 2)
+    {
+        return Err(Error::Validation(
+            "Forecast bootstrap requires positive block length and at least two draws".into(),
+        ));
+    }
+    let elements = alignment_workspace(spec);
+    check_workspace(elements)?;
+    let rows = align(spec)?;
+    // A matched issuer summary produces one point comparison per pair.
+    // The corresponding cohort adds at most four comparisons per pair,
+    // including three quantiles. Charge once per series, not per date.
+    let scored_groups = rows
+        .chunk_by(|a, b| series(a) == series(b))
+        .filter(|group| group.iter().any(|row| row.exclusion.is_none()))
+        .count();
+    let labels = spec
+        .models
+        .iter()
+        .fold(0usize, |n, s| n.saturating_add(s.len()));
+    let pairs = scored_groups
+        .saturating_mul(k)
+        .saturating_mul(k.saturating_mul(96).saturating_add(labels));
+    check_workspace(elements.saturating_add(pairs))?;
+    Ok(rows)
+}
+
 // Charge all expected attempts, including missing ones, before expanding
 // the schedule. Include repeated release identifiers and failure reasons.
-fn alignment_workspace(spec: &ForecastEvaluationSpec) -> usize {
+pub(crate) fn alignment_workspace(spec: &ForecastEvaluationSpec) -> usize {
     let common = spec.schedule.len().saturating_mul(spec.models.len());
     let longest_id = spec.actuals.iter().map(|a| a.id.len()).max().unwrap_or(0);
     let mut elements = common
@@ -585,7 +591,7 @@ fn alignment_workspace(spec: &ForecastEvaluationSpec) -> usize {
     elements
 }
 
-fn series(row: &ForecastMatch) -> (&str, &str, u32, &str, &str, &str, bool) {
+pub(super) fn series(row: &ForecastMatch) -> (&str, &str, u32, &str, &str, &str, bool) {
     (
         &row.issuer,
         &row.target,
@@ -663,7 +669,7 @@ pub(crate) fn validate_point(
     Ok(())
 }
 
-fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>> {
+pub(crate) fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>> {
     let mut positions = BTreeMap::new();
     for (i, name) in spec.models.iter().enumerate() {
         if name == "__proto__"

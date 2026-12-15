@@ -202,37 +202,73 @@ fn premia() -> FamaMacBethSpec {
     }
 }
 
+// Repeat the independently checked five dates in eight separated blocks.
+// The common mean stays fixed, the HAC covariance divides by eight, and
+// sample variances scale by 8*(5-1)/(40-1).
+fn supported_sample() -> ForwardReturns {
+    let mut panel = sample();
+    let original = panel.rows.clone();
+    for block in 1..8 {
+        panel.rows.extend(original.iter().cloned().map(|mut row| {
+            row.period += block * 6;
+            row
+        }));
+    }
+    panel
+}
+
+#[test]
+fn short_manual_studies_retain_means_without_inference() {
+    let panel = sample();
+    let study = signal_study(&panel, &settings()).expect("paired study");
+    let d = &study.delays[0];
+    close(d.ic.mean, 0.32176808260581435);
+    assert_eq!(d.ic.disjoint_windows, 3);
+    assert!(d.ic.std_error.is_none());
+    assert!(
+        d.ic.unavailable
+            .as_deref()
+            .is_some_and(|r| r.contains("disjoint"))
+    );
+    let fit = fama_macbeth(&panel, &premia()).expect("regressions");
+    assert!(fit.delays[0].covariance.is_none());
+    assert!(fit.delays[0].coefficients[1].p_value.is_none());
+}
+
 #[test]
 fn paired_spreads_and_ic_match_scipy() {
     // SciPy 1.18.1 pearsonr and spearmanr, then NumPy 2.5.1 std(ddof=1)
     // and sqrt((x-mean)' K (x-mean)) / n with Bartlett lag-one weight 0.5.
     // Alphalens Reloaded 0.5.1 factor_information_coefficient on x and
     // the 2D return column independently reproduced these rank ICs.
-    let panel = sample();
+    let panel = supported_sample();
     let study = signal_study(&panel, &settings()).expect("paired study");
     let d = &study.delays[0];
     assert_eq!(d.dates[0].counts, [3, 3]);
     close(d.dates[0].rank_ic, 0.28988551782622424);
     close(d.ic.mean, 0.32176808260581435);
-    close(d.ic.std_dev, 0.3824794081918301);
+    close(d.ic.std_dev, 0.3824794081918301 * (32.0_f64 / 39.).sqrt());
     close(
         d.ic.information_ratio,
-        0.32176808260581435 / 0.3824794081918301,
+        0.32176808260581435 / (0.3824794081918301 * (32.0_f64 / 39.).sqrt()),
     );
-    close(d.ic.std_error, 0.1688549772063888);
+    close(d.ic.std_error, 0.1688549772063888 / 8.0_f64.sqrt());
     close(d.rank_ic.mean, 0.29327122121230365);
-    close(d.rank_ic.std_dev, 0.3283453602674687);
-    close(d.rank_ic.std_error, 0.149925464189488);
+    close(
+        d.rank_ic.std_dev,
+        0.3283453602674687 * (32.0_f64 / 39.).sqrt(),
+    );
+    close(d.rank_ic.std_error, 0.149925464189488 / 8.0_f64.sqrt());
     close(d.spread.mean, 0.011333333333333334);
-    close(d.spread.std_error, 0.008198644874476378);
-    assert_eq!(d.spread.n_dates, 5);
+    close(d.spread.std_error, 0.008198644874476378 / 8.0_f64.sqrt());
+    assert_eq!(d.spread.n_dates, 40);
 }
 
 #[test]
 fn fama_macbeth_matches_linearmodels_including_joint_covariance() {
     // linearmodels 7.1 FamaMacBeth(panel.ret, panel[['c','x','z']])
     // .fit(cov_type='kernel',debiased=False,bandwidth=1,kernel='bartlett')
-    let mut panel = sample();
+    let mut panel = supported_sample();
     let fit = fama_macbeth(&panel, &premia()).expect("regressions");
     let d = &fit.delays[0];
     assert_eq!(fit.names, ["intercept", "x", "z"]);
@@ -242,7 +278,7 @@ fn fama_macbeth_matches_linearmodels_including_joint_covariance() {
         -0.00171052631578947,
     ]) {
         close(summary.mean, expected);
-        assert_eq!(summary.n_dates, 5);
+        assert_eq!(summary.n_dates, 40);
     }
     let cov = d.covariance.as_ref().expect("covariance");
     let expected = [
@@ -263,18 +299,18 @@ fn fama_macbeth_matches_linearmodels_including_joint_covariance() {
         ],
     ];
     for (&x, y) in cov.iter().flatten().zip(expected.into_iter().flatten()) {
-        close(Some(x), y);
+        close(Some(x), y / 8.);
     }
-    close(d.coefficients[1].lower, -9.211618723877976e-5);
-    close(d.coefficients[1].upper, 5.82895829250194e-3);
-    close(d.coefficients[1].p_value, 0.05756706356309524);
+    close(d.coefficients[1].lower, 1.821713073497763e-3);
+    close(d.coefficients[1].upper, 3.915129031765397e-3);
+    close(d.coefficients[1].p_value, 7.824588257116131e-8);
     panel.rows.reverse();
     assert_eq!(fit, fama_macbeth(&panel, &premia()).expect("shuffled"));
 }
 
 #[test]
 fn lag_products_respect_unsupported_cross_sections() {
-    let mut panel = sample();
+    let mut panel = supported_sample();
     for row in &mut panel.rows {
         if row.period % 2 == 1 {
             row.values[1] = row.values[0];
@@ -283,7 +319,7 @@ fn lag_products_respect_unsupported_cross_sections() {
     let fit = fama_macbeth(&panel, &premia()).expect("time gaps");
     let d = &fit.delays[0];
     assert!(d.dates[1].unavailable.is_some());
-    assert_eq!(d.coefficients[1].n_dates, 3);
+    assert_eq!(d.coefficients[1].n_dates, 24);
     let avg = d.coefficients[1].mean.expect("available");
     let sum: f64 = d
         .dates
@@ -291,7 +327,7 @@ fn lag_products_respect_unsupported_cross_sections() {
         .filter_map(|r| r.coefficients.as_ref())
         .map(|b| (b[1] - avg).powi(2))
         .sum();
-    close(d.coefficients[1].std_error, sum.sqrt() / 3.);
+    close(d.coefficients[1].std_error, sum.sqrt() / 24.);
 }
 
 #[test]

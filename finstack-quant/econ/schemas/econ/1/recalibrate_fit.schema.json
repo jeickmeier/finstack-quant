@@ -1,0 +1,223 @@
+{
+  "$defs": {
+    "ForecastPoint": {
+      "additionalProperties": false,
+      "description": "One frozen point prediction or an explicit failed attempt.",
+      "properties": {
+        "base_id": {
+          "description": "ID of the issuer and target release already available at issue.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_period": {
+          "description": "Fiscal ordinal of that base. Supply together with `base_id` and `steps`.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "crossed": {
+          "default": false,
+          "description": "True if the submitted quantiles crossed, including when the endpoints were\nsuppressed. Defaults to false. Raw inverted levels are also counted.",
+          "type": "boolean"
+        },
+        "issued": {
+          "description": "Issue day since 1970-01-01, at or before the common cutoff.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "lower": {
+          "description": "Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "Model name from the evaluation specification, unique within each scheduled comparison.",
+          "type": "string"
+        },
+        "p10": {
+          "description": "Optional predictive 10th percentile in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p50": {
+          "description": "Optional predictive median in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p90": {
+          "description": "Optional predictive 90th percentile in target units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Nonblank reason for a failed fit. Must be absent when a forecast was supplied.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schedule_id": {
+          "description": "Stable identifier of the comparison this prediction belongs to.",
+          "type": "string"
+        },
+        "steps": {
+          "description": "Fiscal steps from the observable reporting base at issue to the target.\nA count alone does not establish eligibility for inference.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive finite upper interval endpoint, at least as large as the lower endpoint.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "Finite point forecast in the target units. Absent only for a failed attempt.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schedule_id",
+        "model",
+        "issued"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/recalibrate_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Original and calibrated intervals in outcome units with support counts and missing-result reasons.",
+  "examples": [
+    {
+      "actual_rows": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "adjusted": {
+        "base_id": "a9",
+        "base_period": 9,
+        "crossed": false,
+        "issued": 899,
+        "lower": 19.7,
+        "model": "analyst",
+        "p10": 19.7,
+        "p50": null,
+        "p90": 22.3,
+        "reason": null,
+        "schedule_id": "review-10",
+        "steps": 2,
+        "upper": 22.3,
+        "value": 21.0
+      },
+      "original": {
+        "base_id": "a9",
+        "base_period": 9,
+        "crossed": false,
+        "issued": 899,
+        "lower": null,
+        "model": "analyst",
+        "p10": null,
+        "p50": null,
+        "p90": null,
+        "reason": null,
+        "schedule_id": "review-10",
+        "steps": 2,
+        "upper": null,
+        "value": 21.0
+      },
+      "rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "unavailable": null
+    }
+  ],
+  "properties": {
+    "actual_rows": {
+      "description": "Zero-based input release indices, one per retained schedule index.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "adjusted": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForecastPoint"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Forecast reissued at the cutoff with adjusted P10/P90 and interval bounds.\nIts point and any submitted median are preserved."
+    },
+    "original": {
+      "$ref": "#/$defs/ForecastPoint",
+      "description": "Original forecast, with any submitted quantiles and bounds unchanged."
+    },
+    "rows": {
+      "description": "Zero-based input schedule indices in chronological order.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "unavailable": {
+      "description": "Reason for withholding an adjusted interval.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "original",
+    "rows",
+    "actual_rows"
+  ],
+  "title": "RecalibrateFit",
+  "type": "object"
+}

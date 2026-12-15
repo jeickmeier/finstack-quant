@@ -1,0 +1,400 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/regime_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "State estimates, transition probabilities and separate filtered and retrospective probabilities.",
+  "examples": [
+    {
+      "coefficients": [
+        [
+          -1.86249999998
+        ],
+        [
+          1.88749999995
+        ]
+      ],
+      "filtered": [
+        [
+          1.0,
+          8.55628655667e-36
+        ],
+        [
+          1.0,
+          8.4049825984e-26
+        ],
+        [
+          1.0,
+          6.28850422623e-33
+        ],
+        [
+          1.0,
+          4.16612687381e-38
+        ],
+        [
+          1.33242194165e-32,
+          1.0
+        ],
+        [
+          2.81178808941e-45,
+          1.0
+        ],
+        [
+          9.72149623362e-55,
+          1.0
+        ],
+        [
+          1.21600292909e-40,
+          1.0
+        ],
+        [
+          1.0,
+          2.81970159535e-40
+        ],
+        [
+          1.0,
+          6.28850422623e-33
+        ],
+        [
+          1.0,
+          2.13788588591e-29
+        ],
+        [
+          1.0,
+          1.13892978703e-34
+        ],
+        [
+          1.55543939732e-53,
+          1.0
+        ],
+        [
+          5.95453696902e-43,
+          1.0
+        ],
+        [
+          2.39465229393e-38,
+          1.0
+        ],
+        [
+          5.62231814957e-50,
+          1.0
+        ],
+        [
+          1.21600292909e-40,
+          1.0
+        ],
+        [
+          1.0,
+          1.82228765919e-33
+        ]
+      ],
+      "first": 0,
+      "iterations": 10,
+      "log_likelihood": -10.781054681,
+      "means": [
+        -1.86249999998,
+        1.88749999995
+      ],
+      "predicted": [
+        [
+          0.499999999897,
+          0.500000000103
+        ],
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ],
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ]
+      ],
+      "smoothed": [
+        [
+          1.0,
+          2.13907163888e-36
+        ],
+        [
+          1.0,
+          2.10124564931e-26
+        ],
+        [
+          1.0,
+          1.57212605634e-33
+        ],
+        [
+          1.0,
+          1.66645074924e-37
+        ],
+        [
+          3.3310548547e-33,
+          1.0
+        ],
+        [
+          7.02947022473e-46,
+          1.0
+        ],
+        [
+          2.43037405882e-55,
+          1.0
+        ],
+        [
+          4.86401171703e-40,
+          1.0
+        ],
+        [
+          1.0,
+          7.04925398742e-41
+        ],
+        [
+          1.0,
+          1.57212605634e-33
+        ],
+        [
+          1.0,
+          5.34471471406e-30
+        ],
+        [
+          1.0,
+          4.55571914735e-34
+        ],
+        [
+          3.88859849398e-54,
+          1.0
+        ],
+        [
+          1.48863424251e-43,
+          1.0
+        ],
+        [
+          5.98663073587e-39,
+          1.0
+        ],
+        [
+          1.40557953763e-50,
+          1.0
+        ],
+        [
+          4.86401171703e-40,
+          1.0
+        ],
+        [
+          1.0,
+          1.82228765919e-33
+        ]
+      ],
+      "terms": [
+        "intercept"
+      ],
+      "train_rows": 16,
+      "transition": [
+        [
+          0.799999999956,
+          0.200000000044
+        ],
+        [
+          0.199999999962,
+          0.800000000038
+        ]
+      ],
+      "variances": [
+        0.0698437500057,
+        0.0935937499982
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "One coefficient vector per state in original units and term order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "filtered": {
+      "description": "State probabilities after each outcome. Only dates from the training endpoint\nonwards avoid using later data to estimate parameters.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "first": {
+      "description": "Zero-based first modeled date, equal to the lag order.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "iterations": {
+      "description": "BFGS iterations polishing the chosen deterministic initialization.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Conditional log likelihood of training outcomes after the initial lag dates.",
+      "format": "double",
+      "type": "number"
+    },
+    "means": {
+      "description": "State means holding all predictors at their training averages, in outcome units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "predicted": {
+      "description": "State probabilities before observing each modeled outcome, starting at first.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "smoothed": {
+      "description": "Retrospective probabilities using all supplied dates, including holdout rows.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "terms": {
+      "description": "Intercept, supplied variables, then observed outcome lags from newest to oldest.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "train_rows": {
+      "description": "Number of initial dates used for fitting, including lag history.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "transition": {
+      "description": "Transition probabilities from row state to column state.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "variances": {
+      "description": "Conditional innovation variances in squared outcome units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "first",
+    "train_rows",
+    "terms",
+    "coefficients",
+    "means",
+    "variances",
+    "transition",
+    "predicted",
+    "filtered",
+    "smoothed",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "RegimeFit",
+  "type": "object"
+}

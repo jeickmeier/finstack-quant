@@ -1,0 +1,104 @@
+{
+  "$defs": {
+    "MixedObservation": {
+      "additionalProperties": false,
+      "description": "One released observation of an issuer in a frozen sector classification.",
+      "properties": {
+        "issuer": {
+          "description": "Stable, nonempty borrower identifier across observations.",
+          "type": "string"
+        },
+        "sector": {
+          "description": "Nonempty sector name, constant within each issuer.",
+          "type": "string"
+        },
+        "x": {
+          "description": "Finite predictors in the declared order, excluding the intercept.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Finite outcome in common units, for example decimal EBITDA margin.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "issuer",
+        "sector",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_effects_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Aligned outcomes, predictor rows, issuer identities and sector labels. Keep each column in consistent units.",
+  "examples": [
+    {
+      "interactions": [],
+      "names": [],
+      "rows": [
+        {
+          "issuer": "A",
+          "sector": "Food",
+          "x": [],
+          "y": 1.0
+        },
+        {
+          "issuer": "A",
+          "sector": "Food",
+          "x": [],
+          "y": 3.0
+        },
+        {
+          "issuer": "B",
+          "sector": "Food",
+          "x": [],
+          "y": 5.0
+        },
+        {
+          "issuer": "B",
+          "sector": "Food",
+          "x": [],
+          "y": 7.0
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "interactions": {
+      "default": [],
+      "description": "Predictors given separate slopes per sector. Omit for common slopes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Distinct predictor labels. Empty fits sector means with issuer offsets.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Complete observations, with one frozen sector classification per issuer.",
+      "items": {
+        "$ref": "#/$defs/MixedObservation"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "rows"
+  ],
+  "title": "MixedEffectsSpec",
+  "type": "object"
+}

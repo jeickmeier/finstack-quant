@@ -9,6 +9,7 @@ use finstack_quant_core::schema::{SchemaArtifact, example};
 
 use super::{causal, finance, forecast, macro_econ, regression, series};
 
+use crate::LocalProjectionSpec;
 use crate::{
     ArchLmSpec, ArchLmTest, ChowTest, CusumTest, DeflatedSharpe, DeflatedSharpeSpec,
     DistributionFit, DistributionSpec, EngleGrangerSpec, EngleGrangerTest, FamaMacBethFit,
@@ -19,6 +20,39 @@ use crate::{
     SpreadStudy, SpreadStudySpec, VarianceRatioTest, VolatilityForecast, VolatilitySpec, WaldSpec,
     WaldTest,
 };
+use crate::{BreaksFit, BreaksSpec};
+use crate::{BvarFit, BvarSpec};
+use crate::{CompetingRisksFit, CompetingRisksSpec};
+use crate::{DccFit, DccSpec};
+use crate::{DynamicFactorFit, DynamicFactorSpec};
+use crate::{DynamicPanelFit, DynamicPanelSpec};
+use crate::{DynamicRegressionFit, DynamicRegressionSpec};
+use crate::{EcmFit, EcmSpec};
+use crate::{EncompassingFit, EncompassingSpec};
+use crate::{EvaluateMigrationFit, EvaluateMigrationSpec};
+use crate::{EvaluateSignalsFit, EvaluateSignalsSpec};
+use crate::{EvaluateSurvivalFit, EvaluateSurvivalSpec};
+use crate::{EventStudyFit, EventStudySpec};
+use crate::{FacilityPathFit, FacilityPathSpec};
+use crate::{FactorNowcastFit, FactorNowcastSpec};
+use crate::{FoldsFit, FoldsSpec};
+use crate::{MigrationFit, MigrationSpec};
+use crate::{MixedEffectsFit, MixedEffectsSpec};
+use crate::{ModelConfidenceSetFit, ModelConfidenceSetSpec};
+use crate::{NardlFit, NardlSpec};
+use crate::{NewsFit, NewsSpec};
+use crate::{PanelProjectionSpec, ProjectionFit};
+use crate::{PenalizedFit, PenalizedSpec};
+use crate::{PredictMigrationFit, PredictMigrationSpec};
+use crate::{PredictMixedFit, PredictMixedSpec};
+use crate::{PredictPenalizedFit, PredictPenalizedSpec};
+use crate::{PredictSurvivalFit, PredictSurvivalSpec};
+use crate::{PredictiveFit, PredictiveSpec};
+use crate::{RecalibrateFit, RecalibrateSpec};
+use crate::{RegimeFit, RegimeSpec};
+use crate::{SurvivalFit, SurvivalSpec};
+use crate::{ThresholdFit, ThresholdSpec};
+use crate::{VecmFit, VecmSpec};
 
 use crate::{
     AdfSpec, AdfTest, HurstFit, MeanReversion, MetricSpec, MetricTest, SharpeSpec, SharpeTest,
@@ -988,4 +1022,552 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Solved equilibrium values and convergence diagnostics."
     )
     .with_examples(|| example(&crate::equilibrium(&economy_spec())?)),
+    finstack_quant_core::schema_artifact!(
+        FoldsSpec,
+        "econ",
+        "folds_spec",
+        Input,
+        "Observation periods, outcome ends and publication dates on one ordinal grid, validation origins, holdout names and gap in periods."
+    )
+    .with_examples(|| example(&crate::regularization::folds_example())),
+    finstack_quant_core::schema_artifact!(
+        FoldsFit,
+        "econ",
+        "folds_fit",
+        Output,
+        "Original training and validation row positions and exclusions for each cutoff."
+    )
+    .with_examples(|| example(&crate::folds(&crate::regularization::folds_example())?)),
+    finstack_quant_core::schema_artifact!(
+        PenalizedSpec,
+        "econ",
+        "penalized_spec",
+        Input,
+        "Row-aligned predictors and outcomes, fold settings, mixing fraction from zero for ridge to one for lasso, penalties and training-only imputation choice."
+    )
+    .with_examples(|| example(&crate::regularization::penalized_example())),
+    finstack_quant_core::schema_artifact!(
+        PenalizedFit,
+        "econ",
+        "penalized_fit",
+        Output,
+        "Validation errors and a refitted model with original-unit coefficients and training transformations."
+    )
+    .with_examples(|| example(&crate::penalized(&crate::regularization::penalized_example())?)),
+    finstack_quant_core::schema_artifact!(
+        PredictPenalizedSpec,
+        "econ",
+        "predict_penalized_spec",
+        Input,
+        "Saved model, matching column names and new rows in training units. Missing cells require fitted imputation."
+    )
+    .with_examples(|| example(&crate::regularization::predict_penalized_example())),
+    finstack_quant_core::schema_artifact!(
+        PredictPenalizedFit,
+        "econ",
+        "predict_penalized_fit",
+        Output,
+        "Predictions in response units in input order."
+    )
+    .with_examples(|| example(&crate::predict_penalized(&crate::regularization::predict_penalized_example())?)),
+    finstack_quant_core::schema_artifact!(
+        MixedEffectsSpec,
+        "econ",
+        "mixed_effects_spec",
+        Input,
+        "Aligned outcomes, predictor rows, issuer identities and sector labels. Keep each column in consistent units."
+    )
+    .with_examples(|| example(&crate::hierarchical::mixed_effects_example())),
+    finstack_quant_core::schema_artifact!(
+        MixedEffectsFit,
+        "econ",
+        "mixed_effects_fit",
+        Output,
+        "Fixed slopes, estimated variance components and shrunken issuer effects."
+    )
+    .with_examples(|| example(&crate::mixed_effects(&crate::hierarchical::mixed_effects_example())?)),
+    finstack_quant_core::schema_artifact!(
+        PredictMixedSpec,
+        "econ",
+        "predict_mixed_spec",
+        Input,
+        "Fitted mixed model, one predictor row in training order, issuer name and represented sector."
+    )
+    .with_examples(|| example(&crate::hierarchical::predict_mixed_example()?)),
+    finstack_quant_core::schema_artifact!(
+        PredictMixedFit,
+        "econ",
+        "predict_mixed_fit",
+        Output,
+        "Predicted levels in outcome units and evidence of the issuer effect used."
+    )
+    .with_examples(|| example(&crate::predict_mixed(&crate::hierarchical::predict_mixed_example()?)?)),
+    finstack_quant_core::schema_artifact!(
+        DynamicPanelSpec,
+        "econ",
+        "dynamic_panel_spec",
+        Input,
+        "Issuer and period keys, outcomes, regressors, instrument lag bounds and estimation settings. Gaps remain missing."
+    )
+    .with_examples(|| example(&crate::dynamic_panel::dynamic_panel_example())),
+    finstack_quant_core::schema_artifact!(
+        DynamicPanelFit,
+        "econ",
+        "dynamic_panel_fit",
+        Output,
+        "Lag and driver slopes, instrument counts, sampling covariance and specification tests."
+    )
+    .with_examples(|| example(&crate::dynamic_panel(&crate::dynamic_panel::dynamic_panel_example())?)),
+    finstack_quant_core::schema_artifact!(
+        EncompassingSpec,
+        "econ",
+        "encompassing_spec",
+        Input,
+        "Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule."
+    )
+    .with_examples(|| example(&crate::calibration::encompassing_example())),
+    finstack_quant_core::schema_artifact!(
+        EncompassingFit,
+        "econ",
+        "encompassing_fit",
+        Output,
+        "Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference."
+    )
+    .with_examples(|| example(&crate::encompassing(&crate::calibration::encompassing_example())?)),
+    finstack_quant_core::schema_artifact!(
+        ModelConfidenceSetSpec,
+        "econ",
+        "model_confidence_set_spec",
+        Input,
+        "Named forecasts, outcomes, confidence level and block bootstrap settings. Block lengths count consecutive origins."
+    )
+    .with_examples(|| example(&crate::calibration::model_confidence_set_example())),
+    finstack_quant_core::schema_artifact!(
+        ModelConfidenceSetFit,
+        "econ",
+        "model_confidence_set_fit",
+        Output,
+        "Model elimination sequence and retained competitors on matched dates, or reasons the test is unavailable."
+    )
+    .with_examples(|| example(&crate::model_confidence_set(&crate::calibration::model_confidence_set_example())?)),
+    finstack_quant_core::schema_artifact!(
+        RecalibrateSpec,
+        "econ",
+        "recalibrate_spec",
+        Input,
+        "A forecast archive for one model, current schedule identifier, comparable month masks and lags, window and minimum sample sizes."
+    )
+    .with_examples(|| example(&crate::calibration::recalibrate_example())),
+    finstack_quant_core::schema_artifact!(
+        RecalibrateFit,
+        "econ",
+        "recalibrate_fit",
+        Output,
+        "Original and calibrated intervals in outcome units with support counts and missing-result reasons."
+    )
+    .with_examples(|| example(&crate::recalibrate(&crate::calibration::recalibrate_example())?)),
+    finstack_quant_core::schema_artifact!(
+        LocalProjectionSpec,
+        "econ",
+        "local_projection_spec",
+        Input,
+        "Dated observations, shock and outcome units, lags, horizons and inference settings. Supply each current state. The estimator uses the preceding period."
+    )
+    .with_examples(|| example(&crate::projection::local_projection_example())),
+    finstack_quant_core::schema_artifact!(
+        PanelProjectionSpec,
+        "econ",
+        "panel_projection_spec",
+        Input,
+        "Labelled panel observations on a common period grid, shocks, controls and projection settings."
+    )
+    .with_examples(|| example(&crate::projection::panel_projection_example())),
+    finstack_quant_core::schema_artifact!(
+        ProjectionFit,
+        "econ",
+        "projection_fit",
+        Output,
+        "Responses in outcome units per shock unit and dependence-aware inference by horizon."
+    )
+    .with_examples(|| {
+        let mut fits = example(&crate::local_projection(&crate::projection::local_projection_example())?)?;
+        fits.extend(example(&crate::panel_projection(&crate::projection::panel_projection_example())?)?);
+        Ok(fits)
+    }),
+    finstack_quant_core::schema_artifact!(
+        EcmSpec,
+        "econ",
+        "ecm_spec",
+        Input,
+        "Aligned chronological levels, deterministic terms, lag settings and forecast inputs in original units."
+    )
+    .with_examples(|| example(&crate::correction::ecm_example())),
+    finstack_quant_core::schema_artifact!(
+        EcmFit,
+        "econ",
+        "ecm_fit",
+        Output,
+        "Equilibrium residuals, adjustment speed and short-run responses with forecast evidence."
+    )
+    .with_examples(|| example(&crate::ecm(&crate::correction::ecm_example())?)),
+    finstack_quant_core::schema_artifact!(
+        VecmSpec,
+        "econ",
+        "vecm_spec",
+        Input,
+        "Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods."
+    )
+    .with_examples(|| example(&crate::correction::vecm_example())),
+    finstack_quant_core::schema_artifact!(
+        VecmFit,
+        "econ",
+        "vecm_fit",
+        Output,
+        "Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts."
+    )
+    .with_examples(|| example(&crate::vecm(&crate::correction::vecm_example())?)),
+    finstack_quant_core::schema_artifact!(
+        BvarSpec,
+        "econ",
+        "bvar_spec",
+        Input,
+        "Observation-major series, lag and prior settings, training scales, predictive horizon, seed and draw count."
+    )
+    .with_examples(|| example(&crate::bayesian::bvar_example())),
+    finstack_quant_core::schema_artifact!(
+        BvarFit,
+        "econ",
+        "bvar_fit",
+        Output,
+        "Posterior estimates, predictive draws and quantiles in series units, stability counts and optional holdout scores."
+    )
+    .with_examples(|| example(&crate::bvar(&crate::bayesian::bvar_example())?)),
+    finstack_quant_core::schema_artifact!(
+        EvaluateSignalsSpec,
+        "econ",
+        "evaluate_signals_spec",
+        Input,
+        "Dated security signals and decimal returns, benchmark and exit information, and holding horizons in periods."
+    )
+    .with_examples(|| example(&crate::signal_evaluation::evaluate_signals_example())),
+    finstack_quant_core::schema_artifact!(
+        EvaluateSignalsFit,
+        "econ",
+        "evaluate_signals_fit",
+        Output,
+        "Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit. Arithmetic excess returns can fall below -1."
+    )
+    .with_examples(|| example(&crate::evaluate_signals(&crate::signal_evaluation::evaluate_signals_example())?)),
+    finstack_quant_core::schema_artifact!(
+        RegimeSpec,
+        "econ",
+        "regime_spec",
+        Input,
+        "Chronological response levels, explanatory rows and autoregressive settings on a common time grid."
+    )
+    .with_examples(|| example(&crate::switching::regime_example())),
+    finstack_quant_core::schema_artifact!(
+        RegimeFit,
+        "econ",
+        "regime_fit",
+        Output,
+        "State estimates, transition probabilities and separate filtered and retrospective probabilities."
+    )
+    .with_examples(|| example(&crate::regime(&crate::switching::regime_example())?)),
+    finstack_quant_core::schema_artifact!(
+        ThresholdSpec,
+        "econ",
+        "threshold_spec",
+        Input,
+        "Ordered outcomes and threshold design, with lag and trimming constraints to preserve regime support."
+    )
+    .with_examples(|| example(&crate::switching::threshold_example())),
+    finstack_quant_core::schema_artifact!(
+        ThresholdFit,
+        "econ",
+        "threshold_fit",
+        Output,
+        "Selected threshold, regime coefficients and fit diagnostics."
+    )
+    .with_examples(|| example(&crate::threshold(&crate::switching::threshold_example())?)),
+    finstack_quant_core::schema_artifact!(
+        DynamicRegressionSpec,
+        "econ",
+        "dynamic_regression_spec",
+        Input,
+        "Ordered responses and observation-specific predictor rows with state and variance settings."
+    )
+    .with_examples(|| {
+        let mut specs = example(&crate::switching::dynamic_regression_example())?;
+        specs.extend(example(&crate::switching::fitted_regression_example())?);
+        Ok(specs)
+    }),
+    finstack_quant_core::schema_artifact!(
+        DynamicRegressionFit,
+        "econ",
+        "dynamic_regression_fit",
+        Output,
+        "Filtered and smoothed exposure estimates and prediction uncertainty."
+    )
+    .with_examples(|| {
+        let mut fits = example(&crate::dynamic_regression(&crate::switching::dynamic_regression_example())?)?;
+        fits.extend(example(&crate::dynamic_regression(&crate::switching::fitted_regression_example())?)?);
+        Ok(fits)
+    }),
+    finstack_quant_core::schema_artifact!(
+        DynamicFactorSpec,
+        "econ",
+        "dynamic_factor_spec",
+        Input,
+        "Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence controls."
+    )
+    .with_examples(|| example(&crate::factors::dynamic_factor_example())),
+    finstack_quant_core::schema_artifact!(
+        DynamicFactorFit,
+        "econ",
+        "dynamic_factor_fit",
+        Output,
+        "Fitted loadings, factor dynamics and states using the selected vintage."
+    )
+    .with_examples(|| example(&crate::dynamic_factor(&crate::factors::dynamic_factor_example())?)),
+    finstack_quant_core::schema_artifact!(
+        FactorNowcastSpec,
+        "econ",
+        "factor_nowcast_spec",
+        Input,
+        "Mixed-frequency factor specification, target series name and target month ordinal. Quarter ends use month three of the quarter."
+    )
+    .with_examples(|| example(&crate::factors::factor_nowcast_example())),
+    finstack_quant_core::schema_artifact!(
+        FactorNowcastFit,
+        "econ",
+        "factor_nowcast_fit",
+        Output,
+        "Target estimate and conditional variance in original and squared units with release evidence."
+    )
+    .with_examples(|| example(&crate::factor_nowcast(&crate::factors::factor_nowcast_example())?)),
+    finstack_quant_core::schema_artifact!(
+        NewsSpec,
+        "econ",
+        "news_spec",
+        Input,
+        "Target nowcast request and earlier information cutoff in the same release calendar."
+    )
+    .with_examples(|| example(&crate::factors::news_example())),
+    finstack_quant_core::schema_artifact!(
+        NewsFit,
+        "econ",
+        "news_fit",
+        Output,
+        "Changes attributable to historical revisions, incoming observations and model refitting in target units."
+    )
+    .with_examples(|| example(&crate::news(&crate::factors::news_example())?)),
+    finstack_quant_core::schema_artifact!(
+        DccSpec,
+        "econ",
+        "dcc_spec",
+        Input,
+        "Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods."
+    )
+    .with_examples(|| example(&crate::correlation::dcc_example())),
+    finstack_quant_core::schema_artifact!(
+        DccFit,
+        "econ",
+        "dcc_fit",
+        Output,
+        "Conditional correlations and covariance forecasts in squared return units with fit diagnostics."
+    )
+    .with_examples(|| example(&crate::dcc(&crate::correlation::dcc_example())?)),
+    finstack_quant_core::schema_artifact!(
+        BreaksSpec,
+        "econ",
+        "breaks_spec",
+        Input,
+        "Chronological responses and design rows, minimum segment support and bootstrap settings for the trimmed scan."
+    )
+    .with_examples(|| example(&crate::structural_change::breaks_example())),
+    finstack_quant_core::schema_artifact!(
+        BreaksFit,
+        "econ",
+        "breaks_fit",
+        Output,
+        "Estimated change locations, segment fits and search-adjusted evidence."
+    )
+    .with_examples(|| example(&crate::breaks(&crate::structural_change::breaks_example())?)),
+    finstack_quant_core::schema_artifact!(
+        NardlSpec,
+        "econ",
+        "nardl_spec",
+        Input,
+        "Ordered outcome and predictor levels with autoregressive and distributed lag orders measured in periods."
+    )
+    .with_examples(|| example(&crate::structural_change::nardl_example())),
+    finstack_quant_core::schema_artifact!(
+        NardlFit,
+        "econ",
+        "nardl_fit",
+        Output,
+        "Signed response paths, symmetry tests and supported long-run effects in outcome units per driver unit."
+    )
+    .with_examples(|| example(&crate::nardl(&crate::structural_change::nardl_example())?)),
+    finstack_quant_core::schema_artifact!(
+        SurvivalSpec,
+        "econ",
+        "survival_spec",
+        Input,
+        "Dated risk histories with observed exit causes and censoring. Use one time grid and one risk population."
+    )
+    .with_examples(|| example(&crate::survival::survival_example())),
+    finstack_quant_core::schema_artifact!(
+        SurvivalFit,
+        "econ",
+        "survival_fit",
+        Output,
+        "Risk counts, survival and cause-specific cumulative probabilities by period."
+    )
+    .with_examples(|| example(&crate::survival(&crate::survival::survival_example())?)),
+    finstack_quant_core::schema_artifact!(
+        CompetingRisksSpec,
+        "econ",
+        "competing_risks_spec",
+        Input,
+        "At-risk observations, outcome causes and predictors available at the start of each period. Keep borrower and facility histories separate."
+    )
+    .with_examples(|| example(&crate::survival::competing_risks_example())),
+    finstack_quant_core::schema_artifact!(
+        CompetingRisksFit,
+        "econ",
+        "competing_risks_fit",
+        Output,
+        "Multinomial hazard coefficients and estimation diagnostics relative to continued exposure."
+    )
+    .with_examples(|| example(&crate::competing_risks(&crate::survival::competing_risks_example())?)),
+    finstack_quant_core::schema_artifact!(
+        PredictSurvivalSpec,
+        "econ",
+        "predict_survival_spec",
+        Input,
+        "A fitted hazard model and ordered scenario predictors in training units for each projection period."
+    )
+    .with_examples(|| example(&crate::survival::predict_survival_example())),
+    finstack_quant_core::schema_artifact!(
+        PredictSurvivalFit,
+        "econ",
+        "predict_survival_fit",
+        Output,
+        "Conditional exit probabilities, survival and cumulative incidence for each cause."
+    )
+    .with_examples(|| example(&crate::predict_survival(&crate::survival::predict_survival_example())?)),
+    finstack_quant_core::schema_artifact!(
+        FacilityPathSpec,
+        "econ",
+        "facility_path_spec",
+        Input,
+        "Opening loan and matched borrower default and survivor-only loan exit paths in quarterly probabilities."
+    )
+    .with_examples(|| example(&crate::survival::facility_path_example())),
+    finstack_quant_core::schema_artifact!(
+        FacilityPathFit,
+        "econ",
+        "facility_path_fit",
+        Output,
+        "Joint facility survival and cumulative default, maturity, refinancing and prepayment probabilities."
+    )
+    .with_examples(|| example(&crate::facility_path(&crate::survival::facility_path_example())?)),
+    finstack_quant_core::schema_artifact!(
+        EvaluateSurvivalSpec,
+        "econ",
+        "evaluate_survival_spec",
+        Input,
+        "Dated probability forecasts and follow-up through the scoring cutoff with issuer identifiers for repeated observations."
+    )
+    .with_examples(|| example(&crate::survival::evaluate_survival_example())),
+    finstack_quant_core::schema_artifact!(
+        EvaluateSurvivalFit,
+        "econ",
+        "evaluate_survival_fit",
+        Output,
+        "Horizon-specific calibration and discrimination with censoring and support diagnostics."
+    )
+    .with_examples(|| example(&crate::evaluate_survival(&crate::survival::evaluate_survival_example())?)),
+    finstack_quant_core::schema_artifact!(
+        EventStudySpec,
+        "econ",
+        "event_study_spec",
+        Input,
+        "Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions."
+    )
+    .with_examples(|| example(&crate::returns::event_study_example())),
+    finstack_quant_core::schema_artifact!(
+        EventStudyFit,
+        "econ",
+        "event_study_fit",
+        Output,
+        "Event returns, cumulative abnormal returns and uncertainty with overlap diagnostics."
+    )
+    .with_examples(|| example(&crate::event_study(&crate::returns::event_study_example())?)),
+    finstack_quant_core::schema_artifact!(
+        PredictiveSpec,
+        "econ",
+        "predictive_spec",
+        Input,
+        "N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and zero-based first_forecast origin. Use log returns for multi-period growth."
+    )
+    .with_examples(|| example(&crate::returns::predictive_example())),
+    finstack_quant_core::schema_artifact!(
+        PredictiveFit,
+        "econ",
+        "predictive_fit",
+        Output,
+        "IVX estimates and inference, rolling forecast errors and performance relative to the historical mean."
+    )
+    .with_examples(|| example(&crate::predictive(&crate::returns::predictive_example())?)),
+    finstack_quant_core::schema_artifact!(
+        MigrationSpec,
+        "econ",
+        "migration_spec",
+        Input,
+        "Borrower observations, surviving grades ordered best to worst, starting grades, predictors and training cutoff."
+    )
+    .with_examples(|| example(&crate::migration::migration_example())),
+    finstack_quant_core::schema_artifact!(
+        MigrationFit,
+        "econ",
+        "migration_fit",
+        Output,
+        "Ordered probit slopes, grade thresholds and estimation evidence."
+    )
+    .with_examples(|| example(&crate::migration(&crate::migration::migration_example())?)),
+    finstack_quant_core::schema_artifact!(
+        PredictMigrationSpec,
+        "econ",
+        "predict_migration_spec",
+        Input,
+        "Fitted grade model and future paths with matching borrower population and default probabilities in decimal units."
+    )
+    .with_examples(|| example(&crate::migration::predict_migration_example())),
+    finstack_quant_core::schema_artifact!(
+        PredictMigrationFit,
+        "econ",
+        "predict_migration_fit",
+        Output,
+        "Transition probabilities by horizon including default."
+    )
+    .with_examples(|| example(&crate::predict_migration(&crate::migration::predict_migration_example())?)),
+    finstack_quant_core::schema_artifact!(
+        EvaluateMigrationSpec,
+        "econ",
+        "evaluate_migration_spec",
+        Input,
+        "Grade distributions, observed transitions and issuer identifiers on the same ordered rating scale."
+    )
+    .with_examples(|| example(&crate::migration::evaluate_migration_example())),
+    finstack_quant_core::schema_artifact!(
+        EvaluateMigrationFit,
+        "econ",
+        "evaluate_migration_fit",
+        Output,
+        "Transition counts, probabilistic scores and calibration diagnostics."
+    )
+    .with_examples(|| example(&crate::evaluate_migration(&crate::migration::evaluate_migration_example())?)),
 ];

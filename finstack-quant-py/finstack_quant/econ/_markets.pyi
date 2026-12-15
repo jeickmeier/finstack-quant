@@ -1,0 +1,122 @@
+"""Dated signal, return and announcement studies."""
+
+from __future__ import annotations
+
+from finstack_quant._wire.econ import (
+    EvaluateSignalsFit,
+    EvaluateSignalsSpec,
+    EventStudyFit,
+    EventStudySpec,
+    PredictiveFit,
+    PredictiveSpec,
+)
+
+def evaluate_signals(spec: EvaluateSignalsSpec) -> EvaluateSignalsFit:
+    """Measure signal decay against benchmark returns across holding horizons.
+
+    Parameters
+    ----------
+    spec : EvaluateSignalsSpec
+        Dated security signals and decimal returns, benchmark and exit information, and holding horizons in
+        periods.
+
+    Returns
+    -------
+    EvaluateSignalsFit
+        Correlations, bucket returns and slopes by horizon. Terminal proceeds earn cash after exit.
+        Arithmetic excess returns can fall below -1. Each date mean reports its Parzen bandwidth,
+        disjoint holding windows and approximate Student degrees of freedom. Inference requires
+        at least 16 disjoint windows, six effective date blocks and more dates than the bandwidth.
+        Unsupported tests are None with a reason.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("evaluate_signals_spec.schema.json"))["examples"][0]
+    >>> result = econ.evaluate_signals(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def event_study(spec: EventStudySpec) -> EventStudyFit:
+    """Measure abnormal returns around issuer announcements.
+
+    Parameters
+    ----------
+    spec : EventStudySpec
+        Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and
+        estimation and event windows in sessions.
+
+    Returns
+    -------
+    EventStudyFit
+        Daily and cumulative abnormal returns, the mean and overlap diagnostics. The mean test,
+        standard error and bounds are None when issuer and date clusters or the original return
+        precision cannot resolve the variance. See ``unavailable`` for the reason.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("event_study_spec.schema.json"))["examples"][0]
+    >>> result = econ.event_study(spec)
+    >>> bool(result)
+    True
+    """
+    ...
+
+def predictive(spec: PredictiveSpec) -> PredictiveFit:
+    """Test return predictability with persistent predictors and evaluate historical forecasts.
+
+    Parameters
+    ----------
+    spec : PredictiveSpec
+        N additive decimal returns, N+1 consecutive predictor rows, holding horizon in periods and
+        zero-based first_forecast origin. Use log returns for multi-period growth.
+
+    Returns
+    -------
+    PredictiveFit
+        Full-sample IVX estimates, direct OLS forecasts and historical means. A perfect or numerically
+        unresolved historical-mean benchmark leaves ``out_of_sample_r2`` as None with a reason in
+        ``comparison_unavailable``. The dated forecasts remain available.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or cannot be serialized.
+    ValueError
+        Required fields, sample dimensions or numerical settings are invalid.
+    RuntimeError
+        The calculation fails a numerical or convergence check.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("predictive_spec.schema.json"))["examples"][0]
+    >>> result = econ.predictive(spec)
+    >>> bool(result)
+    True
+    """
+    ...

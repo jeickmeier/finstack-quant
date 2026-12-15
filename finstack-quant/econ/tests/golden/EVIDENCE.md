@@ -13,7 +13,10 @@ and [published references](../../../../docs/REFERENCES.md#econometrics).
 
 See the [remediation controls and measurements](REMEDIATION.md) for
 the revised inference rules, quarterly forecast records, host tests and
-benchmarks. Earlier results below describe the versions tested at the time.
+benchmarks. The [Juniper verification record](INVESTMENT.md) covers the
+31 investment research slices, including the dated credit replay, inference
+checks and binding results. Earlier results below describe the versions
+tested at the time.
 
 ## Initial development runs · 2026-12-13
 
