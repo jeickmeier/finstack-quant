@@ -16,7 +16,7 @@ _COMMON_TOP_LEVEL_KEYS = {
     "expected",
     "tolerances",
 }
-_PRICING_BODY_KEYS = {"model", "market", "instrument"}
+_PRICING_BODY_KEYS = {"model", "metric_models", "market", "instrument"}
 _SABR_BODY_KEYS = {
     "quote_type",
     "alpha",

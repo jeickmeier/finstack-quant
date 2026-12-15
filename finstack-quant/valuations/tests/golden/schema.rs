@@ -98,8 +98,11 @@ pub enum Body {
 /// Body of a `kind = "pricing"` fixture.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PricingBody {
-    /// Pricing model selector (e.g. `discounting`, `tree`, `hull_white_1f`).
+    /// Pricing model for NPV and metrics without an explicit selector.
     pub model: String,
+    /// Alternate models by exact expected metric key, for mutually exclusive requests.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub metric_models: BTreeMap<String, String>,
     /// Market context: a materialized snapshot or a calibration envelope.
     pub market: Market,
     /// Instrument definition JSON (`finstack_quant.instrument/1` envelope).

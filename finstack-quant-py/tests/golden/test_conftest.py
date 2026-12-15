@@ -72,6 +72,18 @@ def test_zero_risk_metric_requires_tolerance_reason() -> None:
         validate_fixture(path, fixture)
 
 
+@pytest.mark.parametrize(
+    "selectors",
+    [{"npv": "discounting"}, {"typo": "discounting"}, {"dv01": "typo"}],
+)
+def test_pricing_validation_rejects_invalid_metric_models(selectors: dict[str, str]) -> None:
+    path, fixture = _deposit_fixture()
+    fixture.body["metric_models"] = selectors
+
+    with pytest.raises(AssertionError, match="metric_models"):
+        validate_fixture(path, fixture)
+
+
 def test_pricing_validation_rejects_invalid_instrument() -> None:
     path, fixture = _deposit_fixture()
     fixture.body["instrument"] = {

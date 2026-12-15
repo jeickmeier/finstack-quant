@@ -88,7 +88,12 @@ screenshot under a `screenshots/` directory next to the fixture.
 
 Instrument-pricing body:
 
-- `model` — pricing model selector (`discounting`, `tree`, `hull_white_1f`, …).
+- `model` — pricing model for NPV and all metrics without an explicit selector.
+- `metric_models` — optional map from exact non-NPV keys in `expected` to
+  concrete model names. Both runners group requests by model and reuse the
+  same calibrated market. For example, the ABS and CLO fixtures request
+  `cs01` and `z_spread` under `discounting`, while NPV, DV01 and
+  `expected_loss` use `structured_credit_stochastic`.
 - `market` — a tagged union, exactly one of:
   - `{ "kind": "snapshot", "data": { /* MarketContext */ } }`
   - `{ "kind": "envelope", "envelope": { /* CalibrationEnvelope */ } }`

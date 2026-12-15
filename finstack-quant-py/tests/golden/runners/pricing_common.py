@@ -44,23 +44,27 @@ def run_pricing_fixture(fixture: GoldenFixture) -> dict[str, float]:
     body = fixture.body
     market = _resolve_market(body["market"])
     instrument_json = validated_instrument_json(body["instrument"])
-    result = price_instrument(
-        instrument_json,
-        market,
-        fixture.metadata.valuation_date,
-        model=body["model"],
-        metrics=requested_metrics(fixture.expected),
-    )
+    # Reuse the same calibrated market for all model-specific requests.
+    selectors = body.get("metric_models", {})
+    requests: dict[str, list[str]] = {}
+    for metric in fixture.expected:
+        model = selectors.get(metric, body["model"])
+        requests.setdefault(model, []).append(metric)
 
     actuals: dict[str, float] = {}
-    for metric in fixture.expected:
-        if metric == "npv":
-            actuals[metric] = float(result.price)
-            continue
-        value = result.get_metric(metric)
-        if value is None:
-            raise ValueError(f"result missing metric {metric!r}")
-        actuals[metric] = float(value)
+    for model, keys in requests.items():
+        result = price_instrument(
+            instrument_json,
+            market,
+            fixture.metadata.valuation_date,
+            model=model,
+            metrics=requested_metrics(keys),
+        )
+        for metric in keys:
+            value = result.price if metric == "npv" else result.get_metric(metric)
+            if value is None:
+                raise ValueError(f"result missing metric {metric!r} for {model!r}")
+            actuals[metric] = float(value)
     return actuals
 
 

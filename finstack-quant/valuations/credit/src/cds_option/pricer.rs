@@ -35,7 +35,12 @@ pub(crate) fn npv(
     as_of: finstack_quant_core::dates::Date,
 ) -> Result<Money> {
     ensure_valuation_not_after_expiry(option, as_of)?;
-    let sigma = resolve_sigma(option, curves, as_of)?;
+    // At cash exercise there is no remaining spread variance to quote.
+    let sigma = if as_of == option.expiry {
+        0.0
+    } else {
+        resolve_sigma(option, curves, as_of)?
+    };
     let cds = synthetic_underlying_cds(option, as_of)?;
     bloomberg_quadrature::npv(option, &cds, curves, sigma, as_of)
 }
@@ -67,6 +72,9 @@ pub(crate) fn theta(
     as_of: finstack_quant_core::dates::Date,
 ) -> Result<f64> {
     ensure_valuation_not_after_expiry(option, as_of)?;
+    if as_of == option.expiry {
+        return Ok(0.0);
+    }
     let sigma = resolve_sigma(option, curves, as_of)?;
     let cds = synthetic_underlying_cds(option, as_of)?;
     bloomberg_quadrature::theta(option, &cds, curves, sigma, as_of)
@@ -423,6 +431,55 @@ mod settlement_and_sigma_tests {
             .row(&[0.32, 0.36])
             .build()
             .expect("spread-coordinate surface")
+    }
+
+    #[test]
+    fn calendar_theta_rolls_to_cash_expiry_without_extrapolating_volatility() {
+        use finstack_quant_core::dates::Tenor;
+        use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        let as_of = date!(2025 - 01 - 01);
+        let mkt = market(as_of).insert_surface(spread_surface());
+        let mut option = spread_option(as_of, SettlementType::Cash, None);
+        option.option_type = OptionType::Put;
+        option.expiry = date!(2025 - 06 - 20);
+        option.metric_pricing_overrides.theta_period = Some(Tenor::semi_annual());
+
+        // A live option still needs an in-grid quote, even on its last day.
+        let last_day = option.expiry - time::Duration::days(1);
+        let err = npv(&option, &mkt, last_day).expect_err("surface starts at three months");
+        assert!(err.to_string().contains("out of bounds"), "{err}");
+
+        // The roll stops at exercise, where the 100 bp receiver expires worthless.
+        let result = option
+            .price_with_metrics(&mkt, as_of, &[MetricId::Theta], PricingOptions::default())
+            .expect("six-month theta");
+        assert!(result.value.amount() > 0.0);
+        assert_eq!(result.metric(MetricId::Theta), Some(-result.value.amount()));
+    }
+
+    #[test]
+    fn clean_price_exercise_applies_each_index_factor_and_loss_once() {
+        let as_of = date!(2025 - 01 - 01);
+        let mut option = price_strike_option(as_of);
+        option.index_factor = 0.92;
+        option.strike_index_factor = Some(0.98);
+        option.realized_loss = 0.03;
+        option.coupon_bp = Some(Decimal::new(100, 0));
+        let mkt = market(option.expiry);
+        let spread = spread_option(as_of, SettlementType::Cash, None);
+        let clean_cds = npv(&spread, &mkt, option.expiry)
+            .expect("ITM payer")
+            .amount();
+        assert!(clean_cds > 0.0);
+
+        // Same 100 bp CDS, with the 107 price strike on the original notional.
+        let expected = 0.92 * clean_cds + (0.07 * 0.98 + 0.03) * option.notional.amount();
+        let actual = npv(&option, &mkt, option.expiry)
+            .expect("index exercise")
+            .amount();
+        assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
     }
 
     #[test]

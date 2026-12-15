@@ -20,6 +20,7 @@ import warnings
 
 from finstack_quant.calibration import validate_calibration
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.valuations.instruments import list_models
 
 from .pricing_validation import requested_metrics, validate_requested_metrics, validated_instrument_json
 from .schema import SCHEMA, GoldenFixture
@@ -385,6 +386,12 @@ def _pricing_golden_type(source: str) -> str:
 def _validate_pricing_body(fixture: GoldenFixture) -> None:
     body = fixture.body
     assert str(body.get("model", "")).strip(), "pricing fixture model is empty"
+    selectors = body.get("metric_models", {})
+    assert isinstance(selectors, dict), "metric_models must be an object"
+    for key, model in selectors.items():
+        assert key != "npv", "metric_models cannot override NPV"
+        assert key in fixture.expected, f"metric_models selects unexpected metric {key!r}"
+        assert model in list_models(), f"metric_models.{key}: unknown pricing model {model!r}"
 
     market = body["market"]
     assert isinstance(market, dict), "pricing fixture market must be an object"

@@ -38,9 +38,9 @@ fn metric_base(metric: &str) -> &str {
 /// Metrics to request from the pricer, derived from the expected-output keys.
 ///
 /// `npv` is always produced by the pricer and is therefore never requested.
-pub(crate) fn requested_metrics(fixture: &GoldenFixture) -> Vec<String> {
+pub(crate) fn requested_metrics<'a>(keys: impl Iterator<Item = &'a String>) -> Vec<String> {
     let mut metrics = Vec::new();
-    for key in fixture.expected.keys() {
+    for key in keys {
         let base = metric_base(key);
         if base != "npv" && !metrics.iter().any(|m| m == base) {
             metrics.push(base.to_string());
@@ -88,28 +88,34 @@ pub(crate) fn run_pricing_fixture(
     let market = resolve_market(&pricing.market)?;
     let instrument_json = serde_json::to_string(&pricing.instrument)
         .map_err(|err| format!("serialize instrument: {err}"))?;
-    let metrics = requested_metrics(fixture);
-
-    let result = price_instrument_from_json(
-        &instrument_json,
-        &market,
-        &fixture.metadata.valuation_date,
-        &pricing.model,
-        &metrics,
-    )
-    .map_err(|err| format!("price instrument JSON: {err}"))?;
-
-    let mut actuals = BTreeMap::new();
+    // Structured-credit spread risk and stochastic expected loss require
+    // distinct requests against the same instrument and calibrated market.
+    let mut requests = BTreeMap::<&str, Vec<&String>>::new();
     for metric in fixture.expected.keys() {
-        let value = if metric == "npv" {
-            result.value.amount()
-        } else {
-            *result
-                .measures
-                .get(metric.as_str())
-                .ok_or_else(|| format!("result missing metric '{metric}'"))?
-        };
-        actuals.insert(metric.clone(), value);
+        let model = pricing.metric_models.get(metric).unwrap_or(&pricing.model);
+        requests.entry(model).or_default().push(metric);
+    }
+    let mut actuals = BTreeMap::new();
+    for (model, keys) in requests {
+        let result = price_instrument_from_json(
+            &instrument_json,
+            &market,
+            &fixture.metadata.valuation_date,
+            model,
+            &requested_metrics(keys.iter().copied()),
+        )
+        .map_err(|err| format!("price instrument JSON with '{model}': {err}"))?;
+        for metric in keys {
+            let value = if metric == "npv" {
+                result.value.amount()
+            } else {
+                *result
+                    .measures
+                    .get(metric.as_str())
+                    .ok_or_else(|| format!("result missing metric '{metric}' for '{model}'"))?
+            };
+            actuals.insert(metric.clone(), value);
+        }
     }
     Ok(actuals)
 }
@@ -426,7 +432,7 @@ mod tests {
             }
         });
         let fixture: GoldenFixture = serde_json::from_value(json).expect("parse");
-        let metrics = requested_metrics(&fixture);
+        let metrics = requested_metrics(fixture.expected.keys());
         assert_eq!(
             metrics,
             vec!["bucketed_dv01".to_string(), "dv01".to_string()]
@@ -646,11 +652,13 @@ mod tests {
                     cs01 += quoted_pv * (-0.0001 * t).exp_m1();
                 }
             }
+            assert_eq!(pricing.metric_models["cs01"], "discounting");
+            assert_eq!(pricing.metric_models["z_spread"], "discounting");
             let result = price_instrument_from_json(
                 &serde_json::to_string(&pricing.instrument).unwrap(),
                 &market,
                 &fixture.metadata.valuation_date,
-                &pricing.model,
+                "discounting",
                 &["cs01".to_string(), "z_spread".to_string()],
             )
             .unwrap();

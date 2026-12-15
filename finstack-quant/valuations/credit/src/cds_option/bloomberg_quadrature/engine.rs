@@ -41,11 +41,18 @@ pub(crate) fn npv(
 
     let ctx = ForwardCdsContext::build(option, disc.as_ref(), surv.as_ref(), cds, as_of, sigma)?;
 
-    // Eq. 2.3: solve `m` so E[V_te(S_te(m))] matches the no-knockout F_0.
-    let m = calibrate_lognormal_mean(&ctx)?;
-
-    // Eq. 2.5: O = P(t_e) · E_0[(ξV_te + H(K) + D)+]
-    let pv_per_n = price_with_calibrated_mean(&ctx, m, ctx.t_expiry.max(0.0))?;
+    let pv_per_n = if as_of == option.expiry {
+        // At exercise the curve value is known. No spread calibration or
+        // integration over a truncated normal grid is needed.
+        let exercise = ctx.sign() * ctx.forward_value()
+            + ctx.signed_strike_adjustment_per_n()
+            + ctx.signed_loss_settlement_per_n();
+        ctx.discounted_payoff(exercise.max(0.0))
+    } else {
+        // Eq. 2.3: solve `m` so E[V_te(S_te(m))] matches the no-knockout F_0.
+        let m = calibrate_lognormal_mean(&ctx)?;
+        price_with_calibrated_mean(&ctx, m, ctx.t_expiry)?
+    };
     Money::from_model_value(
         pv_per_n * option.notional.amount(),
         option.notional.currency(),
@@ -515,6 +522,17 @@ impl ForwardCdsContext {
         }
     }
 
+    fn discounted_payoff(&self, expected_exercise: f64) -> f64 {
+        let default_payment =
+            if !self.is_index && !self.knockout && self.option_type == OptionType::Call {
+                self.front_end_protection
+            } else {
+                0.0
+            };
+        (self.scale * self.exercise_survival_multiplier() * expected_exercise + default_payment)
+            * self.df_to_settlement
+    }
+
     /// `F_0/N` — the clean forward swap value, used as the calibration anchor
     /// for `m` (DOCS 2055833 Eq 2.3).
     ///
@@ -733,15 +751,7 @@ pub fn quadrature_payoff(
             PAYOFF_QUADRATURE_MAX_EVALS,
         )?;
     }
-    let default_payment = if !ctx.is_index && !ctx.knockout && ctx.option_type == OptionType::Call {
-        ctx.front_end_protection
-    } else {
-        0.0
-    };
-    Ok(
-        (ctx.scale * ctx.exercise_survival_multiplier() * expected_payoff + default_payment)
-            * ctx.df_to_settlement,
-    )
+    Ok(ctx.discounted_payoff(expected_payoff))
 }
 
 /// Bloomberg CDSO standard-normal quadrature half-width.

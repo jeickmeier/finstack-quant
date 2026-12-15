@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import json
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,7 @@ def validated_instrument_json(instrument_json: dict[str, Any]) -> dict[str, Any]
     return json.loads(validate_instrument_json(json.dumps(instrument_json)))
 
 
-def requested_metrics(expected: dict[str, float]) -> list[str]:
+def requested_metrics(expected: Iterable[str]) -> list[str]:
     """Derive the requested-metric list from expected keys (npv excluded)."""
     metrics: list[str] = []
     for key in expected:

@@ -17,6 +17,10 @@
   },
   "kind": "pricing",
   "model": "structured_credit_stochastic",
+  "metric_models": {
+    "cs01": "discounting",
+    "z_spread": "discounting"
+  },
   "market": {
     "kind": "envelope",
     "envelope": {

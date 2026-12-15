@@ -5,7 +5,9 @@ use crate::golden::schema::{Body, GoldenFixture, Market, SCHEMA};
 use finstack_quant_calibration::api::schema::CalibrationEnvelope;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::{STANDARD, parse_boxed_instrument_from_json};
+use finstack_quant_valuations::pricer::{
+    STANDARD, parse_boxed_instrument_from_json, parse_model_key,
+};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -22,7 +24,7 @@ const VALID_SOURCES: &[&str] = &[
     "textbook",
 ];
 const COMMON_TOP_LEVEL_KEYS: &[&str] = &["schema", "metadata", "kind", "expected", "tolerances"];
-const PRICING_BODY_KEYS: &[&str] = &["model", "market", "instrument"];
+const PRICING_BODY_KEYS: &[&str] = &["model", "metric_models", "market", "instrument"];
 const ZERO_RISK_METRICS_REQUIRING_REASON: &[&str] = &[
     "bucketed_dv01",
     "convexity",
@@ -227,6 +229,14 @@ fn validate_top_level_keys(raw: &str, fixture: &GoldenFixture) -> Result<(), Str
 fn validate_pricing_body(fixture: &GoldenFixture) -> Result<(), String> {
     let pricing = fixture.pricing().ok_or("pricing body expected")?;
     validate_non_empty("model", &pricing.model)?;
+    for (key, model) in &pricing.metric_models {
+        if key == "npv" || !fixture.expected.contains_key(key) {
+            return Err(format!(
+                "metric_models must select an expected non-NPV metric: '{key}'"
+            ));
+        }
+        parse_model_key(model).map_err(|err| format!("metric_models.{key}: {err}"))?;
+    }
 
     match &pricing.market {
         Market::Snapshot { data } => {
@@ -250,7 +260,7 @@ fn validate_pricing_body(fixture: &GoldenFixture) -> Result<(), String> {
     // registry registers for this instrument type (e.g. an inflation swap's
     // `pv_fixed`).
     let registry = STANDARD.metrics();
-    for metric in requested_metrics(fixture) {
+    for metric in requested_metrics(fixture.expected.keys()) {
         let instrument_type = instrument.as_instrument().key();
         if registry.is_applicable(&MetricId::custom(metric.as_str()), instrument_type) {
             continue;
@@ -559,6 +569,23 @@ mod tests {
     const DEPOSIT_FIXTURE: &str = "pricing/quantlib/deposit/usd_deposit_3m.json";
     const SWAPTION_FIXTURE: &str =
         "pricing/regression_goldens/swaption/usd_swaption_normal_vol_self_test.json";
+
+    #[test]
+    fn pricing_body_rejects_invalid_metric_models() {
+        for (key, model) in [
+            ("npv", "discounting"),
+            ("typo", "discounting"),
+            ("dv01", "typo"),
+        ] {
+            let mut fixture = load_fixture(DEPOSIT_FIXTURE);
+            let Body::Pricing(pricing) = &mut fixture.body;
+            pricing
+                .metric_models
+                .insert(key.to_string(), model.to_string());
+            let err = validate_pricing_body(&fixture).expect_err("invalid metric selector");
+            assert!(err.contains("metric_models"), "unexpected error: {err}");
+        }
+    }
 
     #[test]
     fn pricing_body_rejects_invalid_instrument() {

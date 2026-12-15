@@ -556,8 +556,14 @@ fn theta_components_retain_the_cdso_clock_alone_and_with_calendar_carry() {
 #[test]
 fn theta_components_stop_at_cash_expiry() {
     let as_of = date!(2025 - 01 - 01);
+    let market = market(as_of);
     let mut option = option(as_of, OptionType::Call, 100.0, 0.30);
     option.expiry = as_of;
+    option.exercise_settlement_date = Some(date!(2025 - 01 - 06));
+    option
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = None;
     let ids = [
         MetricId::ThetaCarry,
         MetricId::ThetaRollDown,
@@ -565,8 +571,13 @@ fn theta_components_stop_at_cash_expiry() {
         MetricId::Theta,
     ];
     let result = option
-        .price_with_metrics(&market(as_of), as_of, &ids, PricingOptions::default())
-        .expect("cash option at expiry");
+        .price_with_metrics(&market, as_of, &ids, PricingOptions::default())
+        .expect("cash option at expiry needs no volatility quote");
+    // The coupon equals the strike, so exercise delivers the clean CDS value.
+    let ctx = context_for(&option, &market, as_of, 0.0);
+    let expected = option.notional.amount() * ctx.forward_value() * ctx.df_to_settlement;
+    assert!(expected > 0.0 && ctx.df_to_settlement < 1.0);
+    assert!((result.value.amount() - expected).abs() < 1e-8);
     for id in ids {
         assert_eq!(result.metric(id), Some(0.0));
     }
