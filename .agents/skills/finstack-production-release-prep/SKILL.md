@@ -44,12 +44,6 @@ cargo build --workspace 2>&1 | grep "never used\|never read"
 uv run ruff check finstack-quant-py --select F401,F841 --no-fix
 ```
 
-**TypeScript/UI** - Unused exports and variables:
-
-```bash
-cd finstack-ui && npx tsc --noEmit 2>&1 | grep -i "declared but"
-```
-
 ### 1b. Deep dead code detection
 
 Search for patterns that compilers miss:
