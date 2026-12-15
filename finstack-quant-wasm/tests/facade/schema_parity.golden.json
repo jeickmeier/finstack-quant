@@ -7216,7 +7216,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
             "type_name": "CreditDownside",
             "kind": "output",
-            "bytes": 36741
+            "bytes": 39563
           },
           {
             "domain": "statements_analytics",

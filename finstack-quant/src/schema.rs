@@ -665,6 +665,27 @@ mod tests {
     }
 
     #[test]
+    fn credit_downside_example_validates_and_bundles_offline() {
+        let artifact = find("credit_downside.schema.json").expect("credit downside");
+        let canonical = render_profile(artifact, "canonical").expect("canonical schema");
+        let example = canonical["examples"]
+            .as_array()
+            .and_then(|examples| examples.first())
+            .expect("credit downside example");
+        assert!(
+            validate(artifact, example)
+                .expect("canonical validation")
+                .is_empty()
+        );
+
+        let bundled = render_profile(artifact, "bundled").expect("bundled schema");
+        let validator = jsonschema::options()
+            .build(&bundled)
+            .expect("standalone validator");
+        assert!(validator.is_valid(example));
+    }
+
+    #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn bundled_profile_is_self_contained_and_accepts_every_published_example() {
         fn external_refs(node: &Value, found: &mut Vec<String>) {

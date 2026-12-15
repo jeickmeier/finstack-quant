@@ -41,9 +41,7 @@ from finstack_quant.models.credit.migration import TransitionMatrix as _host_Tra
 from finstack_quant.models.credit.pd import MasterScale as _host_MasterScale
 from finstack_quant.models.credit.pd import MasterScaleGrade as _host_MasterScaleGrade
 from finstack_quant.models.credit.pd import MasterScaleResult as _host_MasterScaleResult
-from finstack_quant.models.credit.recovery_waterfall import RecoveryAllocation as _host_RecoveryAllocation
 from finstack_quant.models.credit.recovery_waterfall import RecoveryClaim as _host_RecoveryClaim
-from finstack_quant.models.credit.recovery_waterfall import RecoveryWaterfallResult as _host_RecoveryWaterfallResult
 from finstack_quant.models.credit.scoring import AltmanZDoublePrimeInput as _host_AltmanZDoublePrimeInput
 from finstack_quant.models.credit.scoring import AltmanZPrimeInput as _host_AltmanZPrimeInput
 from finstack_quant.models.credit.scoring import AltmanZScoreInput as _host_AltmanZScoreInput
@@ -209,7 +207,9 @@ from finstack_quant._wire._common import (
     PricingEvent as PricingEvent,
     ProcessSpec as ProcessSpec,
     ProjectedFixing as ProjectedFixing,
+    RecoveryAllocation as RecoveryAllocation,
     RecoverySpec as RecoverySpec,
+    RecoveryWaterfallResult as RecoveryWaterfallResult,
     ResidualContributionSource as ResidualContributionSource,
     RiskDecomposition as RiskDecomposition,
     RiskMeasure as RiskMeasure,
@@ -2622,48 +2622,6 @@ class RatingScaleDict(TypedDict):
     index_map: dict[str, int]
     labels: list[str]
 
-class RecoveryAllocationDict(TypedDict):
-    """
-    Recovery allocated to one claim.
-    """
-
-    collateral_recovery: float
-    """
-    Recovery funded by net pledged collateral.
-    """
-    deficiency: float
-    """
-    Unrecovered allowed claim amount.
-    """
-    general_recovery: float
-    """
-    Recovery funded by the residual general estate.
-    """
-    id: str
-    """
-    Stable claim identifier.
-    """
-    priority: int
-    """
-    Absolute-priority rank.
-    """
-    recovery_rate: float
-    """
-    Total recovery divided by the allowed claim; zero for a zero claim.
-    """
-    seniority: str
-    """
-    Caller-defined seniority label.
-    """
-    total_claim: float
-    """
-    Total allowed claim amount.
-    """
-    total_recovery: float
-    """
-    Total recovery from collateral and the general estate.
-    """
-
 class RecoveryClaimDict(TypedDict):
     """
     A claim participating in a recovery waterfall.
@@ -2700,28 +2658,6 @@ class RecoveryClaimDict(TypedDict):
     seniority: str
     """
     Caller-defined seniority label used for reporting.
-    """
-
-class RecoveryWaterfallResultDict(TypedDict):
-    """
-    Result of allocating a distributable estate across claims.
-    """
-
-    allocations: list[RecoveryAllocation]
-    """
-    Per-claim allocations ordered by priority, then original input order.
-    """
-    apr_satisfied: bool
-    """
-    Whether the residual estate was allocated in absolute-priority order.
-    """
-    total_distributed: float
-    """
-    Total value distributed to claims.
-    """
-    undistributed_estate: float
-    """
-    Estate value remaining after all allowed claims are satisfied.
     """
 
 class RiskBudgetResultDict(TypedDict):
@@ -4320,11 +4256,7 @@ RatingPaths: TypeAlias = _host_RatingPaths | RatingPathsDict
 
 RatingScale: TypeAlias = _host_RatingScale | RatingScaleDict
 
-RecoveryAllocation: TypeAlias = _host_RecoveryAllocation | RecoveryAllocationDict
-
 RecoveryClaim: TypeAlias = _host_RecoveryClaim | RecoveryClaimDict
-
-RecoveryWaterfallResult: TypeAlias = _host_RecoveryWaterfallResult | RecoveryWaterfallResultDict
 
 RiskBudgetResult: TypeAlias = _host_RiskBudgetResult | RiskBudgetResultDict
 

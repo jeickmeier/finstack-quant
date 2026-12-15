@@ -1,6 +1,5 @@
 // Generated from the finstack-quant-statements-analytics JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
 import type * as _common from '../_common.js';
-import type * as models from '../models/index.js';
 import type * as statements from '../statements/index.js';
 
 export type {
@@ -70,6 +69,8 @@ export type {
   PeriodId,
   PeriodScope,
   PositiveF64Wire,
+  RecoveryAllocation,
+  RecoveryWaterfallResult,
   ResultsMeta,
   RetainedEarningsReconciliation,
   RoundingContext,
@@ -2313,7 +2314,7 @@ export interface DownsidePath {
    * Allocation of those proceeds to assumed EAD claims by tranche identifier.
    * Independent of the LGD assumptions used in expected loss.
    */
-  recovery?: models.RecoveryWaterfallResult | null;
+  recovery?: _common.RecoveryWaterfallResult | null;
   /**
    * Statement run identity for this path.
    */

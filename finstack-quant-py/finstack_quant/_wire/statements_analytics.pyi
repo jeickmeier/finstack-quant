@@ -181,6 +181,8 @@ from finstack_quant._wire._common import (
     PeriodId as PeriodId,
     PeriodScope as PeriodScope,
     PositiveF64Wire as PositiveF64Wire,
+    RecoveryAllocation as RecoveryAllocation,
+    RecoveryWaterfallResult as RecoveryWaterfallResult,
     ResultsMeta as ResultsMeta,
     RetainedEarningsReconciliation as RetainedEarningsReconciliation,
     RoundingContext as RoundingContext,
@@ -204,7 +206,6 @@ from finstack_quant._wire._common import (
 
 from typing import Any, Literal, NotRequired, TypedDict
 
-from finstack_quant._wire.models import RecoveryWaterfallResult
 from finstack_quant._wire.statements import FinancialModelSpec, StatementResult
 
 AccountType: TypeAlias = _host_AccountType | Literal["asset", "liability", "equity"]
@@ -6753,11 +6754,13 @@ __all__ = [
     "PropertyTemplateNodes",
     "QualitativeFlags",
     "RateShockCurveKind",
+    "RecoveryAllocation",
     "RecoveryCaseResult",
     "RecoveryEvidence",
     "RecoveryTrancheClaim",
     "RecoveryValuationCase",
     "RecoveryWaterfallReport",
+    "RecoveryWaterfallResult",
     "RecoveryWaterfallSpec",
     "RegressionResult",
     "RelativeValueCompany",

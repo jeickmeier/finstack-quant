@@ -120,7 +120,9 @@ export type {
   PricingEvent,
   ProcessSpec,
   ProjectedFixing,
+  RecoveryAllocation,
   RecoverySpec,
+  RecoveryWaterfallResult,
   ResidualContributionSource,
   RiskDecomposition,
   RiskMeasure,
@@ -3334,48 +3336,6 @@ export interface RatingPaths {
   paths: RatingPath[];
 }
 /**
- * Recovery allocated to one claim.
- */
-export interface RecoveryAllocation {
-  /**
-   * Recovery funded by net pledged collateral.
-   */
-  collateral_recovery: number;
-  /**
-   * Unrecovered allowed claim amount.
-   */
-  deficiency: number;
-  /**
-   * Recovery funded by the residual general estate.
-   */
-  general_recovery: number;
-  /**
-   * Stable claim identifier.
-   */
-  id: string;
-  /**
-   * Absolute-priority rank.
-   */
-  priority: number;
-  /**
-   * Total recovery divided by the allowed claim; zero for a zero claim.
-   */
-  recovery_rate: number;
-  /**
-   * Caller-defined seniority label.
-   */
-  seniority: string;
-  /**
-   * Total allowed claim amount.
-   */
-  total_claim: number;
-  /**
-   * Total recovery from collateral and the general estate.
-   */
-  total_recovery: number;
-  [k: string]: unknown;
-}
-/**
  * A claim participating in a recovery waterfall.
  */
 export interface RecoveryClaim {
@@ -3411,28 +3371,6 @@ export interface RecoveryClaim {
    * Caller-defined seniority label used for reporting.
    */
   seniority: string;
-}
-/**
- * Result of allocating a distributable estate across claims.
- */
-export interface RecoveryWaterfallResult {
-  /**
-   * Per-claim allocations ordered by priority, then original input order.
-   */
-  allocations: RecoveryAllocation[];
-  /**
-   * Whether the residual estate was allocated in absolute-priority order.
-   */
-  apr_satisfied: boolean;
-  /**
-   * Total value distributed to claims.
-   */
-  total_distributed: number;
-  /**
-   * Estate value remaining after all allowed claims are satisfied.
-   */
-  undistributed_estate: number;
-  [k: string]: unknown;
 }
 /**
  * rBergomi model parameters.

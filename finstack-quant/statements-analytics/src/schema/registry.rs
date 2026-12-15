@@ -4,7 +4,6 @@ use finstack_quant_core::Result;
 use finstack_quant_core::schema::{
     ExternalSchemaDefinition, SchemaArtifact, externalize_schema_definitions,
 };
-use finstack_quant_models::credit::recovery_waterfall::RecoveryWaterfallResult;
 use finstack_quant_statements::adjustments::NormalizationConfig;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::types::FinancialModelSpec;
@@ -26,10 +25,6 @@ const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
         "NormalizationConfig",
         finstack_quant_statements::statements_schema_id!("normalization_config.schema.json"),
     ),
-    ExternalSchemaDefinition::new::<RecoveryWaterfallResult>(
-        "RecoveryWaterfallResult",
-        "https://finstack_quant.dev/schemas/models/1/recovery_waterfall_result.schema.json",
-    ),
     ExternalSchemaDefinition::new::<StatementResult>(
         "StatementResult",
         finstack_quant_statements::statements_schema_id!("statement_result.schema.json"),
@@ -40,8 +35,11 @@ const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
     ),
 ];
 
-/// Replace embedded statements, recoveries, instruments and valuation
-/// results with references to their published artifacts.
+/// Replace embedded statements, instruments and valuation results with
+/// references resolvable by the workspace schema registry.
+///
+/// Model definitions such as the recovery waterfall result stay embedded
+/// because the workspace schema registry does not expose the models domain.
 ///
 /// # Arguments
 ///

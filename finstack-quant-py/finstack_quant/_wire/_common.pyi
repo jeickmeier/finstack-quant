@@ -92,6 +92,8 @@ from finstack_quant.models.credit import MertonBarrierType as _host_MertonBarrie
 from finstack_quant.models.credit import MertonModel as _host_MertonModel
 from finstack_quant.models.credit import ToggleExerciseModel as _host_ToggleExerciseModel
 from finstack_quant.models.credit.lgd import DownturnLgd as _host_DownturnLgd
+from finstack_quant.models.credit.recovery_waterfall import RecoveryAllocation as _host_RecoveryAllocation
+from finstack_quant.models.credit.recovery_waterfall import RecoveryWaterfallResult as _host_RecoveryWaterfallResult
 from finstack_quant.models.factor import FactorCovarianceMatrix as _host_FactorCovarianceMatrix
 from finstack_quant.models.factor import FactorDefinition as _host_FactorDefinition
 from finstack_quant.models.factor import FactorModelConfig as _host_FactorModelConfig
@@ -7687,6 +7689,48 @@ RecipientType: TypeAlias = (
 Recipient of waterfall payments
 """
 
+class RecoveryAllocationDict(TypedDict):
+    """
+    Recovery allocated to one claim.
+    """
+
+    collateral_recovery: float
+    """
+    Recovery funded by net pledged collateral.
+    """
+    deficiency: float
+    """
+    Unrecovered allowed claim amount.
+    """
+    general_recovery: float
+    """
+    Recovery funded by the residual general estate.
+    """
+    id: str
+    """
+    Stable claim identifier.
+    """
+    priority: int
+    """
+    Absolute-priority rank.
+    """
+    recovery_rate: float
+    """
+    Total recovery divided by the allowed claim; zero for a zero claim.
+    """
+    seniority: str
+    """
+    Caller-defined seniority label.
+    """
+    total_claim: float
+    """
+    Total allowed claim amount.
+    """
+    total_recovery: float
+    """
+    Total recovery from collateral and the general estate.
+    """
+
 class RecoveryModelSpecDict(TypedDict):
     """
     Recovery model specification.
@@ -7744,6 +7788,28 @@ Recovery model specification for configuration and serialization.
 
 Allows recovery model selection without constructing the full model.
 """
+
+class RecoveryWaterfallResultDict(TypedDict):
+    """
+    Result of allocating a distributable estate across claims.
+    """
+
+    allocations: list[RecoveryAllocation]
+    """
+    Per-claim allocations ordered by priority, then original input order.
+    """
+    apr_satisfied: bool
+    """
+    Whether the residual estate was allocated in absolute-priority order.
+    """
+    total_distributed: float
+    """
+    Total value distributed to claims.
+    """
+    undistributed_estate: float
+    """
+    Estate value remaining after all allowed claims are satisfied.
+    """
 
 class ReinvestmentAssumptions(TypedDict):
     """
@@ -30527,7 +30593,11 @@ RangeAccrual: TypeAlias = _host_RangeAccrual | RangeAccrualDict
 
 RealEstateAsset: TypeAlias = _host_RealEstateAsset | RealEstateAssetDict
 
+RecoveryAllocation: TypeAlias = _host_RecoveryAllocation | RecoveryAllocationDict
+
 RecoveryModelSpec: TypeAlias = _host_RecoveryModelSpec | RecoveryModelSpecDict
+
+RecoveryWaterfallResult: TypeAlias = _host_RecoveryWaterfallResult | RecoveryWaterfallResultDict
 
 RepLine: TypeAlias = _host_RepLine | RepLineDict
 
@@ -31154,8 +31224,10 @@ __all__ = [
     "RebalanceRule",
     "Recipient",
     "RecipientType",
+    "RecoveryAllocation",
     "RecoveryModelSpec",
     "RecoverySpec",
+    "RecoveryWaterfallResult",
     "ReinvestmentAssumptions",
     "ReinvestmentCriteria",
     "ReinvestmentPeriod",
