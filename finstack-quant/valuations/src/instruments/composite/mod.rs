@@ -51,8 +51,17 @@
 //!   `reporting_currency`; FX conversion uses the market's required FX matrix
 //!   on the valuation or cashflow date.
 //! - Primitive exposure reports accept only metrics declared linear and compatible by the producing owners.
-//!   Yield, duration, implied volatility, and other non-linear measures are
-//!   rejected at the aggregate surface.
+//!   Signed quantities and reporting FX apply to each monetary carry or theta
+//!   component. The realized calendar horizon must agree across legs and is
+//!   reported once as `theta_period_days`. A degenerate carry split on any
+//!   leg flags the entire split.
+//! - Historical VaR and expected shortfall use the joint P&L distribution of
+//!   the resolved book, including FX translation inside each scenario. Supply
+//!   market history with the pricing options.
+//! - Linear breakeven uses net carry divided by the negative net sensitivity
+//!   in the target's quote units. The sensitivity must have a common monetary
+//!   basis and a nonzero net exposure. These whole-position measures have no
+//!   allocation in the primitive exposure report.
 //! - Composite instruments do not emit their own contractual cashflows; history
 //!   cashflows are the quantity-scaled primitive cashflows on `(start, end]`.
 //!

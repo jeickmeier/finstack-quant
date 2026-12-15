@@ -158,10 +158,18 @@ pub(super) fn stamp_metric_conventions(
     let registry = metric_registry.unwrap_or_else(|| instrument.family().metrics());
     let kind = instrument.key();
     for key in result.measures.keys() {
-        let convention = registry
+        let mut convention = registry
             .declared_convention(key, kind)
             .unwrap_or_else(|| key.convention_for(kind));
-        if convention.normalization.is_some() {
+        if key == &MetricId::Breakeven
+            && let Some(config) = instrument
+                .get_metric_pricing_overrides()
+                .and_then(|o| o.breakeven_config)
+        {
+            // The target selects the quote unit only at pricing time.
+            convention.unit = config.target.unit();
+            result.metric_conventions.insert(key.clone(), convention);
+        } else if convention.normalization.is_some() {
             result.metric_conventions.insert(key.clone(), convention);
         }
     }

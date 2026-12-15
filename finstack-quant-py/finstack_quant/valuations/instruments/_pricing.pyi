@@ -228,7 +228,7 @@ def price_instrument(
         ``instrument.spec.metric_pricing_overrides`` before pricing:
         ``theta_period`` (a tenor object such as ``{"count": 1, "unit": "weeks"}``;
         a tenor string such as ``"1W"`` is rejected in this dict),
-        ``breakeven_config`` (``{"target": "z_spread", "mode": "linear"}``),
+        ``breakeven_config`` (see ``MetricPricingOverrides`` for targets and units),
         ``bump_config``, ``bond_risk_basis``, ``theta_day_basis``, ``var_config``.
         Only the keys present replace stored controls, individual
         ``bump_config`` fields merge into the stored bump configuration, and an
@@ -670,8 +670,17 @@ class MetricPricingOverrides:
         month and year tenors roll calendar months. The default horizon is
         one day. The JSON form is ``{"count": 1, "unit": "weeks"}``.
     breakeven_config : dict[str, Any], optional
-        Breakeven solve configuration such as
-        ``{"target": "z_spread", "mode": "linear"}``.
+        Select the move that offsets carry, for example
+        ``{"target": "z_spread", "mode": "linear"}``. Linear mode uses the
+        signed sensitivity at valuation. Targets ``z_spread``, ``oas``,
+        ``ytm``, ``wacc`` and ``discount_rate`` return basis points.
+        ``price`` returns underlying quote points and ``vol_index`` index
+        points. ``fx``, ``nav`` and ``basket_mark`` return relative percent
+        moves in the FX quote, fund proceeds and NAV, or prepared basket
+        marks, respectively. ``implied_vol`` and ``base_correlation``
+        return absolute percentage points. ``iterative`` requires a
+        repricable yield, volatility or supported spread target. A missing
+        or negligible sensitivity leaves the breakeven undefined.
     bond_risk_basis : {"bullet_discountable", "callable_oas"}, optional
         Basis for bond duration/convexity/DV01: Bloomberg-style workout
         risk (default) or callable OAS repricing.
@@ -727,8 +736,17 @@ class MetricPricingOverrides:
             month and year tenors roll calendar months. The default horizon is
             one day. The JSON form is ``{"count": 1, "unit": "weeks"}``.
         breakeven_config : BreakevenConfig | None, optional
-            Breakeven solve configuration such as
-            ``{"target": "z_spread", "mode": "linear"}``.
+            Select the move that offsets carry, for example
+            ``{"target": "z_spread", "mode": "linear"}``. Linear mode uses the
+            signed sensitivity at valuation. Targets ``z_spread``, ``oas``,
+            ``ytm``, ``wacc`` and ``discount_rate`` return basis points.
+            ``price`` returns underlying quote points and ``vol_index`` index
+            points. ``fx``, ``nav`` and ``basket_mark`` return relative percent
+            moves in the FX quote, fund proceeds and NAV, or prepared basket
+            marks, respectively. ``implied_vol`` and ``base_correlation``
+            return absolute percentage points. ``iterative`` requires a
+            repricable yield, volatility or supported spread target. A missing
+            or negligible sensitivity leaves the breakeven undefined.
         bond_risk_basis : {"bullet_discountable", "callable_oas"}, optional
             Basis for bond duration/convexity/DV01: Bloomberg-style workout
             risk (default) or callable OAS repricing.

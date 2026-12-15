@@ -53,7 +53,10 @@ impl MetricId {
             | "recovery01"
             | "rho"
             | "spread_gamma" => (MetricAggregation::NativeMoney, ShockBasis::None),
-            "theta" => (MetricAggregation::ThetaPeriodMoney, ShockBasis::None),
+            "theta" | "theta_carry" | "theta_roll_down" | "carry_total" | "coupon_income"
+            | "pull_to_par" | "roll_down" | "funding_cost" => {
+                (MetricAggregation::ThetaPeriodMoney, ShockBasis::None)
+            }
             "cross_gamma_fx_rates"
             | "cross_gamma_fx_vol"
             | "cross_gamma_spot_credit"

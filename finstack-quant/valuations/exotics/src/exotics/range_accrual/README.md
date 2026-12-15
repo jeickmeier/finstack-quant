@@ -205,6 +205,17 @@ finite-difference:
 | `Rho` | `UnifiedDv01Calculator` with `parallel_discount_only()` (central bump, selected model) |
 | `Dv01`, `BucketedDv01` | Parallel and triangular key-rate curve risk |
 
+For relative bounds, each Greek fixes both strikes at the unshocked spot
+before repricing. Supply absolute levels to retain the original strikes across
+separate market snapshots. Vanna measures PV change per spot unit and one
+volatility point (0.01 in decimal volatility). Volga measures PV curvature per
+volatility point squared. Both require a positive active volatility for central
+differences. A quanto keeps the FX volatility surface fixed when bumping the
+asset's volatility.
+
+The last observation ends spot and volatility exposure. A later payment
+remains subject to discounting until settlement.
+
 `Theta` is registered universally by `pricer::STANDARD.metrics()`.
 
 ## Market dependencies

@@ -642,14 +642,9 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
     }
 }
 
-/// A range accrual declares its vol surface twice (lower and upper bound) and
-/// has no contractual `expiry()`. Before the audit fix Taylor ran the vol factor
-/// once per declaration and each run failed ("requires a reference expiry and
-/// strike"), so the result was flagged invalid with vol P&L in residual; had
-/// the runs succeeded, each would have bumped the whole surface (double vega).
-/// Now the surface is attributed once: with no usable reference point it is
-/// restored to T0 and repriced. Reference: the Parallel method's full reprice
-/// of the same +1 vol point shift.
+/// A range accrual has a final observation date and two distinct strikes
+/// on the same surface. Taylor must reprice that surface once, matching
+/// Parallel for a +1 vol point shift.
 #[test]
 fn taylor_range_accrual_attributes_its_surface_once() {
     use finstack_quant_valuations::instruments::exotics::range_accrual::{
@@ -690,6 +685,7 @@ fn taylor_range_accrual_attributes_its_surface_once() {
         .attributes(Default::default())
         .build()
         .unwrap();
+    assert_eq!(range.expiry(), Some(date!(2025 - 12 - 28)));
     let deps = range.market_dependencies().unwrap();
     assert_eq!(
         deps.volatility_dependencies.len(),
@@ -707,8 +703,7 @@ fn taylor_range_accrual_attributes_its_surface_once() {
         "fixture must move vol P&L: {reference}"
     );
 
-    // The surface has no contractual reference point, so Taylor restores and
-    // reprices it: equal to the Parallel reprice. A double count would be ~2x.
+    // The surface has two reference strikes. A double count would be ~2x.
     let taylor = attribute_pnl(
         &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
         &request,
@@ -767,8 +762,7 @@ fn taylor_override_priced_option_without_surface_stays_valid() {
 }
 
 /// The same range accrual under a strike-tilted vol move (+1pt at 80, +2pt at
-/// 120). With no contractual reference point Taylor restores and reprices the
-/// surface, so it matches Parallel exactly however the surface moves.
+/// 120). Repricing both strikes preserves the contribution from skew.
 #[test]
 fn taylor_range_accrual_tilted_vol_move_is_repriced() {
     use finstack_quant_valuations::instruments::exotics::range_accrual::{

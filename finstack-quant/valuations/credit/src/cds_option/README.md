@@ -187,7 +187,9 @@ Registered for `InstrumentType::CdsOption` in `metrics/mod.rs`:
 | `Delta` | Spread strikes use Black-76 `N(d₁)` on the model forward par spread and quoted strike. The CDX IG 46 screen delta remains unreconciled. Clean-price strikes use the curve-repriced hedge ratio. |
 | `Gamma` | Central difference of delta across a ±5 bp move in the displayed ATM forward. Same spread/price branch as delta. |
 | `Vega` | One-sided forward difference of the canonical quadrature NPV on a `+0.01` lognormal-vol bump. |
-| `Theta` | DOCS 2055833 §2.5 verbatim: shorten `t_e` by `1/365.25` and re-price. |
+| `Theta` | Daily CDSO theta follows DOCS 2055833 §2.5. Shorten `t_e` by `1/365.25` with the fitted mean and forward fixed. A non-daily `theta_period` requests a calendar roll with the opening market held fixed. |
+| `ThetaCarry`, `ThetaRollDown` | Signed cash during the roll and the change in ex-payment PV. Daily CDSO theta moves only the exercise clock, so cash is zero and the full shift appears in roll-down. |
+| `ThetaPeriodDays` | The daily CDSO shift spans `365/365.25` calendar days on the ACT/365F exercise clock, falling to zero at cash expiry. A non-daily roll reports actual days elapsed, capped at expiry. |
 | `Cs01`, `BucketedCs01` | Credit par-quote curve bumps (re-bootstrap and re-price). Falls back to a parallel hazard shift when the hazard curve has no CDS quote points. |
 | `Dv01`, `BucketedDv01` | The canonical CDSO interest-rate sensitivity: bump the calibrated swap-curve quotes and rebuild the discount curve. |
 | `ParSpread` | Bloomberg CDSO displayed ATM forward spread. |

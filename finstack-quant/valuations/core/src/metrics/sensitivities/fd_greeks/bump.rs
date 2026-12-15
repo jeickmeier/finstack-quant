@@ -75,14 +75,24 @@ pub(super) fn effective_spot_bump(spot: f64, bump_fraction: f64) -> SpotBump {
 }
 
 /// Resolve the active grids when the instrument has no scalar override.
-pub(super) fn bumped_vol_surface_ids(
+fn bumped_vol_surface_ids(
     instrument: &dyn Instrument,
-    dependencies: &MarketDependencies,
+    mut dependencies: MarketDependencies,
     market: &MarketContext,
     metric_name: &str,
 ) -> Result<Vec<CurveId>> {
     if volatility_override(instrument).is_some() {
         return Ok(Vec::new());
+    }
+    // The volatility axis follows the same underlying as the spot axis.
+    // Keep all grids for that spot and unpaired grids (e.g. a forward).
+    // A quanto's FX volatility still enters pricing at its original level.
+    if let Some(primary) = dependencies.market_scalar_ids.first() {
+        dependencies.volatility_dependencies.retain(|dep| {
+            dep.spot_id
+                .as_ref()
+                .is_none_or(|spot| spot.as_str() == primary)
+        });
     }
     if dependencies.volatility_dependencies.is_empty() {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -272,7 +282,7 @@ pub(super) fn cached_spot_and_surfaces(
         if missing_vol {
             let ids = bumped_vol_surface_ids(
                 context.instrument.as_ref(),
-                &deps,
+                deps,
                 &context.curves,
                 greek_name,
             )?;

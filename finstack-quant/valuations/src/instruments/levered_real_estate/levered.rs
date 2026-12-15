@@ -61,6 +61,10 @@ impl RealEstateFinancing {
 /// - Financing funding legs on/after `as_of` are included as equity inflows
 /// - Interim equity CFs: `(NOI - CapEx) - debt_service_cash`
 /// - Exit: `(sale_proceeds - financing_payoff)` at the asset horizon (`asset.sale_date`, else the last NOI date)
+///
+/// Carry and theta on an existing holding follow the marked asset less its
+/// financing. They exclude the hypothetical acquisition used to compute IRR
+/// and respect each component's settlement dates.
 #[derive(
     Clone,
     Debug,
@@ -294,6 +298,19 @@ impl Instrument for LeveredRealEstateEquity {
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
+
+    fn period_cash_components(&self) -> Vec<(&dyn Instrument, f64)> {
+        // The asset and debt can settle on different sides of the same date.
+        // Keep each lender's principal and income classifications intact.
+        std::iter::once((&self.asset as &dyn Instrument, 1.0))
+            .chain(
+                self.financing
+                    .iter()
+                    .map(|debt| (debt.as_instrument(), -1.0)),
+            )
+            .collect()
+    }
+
     impl_instrument_base!(
         InstrumentType::LeveredRealEstateEquity,
         crate::pricer::STANDARD

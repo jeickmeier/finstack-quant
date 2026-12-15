@@ -7015,6 +7015,10 @@ export interface StructuredCreditTranche {
  * - Financing funding legs on/after `as_of` are included as equity inflows
  * - Interim equity CFs: `(NOI - CapEx) - debt_service_cash`
  * - Exit: `(sale_proceeds - financing_payoff)` at the asset horizon (`asset.sale_date`, else the last NOI date)
+ *
+ * Carry and theta on an existing holding follow the marked asset less its
+ * financing. They exclude the hypothetical acquisition used to compute IRR
+ * and respect each component's settlement dates.
  */
 export interface LeveredRealEstateEquity {
   /**

@@ -17,6 +17,8 @@
 //!   A positive horizon reaching the delivery window is rejected because the
 //!   cash-and-bond exchange requires the typed delivery result. Settled
 //!   contracts have zero theta and a zero realized horizon.
+//! - `CarryTotal`: the same pre-delivery mark roll, including CTD financing
+//!   in the model price. There is no separate financing leg on the future.
 //!
 //! Conversion-factor scaling follows the valuation formulas:
 //! `Model_Price = Forward_Clean_CTD_Percent / Conversion_Factor` and
@@ -33,7 +35,7 @@ use finstack_quant_valuations_core::metrics::sensitivities::theta::{
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::InstrumentType;
 
-/// Register bond-future prices, rate risk, and pre-delivery theta.
+/// Register bond-future prices, rate risk, and pre-delivery theta and carry.
 ///
 /// # Arguments
 ///
@@ -50,6 +52,7 @@ pub(crate) fn register_bond_future_metrics(
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             (Theta, ThetaCalculator),
+            (CarryTotal, crate::pre_delivery::PreDeliveryCarry),
         ]
     };
     Ok(())
@@ -98,7 +101,6 @@ impl MetricCalculator for ThetaCalculator {
                 )));
             }
 
-            let base_pv = context.reprice_money(&context.curves, context.as_of)?;
             let horizon_days = (rolled_date - context.as_of).whole_days();
             let held_market = if future
                 .terms
@@ -123,7 +125,10 @@ impl MetricCalculator for ThetaCalculator {
             };
             let rolled_market = held_market.condition(rolled_date)?;
             let rolled_pv = context.reprice_money(&rolled_market, rolled_date)?;
-            (rolled_pv.checked_sub(base_pv)?.amount(), horizon_days)
+            (
+                rolled_pv.checked_sub(context.base_value)?.amount(),
+                horizon_days,
+            )
         };
 
         context.computed.insert(MetricId::ThetaCarry, 0.0);
@@ -171,5 +176,6 @@ mod tests {
             metrics.contains(&MetricId::Theta),
             "pre-delivery Theta metric should be registered for BondFuture"
         );
+        assert!(metrics.contains(&MetricId::CarryTotal));
     }
 }

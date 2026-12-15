@@ -901,6 +901,19 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         Ok(flow.get_date())
     }
 
+    /// Signed component holdings whose marks define cash earned over a roll.
+    ///
+    /// Return an empty list to use the instrument's own schedule. When a
+    /// position combines independently valued assets and liabilities, each
+    /// component supplies its own cash entitlement and settlement boundaries.
+    /// Each signed multiplier scales one component's scheduled amounts, for
+    /// example +1 for a property and -1 for its lender's claim. Supply the
+    /// underlying instruments directly and exclude investment outlays used
+    /// only in prospective return calculations.
+    fn period_cash_components(&self) -> Vec<(&dyn Instrument, f64)> {
+        Vec::new()
+    }
+
     /// Copy of the instrument with its own quoted FX level moved by
     /// `relative`.
     ///

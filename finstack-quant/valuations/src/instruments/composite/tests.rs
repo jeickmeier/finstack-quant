@@ -1203,6 +1203,235 @@ fn theta_of(instrument: &dyn Instrument, market: &MarketContext) -> Result<f64> 
 }
 
 #[test]
+fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Result<()> {
+    let day = date!(2024 - 01 - 02);
+    let (pair, mut unit, market) = deposit_pair_composite("1W")?;
+    let rates = Arc::new(SimpleFxProvider::new());
+    rates.set_quotes(&[(Currency::USD, Currency::EUR, 0.8)])?;
+    let market = market.insert_fx(FxMatrix::new(rates, None));
+    let mut spec = pair.spec;
+    spec.reporting_currency = Currency::EUR;
+    spec.capital = Money::from((100_000_i64, Currency::EUR));
+    spec.legs[0].score = 3.0;
+    spec.legs[1].score = -0.5;
+    let mut book = spec.initialize_fixed(day)?.instrument;
+    book.metric_pricing_overrides.theta_period = Some(Tenor::weekly());
+    unit.metric_pricing_overrides.theta_period = Some(Tenor::weekly());
+    let menu = [
+        MetricId::Theta,
+        MetricId::ThetaCarry,
+        MetricId::ThetaRollDown,
+        MetricId::ThetaPeriodDays,
+        MetricId::CarryTotal,
+        MetricId::CouponIncome,
+        MetricId::PullToPar,
+        MetricId::RollDown,
+        MetricId::FundingCost,
+    ];
+    assert_eq!(
+        book.applicable_metrics(&menu, book.family().metrics()),
+        menu
+    );
+    let baseline = unit.price_with_metrics(&market, day, &menu, PricingOptions::default())?;
+    let combined = book.price_with_metrics(&market, day, &menu, PricingOptions::default())?;
+    for id in &menu {
+        let single = book.price_with_metrics(
+            &market,
+            day,
+            std::slice::from_ref(id),
+            PricingOptions::default(),
+        )?;
+        let expected = if *id == MetricId::ThetaPeriodDays {
+            7.0
+        } else {
+            (3.0 - 0.5) * 0.8 * baseline.measures[id]
+        };
+        for result in [&combined, &single] {
+            assert!(
+                (result.measures[id] - expected).abs() < 1e-8,
+                "{id}: {:?}",
+                result.measures
+            );
+            assert_eq!(result.measures[&MetricId::ThetaPeriodDays], 7.0);
+        }
+    }
+    let Some(crate::results::ValuationDetails::Composite(details)) = combined.details else {
+        return Err(Error::Internal("missing composite details".into()));
+    };
+    assert!(
+        details
+            .exposures
+            .paths
+            .iter()
+            .all(|p| !p.measures.contains_key(&MetricId::ThetaPeriodDays))
+    );
+    assert_eq!(
+        details.metric_bases[&MetricId::CarryTotal].aggregation,
+        crate::metrics::MetricAggregation::ThetaPeriodMoney
+    );
+    book.metric_pricing_overrides.theta_period = Some(Tenor::daily());
+    for id in [
+        MetricId::ThetaPeriodDays,
+        MetricId::CarryTotal,
+        MetricId::ThetaRollDown,
+    ] {
+        let error = book
+            .price_with_metrics(&market, day, &[id], PricingOptions::default())
+            .expect_err("different realized horizons");
+        assert!(
+            error.to_string().contains("incompatible aggregation bases"),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn linear_breakeven_uses_net_carry_and_net_rate_exposure() -> Result<()> {
+    use crate::instruments::{BreakevenConfig, BreakevenMode, BreakevenTarget};
+    let day = date!(2024 - 01 - 02);
+    let (pair, _, market) = deposit_pair_composite("1D")?;
+    let mut spec = pair.spec;
+    spec.legs[0].score = 2.0;
+    spec.legs[1].score = -1.0;
+    let mut book = spec.initialize_fixed(day)?.instrument;
+    book.metric_pricing_overrides.breakeven_config = Some(BreakevenConfig {
+        target: BreakevenTarget::Ytm,
+        mode: BreakevenMode::Linear,
+    });
+    let totals = book.price_with_metrics(
+        &market,
+        day,
+        &[MetricId::CarryTotal, MetricId::Dv01],
+        PricingOptions::default(),
+    )?;
+    let expected = -totals.measures[&MetricId::CarryTotal] / totals.measures[&MetricId::Dv01];
+    assert!(expected.is_finite() && expected != 0.0);
+    for menu in [
+        &[MetricId::Breakeven][..],
+        &[MetricId::Breakeven, MetricId::Dv01, MetricId::CarryTotal][..],
+    ] {
+        let result = book.price_with_metrics(&market, day, menu, PricingOptions::default())?;
+        assert!((result.measures[&MetricId::Breakeven] - expected).abs() < 1e-10);
+        assert_eq!(
+            result.measures.contains_key(&MetricId::Dv01),
+            menu.contains(&MetricId::Dv01)
+        );
+    }
+    book.state.resolved_legs[0].quantity = 1.0;
+    let error = book
+        .price_with_metrics(
+            &market,
+            day,
+            &[MetricId::Breakeven],
+            PricingOptions::default(),
+        )
+        .expect_err("fully hedged denominator");
+    assert!(error.to_string().contains("undefined"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn joint_history_reprices_the_hedge_before_measuring_tail_losses() -> Result<()> {
+    use crate::metrics::risk::{MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType};
+    let day = date!(2025 - 01 - 08);
+    let legs = [("A", 2.0), ("B", -1.0)]
+        .into_iter()
+        .map(|(id, weight)| {
+            CompositeLegSpec::new(
+                id,
+                InstrumentJson::Equity(
+                    crate::instruments::equity::spot::Equity::new(id, id, Currency::USD)
+                        .with_spot_id(id),
+                ),
+                weight,
+            )
+        })
+        .collect();
+    let book = CompositeSpec::new(
+        "PAIR",
+        Currency::USD,
+        Money::from((100_i64, Currency::USD)),
+        legs,
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    )
+    .initialize_fixed(day)?
+    .instrument;
+    let market = MarketContext::new()
+        .insert_price("A", MarketScalar::unitless(100.0)?)
+        .insert_price("B", MarketScalar::unitless(100.0)?);
+    let scenarios = [(-0.10, -0.19), (0.10, 0.18), (-0.05, -0.07)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (a, b))| {
+            MarketScenario::new(
+                day - time::Duration::days(i as i64 + 1),
+                [("A", a), ("B", b)]
+                    .into_iter()
+                    .map(|(ticker, shift)| RiskFactorShift {
+                        factor: RiskFactorType::EquitySpot {
+                            ticker: ticker.into(),
+                        },
+                        shift,
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    let history = Arc::new(MarketHistory::new(day, 3, scenarios));
+    let reference =
+        crate::pricer::calculate_var(&[&book], &market, &history, day, None, None, None)?;
+    // P&L is 2 × change in A minus change in B for each observation.
+    for (actual, expected) in reference.pnl_distribution.iter().zip([-3.0, -1.0, 2.0]) {
+        assert!((actual - expected).abs() < 1e-10);
+    }
+    let options = PricingOptions::default().with_market_history(history);
+    for menu in [
+        &[MetricId::HVar][..],
+        &[MetricId::ExpectedShortfall][..],
+        &[MetricId::ExpectedShortfall, MetricId::HVar, MetricId::Delta][..],
+    ] {
+        let result = book.price_with_metrics(&market, day, menu, options.clone())?;
+        for (id, expected) in [
+            (MetricId::HVar, reference.var),
+            (MetricId::ExpectedShortfall, reference.expected_shortfall),
+        ] {
+            if menu.contains(&id) {
+                assert!((result.measures[&id] - expected).abs() < 1e-10);
+            }
+        }
+        let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+            return Err(Error::Internal("missing composite details".into()));
+        };
+        assert!(
+            details
+                .exposures
+                .paths
+                .iter()
+                .all(|p| !p.measures.contains_key(&MetricId::HVar)
+                    && !p.measures.contains_key(&MetricId::ExpectedShortfall))
+        );
+    }
+    let retained = book.price_with_metrics(
+        &market,
+        day,
+        &[MetricId::Delta, MetricId::HVar],
+        PricingOptions {
+            retain_base_on_metric_failure: true,
+            ..Default::default()
+        },
+    )?;
+    assert!(retained.measures.is_empty());
+    assert_eq!(retained.value.amount(), 100.0);
+    assert_eq!(
+        retained.metric_failure.expect("missing history").metric_id,
+        Some(MetricId::HVar)
+    );
+    Ok(())
+}
+
+#[test]
 fn composite_metric_overrides_are_leg_defaults_and_leg_settings_win() -> Result<()> {
     let (mut composite, inherit, market) = deposit_pair_composite("1D")?;
     composite.metric_pricing_overrides.theta_period = Some(Tenor::monthly());

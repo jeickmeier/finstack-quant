@@ -435,12 +435,24 @@ pub(super) fn compute_taylor_result(
             || vol_t1.volatility_scalars.contains_key(id);
         (surface, restored, scalar)
     };
-    let mut surface_dependencies = Vec::new();
+    // A single vega can only be paired with a single reference quote.
+    // On a corridor, the sensitivities at the two strikes can offset,
+    // so averaging the two moves loses the skew contribution.
+    let mut reference_strikes = indexmap::IndexMap::<CurveId, Option<f64>>::new();
     let mut restored_store_ids: Vec<CurveId> = Vec::new();
     for dependency in &market_deps.volatility_dependencies {
         let id = &dependency.vol_surface_id;
         match in_store(id) {
-            (true, _, _) => surface_dependencies.push(dependency.clone()),
+            (true, _, _) => {
+                reference_strikes
+                    .entry(id.clone())
+                    .and_modify(|strike| {
+                        if *strike != dependency.reference_strike {
+                            *strike = None;
+                        }
+                    })
+                    .or_insert(dependency.reference_strike);
+            }
             (false, true, _) => {
                 if !restored_store_ids.contains(id) {
                     restored_store_ids.push(id.clone());
@@ -456,56 +468,37 @@ pub(super) fn compute_taylor_result(
             )),
         }
     }
-    // One vol factor per surface, however many times it is declared.
-    type SurfaceGroup = (
-        CurveId,
-        Vec<finstack_quant_valuations::instruments::VolatilityDependency>,
-    );
-    let mut surface_groups: Vec<SurfaceGroup> = Vec::new();
-    for dependency in surface_dependencies {
-        match surface_groups
-            .iter_mut()
-            .find(|(id, _)| *id == dependency.vol_surface_id)
+    // Reprice the whole opening surface once if the payoff has several
+    // reference strikes, no reference point or a non-strike quote axis.
+    let mut quotes = Vec::new();
+    for (id, strike) in reference_strikes {
+        if let (Some(expiry), Some(strike)) = (instrument_t0.expiry(), strike)
+            && vol_t0.surfaces.get(&id).is_some_and(|surface| {
+                surface.secondary_axis()
+                    == finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike
+            })
         {
-            Some((_, group)) => group.push(dependency),
-            None => surface_groups.push((dependency.vol_surface_id.clone(), vec![dependency])),
+            quotes.push((id, expiry, strike));
+        } else {
+            restored_store_ids.push(id);
         }
     }
-    // A surface the instrument references at a contractual expiry and strike
-    // gets a vega × measured move. Without such a reference point (no
-    // `expiry()`, no strike, or a non-strike axis) a vega has no move to pair
-    // with except a parallel one, so the surface is attributed by restoring its
-    // T₀ state and repricing instead, as cubes are.
-    let has_reference =
-        |id: &CurveId,
-         dependencies: &[finstack_quant_valuations::instruments::VolatilityDependency]| {
-            instrument_t0.expiry().is_some()
-                && dependencies.iter().any(|d| d.reference_strike.is_some())
-                && vol_t0.surfaces.get(id).is_some_and(|surface| {
-                    surface.secondary_axis()
-                        == finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike
-                })
-        };
-    let (surface_groups, unreferenced): (Vec<SurfaceGroup>, Vec<SurfaceGroup>) = surface_groups
-        .into_iter()
-        .partition(|(id, dependencies)| has_reference(id, dependencies));
-    restored_store_ids.extend(unreferenced.into_iter().map(|(id, _)| id));
     if let Some(horizon) = horizon.as_ref() {
-        let compute_vol = |(id, dependencies): &SurfaceGroup| {
+        let vol_results = map_policy(execution_policy, &quotes, |(id, expiry, strike)| {
             let mut repricings = 0;
             let result = compute_vol_factor(VolFactorInputs {
-                instrument: &instrument_t0,
+                vol_surface_id: id,
+                expiry: *expiry,
+                strike: *strike,
                 market_t0,
                 market_t1,
                 as_of_t0,
                 horizon,
-                dependencies,
                 config,
                 repricings: &mut repricings,
             });
             (id.clone(), result, repricings)
-        };
-        let vol_results = map_policy(execution_policy, &surface_groups, compute_vol);
+        });
         for (vol_surface_id, result, repricings) in vol_results {
             acc.record("vol", vol_surface_id.as_str(), result, repricings);
         }

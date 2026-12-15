@@ -222,8 +222,15 @@
     "agency_cmo": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -249,8 +256,15 @@
     "agency_mbs_passthrough": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -279,8 +293,15 @@
     "agency_tba": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -305,10 +326,17 @@
     "asian_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -346,10 +374,17 @@
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
         "bucketed_hazard01": "position_only/hazard_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "hazard01": "position_only/hazard_rate",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "abf_advance_rate_utilization",
@@ -383,11 +418,18 @@
     "autocallable": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -421,10 +463,17 @@
     "barrier_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -460,10 +509,17 @@
     "basis_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "pv_primary": "native_money/none",
         "pv_reference": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "annuity_primary",
@@ -493,7 +549,14 @@
     },
     "basket": {
       "basis": {
-        "theta": "theta_period_money/none"
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "basket_mark_shock",
@@ -518,11 +581,18 @@
     },
     "bermudan_swaption": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
         "hw_sigma_vega": "native_money/none",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -554,14 +624,21 @@
         "accrued": "native_money/none",
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
         "clean_price": "native_money/none",
+        "coupon_income": "theta_period_money/none",
         "cross_gamma_rates_credit": "native_money/none",
         "cs01": "native_money/par_spread",
         "dirty_price": "native_money/none",
         "dv01": "native_money/direct_rate",
         "embedded_option_vega": "native_money/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "accrued",
@@ -624,8 +701,15 @@
     "bond_future": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -652,8 +736,15 @@
     "callable_range_accrual": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -678,12 +769,19 @@
     "cap_floor": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
         "hw_sigma_vega": "native_money/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -718,11 +816,18 @@
       "basis": {
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
         "expected_loss": "position_only/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -757,12 +862,19 @@
       "basis": {
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "position_only/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -797,11 +909,18 @@
       "basis": {
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
         "expected_loss": "position_only/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -834,11 +953,18 @@
     "cliquet_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -872,9 +998,16 @@
     "cms_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -909,8 +1042,15 @@
     "cms_spread_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -935,8 +1075,15 @@
     "cms_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -963,9 +1110,16 @@
     "commodity_asian_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -993,9 +1147,16 @@
     "commodity_forward": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1020,8 +1181,15 @@
     },
     "commodity_future": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1045,9 +1213,16 @@
     },
     "commodity_future_option": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1074,10 +1249,17 @@
     "commodity_spot_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -1111,9 +1293,16 @@
     "commodity_spread_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1145,9 +1334,16 @@
     "commodity_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1173,10 +1369,17 @@
     "commodity_swaption": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1204,7 +1407,14 @@
     },
     "composite": {
       "basis": {
-        "theta": "theta_period_money/none"
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1229,7 +1439,9 @@
         "accrued": "native_money/none",
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
         "clean_price": "native_money/none",
+        "coupon_income": "theta_period_money/none",
         "cross_gamma_credit_vol": "native_money/none",
         "cross_gamma_rates_credit": "native_money/none",
         "cross_gamma_spot_credit": "position_only/none",
@@ -1238,9 +1450,14 @@
         "delta": "position_only/none",
         "dividend01": "native_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1288,12 +1505,19 @@
       "basis": {
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
         "expected_loss": "position_only/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "spread_gamma": "native_money/none",
-        "theta": "theta_period_money/none"
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1331,8 +1555,15 @@
     "deposit": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1362,7 +1593,14 @@
     },
     "discounted_cash_flow": {
       "basis": {
-        "theta": "theta_period_money/none"
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1391,8 +1629,15 @@
     "dollar_roll": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1419,9 +1664,16 @@
     "equity": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "factor_quantity/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1451,9 +1703,16 @@
     "equity_future": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "basis",
@@ -1480,9 +1739,16 @@
     },
     "equity_future_option": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1510,13 +1776,20 @@
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
         "bucketed_vega": "native_money/none",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cross_gamma_spot_vol": "position_only/none",
         "delta": "position_only/none",
         "dividend01": "native_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -1563,8 +1836,15 @@
     },
     "equity_total_return_future": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1590,9 +1870,16 @@
     "forward_rate_agreement": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "pv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1620,12 +1907,19 @@
     "fx_barrier_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
         "foreign_rho": "native_money/none",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -1661,12 +1955,19 @@
     "fx_digital_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
         "foreign_rho": "native_money/none",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1697,9 +1998,16 @@
     "fx_forward": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "fx01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1725,10 +2033,17 @@
     "fx_future": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "fx01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -1755,9 +2070,16 @@
     },
     "fx_future_option": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1784,14 +2106,21 @@
     "fx_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cross_gamma_fx_rates": "position_only/none",
         "cross_gamma_fx_vol": "position_only/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
         "foreign_rho": "native_money/none",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -1831,8 +2160,15 @@
     },
     "fx_spot": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
+        "funding_cost": "theta_period_money/none",
         "fx01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "base_amount",
@@ -1860,9 +2196,16 @@
       "basis": {
         "base_leg_pv": "native_money/none",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "fx01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "base_leg_pv",
@@ -1892,12 +2235,19 @@
     "fx_touch_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
         "foreign_rho": "native_money/none",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1928,8 +2278,15 @@
     "fx_variance_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "variance_vega": "native_money/none",
         "vega": "position_only/none"
       },
@@ -1963,10 +2320,17 @@
     "inflation_cap_floor": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "inflation01": "native_money/none",
         "inflation_convexity": "native_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -1996,10 +2360,17 @@
     "inflation_linked_bond": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "inflation01": "native_money/none",
         "inflation_convexity": "native_money/none",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2030,12 +2401,19 @@
     "inflation_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "inflation01": "native_money/none",
         "inflation_convexity": "native_money/none",
+        "pull_to_par": "theta_period_money/none",
         "pv_fixed": "native_money/none",
         "pv_inflation": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2065,8 +2443,15 @@
     "interest_rate_future": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2093,10 +2478,17 @@
     },
     "interest_rate_future_option": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -2124,12 +2516,19 @@
     "interest_rate_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "ir_convexity": "native_money/none",
+        "pull_to_par": "theta_period_money/none",
         "pv01": "native_money/direct_rate",
         "pv_fixed": "native_money/none",
         "pv_float": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "annuity",
@@ -2161,8 +2560,15 @@
     "levered_real_estate_equity": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2196,11 +2602,18 @@
     "lookback_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -2235,9 +2648,16 @@
     "ndf": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "fx01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2262,7 +2682,14 @@
     },
     "private_markets_fund": {
       "basis": {
-        "theta": "theta_period_money/none"
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2293,13 +2720,20 @@
     "quanto_option": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
         "foreign_rho": "native_money/none",
+        "funding_cost": "theta_period_money/none",
         "fx01": "native_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -2337,11 +2771,18 @@
     "range_accrual": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vanna": "position_only/none",
         "vega": "position_only/none",
         "volga": "position_only/none"
@@ -2375,7 +2816,14 @@
     },
     "real_estate_asset": {
       "basis": {
-        "theta": "theta_period_money/none"
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2406,8 +2854,15 @@
       "basis": {
         "accrued": "native_money/none",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "accrued",
@@ -2444,12 +2899,19 @@
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
         "bucketed_hazard01": "position_only/hazard_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
         "expected_loss": "position_only/none",
+        "funding_cost": "theta_period_money/none",
         "hazard01": "position_only/hazard_rate",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "accrued",
@@ -2494,8 +2956,15 @@
     "snowball": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2523,13 +2992,20 @@
         "accrued": "native_money/none",
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
         "clean_price": "native_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dirty_price": "native_money/none",
         "dv01": "native_money/direct_rate",
         "expected_loss": "position_only/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "abs_ce_level",
@@ -2587,12 +3063,19 @@
         "accrued": "native_money/none",
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
         "clean_price": "native_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dirty_price": "native_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "abs_ce_level",
@@ -2646,12 +3129,19 @@
     "swaption": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
         "hw_sigma_vega": "native_money/none",
+        "pull_to_par": "theta_period_money/none",
         "rho": "native_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -2685,8 +3175,15 @@
     "tarn": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2712,10 +3209,17 @@
       "basis": {
         "bucketed_cs01": "native_money/par_spread",
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
         "recovery01": "native_money/none",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "all_in_rate",
@@ -2757,10 +3261,17 @@
     "trs_equity": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
         "dividend01": "native_money/none",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2789,9 +3300,16 @@
     "trs_fixed_income_index": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2820,8 +3338,15 @@
     "variance_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "variance_vega": "native_money/none",
         "vega": "position_only/none"
       },
@@ -2854,7 +3379,14 @@
     },
     "volatility_index_future": {
       "basis": {
-        "theta": "theta_period_money/none"
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
+        "funding_cost": "theta_period_money/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2877,9 +3409,16 @@
     },
     "volatility_index_future_option": {
       "basis": {
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "delta": "position_only/none",
+        "funding_cost": "theta_period_money/none",
         "gamma": "position_only/none",
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
         "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none",
         "vega": "position_only/none"
       },
       "metrics": [
@@ -2906,11 +3445,18 @@
     "xccy_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "cross_gamma_fx_rates": "position_only/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "fx01": "native_money/none",
+        "pull_to_par": "theta_period_money/none",
         "pv01": "native_money/direct_rate",
-        "theta": "theta_period_money/none"
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",
@@ -2938,10 +3484,17 @@
     "yoy_inflation_swap": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "carry_total": "theta_period_money/none",
+        "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
+        "funding_cost": "theta_period_money/none",
         "inflation01": "native_money/none",
         "inflation_convexity": "native_money/none",
-        "theta": "theta_period_money/none"
+        "pull_to_par": "theta_period_money/none",
+        "roll_down": "theta_period_money/none",
+        "theta": "theta_period_money/none",
+        "theta_carry": "theta_period_money/none",
+        "theta_roll_down": "theta_period_money/none"
       },
       "metrics": [
         "breakeven",

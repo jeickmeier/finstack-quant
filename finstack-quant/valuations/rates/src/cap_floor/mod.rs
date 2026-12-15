@@ -7,11 +7,11 @@
 //! # Cap and Floor Structures
 //!
 //! - **Cap**: Portfolio of caplets (call options on forward rates)
-//!   - Pays max(Rate - Strike, 0) on each reset date
+//!   - Pays the accrued notional times max(Rate - Strike, 0) on each payment date
 //!   - Protects against rising rates
 //!
 //! - **Floor**: Portfolio of floorlets (put options on forward rates)
-//!   - Pays max(Strike - Rate, 0) on each reset date
+//!   - Pays the accrued notional times max(Strike - Rate, 0) on each payment date
 //!   - Protects against falling rates
 //!
 //! - **Collar**: Long cap + short floor (or vice versa)
@@ -58,6 +58,14 @@
 //! rate cutoff, and a business-day payment delay. Daily compounding uses
 //! business-day-adjusted accrual boundaries, and discounting runs to the
 //! delayed payment date rather than the contractual accrual end.
+//!
+//! # Theta
+//!
+//! The roll stops at the next live fixing or, once all coupons have fixed,
+//! the last payment. `ThetaPeriodDays` gives the calendar days covered.
+//! `ThetaCarry` includes coupons received less the holder's premium paid
+//! after the opening date through the closing date. `ThetaRollDown` is the
+//! ex-payment PV change. Their sum is `Theta`.
 //!
 //! # Market Conventions
 //!

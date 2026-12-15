@@ -1,6 +1,6 @@
 //! Breakeven parameter shift calculator.
 //!
-//! Computes how much a valuation parameter (spread, yield, vol, correlation)
+//! Computes how much a valuation parameter (price, spread, yield, volatility, etc.)
 //! can move before carry + roll-down is wiped out over the configured horizon.
 
 use crate::instruments::{BreakevenConfig, BreakevenMode, BreakevenTarget, Instrument};
@@ -41,17 +41,18 @@ impl MetricCalculator for BreakevenCalculator {
             .computed
             .get(&sensitivity_id)
             .copied()
-            .ok_or_else(|| finstack_quant_core::InputError::NotFound {
-                id: format!(
-                    "metric:{}: compute {} alongside Breakeven",
-                    sensitivity_id, sensitivity_id,
-                ),
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "Breakeven target {:?} requires {sensitivity_id}, unavailable for {}",
+                    config.target,
+                    context.instrument.id()
+                ))
             })?;
 
         if sensitivity.abs() < SENSITIVITY_FLOOR {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Breakeven for {:?} is undefined: sensitivity metric {} is {} (below the \
-                 {SENSITIVITY_FLOOR:e} floor), so no finite parameter shift offsets carry. \
+                 {SENSITIVITY_FLOOR:e} floor), so no unique linear shift can be inferred. \
                  This typically means the instrument has no exposure to the chosen target \
                  (e.g. a ZSpread breakeven on a credit-risk-free instrument).",
                 config.target, sensitivity_id, sensitivity,
@@ -77,7 +78,7 @@ impl MetricCalculator for BreakevenCalculator {
     /// The sensitivity is read from `context.computed` in
     /// [`calculate`](MetricCalculator::calculate) but is only knowable at
     /// runtime, from [`BreakevenConfig::target`]. Declaring it statically is
-    /// impossible (the target varies) and declaring the union of all four
+    /// impossible (the target varies) and declaring the union of all
     /// candidates would force e.g. `Vega` computation on instruments with no
     /// vol surface, which is a hard error in the registry. Hence the dynamic
     /// hook.
@@ -123,15 +124,14 @@ fn iterative_mode_error(
     context: &MetricContext,
     target: BreakevenTarget,
 ) -> Result<Option<String>> {
-    if target == BreakevenTarget::BaseCorrelation {
-        return Ok(Some(
-            "BreakevenMode::Iterative is unsupported for BaseCorrelation because no scalar \
-             base-correlation bump API exists"
-                .to_string(),
-        ));
-    }
-    if !matches!(target, BreakevenTarget::ZSpread | BreakevenTarget::Oas) {
-        return Ok(None);
+    match target {
+        BreakevenTarget::Ytm | BreakevenTarget::ImpliedVol => return Ok(None),
+        BreakevenTarget::ZSpread | BreakevenTarget::Oas => {}
+        _ => {
+            return Ok(Some(format!(
+                "BreakevenMode::Iterative is unsupported for {target:?}. Use BreakevenMode::Linear."
+            )));
+        }
     }
     let has_credit_curve = !context
         .instrument
@@ -238,10 +238,9 @@ fn bump_market_for_target(
                 bump_abs,
             )
         }
-        BreakevenTarget::BaseCorrelation => Err(finstack_quant_core::InputError::NotFound {
-            id: "iterative_breakeven: BaseCorrelation has no scalar bump API".into(),
-        }
-        .into()),
+        _ => Err(finstack_quant_core::Error::Validation(format!(
+            "BreakevenMode::Iterative is unsupported for {target:?}"
+        ))),
     }
 }
 

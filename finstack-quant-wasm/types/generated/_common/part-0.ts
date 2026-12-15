@@ -488,8 +488,27 @@ export type BreakevenMode = "linear" | "iterative";
  * | `Oas`              | CS01            | basis points         |
  * | `ImpliedVol`       | Vega            | vol points (1 = 1%)  |
  * | `BaseCorrelation`  | Correlation01   | correlation points   |
+ * | `Price`            | Delta           | underlying points    |
+ * | `Fx`               | FX01            | relative percent     |
+ * | `VolIndex`         | DeltaVol        | index points         |
+ * | `Wacc`             | DCF WACC01      | basis points         |
+ * | `DiscountRate`     | property rate01 | basis points         |
+ * | `Nav`              | NAV01           | relative percent     |
+ * | `BasketMark`       | BasketMarkShock | relative percent     |
  */
-export type BreakevenTarget = "z_spread" | "ytm" | "implied_vol" | "base_correlation" | "oas";
+export type BreakevenTarget =
+  | "z_spread"
+  | "ytm"
+  | "implied_vol"
+  | "base_correlation"
+  | "oas"
+  | "price"
+  | "fx"
+  | "vol_index"
+  | "wacc"
+  | "discount_rate"
+  | "nav"
+  | "basket_mark";
 /**
  * Day basis used to convert annual analytic option theta into a per-day amount.
  *

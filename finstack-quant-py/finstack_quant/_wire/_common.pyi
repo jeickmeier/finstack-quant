@@ -1125,7 +1125,20 @@ length, not just with curvature.
 the fast approximation and the default.
 """
 
-BreakevenTarget: TypeAlias = Literal["z_spread", "ytm", "implied_vol", "base_correlation", "oas"]
+BreakevenTarget: TypeAlias = Literal[
+    "z_spread",
+    "ytm",
+    "implied_vol",
+    "base_correlation",
+    "oas",
+    "price",
+    "fx",
+    "vol_index",
+    "wacc",
+    "discount_rate",
+    "nav",
+    "basket_mark",
+]
 """
 Which valuation parameter to solve the breakeven for.
 
@@ -1141,6 +1154,13 @@ the per-variant docs before interpreting a value:
 | `Oas`              | CS01            | basis points         |
 | `ImpliedVol`       | Vega            | vol points (1 = 1%)  |
 | `BaseCorrelation`  | Correlation01   | correlation points   |
+| `Price`            | Delta           | underlying points    |
+| `Fx`               | FX01            | relative percent     |
+| `VolIndex`         | DeltaVol        | index points         |
+| `Wacc`             | DCF WACC01      | basis points         |
+| `DiscountRate`     | property rate01 | basis points         |
+| `Nav`              | NAV01           | relative percent     |
+| `BasketMark`       | BasketMarkShock | relative percent     |
 """
 
 BucketWeighting: TypeAlias = Literal["equal", "dts"]
@@ -29703,6 +29723,10 @@ class LeveredRealEstateEquityDict(TypedDict):
     - Financing funding legs on/after `as_of` are included as equity inflows
     - Interim equity CFs: `(NOI - CapEx) - debt_service_cash`
     - Exit: `(sale_proceeds - financing_payoff)` at the asset horizon (`asset.sale_date`, else the last NOI date)
+
+    Carry and theta on an existing holding follow the marked asset less its
+    financing. They exclude the hypothetical acquisition used to compute IRR
+    and respect each component's settlement dates.
     """
 
     asset: RealEstateAsset

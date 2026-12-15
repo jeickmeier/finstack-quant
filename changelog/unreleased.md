@@ -2,6 +2,25 @@
 
 ## Itemized changes
 
+### Direct instrument metrics
+
+Request time decay and its components independently for caps, floors,
+CDS options, TBAs and composites. Use `plots.theta_bridge` to reconcile
+the split over its actual horizon. Bond futures and TBAs report their
+pre-delivery mark roll. Composites reprice the combined holdings for
+historical VaR and expected shortfall. Range accruals use the last
+observation for vanna and volga. Taylor attribution reprices surfaces
+with multiple reference strikes once to preserve skew effects.
+Facilities with credit-sensitive collateral expose parallel and bucketed
+hazard risk. Financed property carry and theta follow the asset and
+debt settlement dates and exclude the hypothetical acquisition outlay.
+
+[Linear breakevens](../finstack-quant-py/examples/notebooks/02_pricing/breakeven_targets.ipynb)
+also accept price, FX, volatility index, WACC, property discount rate,
+fund NAV and basket mark targets. Priced results retain the target unit.
+See the [instrument coverage table](../finstack-quant-py/finstack_quant/reporting/INSTRUMENTS.md)
+for the required inputs and example contracts.
+
 ### Composable Python charts
 
 Use [`finstack_quant.reporting.plots`](../finstack-quant-py/finstack_quant/reporting/README.md)

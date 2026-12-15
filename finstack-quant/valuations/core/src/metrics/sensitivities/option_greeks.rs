@@ -180,6 +180,5 @@ fn record_daily_theta(context: &mut MetricContext, theta: f64) {
         .map_or(1.0, |overrides| 365.0 / overrides.theta_days_per_year());
     context
         .computed
-        .entry(MetricId::ThetaPeriodDays)
-        .or_insert(calendar_days);
+        .insert(MetricId::ThetaPeriodDays, calendar_days);
 }

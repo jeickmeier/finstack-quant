@@ -246,9 +246,15 @@ pub(crate) fn price_tba(tba: &AgencyTba, market: &MarketContext, as_of: Date) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_core::dates::Tenor;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::InterpStyle;
+    use finstack_quant_valuations_core::instruments::{
+        BreakevenConfig, BreakevenMode, BreakevenTarget, Instrument, PricingOptions,
+    };
+    use finstack_quant_valuations_core::metrics::MetricId;
     use time::Month;
+    use time::macros::date;
 
     fn create_test_market(as_of: Date) -> MarketContext {
         let disc = DiscountCurve::builder("USD-OIS")
@@ -314,6 +320,105 @@ mod tests {
             finstack_quant_cashflows::CashflowProvider::cashflow_schedule(&tba, &market, as_of)
                 .expect_err("physical TBA delivery is not a standalone cashflow schedule");
         assert!(err.to_string().contains("physically settled forward"));
+    }
+
+    #[test]
+    fn pre_delivery_tba_roll_reprices_the_forward_and_drives_breakeven() {
+        let mut tba = AgencyTba::example().expect("TBA");
+        let as_of = date!(2027 - 01 - 15);
+        let rolled = date!(2027 - 01 - 22);
+        let market = create_test_market(as_of);
+        let held = market.condition(rolled).expect("held curves");
+        tba.metric_pricing_overrides.theta_period = Some(Tenor::parse("1W").expect("tenor"));
+        tba.metric_pricing_overrides.breakeven_config = Some(BreakevenConfig {
+            target: BreakevenTarget::Ytm,
+            mode: BreakevenMode::Linear,
+        });
+        let opening = price_tba(&tba, &market, as_of).expect("opening mark");
+        let closing = price_tba(&tba, &held, rolled).expect("held-market mark");
+        let change = closing.checked_sub(opening).expect("currency").amount();
+        assert!(change.abs() > 1.0);
+        for (metric, expected) in [
+            (MetricId::Theta, change),
+            (MetricId::ThetaCarry, 0.0),
+            (MetricId::ThetaRollDown, change),
+            (MetricId::ThetaPeriodDays, 7.0),
+            (MetricId::CarryTotal, change),
+            (MetricId::CouponIncome, 0.0),
+            (MetricId::PullToPar, 0.0),
+            (MetricId::RollDown, change),
+            (MetricId::FundingCost, 0.0),
+        ] {
+            let result = tba
+                .price_with_metrics(
+                    &market,
+                    as_of,
+                    std::slice::from_ref(&metric),
+                    PricingOptions::default(),
+                )
+                .expect("standalone TBA roll component");
+            assert!(
+                (result.measures[&metric] - expected).abs() < 1e-8,
+                "{metric}"
+            );
+        }
+        let result = tba
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::Breakeven,
+                    MetricId::CarryTotal,
+                    MetricId::Dv01,
+                    MetricId::Theta,
+                ],
+                PricingOptions::default(),
+            )
+            .expect("TBA breakeven");
+        assert_eq!(result.measures["carry_decomposition_degenerate"], 1.0);
+        assert_eq!(result.measures["theta_period_days"], 7.0);
+        assert!((result.measures["breakeven"] * result.measures["dv01"] + change).abs() < 1e-8);
+    }
+
+    #[test]
+    fn pre_delivery_tba_respects_explicit_settlement_and_extinguishment() {
+        let mut tba = AgencyTba::example().expect("TBA");
+        let as_of = date!(2027 - 01 - 14);
+        let settlement = date!(2027 - 01 - 15);
+        tba.settlement_date = Some(settlement);
+        let market = create_test_market(as_of);
+        for metric in [MetricId::Theta, MetricId::CarryTotal] {
+            let error = tba
+                .price_with_metrics(&market, as_of, &[metric], PricingOptions::default())
+                .expect_err("physical settlement requires delivery state");
+            assert!(
+                error
+                    .to_string()
+                    .contains("physical settlement on 2027-01-15")
+            );
+        }
+        for day in [settlement, date!(2027 - 01 - 16)] {
+            let settled = tba
+                .price_with_metrics(
+                    &market,
+                    day,
+                    &[
+                        MetricId::CarryTotal,
+                        MetricId::Theta,
+                        MetricId::ThetaPeriodDays,
+                    ],
+                    PricingOptions::default(),
+                )
+                .expect("settled contract");
+            for name in [
+                "theta",
+                "theta_period_days",
+                "carry_total",
+                "carry_decomposition_degenerate",
+            ] {
+                assert_eq!(settled.measures[name], 0.0, "{name}");
+            }
+        }
     }
 
     #[test]

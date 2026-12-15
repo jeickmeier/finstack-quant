@@ -14,7 +14,7 @@ use crate::instruments::json_loader::InstrumentJson;
 use crate::instruments::pricing_overrides::{
     InstrumentPricingOverrides, MetricPricingOverrides, ScenarioPricingOverrides,
 };
-use crate::instruments::{FxPair, Instrument, PricingOptions};
+use crate::instruments::{BreakevenMode, FxPair, Instrument, PricingOptions};
 use crate::metrics::{MetricAggregation, MetricBasis, MetricId, MetricRegistry, ShockBasis};
 use crate::pricer::CompositePricing;
 use crate::results::composite::{
@@ -40,7 +40,14 @@ type ContributionResult = std::result::Result<(), (MetricId, Error)>;
 struct CompositeRisk {
     bases: IndexMap<MetricId, MetricBasis>,
     theta_days: Option<f64>,
+    degenerate_carry: Option<f64>,
     failure: Option<Box<MetricFailure>>,
+}
+
+// These measures depend on the joint distribution or on a ratio of totals.
+// Repricing children for their separate tails or ratios would lose the hedge.
+fn joint_metric(id: &MetricId) -> bool {
+    *id == MetricId::HVar || *id == MetricId::ExpectedShortfall || *id == MetricId::Breakeven
 }
 
 fn requested_metric(menu: &[MetricId], id: &MetricId) -> bool {
@@ -54,19 +61,33 @@ fn requested_metric(menu: &[MetricId], id: &MetricId) -> bool {
 }
 
 impl CompositeRisk {
-    fn admit(&mut self, id: &MetricId, basis: MetricBasis, horizon: Option<f64>) -> Result<()> {
-        let mismatched_horizon = if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
-            let days = horizon
-                .filter(|days| days.is_finite() && *days > 0.0)
-                .ok_or_else(|| {
-                    Error::Validation(format!("metric '{id}' requires a positive horizon"))
-                })?;
-            self.theta_days
-                .replace(days)
-                .is_some_and(|previous| previous.to_bits() != days.to_bits())
-        } else {
-            false
-        };
+    fn admit_horizon(&mut self, id: &MetricId, horizon: Option<f64>, amount: f64) -> Result<()> {
+        let days = horizon
+            .filter(|days| days.is_finite() && (*days > 0.0 || (*days == 0.0 && amount == 0.0)))
+            .map(f64::abs)
+            .ok_or_else(|| Error::Validation(format!("metric '{id}' requires a valid horizon")))?;
+        if self
+            .theta_days
+            .replace(days)
+            .is_some_and(|previous| previous.to_bits() != days.to_bits())
+        {
+            return Err(Error::Validation(format!(
+                "incompatible aggregation bases for '{id}': different realized horizons"
+            )));
+        }
+        Ok(())
+    }
+
+    fn admit(
+        &mut self,
+        id: &MetricId,
+        basis: MetricBasis,
+        horizon: Option<f64>,
+        amount: f64,
+    ) -> Result<()> {
+        if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
+            self.admit_horizon(id, horizon, amount)?;
+        }
         let existing_mismatch = match self.bases.get(id) {
             Some(&previous) => previous != basis,
             None => {
@@ -74,7 +95,7 @@ impl CompositeRisk {
                 false
             }
         };
-        if mismatched_horizon || existing_mismatch {
+        if existing_mismatch {
             return Err(Error::Validation(format!(
                 "incompatible aggregation bases for '{id}'"
             )));
@@ -96,6 +117,10 @@ impl CompositeRisk {
                 .iter()
                 .find(|id| requested_metric(std::slice::from_ref(*id), &key))
                 .cloned()
+                .or_else(|| {
+                    menu.contains(&MetricId::Breakeven)
+                        .then_some(MetricId::Breakeven)
+                })
                 .unwrap_or(key);
             Box::new(MetricFailure {
                 withheld_metrics: menu
@@ -114,9 +139,11 @@ impl CompositeRisk {
 
 // A failed parent menu must not leak successful siblings through its report.
 fn withhold_leg_risk(result: &mut ValuationResult, metrics: &[MetricId]) {
-    result
-        .measures
-        .retain(|id, _| !requested_metric(metrics, id) && *id != MetricId::ThetaPeriodDays);
+    result.measures.retain(|id, _| {
+        !requested_metric(metrics, id)
+            && *id != MetricId::ThetaPeriodDays
+            && *id != MetricId::CarryDecompositionDegenerate
+    });
     if let Some(ValuationDetails::Composite(details)) = &mut result.details {
         details.metric_bases.clear();
         for path in &mut details.exposures.paths {
@@ -230,6 +257,9 @@ pub struct CompositeInstrument {
 
 impl CompositeInstrument {
     fn supports_single_metric(&self, id: &MetricId, registry: &MetricRegistry) -> bool {
+        if *id == MetricId::ThetaPeriodDays || joint_metric(id) {
+            return registry.is_applicable(id, self.key());
+        }
         let mut supported = false;
         let _ = visit_primitives_leaves_first_while(
             self,
@@ -566,6 +596,14 @@ impl CompositeInstrument {
         metrics: &[MetricId],
         options: PricingOptions,
     ) -> Result<CompositeExposureReport> {
+        if let Some(id) = metrics
+            .iter()
+            .find(|id| joint_metric(id) || **id == MetricId::ThetaPeriodDays)
+        {
+            return Err(Error::Validation(format!(
+                "metric '{id}' describes the whole composite and has no additive primitive exposure"
+            )));
+        }
         if metrics.is_empty()
             && options.registry.is_none()
             && options.config.is_none()
@@ -755,7 +793,7 @@ impl CompositeInstrument {
                     path.measures.shift_remove_index(idx);
                     continue;
                 }
-                if let Err(error) = risk.admit(id, basis, horizon) {
+                if let Err(error) = risk.admit(id, basis, horizon, *value) {
                     return Err((id.clone(), error));
                 }
                 let scaled = match basis.aggregation {
@@ -800,7 +838,7 @@ impl CompositeInstrument {
             risk.bases.reserve(result.measures.len());
         }
         for (id, value) in &result.measures {
-            if !requested_metric(metrics, id) {
+            if *id == MetricId::ThetaPeriodDays || !requested_metric(metrics, id) {
                 continue;
             }
             let failed = |error| (id.clone(), error);
@@ -816,7 +854,7 @@ impl CompositeInstrument {
             if basis.aggregation == MetricAggregation::FactorQuantity && !basis.is_additive(id) {
                 continue;
             }
-            risk.admit(id, basis, horizon).map_err(failed)?;
+            risk.admit(id, basis, horizon, *value).map_err(failed)?;
             let scaled = match basis.aggregation {
                 MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney => {
                     convert_amount(
@@ -886,18 +924,35 @@ impl CompositeInstrument {
         pricing.cache_repeated_legs(|| self.repeated_leg_ids());
         let retain = pricing.options().retain_base_on_metric_failure;
         let reporting = self.spec.reporting_currency;
-        let leg_menu: std::borrow::Cow<'_, [MetricId]> =
-            if metrics.is_empty() || !metrics.contains(&MetricId::Fx01) {
-                std::borrow::Cow::Borrowed(metrics)
-            } else {
-                std::borrow::Cow::Owned(
-                    metrics
-                        .iter()
-                        .filter(|id| **id != MetricId::Fx01)
-                        .cloned()
-                        .collect(),
-                )
-            };
+        let joint: Vec<_> = metrics
+            .iter()
+            .filter(|id| joint_metric(id))
+            .cloned()
+            .collect();
+        let breakeven = self
+            .metric_pricing_overrides
+            .breakeven_config
+            .filter(|_| joint.contains(&MetricId::Breakeven));
+        let sensitivity = breakeven.map(|config| config.target.sensitivity_metric());
+        let fx01 = metrics.contains(&MetricId::Fx01) || sensitivity == Some(MetricId::Fx01);
+        let mut leg_menu: std::borrow::Cow<'_, [MetricId]> = if joint.is_empty() && !fx01 {
+            std::borrow::Cow::Borrowed(metrics)
+        } else {
+            std::borrow::Cow::Owned(
+                metrics
+                    .iter()
+                    .filter(|id| **id != MetricId::Fx01 && !joint_metric(id))
+                    .cloned()
+                    .collect(),
+            )
+        };
+        if let Some(id) = &sensitivity {
+            for dependency in [MetricId::CarryTotal, id.clone()] {
+                if dependency != MetricId::Fx01 && !leg_menu.contains(&dependency) {
+                    leg_menu.to_mut().push(dependency);
+                }
+            }
+        }
         let mut risk = CompositeRisk::default();
         let mut dependencies = MarketDependencies::new();
         if let Some(pair) = self.spec.fx01_pair {
@@ -934,13 +989,7 @@ impl CompositeInstrument {
             let menu: std::borrow::Cow<'_, [MetricId]> = if leg_menu.is_empty() {
                 std::borrow::Cow::Borrowed(&[])
             } else {
-                let mut supported = metrics_supported_by_leg(child, &leg_menu, pricing.options());
-                if child.key() != crate::pricer::InstrumentType::Composite
-                    && supported.contains(&MetricId::Theta)
-                {
-                    supported.to_mut().push(MetricId::ThetaPeriodDays);
-                }
-                supported
+                metrics_supported_by_leg(child, &leg_menu, pricing.options())
             };
             let valuation = pricing.price_leg(child, owner.as_ref(), &menu)?;
             match &valuation.provenance {
@@ -990,12 +1039,37 @@ impl CompositeInstrument {
                 && let Some(failure) = &priced.valuation.metric_failure
             {
                 let mut failure = failure.clone();
+                if breakeven.is_some()
+                    && failure
+                        .metric_id
+                        .as_ref()
+                        .is_some_and(|id| !requested_metric(metrics, id))
+                {
+                    failure.metric_id = Some(MetricId::Breakeven);
+                }
                 failure.withheld_metrics = metrics
                     .iter()
                     .filter(|id| Some(*id) != failure.metric_id.as_ref())
                     .cloned()
                     .collect();
                 risk.failure = Some(failure);
+            }
+            if risk.failure.is_none() && menu.contains(&MetricId::ThetaPeriodDays) {
+                let days = priced
+                    .valuation
+                    .measures
+                    .get(&MetricId::ThetaPeriodDays)
+                    .copied();
+                if let Err(error) = risk.admit_horizon(&MetricId::ThetaPeriodDays, days, 0.0) {
+                    risk.record_failure(metrics, (MetricId::ThetaPeriodDays, error), retain)?;
+                }
+            }
+            if let Some(&flag) = priced
+                .valuation
+                .measures
+                .get(&MetricId::CarryDecompositionDegenerate)
+            {
+                risk.degenerate_carry = Some(risk.degenerate_carry.unwrap_or(0.0).max(flag));
             }
             let first = paths.len();
             if let Some(ValuationDetails::Composite(nested)) = &priced.valuation.details {
@@ -1065,13 +1139,12 @@ impl CompositeInstrument {
 
         let value = Money::from_model_value(total.get_total()?, reporting)?;
         let mut result = ValuationResult::stamped(self.id(), pricing.as_of(), value);
-        if risk.failure.is_none()
-            && (!leg_menu.is_empty()
-                || metrics.contains(&MetricId::Fx01)
-                || risk.theta_days.is_some())
-        {
+        if risk.failure.is_none() && !metrics.is_empty() {
             let batch = (|| -> ContributionResult {
                 for id in leg_menu.as_ref() {
+                    if *id == MetricId::ThetaPeriodDays && risk.theta_days.is_some() {
+                        continue;
+                    }
                     if !risk
                         .bases
                         .keys()
@@ -1115,7 +1188,7 @@ impl CompositeInstrument {
                         }
                     }
                 }
-                if metrics.contains(&MetricId::Fx01) {
+                if fx01 {
                     result.measures.insert(
                         MetricId::Fx01,
                         finstack_quant_models::capture::without_capture(|| {
@@ -1131,6 +1204,52 @@ impl CompositeInstrument {
                 if let Some(days) = risk.theta_days {
                     result.measures.insert(MetricId::ThetaPeriodDays, days);
                 }
+                if let Some(flag) = risk.degenerate_carry {
+                    result
+                        .measures
+                        .insert(MetricId::CarryDecompositionDegenerate, flag);
+                }
+                if !joint.is_empty() {
+                    if let Some(config) = breakeven {
+                        let factor = config.target.sensitivity_metric();
+                        if config.mode != BreakevenMode::Linear
+                            || !risk.bases.get(&factor).is_some_and(|basis| {
+                                basis.aggregation == MetricAggregation::NativeMoney
+                            })
+                        {
+                            return Err((
+                                MetricId::Breakeven,
+                                Error::Validation(format!(
+                                    "composite breakeven requires linear mode and one compatible monetary sensitivity '{factor}'"
+                                )),
+                            ));
+                        }
+                    }
+                    let measures = pricing
+                        .compute_joint_metrics(self, &result, &joint)
+                        .map_err(|error| {
+                            let id = match &error {
+                                Error::MetricCalculationFailed { metric_id, .. }
+                                | Error::MetricNotApplicable { metric_id, .. }
+                                | Error::UnknownMetric { metric_id, .. } => {
+                                    joint.iter().find(|id| id.as_str() == metric_id)
+                                }
+                                _ => None,
+                            };
+                            (id.unwrap_or(&joint[0]).clone(), error)
+                        })?;
+                    if breakeven.is_some() {
+                        result.measures.retain(|id, _| {
+                            requested_metric(metrics, id)
+                                || MetricId::SIDE_OUTPUT_METRICS.contains(id)
+                        });
+                        risk.bases.retain(|id, _| requested_metric(metrics, id));
+                        for path in &mut paths {
+                            path.measures.retain(|id, _| requested_metric(metrics, id));
+                        }
+                    }
+                    result.measures.extend(measures);
+                }
                 Ok(())
             })();
             if let Err(error) = batch {
@@ -1145,7 +1264,7 @@ impl CompositeInstrument {
                 path.measures.clear();
             }
             for leg in &mut legs {
-                withhold_leg_risk(&mut leg.valuation, metrics);
+                withhold_leg_risk(&mut leg.valuation, &leg_menu);
             }
         }
         Ok((
@@ -1445,6 +1564,8 @@ impl Instrument for CompositeInstrument {
             .filter_map(|(metric, admitted)| {
                 let supported = if *metric == MetricId::Fx01 {
                     self.spec.fx01_pair.is_some()
+                } else if *metric == MetricId::ThetaPeriodDays || joint_metric(metric) {
+                    registry.is_applicable(metric, self.key())
                 } else {
                     admitted
                 };

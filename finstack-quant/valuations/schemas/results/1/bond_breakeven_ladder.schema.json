@@ -61,13 +61,13 @@
         },
         {
           "const": "iterative",
-          "description": "Brent root-find with a full reprice at the horizon date.\n\nCaptures convexity *and* the horizon change in sensitivity. Not\nsupported for [`BreakevenTarget::BaseCorrelation`], nor for\ncredit-curve instruments under `ZSpread`/`Oas` — see\n[`BreakevenTarget`] and the calculator docs for why.",
+          "description": "Brent root-find with a full reprice at the horizon date.\n\nCaptures convexity *and* the horizon change in sensitivity. Not\nsupported for targets documented as linear only, or for credit-curve\ninstruments under `ZSpread`/`Oas`.",
           "type": "string"
         }
       ]
     },
     "BreakevenTarget": {
-      "description": "Which valuation parameter to solve the breakeven for.\n\n# Result units\n\nThe breakeven metric is a bare `f64` whose unit depends on the target. Read\nthe per-variant docs before interpreting a value:\n\n| Target             | Sensitivity     | Result unit          |\n|--------------------|-----------------|----------------------|\n| `ZSpread`          | CS01            | basis points         |\n| `Ytm`              | DV01            | basis points         |\n| `Oas`              | CS01            | basis points         |\n| `ImpliedVol`       | Vega            | vol points (1 = 1%)  |\n| `BaseCorrelation`  | Correlation01   | correlation points   |",
+      "description": "Which valuation parameter to solve the breakeven for.\n\n# Result units\n\nThe breakeven metric is a bare `f64` whose unit depends on the target. Read\nthe per-variant docs before interpreting a value:\n\n| Target             | Sensitivity     | Result unit          |\n|--------------------|-----------------|----------------------|\n| `ZSpread`          | CS01            | basis points         |\n| `Ytm`              | DV01            | basis points         |\n| `Oas`              | CS01            | basis points         |\n| `ImpliedVol`       | Vega            | vol points (1 = 1%)  |\n| `BaseCorrelation`  | Correlation01   | correlation points   |\n| `Price`            | Delta           | underlying points    |\n| `Fx`               | FX01            | relative percent     |\n| `VolIndex`         | DeltaVol        | index points         |\n| `Wacc`             | DCF WACC01      | basis points         |\n| `DiscountRate`     | property rate01 | basis points         |\n| `Nav`              | NAV01           | relative percent     |\n| `BasketMark`       | BasketMarkShock | relative percent     |",
       "oneOf": [
         {
           "const": "z_spread",
@@ -92,6 +92,41 @@
         {
           "const": "oas",
           "description": "OAS breakeven, in **basis points** (sensitivity: CS01).\n\nNote that under [`BreakevenMode::Iterative`] the solve applies a\nparallel discount-curve shift. For an instrument with embedded\noptionality that is a duration-space answer, not a true OAS shift,\nbecause OAS is defined relative to the option model.",
+          "type": "string"
+        },
+        {
+          "const": "price",
+          "description": "Absolute move in the spot or forward price underlying the position's\nsigned delta. One point is one quote unit. Linear only.",
+          "type": "string"
+        },
+        {
+          "const": "fx",
+          "description": "Relative move in the instrument's FX quote, in percent (1 = +1%).\nFX01 follows the quoted spot or forward when supplied. Linear only.",
+          "type": "string"
+        },
+        {
+          "const": "vol_index",
+          "description": "Absolute move in the volatility index future, in index points per\nthe contract's DeltaVol. Linear only.",
+          "type": "string"
+        },
+        {
+          "const": "wacc",
+          "description": "Move in a DCF's embedded weighted average cost of capital, in bp.\nLinear only.",
+          "type": "string"
+        },
+        {
+          "const": "discount_rate",
+          "description": "Move in the property's embedded discount rate, in bp. Linear only.",
+          "type": "string"
+        },
+        {
+          "const": "nav",
+          "description": "Common relative change in fund distributions, proceeds and residual\nNAV, in percent (1 = +1%). Linear only.",
+          "type": "string"
+        },
+        {
+          "const": "basket_mark",
+          "description": "Common relative change in prepared basket marks at fixed weights,\nin percent (1 = +1%). Linear only.",
           "type": "string"
         }
       ]

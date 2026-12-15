@@ -3,8 +3,10 @@
 use super::{PoolAccounts, PoolAsset, ReinvestmentPeriod, RepLine};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt};
+use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::InstrumentId;
+use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_valuations_core::instruments::MarketDependencies;
 use serde::{Deserialize, Serialize};
 
 use super::super::collateral::{InstrumentCollateral, ReserveInterestDestination};
@@ -411,6 +413,41 @@ impl AssetPool {
             return Ok(std::borrow::Cow::Borrowed(self));
         }
         self.normalized(closing_date).map(std::borrow::Cow::Owned)
+    }
+
+    /// Borrower survival curves come from instrument schedules. Flattened
+    /// rows and representative lines model defaults using assumptions.
+    pub(crate) fn credit_curve_ids(&self) -> impl Iterator<Item = &CurveId> {
+        self.instruments
+            .iter()
+            .flat_map(|instruments| instruments.iter())
+            .filter_map(|held| held.credit_curve_id())
+    }
+
+    /// Include the curves used when projecting the collateral's scheduled cashflows and defaults.
+    ///
+    /// # Arguments
+    ///
+    /// * `closing_date` - Deal closing date used to materialize collateral schedules.
+    /// * `deps` - Owning instrument's dependencies, deduplicated by identifier.
+    pub(crate) fn add_market_dependencies(
+        &self,
+        closing_date: Date,
+        deps: &mut MarketDependencies,
+    ) -> finstack_quant_core::Result<()> {
+        let pool = self.normalized_view(closing_date)?;
+        for forward_curve_id in pool
+            .assets
+            .iter()
+            .filter_map(|asset| asset.forward_curve_id.as_deref())
+        {
+            deps.add_forward_curve(forward_curve_id);
+            deps.add_series_id(fixing_series_id(forward_curve_id));
+        }
+        for id in pool.credit_curve_ids() {
+            deps.add_credit_curve(id.clone());
+        }
+        Ok(())
     }
 
     /// Currency and override-range checks on every asset row.

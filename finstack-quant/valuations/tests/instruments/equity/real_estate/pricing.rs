@@ -566,10 +566,7 @@ fn test_levered_real_estate_equity_value_is_asset_minus_debt() {
     assert_ne!(basis.shock, ShockBasis::None);
 }
 
-#[test]
-fn test_levered_real_estate_equity_custom_metrics_compute() {
-    use finstack_quant_valuations::metrics::MetricId;
-
+fn financed_property() -> (LeveredRealEstateEquity, MarketContext) {
     let as_of = date(2025, 1, 1);
     let noi1 = date(2026, 1, 1);
     let noi2 = date(2027, 1, 1);
@@ -602,7 +599,7 @@ fn test_levered_real_estate_equity_custom_metrics_compute() {
         ))
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-        .business_day_convention(BusinessDayConvention::ModifiedFollowing)
+        .business_day_convention(BusinessDayConvention::Unadjusted)
         .calendar_id_opt(None)
         .stub(StubKind::None)
         .discount_curve_id(CurveId::from("USD-OIS"))
@@ -629,6 +626,17 @@ fn test_levered_real_estate_equity_custom_metrics_compute() {
         .insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
         .expect("insert market curve");
 
+    (levered, market)
+}
+
+#[test]
+fn test_levered_real_estate_equity_custom_metrics_compute() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_valuations::metrics::MetricId;
+
+    let (mut levered, market) = financed_property();
+    let as_of = date(2025, 1, 1);
+    levered.asset.acquisition_costs = vec![Money::from((10_i64, Currency::USD))];
     let metrics = [
         MetricId::custom("real_estate::levered_irr"),
         MetricId::custom("real_estate::equity_multiple"),
@@ -652,6 +660,103 @@ fn test_levered_real_estate_equity_custom_metrics_compute() {
         let v = *result.measures.get(&m).expect("metric present");
         assert!(v.is_finite(), "metric {} should be finite", m.as_str());
     }
+
+    // The prospective return schedule still buys the property and draws debt.
+    let schedule = levered
+        .cashflow_schedule(&market, as_of)
+        .expect("equity flows");
+    let entry = schedule.get_flows().first().expect("entry");
+    assert_eq!(entry.get_date(), as_of);
+    assert_eq!(entry.get_amount().amount(), -1_000.0 - 10.0 + 700.0);
+    let irr = result.measures["real_estate::levered_irr"];
+    let annual_net = 120.0 - 700.0 * 0.06 * 365.0 / 360.0;
+    let exit = annual_net + 1_200.0 - 700.0;
+    let npv = -310.0 + annual_net / (1.0 + irr) + exit / (1.0 + irr).powi(2);
+    assert!(npv.abs() < 0.01, "equity IRR leaves NPV {npv}");
+}
+
+#[test]
+fn levered_carry_excludes_the_hypothetical_purchase_on_issue_and_subsequent_days() {
+    use finstack_quant_valuations::instruments::PricingOptions;
+    use finstack_quant_valuations::metrics::MetricId;
+
+    let (mut levered, market) = financed_property();
+    levered.asset.acquisition_costs = vec![Money::from((10_i64, Currency::USD))];
+    let metrics = [
+        MetricId::CarryTotal,
+        MetricId::CouponIncome,
+        MetricId::ThetaCarry,
+    ];
+    for day in [1, 2] {
+        let start = date(2025, 1, day);
+        let end = date(2025, 1, day + 1);
+        let result = levered
+            .price_with_metrics(&market, start, &metrics, PricingOptions::default())
+            .expect("holding-period metrics");
+        let mark_change = levered.value(&market, end).expect("closing mark").amount()
+            - levered
+                .value(&market, start)
+                .expect("opening mark")
+                .amount();
+        assert_eq!(result.measures[&MetricId::CouponIncome], 0.0);
+        assert_eq!(result.measures[&MetricId::ThetaCarry], 0.0);
+        assert!((result.measures[&MetricId::CarryTotal] - mark_change).abs() < 1e-7);
+    }
+}
+
+#[test]
+fn levered_carry_and_theta_do_not_require_an_acquisition_price() {
+    use finstack_quant_valuations::instruments::PricingOptions;
+    use finstack_quant_valuations::metrics::MetricId;
+
+    let (mut levered, market) = financed_property();
+    let start = date(2025, 1, 2);
+    let metrics = [MetricId::CarryTotal, MetricId::Theta];
+    let price = |holding: &LeveredRealEstateEquity| {
+        holding
+            .price_with_metrics(&market, start, &metrics, PricingOptions::default())
+            .expect("holding-period metrics")
+    };
+    let with_purchase = price(&levered);
+    levered.asset.purchase_price = None;
+    let without_purchase = price(&levered);
+    for metric in metrics {
+        assert_eq!(
+            without_purchase.measures[&metric],
+            with_purchase.measures[&metric]
+        );
+    }
+}
+
+#[test]
+fn levered_period_cash_respects_distinct_property_and_loan_settlement_boundaries() {
+    use finstack_quant_valuations::metrics::collect_period_cash;
+
+    let (levered, market) = financed_property();
+    let cash = |start, end| {
+        collect_period_cash(&levered, &market, start, end, Currency::USD)
+            .expect("holding-period cash")
+    };
+    let issue = date(2025, 1, 1);
+    let funding = cash(date(2024, 12, 31), issue);
+    assert_eq!(funding.total.amount(), 700.0);
+    assert_eq!(funding.income.amount(), 0.0);
+    assert_eq!(cash(issue, date(2025, 1, 2)).total.amount(), 0.0);
+
+    // The loan coupon has settled at the close on January 1. Same-day NOI
+    // remains in the property's mark until the following valuation.
+    let payment = date(2026, 1, 1);
+    let interest = 700.0 * 0.06 * 365.0 / 360.0;
+    let coupon = cash(date(2025, 12, 31), payment);
+    assert!((coupon.income.amount() + interest).abs() < 0.01);
+    assert_eq!(coupon.total, coupon.income);
+    let rent = cash(payment, date(2026, 1, 2));
+    assert_eq!(rent.income.amount(), 120.0);
+    assert_eq!(rent.total, rent.income);
+
+    let redemption = cash(date(2026, 12, 31), date(2027, 1, 1));
+    assert!((redemption.income.amount() + interest).abs() < 0.01);
+    assert!((redemption.total.amount() + interest + 700.0).abs() < 0.01);
 }
 
 #[test]

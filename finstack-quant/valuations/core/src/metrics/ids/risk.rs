@@ -52,19 +52,21 @@ impl MetricId {
     /// metric records the days actually rolled so consumers rescaling those
     /// totals to a different window (e.g. P&L attribution multiplying by the
     /// attribution window's day count) can divide by the producer horizon
-    /// instead of silently assuming it was one day.
+    /// instead of silently assuming it was one day. When carry and analytical
+    /// theta use different clocks, the explicit theta's calendar equivalent
+    /// takes precedence. Request carry separately to read its roll horizon.
     pub const ThetaPeriodDays: Self = Self(Cow::Borrowed("theta_period_days"));
 
     /// Breakeven parameter shift: how much can the configured target parameter
-    /// (spread, yield, vol, correlation) move before carry + roll-down is wiped out.
+    /// move before carry and roll-down are wiped out.
     ///
-    /// Requires `BreakevenConfig` on `MetricPricingOverrides` and the corresponding
-    /// sensitivity metric (e.g., `Cs01` for `ZSpread`) to be computed first.
+    /// Requires `BreakevenConfig` on `MetricPricingOverrides` to select the sensitivity.
+    /// The registry resolves it alongside carry, even for a standalone request.
     ///
-    /// **Units:** same as the sensitivity bump (typically 1bp for CS01/DV01).
+    /// **Units:** given by the selected target and stamped on the result.
     ///
-    /// **Sign:** positive = parameter can move against you by this amount;
-    /// negative = carry is negative, parameter must move in your favour.
+    /// **Sign:** the direction of the parameter shift that offsets carry.
+    /// Positive carry requires a negative shift when the sensitivity is positive.
     pub const Breakeven: Self = Self(Cow::Borrowed("breakeven"));
 
     /// Dollar value of 01 (DV01) for a parallel rates bump.

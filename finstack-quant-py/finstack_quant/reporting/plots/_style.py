@@ -204,7 +204,7 @@ def _waterfall(
     for bar in bars:
         bar.sticky_edges.y.clear()
     if annotate:
-        ax.bar_label(bars, labels=[f"{v:,.2f}" for v in [*values, total]], padding=3, fontsize=8)
+        ax.bar_label(bars, labels=[f"{v:z,.2f}" for v in [*values, total]], padding=3, fontsize=8)
         ax.margins(y=0.12)
     for i, offset in enumerate(offsets[1:]):
         ax.plot([i + 0.4, i + 0.6], [offset, offset], color=_MUTED, linewidth=0.8)

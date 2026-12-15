@@ -133,6 +133,10 @@ impl MetricCalculator for CarryDecompositionCalculator {
         let rolled_date = calculate_theta_date(context.as_of, period, expiry_date)?;
 
         if rolled_date <= context.as_of {
+            context
+                .computed
+                .entry(MetricId::ThetaPeriodDays)
+                .or_insert(0.0);
             context.computed.insert(MetricId::CouponIncome, 0.0);
             context.computed.insert(MetricId::PullToPar, 0.0);
             context.computed.insert(MetricId::RollDown, 0.0);
@@ -210,12 +214,12 @@ impl MetricCalculator for CarryDecompositionCalculator {
             MetricId::CarryDecompositionDegenerate,
             if degenerate { 1.0 } else { 0.0 },
         );
-        // Stamp the realized horizon so consumers rescaling these period
-        // totals (e.g. P&L attribution) can normalize instead of assuming 1D.
-        context.computed.insert(
-            MetricId::ThetaPeriodDays,
-            (rolled_date - context.as_of).whole_days() as f64,
-        );
+        // A standalone carry calculation supplies its calendar horizon.
+        // An explicit theta may use a different clock and owns its horizon.
+        context
+            .computed
+            .entry(MetricId::ThetaPeriodDays)
+            .or_insert((rolled_date - start_date).whole_days() as f64);
 
         Ok(carry_total)
     }

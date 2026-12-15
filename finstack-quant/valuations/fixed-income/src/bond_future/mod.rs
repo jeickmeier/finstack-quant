@@ -8,10 +8,16 @@
 //! (`BondFuture::fair_price`) is marked against `terms.entry_price` without
 //! further discounting because futures settle through daily variation margin.
 //!
-//! Carry uses `repo_curve_id` when present and otherwise `discount_curve_id`.
-//! Valuation does not search the basket for a new CTD or derive conversion
-//! factors automatically; callers provide the resolved CTD, its bond terms,
-//! and the factor stored in the deliverable basket.
+//! CTD financing uses `repo_curve_id` when present and otherwise
+//! `discount_curve_id`. Before delivery, theta and carry measure the change
+//! in the futures mark. The buyer receives no CTD coupons and incurs no
+//! separate repo charge. A roll reaching the delivery window requires
+//! explicit delivery state.
+//! Use a linear yield breakeven with nonzero DV01. The iterative solver
+//! needs a standalone payment schedule, which the future does not supply.
+//!
+//! Callers provide the resolved CTD, its bond terms and the conversion
+//! factor stored in the deliverable basket.
 
 pub(crate) mod metrics;
 pub(crate) mod pricer;

@@ -5,9 +5,10 @@
 //! publishing results under `hazard01::<curve>` and
 //! `bucketed_hazard01::<curve>`.
 //!
-//! These are diagnostics for testing a pricer and a curve. No quoted
-//! instrument moves this way, so they are not market risk measures: market
-//! credit spread risk is `cs01`, which bumps the quotes and recalibrates.
+//! A calibrated curve is shocked in intensity space without recalibrating its
+//! quotes. The scalar sums independently repriced moves for every distinct
+//! curve (or curve and knot). Multiple positions referencing the same curve
+//! move together. The result is signed PV change per basis point.
 //!
 //! Uses a central difference when all affected knots satisfy `λ >= bump_bp * 1e-4`
 //! and explicitly switches to a forward difference when a downward intensity
@@ -17,9 +18,10 @@ use std::sync::Arc;
 
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::sensitivities::cs01::{
-    cs01_reval, reprice_with_hazard, resolve_optional_cs01_curves,
+    cs01_reval, reprice_with_hazard,
 };
 use finstack_quant_valuations_core::metrics::{
     MetricCalculator, MetricContext, MetricId, format_key_rate_label, sensitivity_central_diff,
@@ -33,6 +35,25 @@ pub struct DirectHazardParallelHazard01;
 /// one bucket per exact positive hazard-curve knot.
 #[derive(Default)]
 pub struct DirectHazardBucketedHazard01;
+
+/// The instrument declares all distinct credit curves it uses in pricing.
+fn hazard_curve_ids(
+    context: &MetricContext,
+    metric: &str,
+) -> finstack_quant_core::Result<impl Iterator<Item = CurveId> + use<>> {
+    let ids = context
+        .instrument
+        .market_dependencies()?
+        .curves
+        .credit_curves;
+    if ids.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Instrument {} has no credit curve dependencies for {metric} calculation",
+            context.instrument.id(),
+        )));
+    }
+    Ok(ids.into_iter())
+}
 
 /// Finite-difference sensitivity under direct `bump(±bp)`, selecting forward
 /// difference only when the downward bump fails domain validation (`λ < 0` on
@@ -65,51 +86,45 @@ fn hazard_bump_sensitivity(
 
 impl MetricCalculator for DirectHazardParallelHazard01 {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let Some((hazard_id, _)) =
-            resolve_optional_cs01_curves(context.instrument.as_ref(), false, "Hazard01")?
-        else {
-            return Ok(0.0);
-        };
         let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
-        let hazard = context.curves.get_hazard(hazard_id.as_str())?;
-        let hazard01 = hazard_bump_sensitivity(context, &hazard, bump_bp, |curve, bp| {
-            curve.with_parallel_hazard_rate_bump_bp(bp)
-        })?;
-        context.computed.insert(
-            MetricId::composite(&MetricId::Hazard01, &[hazard_id.as_str()]),
-            hazard01,
-        );
-        Ok(hazard01)
+        let mut total = NeumaierAccumulator::new();
+        for hazard_id in hazard_curve_ids(context, "Hazard01")? {
+            let hazard = context.curves.get_hazard(hazard_id.as_str())?;
+            let hazard01 = hazard_bump_sensitivity(context, &hazard, bump_bp, |curve, bp| {
+                curve.with_parallel_hazard_rate_bump_bp(bp)
+            })?;
+            context.computed.insert(
+                MetricId::composite(&MetricId::Hazard01, &[hazard_id.as_str()]),
+                hazard01,
+            );
+            total.add(hazard01)?;
+        }
+        total.get_total()
     }
 }
 
 impl MetricCalculator for DirectHazardBucketedHazard01 {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let Some((hazard_id, _)) =
-            resolve_optional_cs01_curves(context.instrument.as_ref(), false, "BucketedHazard01")?
-        else {
-            return Ok(0.0);
-        };
         let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
-        let hazard = context.curves.get_hazard(hazard_id.as_str())?;
-        let knots: Vec<(f64, f64)> = hazard.iter_knots().collect();
-
-        let mut series = Vec::with_capacity(knots.len());
         let mut total = NeumaierAccumulator::new();
-        for (tenor, _) in knots {
-            let hazard01 = hazard_bump_sensitivity(context, &hazard, bump_bp, |curve, bp| {
-                curve.with_tenor_hazard_rate_bumps_bp(&[(tenor, bp)])
-            })?;
-            series.push((
-                std::borrow::Cow::Owned(format_key_rate_label(tenor)),
-                hazard01,
-            ));
-            total.add(hazard01)?;
+        for hazard_id in hazard_curve_ids(context, "BucketedHazard01")? {
+            let hazard = context.curves.get_hazard(hazard_id.as_str())?;
+            let mut series = Vec::with_capacity(hazard.knots().len());
+            for &tenor in hazard.knots() {
+                let hazard01 = hazard_bump_sensitivity(context, &hazard, bump_bp, |curve, bp| {
+                    curve.with_tenor_hazard_rate_bumps_bp(&[(tenor, bp)])
+                })?;
+                series.push((
+                    std::borrow::Cow::Owned(format_key_rate_label(tenor)),
+                    hazard01,
+                ));
+                total.add(hazard01)?;
+            }
+            context.store_bucketed_series(
+                MetricId::composite(&MetricId::BucketedHazard01, &[hazard_id.as_str()]),
+                series,
+            );
         }
-        context.store_bucketed_series(
-            MetricId::composite(&MetricId::BucketedHazard01, &[hazard_id.as_str()]),
-            series,
-        );
         total.get_total()
     }
 }

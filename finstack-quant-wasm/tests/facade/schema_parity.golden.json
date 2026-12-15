@@ -310,7 +310,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1301232
+            "bytes": 1303283
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
@@ -3302,7 +3302,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1176943
+            "bytes": 1178994
           },
           {
             "path": "schemas/scenarios/1/horizon_result.schema.json",
@@ -3429,7 +3429,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 479987
+            "bytes": 481841
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4250,7 +4250,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1072734
+            "bytes": 1072931
           },
           {
             "path": "schemas/common/1/instrument_pricing_overrides.schema.json",
@@ -4278,7 +4278,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
             "type_name": "MetricPricingOverrides",
             "kind": "component",
-            "bytes": 34049
+            "bytes": 35903
           },
           {
             "path": "schemas/common/1/money.schema.json",
@@ -4313,7 +4313,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 31532
+            "bytes": 33386
           },
           {
             "path": "schemas/common/1/rate_index_conventions.schema.json",
@@ -4432,7 +4432,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1080609
+            "bytes": 1080806
           },
           {
             "path": "schemas/instruments/1/credit_derivatives/cds_index.schema.json",
@@ -4523,7 +4523,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 246845
+            "bytes": 247042
           },
           {
             "path": "schemas/instruments/1/equity/private_markets_fund.schema.json",
@@ -4586,7 +4586,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1079613
+            "bytes": 1079810
           },
           {
             "path": "schemas/instruments/1/exotics/callable_range_accrual.schema.json",
@@ -4810,7 +4810,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1177175
+            "bytes": 1177372
           },
           {
             "path": "schemas/instruments/1/rates/basis_swap.schema.json",
@@ -4936,7 +4936,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/bond_breakeven_ladder.schema.json",
             "type_name": "BondBreakevenLadder",
             "kind": "output",
-            "bytes": 6790
+            "bytes": 8644
           },
           {
             "path": "schemas/results/1/bond_quote_set.schema.json",
@@ -4971,7 +4971,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1082217
+            "bytes": 1082414
           },
           {
             "path": "schemas/results/1/convertible_greeks.schema.json",
@@ -5467,7 +5467,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1301232
+            "bytes": 1303283
           },
           {
             "domain": "attribution",
@@ -7547,7 +7547,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1176943
+            "bytes": 1178994
           },
           {
             "domain": "scenarios",
@@ -7611,7 +7611,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 479987
+            "bytes": 481841
           },
           {
             "domain": "statements",
@@ -8635,7 +8635,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1072734
+            "bytes": 1072931
           },
           {
             "domain": "valuations",
@@ -8667,7 +8667,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
             "type_name": "MetricPricingOverrides",
             "kind": "component",
-            "bytes": 34049
+            "bytes": 35903
           },
           {
             "domain": "valuations",
@@ -8707,7 +8707,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 31532
+            "bytes": 33386
           },
           {
             "domain": "valuations",
@@ -8843,7 +8843,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1080609
+            "bytes": 1080806
           },
           {
             "domain": "valuations",
@@ -8947,7 +8947,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 246845
+            "bytes": 247042
           },
           {
             "domain": "valuations",
@@ -9019,7 +9019,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1079613
+            "bytes": 1079810
           },
           {
             "domain": "valuations",
@@ -9275,7 +9275,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1177175
+            "bytes": 1177372
           },
           {
             "domain": "valuations",
@@ -9419,7 +9419,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/bond_breakeven_ladder.schema.json",
             "type_name": "BondBreakevenLadder",
             "kind": "output",
-            "bytes": 6790
+            "bytes": 8644
           },
           {
             "domain": "valuations",
@@ -9459,7 +9459,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1082217
+            "bytes": 1082414
           },
           {
             "domain": "valuations",

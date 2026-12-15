@@ -138,8 +138,10 @@ pub(crate) fn register_asset_backed_facility_metrics(
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(
                 finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined()
             )),
-            (Cs01, ZSpreadParallelCs01::<AssetBackedFacility>::hazard_when_credit_curve()),
-            (BucketedCs01, ZSpreadBucketedCs01::<AssetBackedFacility>::hazard_when_credit_curve()),
+            // Borrower hazard curves govern collateral defaults. The lender's
+            // own credit spread sensitivity remains a z-spread on its flows.
+            (Cs01, ZSpreadParallelCs01::<AssetBackedFacility>::z_spread_only()),
+            (BucketedCs01, ZSpreadBucketedCs01::<AssetBackedFacility>::z_spread_only()),
             (Hazard01, DirectHazardParallelHazard01),
             (BucketedHazard01, DirectHazardBucketedHazard01),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(

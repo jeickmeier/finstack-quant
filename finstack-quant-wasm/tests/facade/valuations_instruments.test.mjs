@@ -712,6 +712,27 @@ test('typed FRA retains fixing and exact strike rate through a builder copy', ()
   contract.free();
 });
 
+test('a standalone share-price breakeven retains its quote unit on the result wire', () => {
+  const equity = valuations.instruments.Equity.example();
+  try {
+    const envelope = JSON.parse(equity.toJson());
+    envelope.instrument.spec.quoted_spot = 100;
+    envelope.instrument.spec.discount_curve_id = 'USD-OIS';
+    const result = valuations.instruments.priceInstrument(
+      JSON.stringify(envelope),
+      FLAT_MARKET,
+      '2024-01-15',
+      null,
+      ['breakeven'],
+      { metric_pricing_overrides: { breakeven_config: { target: 'price', mode: 'linear' } } }
+    );
+    assert.ok(result.measures.breakeven === 0);
+    assert.equal(valuations.valuationResultMetricUnits(result).breakeven, 'price_points');
+  } finally {
+    equity.free();
+  }
+});
+
 test('bond breakeven ladder retains horizon order and its signed spread units', () => {
   const instruments = valuations.instruments;
   const bond = instruments.Bond.example();

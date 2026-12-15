@@ -24,6 +24,7 @@ use finstack_quant_cashflows::{
 };
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::metrics::{MetricId, MetricRegistry, ShockBasis};
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 
 /// Identifier of the synthetic facility note.
@@ -466,12 +467,19 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AssetBackedFacility {
 }
 
 impl Instrument for AssetBackedFacility {
-    fn credit_spread_basis(
-        &self,
-        _id: &finstack_quant_valuations_core::metrics::MetricId,
-    ) -> finstack_quant_valuations_core::metrics::ShockBasis {
-        use finstack_quant_valuations_core::metrics::ShockBasis;
+    fn credit_spread_basis(&self, _id: &MetricId) -> ShockBasis {
         ShockBasis::ZSpread
+    }
+
+    fn applicable_metrics(&self, menu: &[MetricId], registry: &MetricRegistry) -> Vec<MetricId> {
+        let mut metrics = registry.applicable_subset(menu, self.key());
+        if self.collateral.credit_curve_ids().next().is_none() {
+            metrics.retain(|metric| {
+                metric.base_str() != MetricId::Hazard01.as_str()
+                    && metric.base_str() != MetricId::BucketedHazard01.as_str()
+            });
+        }
+        metrics
     }
 
     fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
@@ -500,15 +508,8 @@ impl Instrument for AssetBackedFacility {
             deps.add_forward_curve(spec.forward_curve_id.clone());
             deps.add_series_id(fixing_series_id(spec.index_id.as_str()));
         }
-        let pool = self.collateral.normalized(self.closing_date)?;
-        for forward_curve_id in pool
-            .assets
-            .iter()
-            .filter_map(|asset| asset.forward_curve_id.as_deref())
-        {
-            deps.add_forward_curve(forward_curve_id);
-            deps.add_series_id(fixing_series_id(forward_curve_id));
-        }
+        self.collateral
+            .add_market_dependencies(self.closing_date, &mut deps)?;
         Ok(deps)
     }
 

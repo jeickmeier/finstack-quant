@@ -2141,6 +2141,7 @@ public = [
     "survival_curve",
     "swaption_smile",
     "terminal_distribution",
+    "theta_bridge",
     "tornado",
     "tranche_cashflows",
     "tranche_losses",
@@ -2820,6 +2821,7 @@ stress_heatmap = "pure-python"
 survival_curve = "pure-python"
 swaption_smile = "pure-python"
 terminal_distribution = "pure-python"
+theta_bridge = "pure-python"
 tornado = "pure-python"
 tranche_cashflows = "pure-python"
 tranche_losses = "pure-python"

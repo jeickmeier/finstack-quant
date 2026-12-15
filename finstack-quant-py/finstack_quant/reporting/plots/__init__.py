@@ -87,7 +87,7 @@ from ._markets import (
     volatility_surface,
     yield_curve,
 )
-from ._metrics import carry_bridge, futures_curve, metric_buckets, metric_grid, metric_history
+from ._metrics import carry_bridge, futures_curve, metric_buckets, metric_grid, metric_history, theta_bridge
 from ._models import conditional_variance, pca_loadings, pca_scree, regime_probability
 from ._option_diagnostics import exercise_values, fx_delta_smile, payoff_distribution, pricing_tree
 from ._payments import accrued_interest, cashflow_buckets, coupon_rates, projected_fixings
@@ -296,6 +296,7 @@ __all__ = [
     "survival_curve",
     "swaption_smile",
     "terminal_distribution",
+    "theta_bridge",
     "tornado",
     "tranche_cashflows",
     "tranche_losses",

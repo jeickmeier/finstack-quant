@@ -9,7 +9,8 @@ use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Rate;
 use finstack_quant_valuations_core::instruments::{
-    Instrument, ListedFutureTerms, Position, PricingOptions,
+    BreakevenConfig, BreakevenMode, BreakevenTarget, Instrument, ListedFutureTerms, Position,
+    PricingOptions,
 };
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::PricingError;
@@ -242,7 +243,7 @@ fn official_mark_theta_does_not_require_ctd_inputs_before_delivery() {
 }
 
 #[test]
-fn theta_breakdown_metrics_work_as_single_metric_requests() {
+fn pre_delivery_components_work_as_single_metric_requests() {
     let as_of = date!(2025 - 01 - 14);
     let future = future(Position::Long);
     let market = market(as_of);
@@ -259,6 +260,11 @@ fn theta_breakdown_metrics_work_as_single_metric_requests() {
         (MetricId::ThetaCarry, 0.0),
         (MetricId::ThetaRollDown, theta),
         (MetricId::ThetaPeriodDays, 1.0),
+        (MetricId::CarryTotal, theta),
+        (MetricId::CouponIncome, 0.0),
+        (MetricId::RollDown, theta),
+        (MetricId::FundingCost, 0.0),
+        (MetricId::PullToPar, 0.0),
     ] {
         let result = future
             .price_with_metrics(
@@ -267,9 +273,66 @@ fn theta_breakdown_metrics_work_as_single_metric_requests() {
                 std::slice::from_ref(&metric),
                 PricingOptions::default(),
             )
-            .expect("standalone theta component");
+            .expect("standalone pre-delivery component");
         assert_eq!(result.measures[&metric], expected);
     }
+}
+
+#[test]
+fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
+    let as_of = date!(2025 - 01 - 14);
+    let rolled = date!(2025 - 01 - 16);
+    let market = market(as_of);
+    let held = market.condition(rolled).expect("condition curves");
+    let mut contract = future(Position::Long);
+    contract.metric_pricing_overrides.theta_period = Some(Tenor::parse("2D").expect("tenor"));
+    contract.metric_pricing_overrides.breakeven_config = Some(BreakevenConfig {
+        target: BreakevenTarget::Ytm,
+        mode: BreakevenMode::Linear,
+    });
+    let expected = contract.value(&held, rolled).expect("rolled mark").amount()
+        - contract
+            .value(&market, as_of)
+            .expect("opening mark")
+            .amount();
+    assert!(expected.abs() > 1.0);
+    let result = contract
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[
+                MetricId::Breakeven,
+                MetricId::RollDown,
+                MetricId::CouponIncome,
+                MetricId::FundingCost,
+                MetricId::PullToPar,
+                MetricId::CarryTotal,
+                MetricId::Dv01,
+                MetricId::Theta,
+            ],
+            PricingOptions::default(),
+        )
+        .expect("mark and carry");
+    let metrics = &result.measures;
+    assert!((metrics["carry_total"] - expected).abs() < 1e-8);
+    assert_eq!(metrics["roll_down"], metrics["theta"]);
+    assert_eq!(metrics["theta_period_days"], 2.0);
+    assert_eq!(metrics["carry_decomposition_degenerate"], 1.0);
+    for name in ["coupon_income", "funding_cost", "pull_to_par"] {
+        assert_eq!(metrics[name], 0.0, "{name}");
+    }
+    assert!((metrics["breakeven"] * metrics["dv01"] + expected).abs() < 1e-8);
+
+    contract.terms.position = Position::Short;
+    let short = contract
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::CarryTotal],
+            PricingOptions::default(),
+        )
+        .expect("short carry");
+    assert!((short.measures["carry_total"] + expected).abs() < 1e-8);
 }
 
 #[test]
@@ -289,6 +352,15 @@ fn theta_rejects_horizons_reaching_physical_delivery() {
     future.metric_pricing_overrides.theta_period = Some(Tenor::monthly());
     let error = theta_result(&future, &market(as_of), as_of)
         .expect_err("expiry-capping must not bypass physical delivery");
+    assert!(error.to_string().contains("typed delivery result"));
+    let error = future
+        .price_with_metrics(
+            &market(as_of),
+            as_of,
+            &[MetricId::CarryTotal],
+            PricingOptions::default(),
+        )
+        .expect_err("carry must respect the same delivery boundary");
     assert!(error.to_string().contains("typed delivery result"));
 }
 

@@ -7,6 +7,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::context::MarketContext;
 use std::ops::{Bound, RangeBounds};
 
 /// Signed cash receipts used by total-return and income attribution.
@@ -87,6 +88,9 @@ pub fn collect_period_cash(
     end_date: Date,
     base_currency: Currency,
 ) -> Result<PeriodCash> {
+    if let Some(cash) = component_cash(instrument, curves, start_date, end_date, base_currency)? {
+        return Ok(cash);
+    }
     let schedule = instrument.cashflow_schedule(curves, start_date)?;
     collect_cashflows_from_flows(
         schedule.get_flows(),
@@ -97,6 +101,34 @@ pub fn collect_period_cash(
     )
 }
 
+// A net mark can combine components with different payment-date cutoffs.
+// Apply the sign after each component has classified and converted its cash.
+fn component_cash(
+    instrument: &dyn Instrument,
+    curves: &MarketContext,
+    start: Date,
+    end: Date,
+    currency: Currency,
+) -> Result<Option<PeriodCash>> {
+    let components = instrument.period_cash_components();
+    if components.is_empty() {
+        return Ok(None);
+    }
+    let zero = finstack_quant_core::money::Money::from((0_i64, currency));
+    let mut net = PeriodCash {
+        total: zero,
+        income: zero,
+    };
+    for (leg, weight) in components {
+        let cash = collect_period_cash(leg, curves, start, end, currency)?;
+        net.total = net.total.checked_add(cash.total.checked_mul_f64(weight)?)?;
+        net.income = net
+            .income
+            .checked_add(cash.income.checked_mul_f64(weight)?)?;
+    }
+    Ok(Some(net))
+}
+
 pub(crate) fn collect_period_cash_cached(
     context: &mut crate::metrics::MetricContext,
     start_date: Date,
@@ -105,6 +137,15 @@ pub(crate) fn collect_period_cash_cached(
 ) -> Result<PeriodCash> {
     let curves = std::sync::Arc::clone(&context.curves);
     let instrument = std::sync::Arc::clone(&context.instrument);
+    if let Some(cash) = component_cash(
+        instrument.as_ref(),
+        &curves,
+        start_date,
+        end_date,
+        base_currency,
+    )? {
+        return Ok(cash);
+    }
     let dates = receipt_dates(instrument.as_ref(), start_date, end_date)?;
     let flows = context.tagged_cashflows_cached()?;
     collect_cashflows_from_flows(flows, &curves, dates, base_currency, instrument.as_ref())
@@ -121,17 +162,37 @@ pub(crate) fn period_cash_by_date_cached(
     let start_date = context.as_of;
     let currency = context.base_value.currency();
     let instrument = std::sync::Arc::clone(&context.instrument);
-    let dates = receipt_dates(instrument.as_ref(), start_date, end_date)?;
-    context
-        .tagged_cashflows_cached()?
-        .iter()
-        .map(|flow| {
-            let one = std::slice::from_ref(flow);
-            collect_cashflows_from_flows(one, &curves, dates, currency, instrument.as_ref())
-                .map(|cash| (flow.get_date(), cash.total.amount()))
-        })
-        .filter(|result| !matches!(result, Ok((_, amount)) if *amount == 0.0))
-        .collect()
+    let mut payments = Vec::new();
+    let mut append = |leg: &dyn Instrument,
+                      weight: f64,
+                      flows: &[finstack_quant_core::cashflow::CashFlow]|
+     -> Result<()> {
+        let dates = receipt_dates(leg, start_date, end_date)?;
+        for flow in flows {
+            let cash = collect_cashflows_from_flows(
+                std::slice::from_ref(flow),
+                &curves,
+                dates,
+                currency,
+                leg,
+            )?;
+            let amount = weight * cash.total.amount();
+            if amount != 0.0 {
+                payments.push((flow.get_date(), amount));
+            }
+        }
+        Ok(())
+    };
+    let components = instrument.period_cash_components();
+    if components.is_empty() {
+        append(instrument.as_ref(), 1.0, context.tagged_cashflows_cached()?)?;
+    } else {
+        for (leg, weight) in components {
+            let schedule = leg.cashflow_schedule(&curves, start_date)?;
+            append(leg, weight, schedule.get_flows())?;
+        }
+    }
+    Ok(payments)
 }
 
 /// Interest and fee cash; principal settlement is economic cash but not income.

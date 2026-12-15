@@ -16,6 +16,22 @@
 //! note's flows, the commitment fee, the draws and the residual; the
 //! `Instrument` impl prices the lender's flows on the discount curve.
 //!
+//! # Credit sensitivities
+//!
+//! `Cs01` and `BucketedCs01` shift the lender's z-spread. `Hazard01` and
+//! `BucketedHazard01` reproject the facility after shifting borrower hazard
+//! intensities on bonds, term loans and revolvers that name a credit curve.
+//! They report signed lender PV change per basis point of annual intensity,
+//! using a normalized central difference, or a forward difference if the
+//! downward bump would imply a negative intensity. Calibrated curves are
+//! shocked directly in intensity space. The scalar sums the separate moves
+//! for each distinct curve (or curve and knot).
+//!
+//! Asset rows, representative lines and instruments without a credit curve
+//! use assumptions for defaults. With no curve-backed collateral, direct
+//! hazard metrics return a validation error. Stress default rates and
+//! recoveries in the collateral assumptions and compare projected lender flows.
+//!
 //! # Quick example
 //!
 //! ```rust

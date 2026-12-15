@@ -12,7 +12,8 @@ use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
-use finstack_quant_valuations_core::instruments::SettlementType;
+use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions, SettlementType};
+use finstack_quant_valuations_core::metrics::MetricId;
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -511,6 +512,90 @@ fn theta_uses_pure_t_shift_with_365_25_denominator() {
         (actual - theta_365).abs() > 0.0,
         "theta with 1/365.25 must differ from theta with 1/365.0; if equal, day basis was changed"
     );
+}
+
+#[test]
+fn theta_components_retain_the_cdso_clock_alone_and_with_calendar_carry() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = market(as_of);
+    let option = option(as_of, OptionType::Call, 100.0, 0.30);
+    let expected = crate::cds_option::pricer::theta(&option, &market, as_of).expect("CDSO theta");
+    assert!(expected.abs() > 1e-6);
+    let price = |ids: &[MetricId]| {
+        option
+            .price_with_metrics(&market, as_of, ids, PricingOptions::default())
+            .expect("CDSO metrics")
+    };
+    let components = [
+        (MetricId::ThetaPeriodDays, 365.0 / 365.25),
+        (MetricId::ThetaRollDown, expected),
+        (MetricId::ThetaCarry, 0.0),
+        (MetricId::Theta, expected),
+    ];
+    let mut ids = vec![MetricId::CarryTotal];
+    ids.extend(components.iter().map(|(id, _)| id.clone()));
+    let carry_first = price(&ids);
+    ids.reverse();
+    let theta_first = price(&ids);
+    let mut horizons = [MetricId::CarryTotal, MetricId::ThetaPeriodDays];
+    for _ in 0..2 {
+        assert_eq!(
+            price(&horizons).metric(MetricId::ThetaPeriodDays),
+            Some(365.0 / 365.25)
+        );
+        horizons.reverse();
+    }
+    for (id, value) in components {
+        let direct = price(std::slice::from_ref(&id));
+        for result in [&direct, &carry_first, &theta_first] {
+            assert_eq!(result.metric(id.clone()), Some(value), "{id}");
+        }
+    }
+}
+
+#[test]
+fn theta_components_stop_at_cash_expiry() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut option = option(as_of, OptionType::Call, 100.0, 0.30);
+    option.expiry = as_of;
+    let ids = [
+        MetricId::ThetaCarry,
+        MetricId::ThetaRollDown,
+        MetricId::ThetaPeriodDays,
+        MetricId::Theta,
+    ];
+    let result = option
+        .price_with_metrics(&market(as_of), as_of, &ids, PricingOptions::default())
+        .expect("cash option at expiry");
+    for id in ids {
+        assert_eq!(result.metric(id), Some(0.0));
+    }
+}
+
+#[test]
+fn theta_components_use_the_calendar_roll_for_a_weekly_request() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = market(as_of);
+    let mut option = option(as_of, OptionType::Call, 100.0, 0.30);
+    option.metric_pricing_overrides.theta_period =
+        Some(finstack_quant_core::dates::Tenor::weekly());
+    let ids = [
+        MetricId::ThetaPeriodDays,
+        MetricId::ThetaCarry,
+        MetricId::ThetaRollDown,
+        MetricId::Theta,
+    ];
+    let result = option
+        .price_with_metrics(&market, as_of, &ids, PricingOptions::default())
+        .expect("weekly theta");
+    let close = date!(2025 - 01 - 08);
+    let rolled = market.condition(close).expect("weekly market");
+    let expected = option.value(&rolled, close).expect("close").amount()
+        - option.value(&market, as_of).expect("open").amount();
+    assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(7.0));
+    assert_eq!(result.metric(MetricId::ThetaCarry), Some(0.0));
+    assert_eq!(result.metric(MetricId::ThetaRollDown), Some(expected));
+    assert_eq!(result.metric(MetricId::Theta), Some(expected));
 }
 
 /// Companion guard: confirm the theta path does NOT propagate the

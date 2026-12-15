@@ -187,15 +187,8 @@ impl Instrument for StructuredCredit {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.discount_curve_id.clone());
 
-        let pool = self.pool.normalized(self.closing_date)?;
-        for forward_curve_id in pool
-            .assets
-            .iter()
-            .filter_map(|asset| asset.forward_curve_id.as_deref())
-        {
-            deps.add_forward_curve(forward_curve_id);
-            deps.add_series_id(fixing_series_id(forward_curve_id));
-        }
+        self.pool
+            .add_market_dependencies(self.closing_date, &mut deps)?;
         for tranche in &self.tranches.tranches {
             if let RateSpec::Floating(spec) = &tranche.coupon {
                 deps.add_forward_curve(spec.forward_curve_id.clone());

@@ -81,6 +81,7 @@ use crate as fi;
 mod cashflow_accrual_support;
 
 mod earned_interest;
+mod pre_delivery;
 
 #[doc(hidden)]
 pub mod cs01_z_spread;

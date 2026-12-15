@@ -2,3 +2,4 @@
 //! repayment, unused fee, term-out and registry pricing.
 
 mod event_unit_tests;
+mod hazard_tests;

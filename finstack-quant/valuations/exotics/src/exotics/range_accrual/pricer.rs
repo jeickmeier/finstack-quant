@@ -35,7 +35,7 @@ use finstack_quant_valuations_core::pricer::{
 use finstack_quant_valuations_core::results::ValuationResult;
 
 /// Resolve the asset spot in its financing currency.
-fn asset_spot(inst: &RangeAccrual, curves: &MarketContext) -> Result<f64> {
+pub(super) fn asset_spot(inst: &RangeAccrual, curves: &MarketContext) -> Result<f64> {
     let scalar = curves.get_price(&inst.terms.spot_id)?;
     let expected = inst
         .terms
@@ -151,13 +151,7 @@ impl RangeAccrualMcPricer {
                 inst.id
             )));
         }
-        let final_date = inst.terms.payment_date.unwrap_or(
-            inst.terms
-                .observation_dates
-                .last()
-                .copied()
-                .unwrap_or(as_of),
-        );
+        let final_date = inst.last_payment_date(curves, as_of)?.unwrap_or(as_of);
         if final_date <= as_of {
             return Ok(Money::from((0_i64, inst.terms.notional.currency())));
         }
@@ -413,13 +407,7 @@ pub(crate) fn compute_pv(
         )));
     }
 
-    let final_date = inst.terms.payment_date.unwrap_or(
-        inst.terms
-            .observation_dates
-            .last()
-            .copied()
-            .unwrap_or(as_of),
-    );
+    let final_date = inst.last_payment_date(market, as_of)?.unwrap_or(as_of);
     if final_date <= as_of {
         return Ok(Money::from((0_i64, inst.terms.notional.currency())));
     }

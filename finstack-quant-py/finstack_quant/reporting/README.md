@@ -48,6 +48,9 @@ arguments and an independent example.
 | [Start here · calibration, risk and regression](../../examples/notebooks/03_analytics/diagnostic_plots.ipynb) | `calibration_residuals`, `cashflow_ladder`, `correlation_heatmap`, `correlogram`, `cumulative_returns`, `drawdown`, `expiry_payoff`, `influence`, `key_rate_dv01`, `residuals`, `return_distribution`, `rolling_coefficient`, `var_backtest`, `volatility_smile`, `volatility_surface`, `yield_curve` |
 | [Market curves, calibration and panel signals](../../examples/notebooks/03_analytics/curves_and_features.ipynb) | `calibration_jacobian`, `calibration_residuals`, `cohort_support`, `discount_factors`, `fitted_curves`, `forward_curve`, `inflation_curve`, `price_curve`, `signal_heatmap`, `signal_history` |
 | [Instrument metrics](../../examples/notebooks/02_pricing/instrument_metrics.ipynb) | `carry_bridge`, `futures_curve`, `metric_buckets`, `metric_comparison`, `metric_grid`, `metric_history`, `price_profile` |
+| [Breakeven targets](../../examples/notebooks/02_pricing/breakeven_targets.ipynb) | `metric_comparison` |
+| [Composite risk](../../examples/notebooks/02_pricing/composite_risk.ipynb) | `carry_bridge`, `metric_comparison`, `pnl_distribution`, `theta_bridge` |
+| [Financing and delivery](../../examples/notebooks/02_pricing/financing_and_delivery.ipynb) | `carry_bridge`, `metric_buckets`, `metric_comparison` |
 | [Spot and rate shock ladders](../../examples/notebooks/02_pricing/risk_ladders.ipynb) | `delta_ladder`, `gamma_ladder`, `pnl_ladder` |
 | [Credit spread risk](../../examples/notebooks/02_pricing/credit_spread_risk.ipynb) | `cs01`, `bucketed_cs01` |
 | [Callable bond OAS](../../examples/notebooks/02_pricing/bond_oas_tree.ipynb) | `pricing_tree`, `exercise_values` |
@@ -58,8 +61,8 @@ arguments and an independent example.
 | [Rates, inflation and FX](../../examples/notebooks/02_pricing/rates_diagnostics.ipynb) | `cashflow_pv_bridge`, `inflation_index_ratio`, `leg_pv`, `sabr_grid`, `swaption_smile` |
 | [Credit derivatives](../../examples/notebooks/02_pricing/credit_derivative_diagnostics.ipynb) | `cds_legs`, `cds_option_smile`, `cds_spread_curve`, `tranche_losses` |
 | [Mortgages and facilities](../../examples/notebooks/02_pricing/securitized_diagnostics.ipynb) | `default_curve`, `excess_spread`, `facility_cashflows`, `pool_credit_flows`, `prepayment_sensitivity`, `prepayment_speed`, `revolver_utilization` |
-| [Funds, property and baskets](../../examples/notebooks/02_pricing/private_market_diagnostics.ipynb) | `basket_weights`, `cashflow_profile`, `fund_cashflows`, `fund_multiples`, `metric_buckets`, `metric_history`, `property_cashflows`, `property_coverage` |
-| [Options, FX and Monte Carlo](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb) | `exercise_boundary`, `fx_forward_curve`, `mc_convergence`, `option_profile`, `price_profile`, `simulated_paths`, `terminal_distribution`, `vega_heatmap` |
+| [Funds, property and baskets](../../examples/notebooks/02_pricing/private_market_diagnostics.ipynb) | `basket_weights`, `carry_bridge`, `cashflow_profile`, `fund_cashflows`, `fund_multiples`, `metric_buckets`, `metric_comparison`, `metric_history`, `property_cashflows`, `property_coverage`, `theta_bridge` |
+| [Options, FX and Monte Carlo](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb) | `exercise_boundary`, `fx_forward_curve`, `mc_convergence`, `option_profile`, `price_profile`, `simulated_paths`, `terminal_distribution`, `theta_bridge`, `vega_heatmap` |
 | [Structured credit](../../examples/notebooks/02_pricing/structured_credit_diagnostics.ipynb) | `coverage_cushion`, `credit_enhancement`, `payment_waterfall`, `pool_concentration`, `pool_factor`, `tranche_cashflows`, `tranche_scenarios` |
 | [Model checks](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) | `check_summary` |
 | [Credit losses, recoveries and valuation](../../examples/notebooks/04_statement_modeling/capital_diagnostics.ipynb) | `ecl_profile`, `ecl_scenarios`, `lbo_exit_bridge`, `peer_multiples`, `recovery_waterfall`, `relative_value` |

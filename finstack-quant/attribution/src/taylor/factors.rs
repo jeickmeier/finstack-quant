@@ -573,18 +573,17 @@ pub(super) fn compute_credit_factor(inputs: CreditFactorInputs<'_>) -> Result<Ta
     })
 }
 
-/// Inputs of [`compute_vol_factor`]: the T0/T1 markets the vol move is
-/// measured between, the horizon the vega is measured at, the surface's
-/// declared dependencies and the repricing counter.
+/// The unique quote for a surface, its two market snapshots and the
+/// horizon at which the sensitivity is measured.
 pub(super) struct VolFactorInputs<'a> {
-    pub(super) instrument: &'a Arc<dyn Instrument>,
+    pub(super) vol_surface_id: &'a CurveId,
+    pub(super) expiry: Date,
+    pub(super) strike: f64,
     pub(super) market_t0: &'a MarketContext,
     pub(super) market_t1: &'a MarketContext,
     pub(super) as_of_t0: Date,
     /// Expansion point of the vega.
     pub(super) horizon: &'a Horizon<'a>,
-    /// Every declared dependency on one surface (same `vol_surface_id`).
-    pub(super) dependencies: &'a [finstack_quant_valuations::instruments::VolatilityDependency],
     pub(super) config: &'a TaylorAttributionConfig,
     pub(super) repricings: &'a mut usize,
 }
@@ -594,55 +593,29 @@ pub(super) struct VolFactorInputs<'a> {
 /// The whole surface is bumped once, however many times the instrument
 /// declares it, at the [`Horizon`]: the surface is bumped in both the rolled
 /// and the opening market, so an option holding its opening vol quote moves
-/// with the bump. The vega is paired with the mean move measured at the
-/// contractual expiry and each declared reference strike. Callers route a
-/// surface without that reference point to the restore-and-reprice path.
+/// with the bump. The vega is paired with the move at the unique reference
+/// expiry and strike. Other surface moves use a full reprice.
 pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFactorResult> {
     let VolFactorInputs {
-        instrument,
+        vol_surface_id,
+        expiry,
+        strike,
         market_t0,
         market_t1,
         as_of_t0,
         horizon,
-        dependencies,
         config,
         repricings,
     } = inputs;
-    let vol_surface_id = dependencies
-        .first()
-        .map(|dependency| &dependency.vol_surface_id)
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Internal("vol factor without a dependency".into())
-        })?;
     let opening = market_t0.get_surface(vol_surface_id)?;
     let closing = market_t1.get_surface(vol_surface_id)?;
-    let strikes: Vec<f64> = dependencies
-        .iter()
-        .filter_map(|dependency| dependency.reference_strike)
-        .collect();
-    let strike_axis = opening.secondary_axis()
-        == finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike;
-    let expiry = instrument
-        .expiry()
-        .filter(|_| strike_axis && !strikes.is_empty());
-    let Some(expiry) = expiry else {
-        return Err(finstack_quant_core::Error::Internal(format!(
-            "Taylor vega for '{vol_surface_id}' needs a contractual expiry and strike; \
-             unreferenced surfaces are repriced"
-        )));
-    };
     // An option that expires inside the window has no vega at the horizon
     // and no closing quote at its expiry: its vol move is zero.
     let native_move = if expiry <= horizon.as_of_t1 && horizon.as_of_t1 > as_of_t0 {
         0.0
     } else {
         let (t0, t1) = volatility_expiry_times(&opening, &closing, expiry, as_of_t0)?;
-        let mut total = 0.0;
-        for &strike in &strikes {
-            total +=
-                measure_vol_surface_shift(vol_surface_id, market_t0, market_t1, t0, t1, strike)?;
-        }
-        total / strikes.len() as f64
+        measure_vol_surface_shift(vol_surface_id, market_t0, market_t1, t0, t1, strike)?
     };
     let vol_move = 100.0 * native_move;
     let value_bumped = |bump: f64| {

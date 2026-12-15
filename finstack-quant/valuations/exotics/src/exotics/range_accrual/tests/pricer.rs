@@ -7,7 +7,17 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
+use finstack_quant_valuations_core::instruments::PricingOptions;
+use finstack_quant_valuations_core::metrics::MetricId;
 use time::Month;
+
+const RANGE_GREEKS: [MetricId; 5] = [
+    MetricId::Delta,
+    MetricId::Gamma,
+    MetricId::Vega,
+    MetricId::Vanna,
+    MetricId::Volga,
+];
 
 fn date(year: i32, month: u8, day: u8) -> Date {
     Date::from_calendar_date(year, Month::try_from(month).expect("valid month"), day)
@@ -103,6 +113,117 @@ fn fully_observed_unpaid_range_accrual_is_discounted() {
         * 0.5
         * df;
     assert!((pv.amount() - expected).abs() < 1e-10);
+}
+
+#[test]
+fn last_observation_ends_option_risk_before_cash_settlement() {
+    let fixing = date(2024, 12, 31);
+    let payment = date(2025, 1, 15);
+    let mut inst = RangeAccrual::example().expect("range accrual");
+    // No spot or volatility data remains after the last observation.
+    let discount = market(fixing).get_discount("USD-OIS").expect("discount");
+    let curves = MarketContext::new()
+        .insert((*discount).clone())
+        .expect("discount only");
+    assert_eq!(inst.expiry(), Some(fixing));
+    assert_eq!(
+        inst.last_payment_date(&curves, fixing).expect("payment"),
+        Some(fixing)
+    );
+    inst.terms.payment_date = Some(payment);
+    inst.terms.past_observations_in_range = Some(6);
+    inst.terms.total_past_observations = Some(12);
+    assert_eq!(inst.expiry(), Some(fixing));
+    assert_eq!(
+        inst.last_payment_date(&curves, fixing).expect("payment"),
+        Some(payment)
+    );
+
+    let result = inst
+        .price_with_metrics(&curves, fixing, &RANGE_GREEKS, PricingOptions::default())
+        .expect("fixed coupon");
+    assert!(result.value.amount() > 0.0);
+    for id in RANGE_GREEKS {
+        assert_eq!(result.metric(id), Some(0.0));
+    }
+    assert_eq!(
+        compute_pv(&inst, &curves, payment)
+            .expect("settled")
+            .amount(),
+        0.0
+    );
+}
+
+#[test]
+fn spot_and_volatility_greeks_match_fixed_strike_reprices_in_native_units() {
+    let as_of = date(2024, 1, 1);
+    let curves = market(as_of);
+    let mut inst = RangeAccrual::example().expect("range accrual");
+    inst.terms.lower_bound = 0.92;
+    inst.terms.upper_bound = 1.15;
+    inst.metric_pricing_overrides.bump_config.spot_bump_decimal = Some(0.0075);
+    inst.metric_pricing_overrides.bump_config.vol_bump_decimal = Some(0.005);
+    let result = inst
+        .price_with_metrics(&curves, as_of, &RANGE_GREEKS, PricingOptions::default())
+        .expect("range greeks");
+
+    // Independent reprices of the fixed 92/115 corridor. The reference
+    // instrument uses a scalar quote in place of the flat 20% market grid.
+    let pv = |spot: f64, vol: f64| {
+        let mut fixed = inst.clone();
+        fixed.terms.bounds_type = crate::exotics::range_accrual::BoundsType::Absolute;
+        fixed.terms.lower_bound = 92.0;
+        fixed.terms.upper_bound = 115.0;
+        fixed
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(vol);
+        let bumped = curves
+            .clone()
+            .insert_price("SPX-SPOT", MarketScalar::unitless(spot).expect("spot"));
+        compute_pv(&fixed, &bumped, as_of)
+            .expect("fixed PV")
+            .amount()
+    };
+    let base = pv(100.0, 0.20);
+    let spot_up = pv(100.75, 0.20);
+    let spot_down = pv(99.25, 0.20);
+    let vol_up = pv(100.0, 0.205);
+    let vol_down = pv(100.0, 0.195);
+    // One spot step is 0.75 price units. One volatility step is 0.5 vol points.
+    let expected = [
+        (spot_up - spot_down) / 1.5,
+        (spot_up + spot_down - 2.0 * base) / (0.75 * 0.75),
+        vol_up - vol_down,
+        (pv(100.75, 0.205) - pv(100.75, 0.195) - pv(99.25, 0.205) + pv(99.25, 0.195)) / 1.5,
+        (vol_up + vol_down - 2.0 * base) / (0.5 * 0.5),
+    ];
+    for (id, reference) in RANGE_GREEKS.into_iter().zip(expected) {
+        let actual = result.metric(id.clone()).expect("requested metric");
+        assert!(reference.abs() > 1e-5);
+        assert!(
+            (actual - reference).abs() < 1e-6,
+            "{id:?}: {actual} vs {reference}"
+        );
+    }
+}
+
+#[test]
+fn live_central_volatility_greeks_require_positive_active_volatility() {
+    let as_of = date(2024, 1, 1);
+    let mut inst = RangeAccrual::example().expect("range accrual");
+    inst.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.0);
+    for id in [MetricId::Vanna, MetricId::Volga] {
+        let err = inst
+            .price_with_metrics(&market(as_of), as_of, &[id], PricingOptions::default())
+            .expect_err("no symmetric vol stencil at zero");
+        assert!(
+            err.to_string().contains("positive active volatility"),
+            "{err}"
+        );
+    }
 }
 
 #[test]
@@ -547,6 +668,27 @@ fn positive_vol_quanto_range_matches_lognormal_probability() {
             )
             .expect("quanto"),
         );
+        // A flat asset grid and its equivalent scalar quote must give the
+        // same asset Greeks. Moving FX vol alongside the grid breaks this.
+        let ids = [MetricId::Vega, MetricId::Vanna, MetricId::Volga];
+        let grid = inst
+            .price_with_metrics(&curves, as_of, &ids, PricingOptions::default())
+            .expect("grid Greeks");
+        let mut flat = inst.clone();
+        flat.instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(sigma);
+        let scalar = flat
+            .price_with_metrics(&curves, as_of, &ids, PricingOptions::default())
+            .expect("scalar Greeks");
+        for id in ids {
+            let surface_risk = grid.metric(id.clone()).expect("grid risk");
+            let quote_risk = scalar.metric(id.clone()).expect("scalar risk");
+            assert!(
+                (surface_risk - quote_risk).abs() < 1e-5,
+                "{id:?}: {surface_risk} vs {quote_risk}"
+            );
+        }
         // Q^USD forward for an EUR asset: S/DF_EUR * exp[-(q+rho*sigma*sigmaFX)*T].
         let forward = 100.0 / 0.98 * (-(q + correlation * sigma * sigma_fx) * t).exp();
         let std = sigma * t.sqrt();
@@ -619,8 +761,7 @@ fn deterministic_range_includes_nonflat_dated_forward_at_either_bound() {
 
 #[test]
 fn rho_reprices_with_the_requested_model() {
-    use finstack_quant_valuations_core::instruments::PricingOptions;
-    use finstack_quant_valuations_core::metrics::{MetricId, bump_discount_curve_parallel};
+    use finstack_quant_valuations_core::metrics::bump_discount_curve_parallel;
 
     let as_of = date(2024, 1, 1);
     let curves = market(as_of);

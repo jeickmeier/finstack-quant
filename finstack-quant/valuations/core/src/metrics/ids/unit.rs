@@ -226,15 +226,21 @@ impl MetricId {
 
     /// Unit family of this metric's value.
     ///
-    /// Composite keys inherit the unit of their base metric. A custom metric,
-    /// and a standard metric whose unit is calculator-dependent (`breakeven`),
-    /// returns [`MetricUnit::Unknown`].
+    /// Registered names such as `real_estate::ltv` have their own units.
+    /// Other composite keys inherit the unit of their base metric. Undeclared
+    /// custom metrics and calculator-dependent keys such as `breakeven`
+    /// return [`MetricUnit::Unknown`].
     pub fn unit(&self) -> MetricUnit {
-        let base = self.base();
-        if let Some(unit) = explicit_unit(base.as_str()) {
+        let base = self.base_str();
+        if let Some(unit) = explicit_unit(self.as_str()) {
             return unit;
         }
-        if base.is_custom() {
+        if base != self.as_str()
+            && let Some(unit) = explicit_unit(base)
+        {
+            return unit;
+        }
+        if Self::lookup_standard(base).is_none() {
             return MetricUnit::Unknown;
         }
         // Everything not listed explicitly is a PV component, a
@@ -248,6 +254,19 @@ impl MetricId {
 fn explicit_unit(name: &str) -> Option<MetricUnit> {
     use MetricUnit::*;
     Some(match name {
+        // Product-specific amounts, including PV changes for a 1 bp bump.
+        // The FX swap converts its discounted base cash to quote currency.
+        "base_leg_pv"
+        | "jump_to_default_lgd_only"
+        | "available_capacity"
+        | "draw_option_cost"
+        | "exposure_at_default"
+        | "dcf::wacc01"
+        | "real_estate::discount_rate01"
+        | "real_estate::cap_rate01"
+        | "real_estate::debt_payoff_at_exit" => Currency,
+        // Far minus near outright, in quote currency per unit of base.
+        "forward_points" => FxRate,
         // Yields, rates, spreads and probabilities as decimals.
         "ytm"
         | "ytw"
@@ -289,6 +308,15 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "yt4y"
         | "all_in_rate"
         | "oid_eir_rate"
+        | "utilization_rate"
+        | "weighted_average_cost"
+        | "real_estate::going_in_cap_rate"
+        | "real_estate::exit_cap_rate"
+        | "real_estate::ltv"
+        | "real_estate::ltv_at_origination"
+        | "real_estate::levered_irr"
+        | "real_estate::unlevered_irr"
+        | "real_estate::unlevered_cash_on_cash_first"
         | "conversion_premium" => Decimal,
         // Basis points.
         "par_spread"
@@ -329,6 +357,10 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "equity_shares"
         | "clo_warf"
         | "cmbs_dscr"
+        | "real_estate::dscr_min"
+        | "real_estate::dscr_min_interest_only"
+        | "real_estate::equity_multiple"
+        | "real_estate::unlevered_multiple"
         | "collateral_coverage"
         | "variance_notional"
         | "theta_period_days"
@@ -343,6 +375,7 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "abs_ce_level"
         | "clean_price_pct"
         | "dirty_price_pct"
+        | "price_from_dm"
         | "abf_borrowing_base_cushion" => Percent,
         // Unit depends on the contract or the configured breakeven target.
         "futures_price" | "breakeven" => Unknown,
@@ -434,13 +467,55 @@ mod tests {
     }
 
     #[test]
+    fn product_metrics_use_the_calculators_native_units() {
+        use MetricUnit::{Currency, Decimal, Dimensionless, FxRate, Percent};
+        for (name, unit) in [
+            ("jump_to_default_lgd_only", Currency),
+            ("base_leg_pv", Currency),
+            ("forward_points", FxRate),
+            ("available_capacity", Currency),
+            ("draw_option_cost", Currency),
+            ("exposure_at_default", Currency),
+            ("utilization_rate", Decimal),
+            ("weighted_average_cost", Decimal),
+            ("price_from_dm", Percent),
+            ("dcf::wacc01", Currency),
+            ("real_estate::cap_rate01", Currency),
+            ("real_estate::discount_rate01", Currency),
+            ("real_estate::debt_payoff_at_exit", Currency),
+            ("real_estate::going_in_cap_rate", Decimal),
+            ("real_estate::exit_cap_rate", Decimal),
+            ("real_estate::ltv", Decimal),
+            ("real_estate::ltv_at_origination", Decimal),
+            ("real_estate::levered_irr", Decimal),
+            ("real_estate::unlevered_irr", Decimal),
+            ("real_estate::unlevered_cash_on_cash_first", Decimal),
+            ("real_estate::equity_multiple", Dimensionless),
+            ("real_estate::unlevered_multiple", Dimensionless),
+            ("real_estate::dscr_min", Dimensionless),
+            ("real_estate::dscr_min_interest_only", Dimensionless),
+        ] {
+            assert_eq!(MetricId::custom(name).convention().unit, unit, "{name}");
+        }
+    }
+
+    #[test]
     fn composite_keys_inherit_base_unit_and_custom_is_unknown() {
         let bucketed = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", "10y"]);
         assert_eq!(bucketed.base(), MetricId::BucketedDv01);
         assert_eq!(bucketed.unit(), MetricUnit::Currency);
         let pv01 = MetricId::composite(&MetricId::Pv01, &["USD-OIS"]);
         assert_eq!(pv01.unit(), MetricUnit::Currency);
-        assert_eq!(MetricId::custom("my_metric").unit(), MetricUnit::Unknown);
+        let spread = MetricId::composite(&MetricId::ParSpread, &["5y"]);
+        assert_eq!(spread.unit(), MetricUnit::BasisPoints);
+        for name in [
+            "my_metric",
+            "dcf::other",
+            "real_estate::other",
+            "desk::cap_rate01",
+        ] {
+            assert_eq!(MetricId::custom(name).unit(), MetricUnit::Unknown, "{name}");
+        }
         assert_eq!(MetricId::Dv01.base(), MetricId::Dv01);
     }
 

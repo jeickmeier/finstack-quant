@@ -295,6 +295,59 @@ def metric_buckets(result: ValuationResult, metric: str, *, unit: str | None = N
     return ax
 
 
+def theta_bridge(result: ValuationResult, *, ax: Axes | None = None) -> Axes:
+    """Compare signed carry and roll-down with the instrument's reported theta.
+
+    Parameters
+    ----------
+    result : ValuationResult
+        Request ``theta``, ``theta_carry``, ``theta_roll_down`` and
+        ``theta_period_days`` together. Monetary amounts cover the engine's
+        actual horizon, which may be fractional or zero. A model that ages
+        only the exercise clock can assign all time decay to roll-down.
+    ax : Axes or None
+        Existing axes or None to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Signed waterfall in valuation currency. The final bar shows native
+        theta independently of the components, with no daily rescaling.
+
+    Raises:
+    ------
+    KeyError
+        If a required measure is missing.
+    ValueError
+        If the horizon is negative or a required measure is nonfinite.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.valuations.instruments import Bond, price_instrument
+    >>> bond = Bond.example()
+    >>> day = bond.issue_date
+    >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+    >>> keys = ["theta", "theta_carry", "theta_roll_down", "theta_period_days"]
+    >>> value = price_instrument(bond, market, day, metrics=keys)
+    >>> ax = plots.theta_bridge(value, ax=Figure().subplots())
+    >>> float(ax.patches[-1].get_height()) == value["theta"]
+    True
+    """
+    days = result["theta_period_days"]
+    amounts = [result["theta_carry"], result["theta_roll_down"]]
+    total = result["theta"]
+    if days < 0 or not all(map(isfinite, (days, *amounts, total))):
+        raise ValueError("Theta needs finite amounts and a nonnegative, finite horizon.")
+    unit = f"{result.currency} over {days:g} day{'' if days == 1 else 's'}"
+    ax = _axes(ax, title=f"{result.instrument_id} · theta", xlabel="", ylabel=unit)
+    return _waterfall(ax, ["Carry", "Roll-down"], amounts, "Theta", total, annotate=True)
+
+
 def carry_bridge(result: ValuationResult, *, ax: Axes | None = None) -> Axes:
     """Reconcile coupon income, pull to par, roll-down and funding to reported carry.
 

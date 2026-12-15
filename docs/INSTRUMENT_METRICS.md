@@ -23,25 +23,24 @@ denominator. Quotes and ratios remain independent of holding size and FX.
 
 ## Reading the tables
 
-The 79 [pricing cases](../finstack-quant/valuations/tests/instruments/pricing-cases.json)
-were priced through Python `price_instrument` with the supplied model, market,
-date, history and overrides. Each registered ID received a separate request.
-Of 1,563 requests, 1,210 returned a finite scalar and 353 failed. The
-[coverage review](../finstack-quant-py/finstack_quant/reporting/INSTRUMENTS.md#metric-coverage)
-distinguishes those reference results from demonstrations on other inputs.
+All **1,563 registered pairs** returned a finite result on a standalone
+request with applicable inputs. The 79 [pricing cases](../finstack-quant/valuations/tests/instruments/pricing-cases.json)
+returned 1,248 values with the supplied model, market, date, history and
+overrides. The [coverage review](../finstack-quant-py/finstack_quant/reporting/INSTRUMENTS.md#metric-coverage)
+describes the 315 additional results and links to the notebook examples.
 
-Each row includes the 12 shared IDs below plus the listed additional IDs.
-The number in parentheses is the full count. A dagger (†) marks an additional
-ID that failed on this case. The third column lists the failed shared time
-and carry IDs. All 79 cases lacked a configured `breakeven` target. Only
-the bond had history and returned `hvar` and `expected_shortfall` in the
-reference run. These three shared IDs are omitted from the error column.
+Each row includes the 12 shared IDs below plus the additional IDs shown.
+The number in parentheses is the full count. A dagger (†) marks an ID
+requiring a different input in this run. The third column identifies
+shared time and carry measures that needed another case. Every reference
+case lacked a `breakeven` target and only the bond supplied historical
+scenarios. These three shared measures are omitted from that column.
 
 | Shared IDs | Conditions |
 | --- | --- |
-| `theta`, `theta_carry`, `theta_roll_down`, `theta_period_days` | Period P&L, its split and horizon in calendar days. Some specialized calculators omit companions. |
+| `theta`, `theta_carry`, `theta_roll_down`, `theta_period_days` | Period P&L, its split and horizon in calendar days. Request any of the four individually. Analytical horizons may be fractional. |
 | `carry_total`, `coupon_income`, `pull_to_par`, `roll_down`, `funding_cost` | Require a valid roll and applicable cashflows. A missing yield can make the pull-to-par split degenerate. |
-| `breakeven` | Requires a configured target, carry and a usable sensitivity. |
+| `breakeven` | Set a [target](../finstack-quant/valuations/core/src/metrics/README.md#holding-size-and-aggregation) with nonzero exposure. The result includes the target unit. |
 | `hvar`, `expected_shortfall` | Historical risk needs market history. The structured-credit deal overrides shortfall with a stochastic model output. |
 
 **Credit spread risk.** The signed scalar `cs01` measures sensitivity to
@@ -70,7 +69,7 @@ published only as side effects sit outside the static list.
 
 ## Rates and inflation
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `deposit` (20) | `bucketed_dv01`, `df_end`, `df_end_from_quote`, `df_start`, `dv01`, `par_rate`, `quote_rate`, `yf` | — | — |
 | `forward_rate_agreement` (17) | `bucketed_dv01`, `dv01`, `forward_pv01`, `par_rate`, `pv01` | — | Use one projection-only sensitivity. The two names have different sizing rules. |
@@ -79,7 +78,7 @@ published only as side effects sit outside the static list.
 | `xccy_swap` (17) | `bucketed_dv01`, `cross_gamma_fx_rates`, `dv01`, `fx01`, `pv01` | — | Add basis-curve risk and FX risk by currency pair. |
 | `interest_rate_future` (17) | `bucketed_dv01`, `convexity_adjustment`, `dv01`, `futures_price`, `implied_forward` | — | Show quote BPV even when a live mark is fixed. Distinguish modeled curve risk. |
 | `interest_rate_future_option` (16) | `delta`, `dv01`, `gamma`, `vega` | — | Add key rates and volatility buckets by expiry and strike. |
-| `cap_floor` (21) | `bucketed_dv01`, `delta`, `dv01`, `forward_pv01`, `gamma`, `hw_sigma_vega`†, `implied_vol`†, `rho`, `vega` | `theta_carry`, `theta_roll_down` | Repair theta around payments and report caplet volatility buckets. |
+| `cap_floor` (21) | `bucketed_dv01`, `delta`, `dv01`, `forward_pv01`, `gamma`, `hw_sigma_vega`†, `implied_vol`†, `rho`, `vega` | — | Reconcile paid premium and caplet coupons with the change in the remaining mark. |
 | `swaption` (20) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `hw_sigma_vega`†, `implied_vol`†, `rho`, `vega` | — | Add expiry, swap-tenor and strike vega buckets. |
 | `bermudan_swaption` (17) | `delta`, `dv01`, `expected_exercise_time`, `gamma`, `hw_sigma_vega` | — | Add key rates and calibrated volatility risk alongside model sigma risk. |
 | `cms_swap` (15) | `bucketed_dv01`, `convexity_adjustment_risk`, `dv01` | — | Expose the volatility risk of the convexity adjustment. |
@@ -92,10 +91,10 @@ published only as side effects sit outside the static list.
 
 ## Bonds, loans and financing
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `bond` (48) | `accrued`, `asw_market`, `asw_par`, `bucketed_cs01`†, `bucketed_dv01`, `clean_price`, `clean_price_pct`, `convexity`, `cross_gamma_rates_credit`, `cs01`, `dirty_price`, `dirty_price_pct`, `discount_margin`†, `duration_mac`, `duration_mod`, `dv01`, `embedded_option_value`, `embedded_option_vega`, `expected_loss`†, `g_spread`†, `i_spread`, `japanese_simple_yield`, `jump_to_default`†, `moic`, `moic_to_worst`, `moosmuller_ytm`, `oas`†, `recovery01`†, `spread_duration`, `wal`, `xirr`, `xirr_to_worst`, `yield_dv01`, `ytm`, `ytw`, `z_spread` | — | Separate workout yield from curve DV01. Distinguish street and effective convexity. |
-| `bond_future` (16) | `bucketed_dv01`, `conversion_factor`, `dv01`, `futures_price` | All five carry IDs | Add price-point delta, implied repo, basis and cheapest-to-deliver switch scenarios. |
+| `bond_future` (16) | `bucketed_dv01`, `conversion_factor`, `dv01`, `futures_price` | — | Reconcile the pre-delivery mark using CTD repo and conversion factor. Check for a deliverable switch. |
 | `convertible_bond` (34) | `accrued`, `bond_floor`, `bucketed_cs01`, `bucketed_dv01`, `clean_price`, `conversion01`, `conversion_premium`, `conversion_value`, `cross_gamma_credit_vol`, `cross_gamma_rates_credit`, `cross_gamma_spot_credit`, `cross_gamma_spot_vol`, `cs01`, `delta`, `dividend01`, `dv01`, `gamma`, `implied_vol`†, `oas`†, `parity`, `rho`, `vega` | — | Add default and recovery shocks when hazard-priced. Qualify issuer spread risk. |
 | `term_loan` (30) | `all_in_rate`, `bucketed_cs01`, `bucketed_dv01`, `cs01`, `discount_margin`†, `dv01`, `embedded_option_value`, `jump_to_default`†, `oas`†, `oid_eir_amortization`, `oid_eir_rate`, `recovery01`†, `yt2y`, `yt3y`, `yt4y`, `ytc`, `ytm`, `ytw` | — | Add accrued, weighted average life and callable volatility risk where modeled. |
 | `revolving_credit` (33) | `accrued`, `all_in_rate`, `available_capacity`, `bucketed_cs01`, `bucketed_dv01`, `bucketed_hazard01`†, `cs01`, `discount_margin`, `draw_option_cost`, `dv01`, `expected_loss`, `exposure_at_default`, `hazard01`†, `jump_to_default`†, `oid_eir_amortization`†, `oid_eir_rate`†, `price_from_dm`†, `recovery01`†, `utilization_rate`, `weighted_average_cost`, `ytm` | — | Add draw and utilization shocks. |
@@ -104,28 +103,28 @@ published only as side effects sit outside the static list.
 
 ## Credit derivatives
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `credit_default_swap` (27) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_exposure`, `dv01`, `expected_loss`, `jump_to_default`, `jump_to_default_lgd_only`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_annuity`, `risky_pv01`, `spread_gamma` | — | Separate default settlement from mark-to-default P&L. Identify the loss discount basis. |
 | `cds_index` (23) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_pv01` | — | Expose issuer CS01 and default P&L by name, with spread curvature. |
-| `cds_option` (22) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `delta`, `dv01`, `gamma`, `implied_vol`†, `par_spread`, `recovery01`, `vega` | `theta_carry`, `theta_period_days`, `theta_roll_down` | Separate the hedge ratio from money risk. Repair theta components and add spread curvature. |
+| `cds_option` (22) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `delta`, `dv01`, `gamma`, `implied_vol`†, `par_spread`, `recovery01`, `vega` | — | Read the analytical horizon before scaling theta. Keep the hedge ratio separate from money risk. |
 | `cds_tranche` (22) | `bucketed_cs01`, `bucketed_dv01`, `correlation01`, `cs01`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `recovery01`, `risky_pv01` | All five carry IDs | Add signed issuer-default P&L and correlation buckets by attachment and maturity. |
 
 ## Mortgages and structured credit
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `agency_cmo` (15) | `bucketed_dv01`, `dv01`, `z_spread`† | — | Add tranche life, prepayment, convexity and spread sensitivity for eligible classes. |
 | `agency_mbs_passthrough` (18) | `bucketed_dv01`, `convexity`, `duration_mod`, `dv01`, `oas`†, `wal` | — | Add independent prepayment and option-adjusted spread shocks. |
-| `agency_tba` (14) | `bucketed_dv01`, `dv01` | All five carry IDs, `theta`, `theta_carry`, `theta_period_days`, `theta_roll_down` | Support physical-delivery carry and forward mark, spread and prepayment risk. |
+| `agency_tba` (14) | `bucketed_dv01`, `dv01` | — | Use a pre-settlement roll. Model the delivered pool separately across physical delivery. |
 | `dollar_roll` (16) | `bucketed_dv01`, `dv01`, `implied_financing_rate`, `roll_specialness` | — | Add front and back price risk and a financing-rate shock. |
-| `asset_backed_facility` (23) | `abf_advance_rate_utilization`, `abf_borrowing_base`, `abf_borrowing_base_cushion`, `abf_facility_irr`, `abf_residual_irr`, `bucketed_cs01`, `bucketed_dv01`, `bucketed_hazard01`†, `cs01`, `dv01`, `hazard01`† | — | Replace unusable hazard shocks with modeled default, recovery and prepayment risk. |
+| `asset_backed_facility` (23) | `abf_advance_rate_utilization`, `abf_borrowing_base`, `abf_borrowing_base_cushion`, `abf_facility_irr`, `abf_residual_irr`, `bucketed_cs01`, `bucketed_dv01`, `bucketed_hazard01`†, `cs01`, `dv01`, `hazard01`† | — | Use borrower-linked collateral for intensity risk. Keep lender spread and collateral default shocks separate. |
 | `structured_credit` (44) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`, `bucketed_cs01`, `bucketed_dv01`, `cdr`, `clean_price`, `clean_price_pct`, `clo_warf`, `clo_was`, `cmbs_dscr`†, `convexity`, `cpr`, `cs01`, `default01`, `dirty_price`, `dirty_price_pct`, `duration_mac`, `duration_mod`, `dv01`, `expected_loss`†, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`, `z_spread`† | — | Separate model loss tails from historical shortfall. Identify the deal in spread buckets. |
 | `structured_credit_tranche` (43) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`, `bucketed_cs01`, `bucketed_dv01`, `cdr`, `clean_price`, `clean_price_pct`, `clo_warf`, `clo_was`, `cmbs_dscr`†, `convexity`, `cpr`, `cs01`, `default01`, `dirty_price`, `dirty_price_pct`, `duration_mac`, `duration_mod`, `dv01`, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`, `z_spread`† | — | Keep pool statistics separate from the note’s projected payments. Check the settlement date and quote basis. |
 
 ## Equities and volatility
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `equity` (19) | `bucketed_dv01`, `delta`, `dv01`, `equity_dividend_yield`, `equity_forward_price`, `equity_price_per_share`, `equity_shares` | — | Keep share delta keyed by underlying so it can offset derivative hedges. |
 | `equity_future` (17) | `basis`, `bucketed_dv01`, `delta`, `dv01`, `futures_price` | — | Add dividend risk and, for quanto contracts, FX volatility and correlation risk. |
@@ -141,7 +140,7 @@ published only as side effects sit outside the static list.
 
 ## Foreign exchange
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `fx_spot` (16) | `base_amount`, `fx01`, `inverse_rate`, `spot_rate` | — | Keep spot separate from its discounted value. Add rate risk when settlement is discounted. |
 | `fx_forward` (15) | `bucketed_dv01`, `dv01`, `fx01` | — | Qualify FX risk by pair and orientation. Show forward points and curve contributions. |
@@ -158,19 +157,19 @@ published only as side effects sit outside the static list.
 
 ## Path-dependent and hybrid products
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `asian_option` (19) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `vanna`, `vega`, `volga` | — | Add dividend and averaging-date risk. |
 | `barrier_option` (19) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `vanna`, `vega`, `volga` | — | Add dividend, barrier and smile stress. |
 | `lookback_option` (20) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `rho`, `vanna`, `vega`, `volga` | — | Expose dividend sensitivity and stress the observed extreme. |
-| `range_accrual` (20) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `rho`, `vanna`†, `vega`, `volga`† | — | Supply expiry for higher Greeks. Freeze initial bounds and split quanto inputs. |
+| `range_accrual` (20) | `bucketed_dv01`, `delta`, `dv01`, `gamma`, `rho`, `vanna`, `vega`, `volga` | — | Keep initial bounds fixed and separate asset volatility from FX volatility. Discount to the payment date. |
 | `callable_range_accrual` (14) | `bucketed_dv01`†, `dv01`† | — | Restore curve discovery for DV01 and add model volatility and call risk. |
 | `snowball` (14) | `bucketed_dv01`, `dv01` | — | Add model volatility and coupon reset sensitivities. |
 | `tarn` (14) | `bucketed_dv01`, `dv01` | — | Add model volatility and target-redemption stress. |
 
 ## Commodities
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `commodity_forward` (15) | `bucketed_dv01`, `delta`, `dv01` | — | Identify the delivery node and expose basis risk where modeled. |
 | `commodity_future` (14) | `delta`, `futures_price` | — | Identify delivery month and separate contract price from multiplier-scaled risk. |
@@ -183,11 +182,11 @@ published only as side effects sit outside the static list.
 
 ## Multi-asset and private investments
 
-| Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
+| Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `basket` (15) | `basket_mark_shock`, `constituent_count`, `weight_risk` | — | Look through embedded holdings for underlying, curve, credit and volatility exposure. |
-| `composite` (12) | — | All five carry IDs, `theta_carry`, `theta_period_days`, `theta_roll_down` | Query the actual legs for additive measures. The static type menu is incomplete. |
+| `composite` (12) | — | — | Use joint scenarios for tail risk and compatible net sensitivities for linear breakeven. Check leg horizons. |
 | `discounted_cash_flow` (18) | `dcf::wacc01`, `enterprise_value`, `equity_price_per_share`, `equity_shares`, `equity_value`, `terminal_value_pv` | — | Complement WACC risk with terminal-growth and operating-driver scenarios. |
 | `private_markets_fund` (20) | `carry01`, `carry_accrued`, `dpi_lp`, `gp_carry_total`, `hurdle01`, `lp_irr`†, `nav01`, `tvpi_lp` | — | Stress distributions, calls and liquidity timing alongside NAV and waterfall risks. |
 | `real_estate_asset` (19) | `real_estate::cap_rate01`, `real_estate::discount_rate01`, `real_estate::exit_cap_rate`, `real_estate::going_in_cap_rate`, `real_estate::unlevered_cash_on_cash_first`†, `real_estate::unlevered_irr`†, `real_estate::unlevered_multiple`† | — | Complement cap and discount rate shocks with rent, occupancy and exit scenarios. |
-| `levered_real_estate_equity` (23) | `bucketed_dv01`, `dv01`, `real_estate::cap_rate01`, `real_estate::debt_payoff_at_exit`, `real_estate::discount_rate01`, `real_estate::dscr_min`†, `real_estate::dscr_min_interest_only`†, `real_estate::equity_multiple`†, `real_estate::levered_irr`†, `real_estate::ltv`, `real_estate::ltv_at_origination`† | All five carry IDs, `theta`, `theta_carry`, `theta_period_days`, `theta_roll_down` | Size both DV01s. Add debt spread and refinancing shocks when modeled. |
+| `levered_real_estate_equity` (23) | `bucketed_dv01`, `dv01`, `real_estate::cap_rate01`, `real_estate::debt_payoff_at_exit`, `real_estate::discount_rate01`, `real_estate::dscr_min`†, `real_estate::dscr_min_interest_only`†, `real_estate::equity_multiple`†, `real_estate::levered_irr`†, `real_estate::ltv`, `real_estate::ltv_at_origination`† | — | Separate ongoing property and financing cash from the acquisition outlay used to compute investment returns. |

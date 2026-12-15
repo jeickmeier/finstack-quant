@@ -69,17 +69,11 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
         &["6M"],
         "requires past_observations_in_range",
     ),
-    // Not a fixing: the rolled trade has no schedule, needs lifecycle inputs,
-    // or leaves its market grid.
+    // The rolled trade needs lifecycle inputs or leaves its market grid.
     (
         "golden/regression_goldens/bond_future/ust_ty_10y_front_month",
         &["6M"],
         "theta horizon reaches physical delivery",
-    ),
-    (
-        "registry/agency_tba",
-        &["1D", "1M", "6M"],
-        "has no standalone cashflow schedule",
     ),
     // The benchmark uses an odd Leisen-Reimer tree with exact exercise dates.
     // After these rolls no odd step count can place every remaining exercise.
@@ -102,11 +96,6 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
         "golden/quantlib/volatility_index_future/vix_future_sep26_quantlib",
         &["6M"],
         "requires terms.settlement_price on settlement date",
-    ),
-    (
-        "registry/levered_real_estate_equity",
-        &["1D", "1M", "6M"],
-        "purchase_price is required",
     ),
     (
         "golden/quantlib/swaption/usd_bachelier_1y1y_payer_swaption_quantlib",

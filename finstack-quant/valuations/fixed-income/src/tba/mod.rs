@@ -14,6 +14,13 @@
 //!
 //! - **Forward pricing**: Value based on assumed pool characteristics
 //! - **Settlement conventions**: SIFMA standard notification and settlement dates
+//! - **Pre-settlement risk**: theta and carry measure the change in the
+//!   forward mark over the held-market horizon. A horizon reaching settlement
+//!   requires separate representation of the delivered pool. After settlement
+//!   the original forward has no remaining mark.
+//! - **Breakeven**: linear yield breakeven uses the forward DV01. The
+//!   iterative solver requires a standalone payment schedule, which a TBA
+//!   does not supply.
 //! - **Delivered pool**: an explicit `assumed_pool` must carry the TBA coupon and a
 //!   deliverable agency (FNMA/FHLMC UMBS interchangeable); otherwise a generic pool
 //!   is built from embedded assumptions

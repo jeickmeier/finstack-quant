@@ -80,6 +80,31 @@ fn context_with_carry_and_sensitivity(
 }
 
 #[test]
+fn linear_targets_use_their_signed_quote_exposure() {
+    use BreakevenTarget::*;
+    for (target, id) in [
+        (Price, "delta"),
+        (VolIndex, "delta_vol"),
+        (Fx, "fx01"),
+        (Wacc, "dcf::wacc01"),
+        (DiscountRate, "real_estate::discount_rate01"),
+        (Nav, "nav01"),
+        (BasketMark, "basket_mark_shock"),
+    ] {
+        assert_eq!(target.sensitivity_metric().as_str(), id);
+        let mut ctx = context_with_carry_and_sensitivity(8.0, -4.0, target, BreakevenMode::Linear);
+        assert_eq!(BreakevenCalculator.calculate(&mut ctx).expect(id), 2.0);
+        let mut invalid =
+            context_with_carry_and_sensitivity(8.0, -4.0, target, BreakevenMode::Iterative);
+        let error = BreakevenCalculator.calculate(&mut invalid).expect_err(id);
+        assert!(
+            error.to_string().contains("Iterative is unsupported"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn test_linear_breakeven_positive_carry() {
     let mut ctx = context_with_carry_and_sensitivity(
         0.50,

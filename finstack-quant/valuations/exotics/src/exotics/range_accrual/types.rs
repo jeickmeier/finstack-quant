@@ -571,6 +571,19 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
         finstack_quant_valuations_core::pricer::ModelKey::StaticReplication
     }
 
+    // The last fixing ends optionality. The resulting receivable can settle later.
+    fn expiry(&self) -> Option<Date> {
+        self.terms.observation_dates.last().copied()
+    }
+
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        Ok(self.terms.payment_date.or_else(|| self.expiry()))
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>

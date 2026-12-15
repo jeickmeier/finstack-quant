@@ -200,6 +200,10 @@ Deep dives:
 | `pricing_across_asset_classes.ipynb` | A deposit, a swap, a CDS, an equity option, an FX option and a commodity forward through one pricing call |
 | `pnl_attribution.ipynb` | Decomposing daily MTM changes by risk factor |
 | [Instrument metrics](02_pricing/instrument_metrics.ipynb) | Compare clean and dirty prices, carry, Greeks, two-factor repricing grids and calendar futures strips |
+| [Breakeven targets](02_pricing/breakeven_targets.ipynb) | Find the move that offsets carry in a price, FX rate, volatility index, WACC, property discount rate, NAV or basket |
+| [Composite risk](02_pricing/composite_risk.ipynb) | Change a bond hedge and compare net carry, theta, breakeven and the tail of the combined P&L distribution |
+| [Financing and delivery](02_pricing/financing_and_delivery.ipynb) | Explain a TBA or bond future’s pre-delivery mark and reprice a facility against collateral hazard curves |
+| [Option time decay and model risk](02_pricing/derivative_diagnostics.ipynb) | Reconcile cap and CDS option theta, then examine vanna and volga on a range accrual |
 | [Spot and rate shock ladders](02_pricing/risk_ladders.ipynb) | Reprice an equity option and a bond across shocks and inspect P&L, delta and gamma |
 | [Credit spread risk](02_pricing/credit_spread_risk.ipynb) | Compare parallel CS01 and tenor buckets for cash bonds, credit-index TRS, structured deals and notes |
 | [Callable bond OAS](02_pricing/bond_oas_tree.ipynb) | Solve the option-adjusted spread, recover the clean quote and inspect exercise on the pricing tree |

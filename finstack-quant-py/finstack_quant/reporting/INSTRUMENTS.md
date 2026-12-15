@@ -41,67 +41,64 @@ history or override can produce a different set of results.
 
 ## Metric coverage
 
-**All 217 metric IDs returned and plotted at least once.** The type-level
-registry lists measures for different trades, markets and models. One
-configuration cannot produce every measure on that menu. For example, the
-same coupon cannot be fixed for the reference bond and floating for a
-discount margin calculation.
+**All 1,563 registered instrument–metric pairs returned a finite value on
+a direct request.** The registry still contains 79 instrument types and
+217 distinct metric IDs. Each test requested a single key and checked
+the height of its plotted bar against the native result. A value emitted
+only as a by-product of another request would fail this check.
 
-| Test | Pairs | How to read the result |
+| Inputs | Pairs | What the test established |
 |---|---:|---|
-| Reference | 1,210 / 1,563 (77.4%) | Each metric requested separately with the case’s model, market, history and overrides. All 79 PVs and every returned value matched the chart. |
-| With variants | 1,516 / 1,563 (97.0%) | Union of the reference run and successful direct requests on supplemental examples. A pair counts once, even when several models returned it. |
-| Companion output only | 2 | The composite emits `theta_period_days` with `theta`. The CDS option emits the carry horizon with `carry_total`. The latter is unsuitable for rescaling option theta. Both are excluded from direct coverage. |
-| No value demonstrated | 45 | See the remaining gaps below. No missing value was converted to zero. |
+| Reference pricing cases | 1,248 / 1,563 (79.8%) | All 79 PVs and 1,248 measures plotted. The result supplied units for every returned measure. |
+| Supplemental cases | 315 | Each additional pair returned a value and unit on an applicable contract, market, horizon or model. |
+| Combined, counting each pair once | **1,563 / 1,563 (100%)** | **0 unresolved and 0 companion-only outputs.** |
 
-The earlier 1,175 / 1,562 result used pre-closing valuation dates without
-settlement instructions on two CLO examples. Both now settle at contractual
-closing on 1 January 2024. Both original PVs were preserved. The updated
-run also includes the corrected standalone note metrics and a new credit
-index swap CS01. Seventeen reference values had an unknown unit. Supply
-a verified common unit before comparing such results.
+A single trade cannot exercise the entire menu. A Treasury has no issuer
+hazard curve, for example, and a fixed coupon does not produce a floating
+discount margin. An omitted input or an undefined exposure can still
+raise an exception. No missing observation was replaced by zero.
 
-### What changed in the supplemental runs
+### How the 47 outstanding requests were resolved
 
-- **154 additional risk results.** A five-observation synthetic history
-  exercised equity, FX and rate shocks, freezing calibrated hazard intensities
-  on rate moves. It produced 153 additional historical VaR or expected
-  shortfall values. Eighteen were flat, including cases where a shock missed
-  an embedded input. These are interface checks. Economic risk estimates
-  need representative history and relevant factors. The remaining result
-  was stochastic CLO loss shortfall, distinct from historical mark-to-market
-  shortfall.
-- **65 breakevens.** Select a linear target with a nonzero sensitivity
-  such as yield, spread, implied volatility or tranche correlation. Some
-  cases also needed observed barrier state, a projection curve or a different
-  horizon. The CDS tranche used a one-year roll to maturity. Many results
-  flagged an incomplete carry split. Check `carry_decomposition_degenerate`
-  and the target’s units before interpreting the number.
-- **87 other results.** These used inputs such as quotes, model choices,
-  collateral prices, reset history and financing. Examples include corporate
-  credit curves for issuer risk, floating-rate terms for discount margin,
-  cards and CMBS for sector metrics, a single-period caplet for implied
-  volatility and a fund date after capital calls for LP IRR. Some experiments
-  used model-derived prices, illustrative par quotes or a proxy issuer
-  curve. They demonstrate availability and may change PV.
+The [direct-request regression tests](../../tests/test_instrument_metric_coverage.py)
+cover the previous 45 unresolved pairs and two companion outputs by name.
+Of those 47, 29 now work on the reference inputs. The remaining 18
+need a breakeven target, historical scenarios or credit-sensitive collateral.
+The [metric reference](../../../docs/INSTRUMENT_METRICS.md) identifies which
+keys need different inputs from the reference cases.
 
-### Remaining gaps
+| Pairs | What to request | Example and interpretation |
+|---:|---|---|
+| 14 | `breakeven` | [Choose the risk factor](../../examples/notebooks/02_pricing/breakeven_targets.ipynb). Use `price` for equity, commodity futures and equity total return futures, `fx` for spot, FX futures and NDFs, and `vol_index` for a volatility future. Use `wacc`, `discount_rate`, `nav` and `basket_mark` for DCF, property, funds and baskets. Use `ytm` for TBA, bond futures and a bond composite. |
+| 15 | `carry_total`, `coupon_income`, `pull_to_par`, `roll_down`, `funding_cost` | [Delivery contracts](../../examples/notebooks/02_pricing/financing_and_delivery.ipynb) assign the pre-delivery mark change to roll-down. CTD financing already enters the futures mark. [Composite carry](../../examples/notebooks/02_pricing/composite_risk.ipynb) combines signed leg amounts in reporting currency over a matching horizon. |
+| 10 | TBA theta and horizon, plus `theta_carry` and `theta_roll_down` for TBA, cap/floor, CDS option and composite | [Compare theta bridges](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb). A cap premium crossing the horizon contributes signed cash. The daily analytical CDS option roll ages the exercise clock. Keep delivery rolls before settlement. |
+| 2 | Composite and CDS option `theta_period_days` | Request the horizon alone. The [spread trade](../../examples/notebooks/02_pricing/composite_risk.ipynb) has one common calendar horizon. On the ACT/365F CDS option, a 1/365.25-year step is 365/365.25 calendar days. In a joint request the horizon belongs to theta. |
+| 2 | Composite `hvar` and `expected_shortfall` | [Reprice the holdings jointly](../../examples/notebooks/02_pricing/composite_risk.ipynb) for every historical shock. Taking the tail after combining scenario P&L preserves the hedge. |
+| 2 | Facility `hazard01` and `bucketed_hazard01` | [Inspect lender exposure](../../examples/notebooks/02_pricing/financing_and_delivery.ipynb) with collateral tied to issuer curves. Bump each distinct hazard curve and read the tenor labels. A pool with only fixed default assumptions lacks this exposure. |
+| 2 | Range accrual `vanna` and `volga` | [Sweep spot and volatility](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb) at fixed corridor bounds. Use the last observation as expiry and retain the separate payment date for discounting. |
 
-These 45 requests across 18 types did not produce a value in the tests.
-They are separate from the two companion outputs above.
+### Choosing supplemental inputs
 
-| Pairs | Measures and next step |
-|---:|---|
-| 14 | `breakeven` on agency TBA, basket, bond future, commodity future, composite, DCF, equity, equity total return future, FX future, FX spot, NDF, private fund, unlevered property and volatility index future. Check carry and whether the target has a nonzero sensitivity. A spot position may need an explicit price target. |
-| 15 | All five carry IDs on TBA, bond future and composite. The first two hit standalone schedule restrictions, including a cash-settled bond future. A composite needs an explicit aggregation basis. |
-| 10 | TBA lacks all four theta IDs. The cap/floor, CDS option and composite lack `theta_carry` and `theta_roll_down`. These need settlement or product-specific decomposition support. |
-| 2 | Composite `hvar` and `expected_shortfall` reject legwise addition. Reprice the combined position with `calculate_var` for portfolio risk. |
-| 2 | Asset-backed facility `hazard01` and `bucketed_hazard01` have no declared credit curve dependency. Supplying a curve alone has no effect. |
-| 2 | Range accrual `vanna` and `volga` lack an expiry in the finite-difference calculation. Define the correct observation horizon before using these Greeks. |
-
-A useful target for full coverage is every **applicable** pair with explicit
-prerequisites and a verified unit. Keep unavailable results visible, document
-inapplicable cases, and fix the supported calculations that currently fail.
+- **156 tail measures.** Five illustrative shocks supplement the 78 cases
+  without history. They produced 155 historical VaR or expected shortfall
+  results and one stochastic CLO loss shortfall. The latter measures deal
+  losses. Twenty historical results were flat, including cases with fixed
+  marks or a shock missing the relevant risk factor. Use representative
+  market history for risk estimation.
+- **79 linear breakevens.** Request `breakeven` with an explicit target.
+  The signed move is `-carry_total / sensitivity`. Read `metric_units()`
+  and check `carry_decomposition_degenerate` before interpreting the split.
+  Zero carry can give a zero move. Zero sensitivity leaves the answer
+  undefined. Some examples also require barrier state, a projection curve
+  or another horizon. The CDS tranche used a one-year roll to maturity.
+- **80 other measures.** These include issuer risk on corporate bonds,
+  discount margin on floating-rate debt, card and CMBS pool metrics,
+  implied volatility on a single caplet and LP IRR after capital calls.
+  Some runs used illustrative quotes, proxy curves or model prices.
+  The revolving facility’s `price_from_dm` is a clean price per 100 of
+  drawn principal at settlement. The [financed-property example](../../examples/notebooks/02_pricing/private_market_diagnostics.ipynb)
+  separates the purchase outlay used for investment returns from cash
+  earned while holding the property.
 
 ## Reading the instrument tables
 
@@ -149,7 +146,7 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 | `xccy_swap` | 14/17 | 17/17 | Priced · EUR, USD | DV01 | FX · % |
 | `interest_rate_future` | 14/17 | 17/17 | No events | DV01 | Rates · bp |
 | `interest_rate_future_option` | 13/16 | 16/16 | No events | — | Futures rate · bp |
-| `cap_floor` | 14/21 | 19/21 | No events | DV01 | Rates · bp |
+| `cap_floor` | 16/21 | 21/21 | No events | DV01 | Rates · bp |
 | `swaption` | 15/20 | 20/20 | No events | DV01 | Rates · bp |
 | `bermudan_swaption` | 14/17 | 17/17 | No events | — | Rates · bp |
 | `cms_swap` | 12/15 | 15/15 | Net · USD | DV01 | Rates · bp |
@@ -165,7 +162,7 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 | Instrument | Reference | With variants | Cashflows | Risk panels | Gamma ladder |
 |---|---:|---:|---|---|---|
 | `bond` | 40/48 | 48/48 | Priced · USD | CS01, DV01 | Rates · bp |
-| `bond_future` | 8/16 | 10/16 | Physical delivery | DV01 | Rates · bp |
+| `bond_future` | 13/16 | 16/16 | Physical delivery | DV01 | Rates · bp |
 | `convertible_bond` | 29/34 | 34/34 | Net · USD | CS01 + tenors, DV01 | Rates · bp¹ |
 | `term_loan` | 23/30 | 30/30 | Priced · USD | CS01 + tenors, DV01 | Rates · bp |
 | `revolving_credit` | 23/33 | 33/33 | Priced · USD | CS01 + tenors, DV01 | Rates · bp |
@@ -178,7 +175,7 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 |---|---:|---:|---|---|---|
 | `credit_default_swap` | 24/27 | 27/27 | Net · USD | CS01 + tenors, DV01 | Par CDS · bp |
 | `cds_index` | 20/23 | 23/23 | Net · USD | CS01 + tenors, DV01 | Par CDS · bp |
-| `cds_option` | 15/22 | 19/22 | No events | CS01 + tenors, DV01 | Par CDS · bp |
+| `cds_option` | 18/22 | 22/22 | No events | CS01 + tenors, DV01 | Par CDS · bp |
 | `cds_tranche` | 14/22 | 22/22 | Net · USD | CS01 + tenors, DV01 | Par CDS · bp |
 
 ## Mortgages and structured credit
@@ -187,9 +184,9 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 |---|---:|---:|---|---|---|
 | `agency_cmo` | 11/15 | 15/15 | Priced · USD | DV01 | Rates · bp |
 | `agency_mbs_passthrough` | 14/18 | 18/18 | Priced · USD | DV01 | Rates · bp |
-| `agency_tba` | 2/14 | 4/14 | Physical delivery | DV01 | Rates · bp |
+| `agency_tba` | 11/14 | 14/14 | Physical delivery | DV01 | Rates · bp |
 | `dollar_roll` | 13/16 | 16/16 | Net · USD | DV01 | Rates · bp |
-| `asset_backed_facility` | 18/23 | 21/23 | Priced · USD | CS01 + tenors, DV01 | Rates · bp |
+| `asset_backed_facility` | 18/23 | 23/23 | Priced · USD | CS01 + tenors, DV01 | Rates · bp |
 | `structured_credit` | 35/44 | 44/44 | Priced · USD | CS01 + tenors, DV01 | Rates · bp |
 | `structured_credit_tranche` | 35/43 | 43/43 | Priced · USD | CS01 + tenors, DV01 | Rates · bp |
 
@@ -197,27 +194,27 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 
 | Instrument | Reference | With variants | Cashflows | Risk panels | Gamma ladder |
 |---|---:|---:|---|---|---|
-| `equity` | 16/19 | 18/19 | No events | DV01 | Equity spot · % |
+| `equity` | 16/19 | 19/19 | No events | DV01 | Equity spot · % |
 | `equity_future` | 14/17 | 17/17 | No events | DV01 | Equity spot · % |
 | `equity_future_option` | 12/15 | 15/15 | No events | — | Futures quote · % |
 | `equity_option` | 18/27 | 27/27 | No events | DV01, Vega | Equity spot · % |
-| `equity_total_return_future` | 12/15 | 14/15 | No events | — | Equity spot · % |
+| `equity_total_return_future` | 12/15 | 15/15 | No events | — | Equity spot · % |
 | `trs_equity` | 15/18 | 18/18 | Priced · USD | DV01 | Rates · bp³ |
 | `autocallable` | 17/20 | 20/20 | No events | DV01 | Fixed reference spot · % |
 | `cliquet_option` | 17/20 | 20/20 | No events | DV01 | Fixed reference spot · % |
 | `variance_swap` | 18/21 | 21/21 | No events | DV01 | Equity spot · %² |
-| `volatility_index_future` | 10/13 | 12/13 | No events | — | Volatility index · % |
+| `volatility_index_future` | 10/13 | 13/13 | No events | — | Volatility index · % |
 | `volatility_index_future_option` | 12/15 | 15/15 | No events | — | Futures quote · % |
 
 ## Foreign exchange
 
 | Instrument | Reference | With variants | Cashflows | Risk panels | Gamma ladder |
 |---|---:|---:|---|---|---|
-| `fx_spot` | 13/16 | 15/16 | Net · USD | — | Quoted spot · % |
+| `fx_spot` | 13/16 | 16/16 | Net · USD | — | Quoted spot · % |
 | `fx_forward` | 12/15 | 15/15 | Priced · EUR, USD | DV01 | FX · % |
-| `ndf` | 12/15 | 14/15 | Priced · USD | DV01 | Forward quote · % |
+| `ndf` | 12/15 | 15/15 | Priced · USD | DV01 | Forward quote · % |
 | `fx_swap` | 16/19 | 19/19 | Priced · EUR, USD | DV01 | FX · % |
-| `fx_future` | 14/17 | 16/17 | No events | DV01 | FX · % |
+| `fx_future` | 14/17 | 17/17 | No events | DV01 | FX · % |
 | `fx_future_option` | 12/15 | 15/15 | No events | — | Futures quote · % |
 | `fx_option` | 23/27 | 27/27 | No events | DV01 | FX · % |
 | `fx_barrier_option` | 13/21 | 21/21 | No events | DV01 | FX spot · % |
@@ -233,7 +230,7 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 | `asian_option` | 16/19 | 19/19 | No events | DV01 | Equity spot · % |
 | `barrier_option` | 16/19 | 19/19 | No events | DV01 | Equity spot · % |
 | `lookback_option` | 17/20 | 20/20 | No events | DV01 | Equity spot · % |
-| `range_accrual` | 15/20 | 18/20 | No events | DV01 | Fixed reference spot · % |
+| `range_accrual` | 17/20 | 20/20 | No events | DV01 | Fixed reference spot · % |
 | `callable_range_accrual` | 9/14 | 14/14 | No events | — | Rates · bp |
 | `snowball` | 11/14 | 14/14 | No events | DV01 | Rates · bp |
 | `tarn` | 11/14 | 14/14 | No events | DV01 | Rates · bp |
@@ -243,7 +240,7 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 | Instrument | Reference | With variants | Cashflows | Risk panels | Gamma ladder |
 |---|---:|---:|---|---|---|
 | `commodity_forward` | 12/15 | 15/15 | Priced · USD | DV01 | Commodity curve · % |
-| `commodity_future` | 11/14 | 13/14 | No events | — | Commodity curve · % |
+| `commodity_future` | 11/14 | 14/14 | No events | — | Commodity curve · % |
 | `commodity_future_option` | 12/15 | 15/15 | No events | — | Futures quote · % |
 | `commodity_swap` | 12/15 | 15/15 | Priced · USD | DV01 | Commodity curve · % |
 | `commodity_asian_option` | 13/16 | 16/16 | No events | DV01 | Commodity curve · % |
@@ -255,9 +252,9 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 
 | Instrument | Reference | With variants | Cashflows | Risk panels | Gamma ladder |
 |---|---:|---:|---|---|---|
-| `basket` | 12/15 | 14/15 | No events | — | AAPL spot · % |
-| `composite` | 1/12 | 1/12 | No events | — | First leg spot · % |
-| `discounted_cash_flow` | 15/18 | 17/18 | Net · USD | — | WACC · bp |
-| `private_markets_fund` | 16/20 | 19/20 | Priced · USD | — | Rates · bp |
-| `real_estate_asset` | 13/19 | 18/19 | Net · USD | — | Discount rate · bp |
-| `levered_real_estate_equity` | 6/23 | 23/23 | Missing purchase price | — | Discount rate · bp |
+| `basket` | 12/15 | 15/15 | No events | — | AAPL spot · % |
+| `composite` | 9/12 | 12/12 | No events | — | First leg spot · % |
+| `discounted_cash_flow` | 15/18 | 18/18 | Net · USD | — | WACC · bp |
+| `private_markets_fund` | 16/20 | 20/20 | Priced · USD | — | Rates · bp |
+| `real_estate_asset` | 13/19 | 19/19 | Net · USD | — | Discount rate · bp |
+| `levered_real_estate_equity` | 15/23 | 23/23 | Missing purchase price | — | Discount rate · bp |

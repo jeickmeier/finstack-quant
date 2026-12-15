@@ -85,7 +85,8 @@ exists. Replacing a calculator also replaces its declaration.
 | --- | --- |
 | DV01 and PV01 | Signed monetary change per positive basis point. Keep combined, discount-only, projection-only, independently shifted curves and calibrated quote replay separate. A quoted or callable bond can select workout yield or a rate move at fixed OAS. |
 | CS01 and Hazard01 | Signed monetary change per positive basis point in the specified par spread, Z-spread, option-adjusted spread or hazard intensity. |
-| Theta | Monetary period total. The emitted `theta_period_days` is the realized horizon in calendar days, including fractional days on a trading clock. |
+| Theta, carry and their monetary components | Signed totals over a common horizon. `theta_period_days` gives the realized calendar days, including fractional analytical days. For an analytical theta requested with calendar carry it describes theta. Request carry separately to inspect its calendar horizon. |
+| Linear breakeven | Signed target move equal to `-carry_total / sensitivity`. A zero exposure has no unique breakeven. Composites solve on net amounts with a compatible shock and horizon. |
 | Equity spot delta | Shares. Only a named coordinate such as `delta::AAPL` can form a total. |
 | Bucketed vega | Money per absolute volatility point. Each cell retains the surface, expiry and strike. |
 | FX01, rho, dividend and inflation risk | Money per published move. FX01 uses a relative one-percent move. Rho, Dividend01 and Inflation01 use a positive basis point. |
@@ -103,6 +104,24 @@ denominator for a specific producer. `metric_metadata` lists contract-specific
 overrides in `by_instrument`. A generic `futures_price` has unit `unknown` until
 the contract type is known. Priced results retain the resolved conventions in
 `metric_conventions` and report the producer's unit in `metric_units()`.
+
+The `breakeven_config.target` determines the output unit at pricing time.
+Each row lists the signed sensitivity used for one unit of movement.
+
+| Target | Exposure | Unit |
+| --- | --- | --- |
+| `ytm` | `dv01` | 1 bp on the declared rate or yield basis |
+| `z_spread`, `oas` | `cs01` | 1 bp on the instrument’s credit basis |
+| `implied_vol`, `base_correlation` | `vega`, `correlation01` | 1 absolute percentage point |
+| `price`, `vol_index` | `delta`, `delta_vol` | One underlying quote point or volatility index point |
+| `fx`, `nav`, `basket_mark` | `fx01`, `nav01`, `basket_mark_shock` | 1% relative change in the FX quote, fund proceeds and NAV, or basket marks |
+| `wacc`, `discount_rate` | `dcf::wacc01`, `real_estate::discount_rate01` | 1 bp on the embedded appraisal rate |
+
+Use a target whose sensitivity prices the intended move. For example, a
+currency option’s spot delta and a bond future’s rate sensitivity describe
+different experiments. The linear estimate holds the initial sensitivity
+fixed. Only instruments with a matching repricing path can use iterative
+mode. Read the `BreakevenTarget` variants for the supported combinations.
 
 `metric_bases_in_market` resolves the experiment under the original
 instrument and market. The portfolio holds the reporting FX rate and lot

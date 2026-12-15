@@ -237,6 +237,50 @@ impl CompositePricing<'_> {
         &self.options
     }
 
+    /// Evaluate whole-position metrics after aggregating the composite's legs.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Resolved composite to reprice with its fixed holdings
+    ///   under the same model registry, market history and calibration policy.
+    /// * `base` - Composite reporting-currency value and already aggregated
+    ///   measures available to the requested calculators as dependencies.
+    /// * `metrics` - Non-additive metrics to compute on the whole position.
+    ///
+    /// # Errors
+    ///
+    /// Propagates invalid metric requests and failures in scenario repricing.
+    pub fn compute_joint_metrics(
+        &mut self,
+        instrument: &dyn Instrument,
+        base: &ValuationResult,
+        metrics: &[MetricId],
+    ) -> finstack_quant_core::Result<indexmap::IndexMap<MetricId, f64>> {
+        use crate::instruments::lifecycle::{MetricBuildOptions, compute_metrics_dyn};
+
+        let market = self
+            .shared_market
+            .get_or_insert_with(|| Arc::new(self.market.clone()));
+        without_capture(|| {
+            compute_metrics_dyn(
+                Arc::from(instrument.clone_box()),
+                Arc::clone(market),
+                self.as_of,
+                base.value,
+                metrics,
+                MetricBuildOptions {
+                    pricing: self.options.clone(),
+                    pricing_dispatch: PricingDispatch::registered(
+                        instrument.default_model(),
+                        Arc::clone(&self.registry_arc),
+                    ),
+                    pricer_measures: base.measures.clone(),
+                    pricer_seed: None,
+                },
+            )
+        })
+    }
+
     /// Retain valuation results only for repeated definitions in the tree.
     ///
     /// # Arguments

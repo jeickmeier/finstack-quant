@@ -5,11 +5,16 @@ use crate::cds_option::bloomberg_quadrature;
 use crate::cds_option::pricer;
 use crate::cds_option::pricer::resolve_sigma;
 use crate::cds_option::pricer::synthetic_underlying_cds;
+use crate::constants::bloomberg_cdso;
 use finstack_quant_core::Result;
+use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations_core::metrics::MetricCalculator;
-use finstack_quant_valuations_core::metrics::MetricContext;
-use finstack_quant_valuations_core::metrics::MetricRegistry;
+use finstack_quant_valuations_core::metrics::sensitivities::theta::{
+    GenericThetaAny, theta_period,
+};
+use finstack_quant_valuations_core::metrics::{
+    MetricCalculator, MetricContext, MetricId, MetricRegistry,
+};
 
 /// Per-deal CS01 conventions for `CdsOption`.
 ///
@@ -130,13 +135,28 @@ impl MetricCalculator for ParSpreadCalculator {
     }
 }
 
-/// CDS-option theta calculator using the CDSO pricer's settlement-aware time convention.
+/// Daily CDSO theta shortens only the exercise clock. Other requested
+/// horizons require the market-held calendar roll.
 pub(crate) struct ThetaCalculator;
 
 impl MetricCalculator for ThetaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        if theta_period(context) != Tenor::daily() {
+            return GenericThetaAny.calculate(context);
+        }
         let option: &CdsOption = context.instrument_as()?;
-        crate::cds_option::pricer::theta(option, &context.curves, context.as_of)
+        let theta = pricer::theta(option, &context.curves, context.as_of)?;
+        // A CDSO day removes 1/365.25 from an ACT/365F exercise clock.
+        // Calendar time, the settlement state and every cash date stay fixed.
+        let days = if context.as_of < option.expiry {
+            bloomberg_cdso::G_DAYS_IN_YEAR / bloomberg_cdso::THETA_DAYS_IN_YEAR
+        } else {
+            0.0
+        };
+        context.computed.insert(MetricId::ThetaCarry, 0.0);
+        context.computed.insert(MetricId::ThetaRollDown, theta);
+        context.computed.insert(MetricId::ThetaPeriodDays, days);
+        Ok(theta)
     }
 }
 

@@ -200,8 +200,11 @@ rustdoc.
   Opt into `ExecutionPolicy::Parallel` only when the caller is not already
   parallelizing an outer portfolio or batch loop, so the outer position loop
   owns Rayon and avoids nested thread-pool contention.
-- Taylor attribution uses central differences by default; bump sizes are
-  configurable via `TaylorAttributionConfig`.
+- Taylor attribution uses central differences by default. Set bump sizes
+  through `TaylorAttributionConfig`. A surface with one reference strike
+  and expiry pairs vega with the move at that quote. For multiple strikes,
+  such as the two bounds of a range accrual, the engine restores and
+  reprices the surface once to capture changes in skew.
 - Strict mode is the spec/execution default (`AttributionOptions::strict_validation`
   omitted or `true`): per-factor pricing errors propagate so official reports
   fail closed. Set `strict_validation = false` only for diagnostic runs; those
