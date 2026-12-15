@@ -277,7 +277,6 @@ cargo publish -p finstack-quant-core --dry-run
 ### 6e. Lock file hygiene
 
 - [ ] `uv.lock` is committed and up to date (`uv lock --check`)
-- [ ] `package-lock.json` is committed and up to date (`cd finstack-ui && npm ci`)
 - [ ] `Cargo.lock` is committed and current so CI's explicit OSV scan can read it
 
 ### 6f. Binary size check
