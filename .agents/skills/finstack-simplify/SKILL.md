@@ -105,7 +105,6 @@ After Verify passes, offer the user three options: (a) continue to the next slic
 - `examples/audit-report.md` — the Phase 1 deliverable format.
 - `examples/consolidation-plan.md` — the Phase 2 deliverable format.
 - `examples/refactor-diff.md` — the per-slice Phase 3 deliverable format.
-- `outputs/completed-audit-report.md` — sample completed audit output.
 - `evals/evals.json` — realistic prompts for trigger and workflow checks.
 
 **Do not invent alternate formats.** The user reviews many of these; consistent shape matters more than creative presentation.
