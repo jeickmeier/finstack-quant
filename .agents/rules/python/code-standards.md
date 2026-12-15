@@ -87,7 +87,7 @@ pub(crate) fn register<'py>(py: Python<'py>, parent: &Bound<'py, PyModule>) -> P
     let module = new_submodule(parent, "analytics")?;
     module.add_function(wrap_pyfunction!(sharpe, &module)?)?;
     module.add_function(wrap_pyfunction!(max_drawdown, &module)?)?;
-    module.setattr("__all__", PyList::new(py, ["sharpe", "max_drawdown"])?)?;
+    module.setattr("__all__", PyList::new(py, ["max_drawdown", "sharpe"])?)?;
     attach_submodule(parent, &module)
 }
 ```
