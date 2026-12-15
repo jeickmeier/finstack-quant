@@ -44,12 +44,32 @@ def run_pricing_fixture(fixture: GoldenFixture) -> dict[str, float]:
     body = fixture.body
     market = _resolve_market(body["market"])
     instrument_json = validated_instrument_json(body["instrument"])
+    metrics = requested_metrics(fixture.expected)
+    stochastic_structured_credit = body["model"] == "structured_credit_stochastic"
+    deterministic_metrics = (
+        [metric for metric in metrics if metric in {"cs01", "z_spread"}] if stochastic_structured_credit else []
+    )
+    stochastic_metrics = [
+        metric for metric in metrics if not stochastic_structured_credit or metric not in {"cs01", "z_spread"}
+    ]
     result = price_instrument(
         instrument_json,
         market,
         fixture.metadata.valuation_date,
         model=body["model"],
-        metrics=requested_metrics(fixture.expected),
+        metrics=stochastic_metrics,
+    )
+    # The structured-credit goldens pin stochastic expected loss and
+    # deterministic cashflow-based spread risk on their respective paths.
+    deterministic_result = (
+        price_instrument(
+            instrument_json,
+            market,
+            fixture.metadata.valuation_date,
+            metrics=deterministic_metrics,
+        )
+        if deterministic_metrics
+        else None
     )
 
     actuals: dict[str, float] = {}
@@ -57,7 +77,11 @@ def run_pricing_fixture(fixture: GoldenFixture) -> dict[str, float]:
         if metric == "npv":
             actuals[metric] = float(result.price)
             continue
-        value = result.get_metric(metric)
+        metric_result = deterministic_result if metric.split("::", 1)[0] in {"cs01", "z_spread"} else result
+        if metric_result is None:
+            msg = f"result missing metric {metric!r}"
+            raise ValueError(msg)
+        value = metric_result.get_metric(metric)
         if value is None:
             raise ValueError(f"result missing metric {metric!r}")
         actuals[metric] = float(value)
