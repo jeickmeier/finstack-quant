@@ -161,4 +161,3 @@ These are review shortcuts. Replace them with source, caller, and test evidence.
 ## Resources
 
 - `references/finstack-workspace-map.md` - crate roles, dependency direction, binding surfaces, and common architecture risks.
-- `outputs/architecture-review.md` - example architecture review output.
