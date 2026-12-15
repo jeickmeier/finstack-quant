@@ -16,7 +16,7 @@ globs:
 - DO NOT OVER-ENGINEER THE SOLUTIONS. AIM FOR SIMPLICITY.
 - DO NOT RUN `cargo test` or `cargo clippy` DIRECTLY; use the scoped `mise run rust-*` tasks (they use nextest and skip rust doc tests).
 - Public APIs follow the result-return contract in
-  `.claude/skills/finstack-consistency-reviewer/conventions.md`. In short:
+  `.agents/skills/finstack-consistency-reviewer/conventions.md`. In short:
   computation entry points return typed results (Rust struct / `Py*` wrapper /
   plain JS object), not JSON strings; only `_json`/`*Json`-suffixed wire
   surfaces return JSON, and each must have a public typed twin. Every result
