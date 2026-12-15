@@ -117,7 +117,7 @@ If you added a new canonical API, add it to the parity contract in the same slic
 
 ## The .pyi stub layer
 
-`finstack-quant-py/finstack_quant/*.pyi` is derived from the binding code and the parity contract. If you change binding shapes, regenerate or update the stubs in the same slice. Don't leave `.pyi` lying about types that no longer exist — type-checker consumers will catch it later and you'll own the bug.
+If you change binding shapes, update the stubs in the same slice. Don't leave `.pyi` lying about types that no longer exist — type-checker consumers will catch it later and you'll own the bug.
 
 ---
 
