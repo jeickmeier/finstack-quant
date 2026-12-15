@@ -71,8 +71,6 @@ cargo install cargo-machete 2>/dev/null; cargo machete
 # Python — check for unused requirements
 uv run ruff check finstack-quant-py --select F401
 
-# UI
-cd finstack-ui && npx depcheck
 ```
 
 ### Severity guide
