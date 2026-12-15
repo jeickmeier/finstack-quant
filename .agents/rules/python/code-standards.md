@@ -79,7 +79,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
 use pyo3::Bound;
 
-use crate::bindings::module_utils::{attach_submodule, new_submodule, Exposure};
+use crate::bindings::module_utils::{attach_submodule, new_submodule};
 
 pub(crate) fn register<'py>(py: Python<'py>, parent: &Bound<'py, PyModule>) -> PyResult<()> {
     // Named by its public path (`finstack_quant.analytics`) from creation, so the
@@ -88,9 +88,7 @@ pub(crate) fn register<'py>(py: Python<'py>, parent: &Bound<'py, PyModule>) -> P
     module.add_function(wrap_pyfunction!(sharpe, &module)?)?;
     module.add_function(wrap_pyfunction!(max_drawdown, &module)?)?;
     module.setattr("__all__", PyList::new(py, ["sharpe", "max_drawdown"])?)?;
-    // `Python`: `finstack_quant/analytics/__init__.py` re-exports it and owns the
-    // import path. Use `Exposure::Compiled` when no Python file exists there.
-    attach_submodule(parent, &module, Exposure::Python)
+    attach_submodule(parent, &module)
 }
 ```
 
