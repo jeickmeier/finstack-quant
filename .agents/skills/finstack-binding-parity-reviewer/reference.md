@@ -1,30 +1,5 @@
 # Python Binding Reference
 
-## Codebase Structure
-
-```
-finstack-quant-py/
-├── src/                    # Rust binding code (PyO3)
-│   ├── lib.rs             # Main entry, module registration
-│   ├── errors.rs          # Exception hierarchy, error mapping
-│   ├── bindings/          # Rust binding modules
-│   │   ├── common/        # Shared argument extraction helpers
-│   │   ├── core/          # Core domain bindings
-│   │   ├── currency.rs
-│   │   ├── money.rs
-│   │   ├── dates/
-│   │   └── market_data/
-│   │   ├── valuations/    # Instrument bindings
-│   │   ├── statements/    # Statement evaluation
-│   │   ├── scenarios/     # Scenario engine
-│   │   └── portfolio/     # Portfolio management
-└── finstack-quant/              # Python package
-    ├── __init__.py        # Package initialization
-    ├── *.pyi              # Type stubs (auto-generated)
-    └── core/
-        └── expr_helpers.py # Ergonomic wrapper (acceptable)
-```
-
 ## Standard Patterns
 
 ### 1. Wrapper Struct Pattern
