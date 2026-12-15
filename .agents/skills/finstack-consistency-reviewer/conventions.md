@@ -191,7 +191,6 @@ Document any places where divergence from the dominant pattern is intentional:
 
 ### Error & Module Structure
 - `error/mod.rs` in core: Uses subdirectory because error module has `inputs.rs` and `suggestions.rs` submodules (justified by size). Valuations uses flat `error.rs` as a re-export facade.
-- `prelude.rs` only in core/valuations: Other crates are too small to benefit from a prelude.
 
 ### Debug & Display
 - `MarketContext` has a manual `Debug` impl that shows collection sizes instead of full contents -- intentional to avoid dumping large data structures in debug output.
