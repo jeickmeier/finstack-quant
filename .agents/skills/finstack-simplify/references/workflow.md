@@ -89,8 +89,6 @@ mise run python-lint
 mise run python-test
 ```
 
-(Note: `AGENTS.md` warns that debug Python builds are "too slow for portfolio valuation." The Makefile uses `MATURIN_PROFILE=release` for `python-dev` by design.)
-
 ### If the slice touches Rust that is bound to WASM
 
 ```bash
