@@ -189,7 +189,6 @@ Convert core errors via `errors.rs`:
 
 - Structural parity tests under `finstack-quant-py/tests/parity/` validate namespace topology against `finstack-quant-py/parity_contract.toml`; behavioral parity cases live alongside runtime tests such as `finstack-quant-py/tests/test_core_parity.py`.
 - Build locally: `uv run maturin develop --release`.
-- `.pyi` stubs in `finstack-quant-py/finstack_quant/` are derived from the contract and binding code.
 
 ## Review Checklist
 
