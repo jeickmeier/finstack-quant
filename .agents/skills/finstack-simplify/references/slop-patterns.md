@@ -194,7 +194,6 @@ pub fn evaluate<T: Numeric>(input: &[T]) -> T { ... }
 - Look for `pub use foo::*` patterns (glob re-exports).
 - Any re-export of a `*Builder` intermediate state (e.g., re-exporting `DiscountCurveBuilderStage1`) is a smell.
 
-**Finstack Quant-specific shape:** `statements/src/prelude.rs` exporting internal evaluator types used by no one outside the crate. `core` re-exporting Polars' entire API.
 
 **Fix:** Reduce the prelude to the types downstream users actually construct or match on. Remove internal-only re-exports. Cross-check by grepping every item in the prelude — if it's never imported outside the crate, demote it.
 
