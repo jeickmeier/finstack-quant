@@ -12,7 +12,7 @@ Use this map to connect quant review concerns to source locations.
 ## Valuation And Risk
 
 - Valuation integrations: `finstack-quant/valuations/src/`
-- Attribution: `finstack-quant/valuations/src/attribution/`
+- Attribution: `finstack-quant/attribution/src/`
 - Fixed income instruments: `finstack-quant/valuations/fixed-income/src/`
 - Structured credit metrics: `finstack-quant/valuations/structured-credit/src/structured_credit/metrics/`
 - Convertible metrics: `finstack-quant/valuations/fixed-income/src/convertible/metrics/`
