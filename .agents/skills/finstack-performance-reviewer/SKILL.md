@@ -117,7 +117,7 @@ Use this skill, not a separate benchmark skill, for benchmark regression review.
 | Collect then iterate | `.collect::<Vec<_>>()` followed by iteration | Remove collect, chain iterators |
 | String in loop | `format!` or `+` in loop | Use `String::with_capacity` + `push_str` |
 | Vec without capacity | Growing Vec in loop | `Vec::with_capacity(expected_size)` |
-| Bounds checking | Index access in tight loop | Use iterators or `get_unchecked` (with safety) |
+| Bounds checking | Index access in tight loop | Use iterators |
 | HashMap default hasher | SipHash for non-cryptographic keys | Use `FxHashMap` or `AHashMap` |
 | Arc where Rc suffices | Arc in single-threaded context | Use Rc, or better, avoid indirection |
 | Box<dyn Trait> in hot path | Dynamic dispatch overhead | Consider enum dispatch or generics |
