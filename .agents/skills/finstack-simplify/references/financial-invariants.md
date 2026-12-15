@@ -150,19 +150,6 @@ When in doubt, keep the old behavior and flag the invariant in the audit. **Neve
 
 ---
 
-## 11. Polars DataFrame/Series as the canonical time-series surface
-
-**Invariant:** Polars is the canonical DataFrame/Series surface (re-exported from `core`). Time-series outputs use Polars, not ad-hoc series types.
-
-**How this is broken by refactoring:**
-- "Simplifying" a Polars return type to a `Vec<(DateTime, Decimal)>` for ergonomics.
-- Introducing a new ad-hoc series type instead of reusing Polars.
-
-**What to do:**
-- Keep Polars surfaces. If ergonomics are painful, the fix is a helper function, not a new series type.
-
----
-
 ## Invariant checklist for every refactor slice
 
 Before committing:
