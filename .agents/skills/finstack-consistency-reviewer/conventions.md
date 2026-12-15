@@ -8,7 +8,6 @@ Reference of patterns observed across the finstack-quant codebase. When reviewin
 
 | Convention | Example | Crates Using |
 |-----------|---------|--------------|
-| `pub type Result<T>` alias | `pub type Result<T> = std::result::Result<T, Error>` | All crates |
 | `#[from]` for wrapped errors | `Core(#[from] finstack_quant_core::Error)` | All crates |
 | Helper constructors on errors | `Error::missing_curve_with_suggestions(...)` | core (partial) |
 
