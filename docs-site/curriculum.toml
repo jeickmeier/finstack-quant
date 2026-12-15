@@ -260,8 +260,8 @@ title = "Reporting: Communicating to a PM"
 path = "4/4.5-reporting-communicating-to-a-pm.mdx"
 requires = ["4.4", "3.4"]
 fixtures = ["common", "borrower"]
-labs = ["09_reporting/reporting_performance_tearsheet.ipynb", "09_reporting/reporting_portfolio_risk_tearsheet.ipynb"]
-examples = ["09_reporting/reporting_attribution_tearsheet.ipynb", "09_reporting/reporting_scenario_tearsheet.ipynb", "09_reporting/reporting_credit_tearsheet.ipynb", "09_reporting/reporting_statement_tearsheet.ipynb", "09_reporting/reporting_instrument_tearsheet.ipynb", "03_analytics/performance_analytics.ipynb", "03_analytics/portfolio_returns_and_attribution.ipynb"]
+labs = ["09_reporting/pm_decisions.ipynb", "09_reporting/portfolio_and_risk.ipynb"]
+examples = ["09_reporting/instrument_and_attribution.ipynb", "09_reporting/dcf_and_scenarios.ipynb", "09_reporting/statements_and_credit.ipynb", "09_reporting/performance_and_benchmark.ipynb", "03_analytics/performance_analytics.ipynb", "03_analytics/portfolio_returns_and_attribution.ipynb"]
 
 [[lesson]]
 id = "C1"

@@ -1,0 +1,499 @@
+"""Financial statement, borrower and capital structure diagnostics.
+
+Examples:
+--------
+>>> from matplotlib.figure import Figure
+>>> from finstack_quant.statements import Evaluator, ModelBuilder
+>>> from finstack_quant.reporting import plots
+>>> model = ModelBuilder("forecast").periods("2026..2027").value("ebitda", [("2026", 45), ("2027", 55)])
+>>> results = Evaluator().evaluate(model.build())
+>>> ax = plots.statement_trend(results, ["ebitda"], ax=Figure().subplots())
+>>> [bar.get_height() for bar in ax.patches] == [45, 55]
+True
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+import json
+from math import nan
+from typing import TYPE_CHECKING
+
+from ._style import _MUTED, _NEG, _POS, _axes, _closing_dates, _legend, _percent, _period_ticks
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
+    from finstack_quant.models.credit.scoring import ScoringResult
+    from finstack_quant.statements import CheckReport, StatementResult
+    from finstack_quant.statements_analytics import (
+        CapitalStructureSummary,
+        CreditAssessment,
+        CreditContextReport,
+        VarianceReport,
+    )
+
+
+def check_summary(report: CheckReport, *, ax: Axes | None = None) -> Axes:
+    """Compare check outcomes while keeping missing evidence distinct from failures.
+
+    Parameters
+    ----------
+    report : CheckReport
+        Result from a statement check suite. Each check has one outcome.
+        Findings count individual issues and can exceed the number of checks.
+    ax : Axes or None
+        Destination axes, or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Counts for passed, failed, incomplete and unevaluated checks in that
+        order, including zero counts. Use report.to_findings_table() to inspect
+        the severity, affected nodes and materiality of individual findings.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    ValueError
+        If the check suite contains no checks.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.statements import ModelBuilder
+    >>> from finstack_quant.statements_analytics import run_three_statement_checks
+    >>> b = ModelBuilder("balance").periods("2026..2027").value("total_assets", [("2026", 85), ("2027", 95)])
+    >>> report = run_three_statement_checks(b.build())
+    >>> panel = plots.check_summary(report, ax=Figure().subplots())
+    >>> sum(int(bar.get_width()) for bar in panel.patches) == report.total_checks
+    True
+    """
+    if not report.total_checks:
+        raise ValueError("The suite contains no checks.")
+    # The report summary distinguishes all four outcomes, including unexecuted checks.
+    summary = json.loads(report.to_json())["summary"]
+    labels = ["Passed", "Failed", "Incomplete", "Unevaluated"]
+    counts = [summary[name.lower()] for name in labels]
+    ax = _axes(ax, title="Statement checks", xlabel="Number of checks", ylabel="")
+    bars = ax.barh(labels, counts, color=[_POS, _NEG, "#B06014", _MUTED], height=0.66)
+    ax.bar_label(bars, padding=4)
+    ax.yaxis.set_inverted(True)
+    ax.margins(x=0.12)
+    from matplotlib.ticker import MaxNLocator
+
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    return ax
+
+
+def statement_trend(
+    result: StatementResult, nodes: Sequence[str], *, percent: bool = False, ax: Axes | None = None
+) -> Axes:
+    """Compare statement lines across the model's fiscal periods.
+
+    Parameters
+    ----------
+    result : StatementResult
+        Evaluated or rolled-up statement. A divider marks the first forecast
+        period when both actual and forecast periods exist.
+    nodes : sequence of str
+        Distinct node identifiers in display order. Select amounts in the same
+        currency or scalar nodes in a common unit. Missing cells leave gaps.
+    percent : bool
+        False draws grouped bars. True draws lines for decimal margins, growth
+        rates or other scalar fractions, with 0.15 shown as 15%.
+    ax : Axes or None
+        Destination panel. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Selected series with original fiscal labels and their common unit.
+
+    Raises:
+    ------
+    ValueError
+        If the selection is empty, repeats a node, has an unknown or entirely
+        missing node, mixes currencies or scalar and monetary cells, or asks
+        to display an amount as a percentage.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.reporting import plots
+    >>> b = ModelBuilder("issuer").periods("2025..2026", "2025")
+    >>> _ = b.value("margin", [("2025", 0.15), ("2026", 0.17)])
+    >>> result = Evaluator().evaluate(b.build())
+    >>> ax = plots.statement_trend(result, ["margin"], percent=True, ax=Figure().subplots())
+    >>> ax.lines[0].get_ydata().tolist()
+    [0.15, 0.17]
+    """
+    if isinstance(nodes, str) or not nodes or len(set(nodes)) != len(nodes):
+        raise ValueError("Select a nonempty sequence of distinct statement nodes.")
+    timeline = result.periods
+    labels = [str(p.id) for p in timeline]
+    series: dict[str, list[float]] = {}
+    units: set[str | None] = set()
+    for node in nodes:
+        values = [result.get(node, label) for label in labels]
+        if all(v is None for v in values):
+            raise ValueError(f"No observed or forecast value for node {node!r}.")
+        for label, value in zip(labels, values, strict=True):
+            if value is not None:
+                money = result.get_money(node, label)
+                units.add(str(money.currency) if money is not None else None)
+        series[node] = [nan if v is None else v for v in values]
+    if len(units) != 1:
+        raise ValueError("Select statement nodes in a common currency or only scalar nodes.")
+    currency = units.pop()
+    if currency and percent:
+        raise ValueError("Only scalar fractions can be shown as percentages.")
+    ax = _axes(
+        ax, title="Statement trends", xlabel="Fiscal period", ylabel=currency or ("Rate" if percent else "Value")
+    )
+    width = 0.8 / len(nodes)
+    for i, (name, values) in enumerate(series.items()):
+        if percent:
+            ax.plot(range(len(values)), values, marker="o", label=name)
+        else:
+            offset = (i - (len(nodes) - 1) / 2) * width
+            ax.bar([j + offset for j in range(len(values))], values, width=width, label=name)
+    if percent:
+        _percent(ax)
+    else:
+        ax.axhline(0, color="0.5", linewidth=0.8)
+    if timeline[0].is_actual and not timeline[-1].is_actual:
+        boundary = next(i for i, p in enumerate(timeline) if not p.is_actual)
+        ax.axvline(boundary - 0.5, color="0.4", linestyle="--", linewidth=1, label="Forecast begins")
+    _period_ticks(ax, labels)
+    _legend(ax)
+    return ax
+
+
+def statement_variance(variance: VarianceReport, metric: str, *, percent: bool = False, ax: Axes | None = None) -> Axes:
+    """Show the signed difference between a comparison case and its baseline.
+
+    Parameters
+    ----------
+    variance : VarianceReport
+        Output of run_variance or a scenario difference's variance report.
+        The chart keeps the order of the requested fiscal periods.
+    metric : str
+        Exact metric identifier to select from the report.
+    percent : bool
+        False displays comparison minus baseline in native units. True uses
+        the reported variance fraction. An undefined fraction is marked N/A.
+    ax : Axes or None
+        Existing panel. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        A zero-centered comparison with the two scenario names in the title.
+
+    Raises:
+    ------
+    ValueError
+        If the metric is absent, periods repeat or no values are available.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import VarianceConfig, run_variance
+    >>> from finstack_quant.reporting import plots
+    >>> def case(value):
+    ...     model = ModelBuilder("sales").periods("2025..2025").value("sales", [("2025", value)])
+    ...     return Evaluator().evaluate(model.build())
+    >>> report = run_variance(case(100), case(95), VarianceConfig("Plan", "Actual", ["sales"], ["2025"]))
+    >>> ax = plots.statement_variance(report, "sales", ax=Figure().subplots())
+    >>> float(ax.patches[0].get_height())
+    -5.0
+    """
+    rows = [row for row in variance.rows if row.metric == metric]
+    labels = [row.period for row in rows]
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"Duplicate periods for {metric!r}.")
+    values = [row.variance_fraction if percent else row.abs_var for row in rows]
+    if not any(value is not None for value in values):
+        raise ValueError(f"No available variance for {metric!r}.")
+    title = f"{metric} · {variance.comparison_label} - {variance.baseline_label}"
+    ax = _axes(ax, title=title, xlabel="Fiscal period", ylabel="Variance / baseline" if percent else "Variance")
+    ax.bar(range(len(labels)), [nan if v is None else v for v in values], width=0.7)
+    ax.axhline(0, color="0.5", linewidth=0.8)
+    for i, value in enumerate(values):
+        if value is None:
+            ax.update_datalim([(i, 0)])
+            ax.text(i, 0, "N/A", ha="center", va="bottom", fontsize=8)
+    if percent:
+        _percent(ax)
+    _period_ticks(ax, labels)
+    return ax
+
+
+def credit_ratios(assessment: CreditAssessment, *, ax: Axes | None = None) -> Axes:
+    """Compare trailing leverage and interest coverage multiples over time.
+
+    Parameters
+    ----------
+    assessment : CreditAssessment
+        Output of credit_assessment through the requested fiscal period.
+        Gross and net debt use trailing EBITDA. The engine reports total
+        and cash interest coverage separately. For EBITDA less CapEx it
+        divides by trailing cash interest if the model has a cash_interest
+        node, otherwise by trailing interest_expense. Incomplete windows
+        remain gaps.
+    ax : Axes or None
+        Destination panel. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Multiples in turns. Lines without any reported value are omitted.
+
+    Raises:
+    ------
+    ValueError
+        If there are no reported leverage or coverage multiples.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import credit_assessment
+    >>> from finstack_quant.reporting import plots
+    >>> b = ModelBuilder("issuer").periods("2025..2025")
+    >>> _ = b.value("total_debt", [("2025", 200)]).value("ebitda", [("2025", 50)])
+    >>> assessment = credit_assessment(Evaluator().evaluate(b.build()), "2025")
+    >>> ax = plots.credit_ratios(assessment, ax=Figure().subplots())
+    >>> ax.lines[0].get_ydata().tolist()
+    [4.0]
+    """
+    points = assessment.series
+    multiples = {
+        "Gross leverage": [p.leverage_ratio for p in points],
+        "Net leverage": [p.net_leverage for p in points],
+        "Interest coverage": [p.interest_coverage for p in points],
+        "Cash interest coverage": [p.cash_interest_coverage for p in points],
+        "After CapEx coverage": [p.ebitda_less_capex_coverage for p in points],
+    }
+    available = {label: values for label, values in multiples.items() if any(v is not None for v in values)}
+    if not available:
+        raise ValueError("No leverage or coverage multiples available through this period.")
+    ax = _axes(ax, title="Leverage and coverage", xlabel="Fiscal period", ylabel="Multiple (x)")
+    for label, values in available.items():
+        ax.plot(range(len(points)), [nan if v is None else v for v in values], marker="o", label=label)
+    _period_ticks(ax, [p.period for p in points])
+    ax.margins(y=0.2)
+    _legend(ax)
+    return ax
+
+
+def borrowing_coverage(report: CreditContextReport, measure: str = "cash_dscr", *, ax: Axes | None = None) -> Axes:
+    """Follow a single borrowing's debt service, interest coverage or collateral ratio.
+
+    Parameters
+    ----------
+    report : CreditContextReport
+        Result of evaluate_credit_context for one borrowing. The closing
+        dates are taken from the selected rows. Unmeasured periods leave gaps.
+    measure : str
+        Use "cash_dscr" (default), "cash_and_pik_dscr", "cash_dscr_with_fees"
+        or "interest_coverage" for multiples. "loan_to_value" and
+        "debt_to_enterprise_value" display decimal ratios as percentages.
+    ax : Axes or None
+        Existing axes for comparing the same measure across borrowings.
+        Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        The dated ratio in its reported units, labeled by borrowing.
+
+    Raises:
+    ------
+    ValueError
+        If the measure has no usable observations in this report.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from datetime import date
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import CreditContextSpec, evaluate_credit_context
+    >>> from finstack_quant.valuations.instruments import Bond
+    >>> from finstack_quant.reporting import plots
+    >>> b = ModelBuilder("issuer").periods("2025..2025").currency("USD").source_snapshot("plan")
+    >>> _ = b.value_money("cfads", [("2025", Money(50, "USD"))])
+    >>> bond = Bond.fixed("A", Money(500, "USD"), 0.05, date(2024, 1, 1), date(2029, 1, 1), "short_front", "OIS")
+    >>> _ = b.add_debt("A", bond)
+    >>> result = Evaluator().evaluate_with_market(b.build(), MarketContext(), "2024-12-31", "2024-12-31")
+    >>> spec = CreditContextSpec(
+    ...     borrowing_id="A",
+    ...     run_id=result.provenance["run_id"],
+    ...     currency="USD",
+    ...     periods=["2025"],
+    ...     measures=["cash_dscr"],
+    ...     cfads_node="cfads",
+    ...     reference_values=[],
+    ... )
+    >>> report = evaluate_credit_context(result, spec)
+    >>> ax = plots.borrowing_coverage(report, ax=Figure().subplots())
+    >>> ax.lines[0].get_ydata().tolist() == [report.rows[0].ratio]
+    True
+    """
+    import numpy as np
+
+    points = sorted((row for row in report.rows if row.measure == measure), key=lambda row: row.date)
+    if not any(row.ratio is not None for row in points):
+        raise ValueError(f"No available {measure!r} ratios for {report.borrowing_id!r}.")
+    percent = measure in {"loan_to_value", "debt_to_enterprise_value"}
+    label = measure.replace("_", " ").title().replace("Dscr", "DSCR").replace("Pik", "PIK")
+    ax = _axes(ax, title=label, xlabel="Period end", ylabel="Ratio" if percent else "Multiple (x)")
+    dates = np.asarray([row.date for row in points], dtype="datetime64[D]")
+    ax.plot(
+        dates,
+        [nan if row.ratio is None else row.ratio for row in points],
+        marker="o",
+        label=report.borrowing_id,
+    )
+    _closing_dates(ax, dates)
+    if percent:
+        _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def maturity_wall(summary: CapitalStructureSummary, *, scheduled: bool = False, ax: Axes | None = None) -> Axes:
+    """Show debt outstanding by maturity year or scheduled principal payments.
+
+    Parameters
+    ----------
+    summary : CapitalStructureSummary
+        Native capital_structure_summary with annual buckets in the
+        reporting currency. Excludes hedges and zero balances.
+    scheduled : bool
+        False assigns each outstanding balance to the year of final maturity.
+        True uses the amortization-aware principal schedule including bullets.
+    ax : Axes or None
+        Existing axes. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Annual bars in the summary currency, preserving gaps between calendar years.
+
+    Raises:
+    ------
+    ValueError
+        If the requested maturity schedule is empty or mixes currencies.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from datetime import date
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import capital_structure_summary
+    >>> from finstack_quant.valuations.instruments import Bond
+    >>> from finstack_quant.reporting import plots
+    >>> b = ModelBuilder("issuer").periods("2025..2025").value("ebitda", [("2025", 100)])
+    >>> bond = Bond.fixed("A", Money(500, "USD"), 0.05, date(2024, 1, 1), date(2029, 1, 1), "short_front", "OIS")
+    >>> _ = b.add_debt("A", bond)
+    >>> model = b.build()
+    >>> summary = capital_structure_summary(
+    ...     Evaluator().evaluate(model), model, {"period": "2025", "ebitda_node": "ebitda"}
+    ... )
+    >>> ax = plots.maturity_wall(summary, ax=Figure().subplots())
+    >>> ax.get_ylabel()
+    'Principal (USD)'
+    """
+    buckets = summary.scheduled_maturity_wall if scheduled else summary.maturity_wall
+    if not buckets or any(str(b.amount.currency) != summary.currency for b in buckets):
+        raise ValueError("Expected nonempty maturity buckets in the summary currency.")
+    title = "Scheduled principal" if scheduled else "Debt by final maturity"
+    ax = _axes(ax, title=f"{title} · {summary.as_of}", xlabel="Year", ylabel=f"Principal ({summary.currency})")
+    years = [b.year for b in buckets]
+    ax.bar(years, [b.amount.amount for b in buckets], width=0.7)
+    ax.set_xticks(years[:: max(1, (len(years) + 9) // 10)])
+    return ax
+
+
+def credit_scores(scores: Sequence[ScoringResult], periods: Sequence[str], *, ax: Axes | None = None) -> Axes:
+    """Follow one credit model's raw scores and reported risk zones over time.
+
+    Parameters
+    ----------
+    scores : sequence of ScoringResult
+        Results from score_statement_series or one academic scoring model.
+        The engine provides both the score and the zone for each observation.
+        Raw scores are model-specific and do not represent probabilities.
+    periods : sequence of str
+        Distinct fiscal labels in the same order as the scores. The native
+        scores do not carry dates, so use the periods submitted for scoring.
+    ax : Axes or None
+        Existing panel. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Raw score path with separate markers for safe, grey and distress zones.
+
+    Raises:
+    ------
+    ValueError
+        If there are no scores, the score and period counts differ, a period
+        repeats, or scores come from more than one model.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.credit import scoring
+    >>> from finstack_quant.reporting import plots
+    >>> inputs = scoring.ZmijewskiInput(
+    ...     net_income_to_total_assets=0.05,
+    ...     total_liabilities_to_total_assets=0.5,
+    ...     current_assets_to_current_liabilities=1.5,
+    ... )
+    >>> score = scoring.zmijewski_score(inputs)
+    >>> ax = plots.credit_scores([score], ["2025"], ax=Figure().subplots())
+    >>> ax.lines[0].get_ydata().tolist() == [score.score]
+    True
+    """
+    if not scores or isinstance(periods, str) or len(scores) != len(periods) or len(set(periods)) != len(periods):
+        raise ValueError("Supply one distinct fiscal period per score.")
+    if len({s.model for s in scores}) != 1:
+        raise ValueError("Select scores from a single model to keep the scale consistent.")
+    ax = _axes(ax, title=scores[0].model, xlabel="Fiscal period", ylabel="Raw score")
+    ax.plot(range(len(scores)), [s.score for s in scores], color=_MUTED)
+    for zone, color, marker in (("safe", _POS, "o"), ("grey", _MUTED, "s"), ("distress", _NEG, "X")):
+        positions = [i for i, score in enumerate(scores) if score.zone == zone]
+        if positions:
+            ax.scatter(
+                positions,
+                [scores[i].score for i in positions],
+                marker=marker,
+                color=color,
+                label=zone.title(),
+                zorder=3,
+            )
+    _period_ticks(ax, list(periods))
+    _legend(ax)
+    return ax

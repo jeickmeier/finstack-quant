@@ -308,6 +308,12 @@ enum PricingCallError {
     Py(PyErr),
 }
 
+impl From<finstack_quant_core::Error> for PricingCallError {
+    fn from(err: finstack_quant_core::Error) -> Self {
+        Self::Core(err)
+    }
+}
+
 impl PricingCallError {
     fn into_py(self) -> PyErr {
         match self {
@@ -358,6 +364,31 @@ fn price_instrument(
         })
         .map_err(PricingCallError::into_py)?;
     Ok(PyValuationResult { inner })
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "risk_ladder")]
+#[pyfunction]
+#[pyo3(signature = (reprice, *, spot=None, shocks=None, step=None))]
+fn risk_ladder(
+    reprice: &Bound<'_, PyAny>,
+    spot: Option<f64>,
+    shocks: Option<Vec<f64>>,
+    step: Option<f64>,
+) -> PyResult<PyArrowTable> {
+    let table = finstack_quant_valuations::pricer::risk_ladder(
+        |shock| {
+            let result = reprice.call1((shock,)).map_err(PricingCallError::Py)?;
+            let valuation = result.cast::<PyValuationResult>().map_err(|_| {
+                PricingCallError::Py(type_error("reprice must return a ValuationResult"))
+            })?;
+            Ok(valuation.borrow().inner.clone())
+        },
+        spot,
+        shocks.as_deref(),
+        step,
+    )
+    .map_err(PricingCallError::into_py)?;
+    PyArrowTable::from_envelope(&table)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "standard_option_greeks")]
@@ -602,6 +633,7 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInstrumentCashflowEnvelope>()?;
     m.add_function(pyo3::wrap_pyfunction!(instrument_cashflows, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(price_instrument, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(risk_ladder, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(standard_option_greeks, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(list_models, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(list_models_grouped, m)?)?;
@@ -630,6 +662,7 @@ pub(crate) const EXPORTS: &[&str] = &[
     "metrics_for_instrument",
     "price_driver_fields",
     "price_instrument",
+    "risk_ladder",
     "standard_deal_families",
     "standard_option_greeks",
 ];

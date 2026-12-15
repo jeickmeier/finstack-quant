@@ -4876,7 +4876,6 @@
       "regressionFairValue",
       "relativeValueReport",
       "relativeValueReportTable",
-      "renderCheckReportHtml",
       "renderCheckReportText",
       "runChecks",
       "runCorporateAnalysis",
@@ -5037,9 +5036,6 @@
     "kind": "function"
   },
   "statements_analytics.renderCheckReportText": {
-    "kind": "function"
-  },
-  "statements_analytics.renderCheckReportHtml": {
     "kind": "function"
   },
   "statements_analytics.percentileRank": {
@@ -5545,6 +5541,7 @@
       "prepaymentPenaltyYieldMaintenance",
       "priceDriverFields",
       "priceInstrument",
+      "riskLadder",
       "scenarioTableFieldUnits",
       "simulationFieldUnits",
       "standardDealFamilies",
@@ -5776,6 +5773,9 @@
     "kind": "function"
   },
   "valuations.instruments.standardOptionGreeks": {
+    "kind": "function"
+  },
+  "valuations.instruments.riskLadder": {
     "kind": "function"
   },
   "valuations.instruments.instrumentCashflows": {

@@ -229,13 +229,6 @@ fn render_check_report_text(report: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(finstack_quant_statements_analytics::analysis::render_check_report_text(&report))
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "render_check_report_html")]
-#[pyfunction]
-fn render_check_report_html(report: &Bound<'_, PyAny>) -> PyResult<String> {
-    let report = extract_check_report(report)?;
-    Ok(finstack_quant_statements_analytics::analysis::render_check_report_html(&report))
-}
-
 /// Register check policies and runners.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyThreeStatementPolicy>()?;
@@ -244,6 +237,5 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(run_three_statement_checks, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(run_credit_underwriting_checks, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(render_check_report_text, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(render_check_report_html, m)?)?;
     Ok(())
 }

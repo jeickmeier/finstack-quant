@@ -2,6 +2,36 @@
 
 ## Itemized changes
 
+### Composable Python charts
+
+Use [`finstack_quant.reporting.plots`](../finstack-quant-py/finstack_quant/reporting/README.md)
+for individual Matplotlib panels. Pass `ax=` to reuse a subplot. Install the
+`plots` extra in an existing notebook environment or the `notebooks` extra
+to include Jupyter.
+
+This removes the ten Python HTML tear-sheet builders, their templates,
+themes, SVG helpers and document classes. The
+[composition examples](../finstack-quant-py/examples/notebooks/README.md#level-9--reporting-09_reporting)
+combine individual charts with result tables for each workflow.
+The HTML statement-check renderer was removed from Rust, Python and WASM.
+Use the native check results and findings, the plain-text renderer, or
+`plots.check_summary` in Python.
+
+### Instrument risk diagnostics
+
+Use `risk_ladder` in Rust and Python or `riskLadder` in WASM to reprice
+one position across percentage or basis-point shocks. The returned table
+feeds independent delta, gamma and P&L panels. The
+[callable bond example](../finstack-quant-py/examples/notebooks/02_pricing/bond_oas_tree.ipynb)
+shows the pricing tree at the solved OAS.
+
+The new `plots.cs01` panel shows signed parallel credit risk. Credit-index
+total return swaps use an explicit index spread duration. Structured deals
+and standalone notes measure CS01 on their projected cashflows at the
+quoted Z-spread or at zero incremental spread for an unquoted model mark.
+Standalone notes now calculate pool WARF and WAS, Macaulay and modified
+duration, and convexity using the underlying pool or the selected note.
+
 ### Monte Carlo paths and pricing trees
 
 Pricing accepts an optional `capture` request in Rust, Python and WASM.
@@ -947,7 +977,7 @@ take: the three `as_of` dates of `evaluate_dcf`,
 `evaluate_scenario_set` and `calibrate_bermudan_lmm_base_vol`
 (`datetime.date | str`), and the typed object or its dict for `run_checks`,
 `run_three_statement_checks`, `run_credit_underwriting_checks`,
-`render_check_report_text`, `render_check_report_html`, `compute_multiple`,
+`render_check_report_text`, `compute_multiple`,
 `score_relative_value` and `dcf_sensitivity(terminal_value=)`.
 
 Four annotations were wrong and are corrected: `accrual_fractions` on
@@ -1244,7 +1274,6 @@ unchanged. Old → new:
 - `FactorModel.from_config(config_json)` → `FactorModel.from_config(FactorModelConfig.from_json(config_json))`
 - A JSON array string or a dict where a list of rows is expected (`with_assets`, `hedge_swaps`, CDS index `constituents`, `relative_value_report(universe=)`) is refused: pass the list
 - Covenant `metrics` take a `dict[str, float]` or a pandas Series (`CovenantEngine.evaluate`, `evaluate_and_track`); JSON text raises `TypeError`
-- Reporting tear sheets (`statement_tearsheet`, `credit_tearsheet`, `dcf_tearsheet`, `portfolio_tearsheet`, `portfolio_risk_tearsheet`, `scenario_tearsheet`, `attribution_tearsheet`) and `statements_common.json_or_dict` / `parse_statement` take the typed result or its dict; JSON text raises `TypeError` (load it with the class's `from_json` or `json.loads`). `instrument_tearsheet(definition=)` takes the definition dict; a string there is no longer parsed
 
 `validate_scenario_spec_json` still takes JSON text, because it reports on a spec
 that `ScenarioSpec.from_json` would reject. To net a stored portfolio cashflow

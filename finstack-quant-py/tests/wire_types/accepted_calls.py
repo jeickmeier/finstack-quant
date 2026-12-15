@@ -45,7 +45,6 @@ from finstack_quant.statements_analytics import (
     compute_multiple,
     evaluate_dcf,
     evaluate_scenario_set,
-    render_check_report_html,
     render_check_report_text,
     run_checks,
     run_credit_underwriting_checks,
@@ -185,7 +184,6 @@ def call_run_checks_with_a_spec_dict() -> None:
 def call_render_check_report_with_a_report_and_its_dict() -> None:
     report = run_checks(_statement_model(), {"name": "suite", "builtin_checks": [], "formula_checks": []})
     assert render_check_report_text(report).startswith("══")
-    assert render_check_report_html(report).startswith("<div")
     as_text = render_check_report_text({
         "outcome": "pass",
         "results": [
@@ -209,22 +207,7 @@ def call_render_check_report_with_a_report_and_its_dict() -> None:
             "infos": 0,
         },
     })
-    as_html = render_check_report_html({
-        "outcome": "pass",
-        "results": [],
-        "summary": {
-            "total_checks": 0,
-            "passed": 0,
-            "failed": 0,
-            "incomplete": 0,
-            "unevaluated": 0,
-            "errors": 0,
-            "warnings": 0,
-            "infos": 0,
-        },
-    })
     assert as_text.startswith("══")
-    assert as_html.startswith("<div")
 
 
 def call_credit_checks_with_a_policy_and_its_dict() -> None:

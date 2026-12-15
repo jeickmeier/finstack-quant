@@ -17,6 +17,11 @@ pub struct IndexUnderlyingParams {
     /// Market scalar identifier for signed index duration in years. Required when
     /// requesting FI TRS duration risk; the scalar must be unitless and finite.
     pub duration_id: Option<PriceId>,
+    /// Market scalar for a credit index's signed spread duration in years.
+    /// Supplying this ID enables CS01. A positive duration means the index
+    /// falls when spreads widen. Omit it for indices without credit exposure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spread_duration_id: Option<PriceId>,
 }
 
 impl IndexUnderlyingParams {
@@ -33,6 +38,7 @@ impl IndexUnderlyingParams {
             currency,
             yield_id: None,
             duration_id: None,
+            spread_duration_id: None,
         }
     }
 
@@ -58,6 +64,18 @@ impl IndexUnderlyingParams {
         self
     }
 
+    /// Identify the credit index spread duration used for parallel CS01.
+    ///
+    /// # Arguments
+    ///
+    /// * `spread_duration_id` - Market price ID for a finite, unitless
+    ///   spread duration in years, measured against a parallel change in
+    ///   index credit spreads at unchanged benchmark rates.
+    pub fn with_spread_duration_id(mut self, spread_duration_id: impl Into<PriceId>) -> Self {
+        self.spread_duration_id = Some(spread_duration_id.into());
+        self
+    }
+
     /// Validate the index identifier and optional market-data identifiers.
     ///
     /// # Arguments
@@ -72,6 +90,7 @@ impl IndexUnderlyingParams {
         for (field, id) in [
             ("yield_id", self.yield_id.as_deref()),
             ("duration_id", self.duration_id.as_deref()),
+            ("spread_duration_id", self.spread_duration_id.as_deref()),
         ] {
             if id.is_some_and(|value| value.trim().is_empty()) {
                 return Err(finstack_quant_core::Error::Validation(format!(

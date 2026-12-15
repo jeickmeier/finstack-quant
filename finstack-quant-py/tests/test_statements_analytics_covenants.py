@@ -8,7 +8,7 @@ import pytest
 
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig
-from finstack_quant.reporting import credit_tearsheet
+from finstack_quant.reporting import plots
 from finstack_quant.statements import (
     Evaluator,
     FinancialModelSpec,
@@ -18,7 +18,6 @@ from finstack_quant.statements import (
 from finstack_quant.statements_analytics import (
     StatementCovenantSpec,
     assess_statement_covenants,
-    credit_assessment,
     forecast_statement_covenants,
 )
 
@@ -111,38 +110,21 @@ def test_windows_and_unavailable_observations_remain_visible() -> None:
     assert bool(leverage.iloc[3]["passed"])
 
 
-def test_credit_tearsheet_preserves_native_covenant_evidence_on_one_date() -> None:
+def test_headroom_preserves_dated_covenant_evidence() -> None:
+    from matplotlib.figure import Figure
+    import numpy as np
+
     model, results = _statement()
-    engine = _engine("2024-07-01")
-    all_periods = assess_statement_covenants(engine, model, results, _spec())
-    with pytest.raises(ValueError, match="one as-of date"):
-        credit_tearsheet(credit_assessment(results, "2024Q3"), covenants=all_periods, sections=["covenants"])
-
-    q1 = assess_statement_covenants(engine, model, results, _spec(periods=["2024Q1"]))
-    inactive = credit_tearsheet(credit_assessment(results, "2024Q1"), covenants=q1, sections=["covenants"]).to_html()
-    assert "2024-03-31" in inactive
-    assert "max_debt_to_ebitda" in inactive
-    assert ">Inactive</td>" in inactive
-    assert ">Breach</td>" not in inactive
-
-    q3 = assess_statement_covenants(engine, model, results, _spec(periods=["2024Q3"]))
-    incomplete = credit_tearsheet(
-        credit_assessment(results, "2024Q3"), covenants=q3.to_arrow(), sections=["covenants"]
-    ).to_html()
-    assert "2024-09-30" in incomplete
-    assert ">Incomplete</td>" in incomplete
-    assert ">leverage</td>" in incomplete
-    assert ">Breach</td>" not in incomplete
-
-    q4 = assess_statement_covenants(engine, model, results, _spec(periods=["2024Q4"]))
-    assessed = credit_tearsheet(
-        credit_assessment(results, "2024Q4"), covenants=q4.to_pandas(), sections=["covenants"]
-    ).to_html()
-    assert "2024-12-31" in assessed
-    assert "min_interest_coverage" in assessed
-    assert 'class="neg">-0.50</td>' in assessed
-    assert assessed.count(">Breach</td>") == 1
-    assert assessed.count(">Pass</td>") == 1
+    report = assess_statement_covenants(_engine("2024-07-01"), model, results, _spec())
+    frame = report.to_pandas()
+    leverage, coverage = Figure().subplots(2)
+    for ax, covenant in [(leverage, "max_debt_to_ebitda"), (coverage, "min_interest_coverage")]:
+        plots.covenant_headroom(report, covenant_id=covenant, ax=ax)
+        rows = frame.loc[frame["covenant_id"] == covenant]
+        np.testing.assert_array_equal(ax.lines[0].get_xdata(), rows["date"].to_numpy(dtype="datetime64[D]"))
+        np.testing.assert_allclose(ax.lines[0].get_ydata(), rows["headroom_raw"].to_numpy(dtype=float, na_value=np.nan))
+    assert np.isnan(leverage.lines[0].get_ydata()[:3]).all()
+    assert coverage.lines[0].get_ydata()[-1] == pytest.approx(-0.5)
 
 
 def test_json_result_requires_its_typed_loader_and_matching_cut() -> None:

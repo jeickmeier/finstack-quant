@@ -428,6 +428,7 @@ from finstack_quant.valuations.instruments._pricing import (
     metrics_for_instrument as metrics_for_instrument,
     price_driver_fields as price_driver_fields,
     price_instrument as price_instrument,
+    risk_ladder as risk_ladder,
     standard_deal_families as standard_deal_families,
     standard_option_greeks as standard_option_greeks,
 )
@@ -706,6 +707,7 @@ __all__ = [
     "equity_metrics_field_units",
     "price_driver_fields",
     "price_instrument",
+    "risk_ladder",
     "tranche_breakeven_cdr",
     "tranche_discount_margin",
     "tranche_metric_field_units",

@@ -212,7 +212,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "recovery_waterfall",
             "regression_fair_value",
             "relative_value_report",
-            "render_check_report_html",
             "render_check_report_text",
             "run_checks",
             "run_corporate_analysis",

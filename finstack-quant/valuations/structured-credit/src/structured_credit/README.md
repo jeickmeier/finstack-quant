@@ -840,9 +840,21 @@ bumped ±1 bp, so a floater's resets shorten its duration while
 `spread_duration` / `spread_convexity` keep the spread-DV01 life; `dm_bp` is
 the floater's discount margin to maturity at `target_price_pct`.
 
-`BucketedCs01` here is a time-bucketing of the parallel z-spread shock:
-`StructuredCredit` has no credit curve, so the z-spread is a scalar and
-"key rate" means attribution by cashflow year fraction.
+`Cs01` measures the signed change in settlement currency when the continuous
+Z-spread widens by 1 bp. Both the deal and standalone notes hold their own
+projected payments fixed. A clean or dirty quote sets the starting spread.
+Unquoted instruments start at zero incremental spread over the model's
+discount curve. The registry still requires a quote for `ZSpread` and
+`SpreadDuration`. Stochastic valuations do not support this deterministic
+spread shock.
+
+`cs01::<instrument_id>` identifies the deal or note that carries the risk.
+`bucketed_cs01::<instrument_id>::<tenor>` allocates each payment's contribution
+between adjacent standard tenors by time from settlement. These components
+sum to the parallel change. There is no separate credit curve to shock.
+
+For a standalone note, `CloWarf` and `CloWas` describe the originating pool.
+`DurationMac`, `DurationMod` and `Convexity` use the selected note's payments.
 
 ## Market conventions
 

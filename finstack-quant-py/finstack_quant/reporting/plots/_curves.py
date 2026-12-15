@@ -1,0 +1,396 @@
+"""Inspect market term structures and the support for calibrated or fitted curves.
+
+Examples:
+--------
+>>> from matplotlib.figure import Figure
+>>> from finstack_quant.core.market_data import ForwardCurve
+>>> from finstack_quant.reporting import plots
+>>> curve = ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.04, "act_360")
+>>> ax = Figure().subplots()
+>>> plots.forward_curve(curve, ax=ax) is ax
+True
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from ._style import _axes, _heatmap, _legend, _percent
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
+    from finstack_quant.calibration import CalibrationReport
+    from finstack_quant.core.market_data import ForwardCurve, InflationCurve, PriceCurve
+    from finstack_quant.curve_fit import Diagnostics, PublishedCurve
+
+
+def forward_curve(curve: ForwardCurve, *, ax: Axes | None = None) -> Axes:
+    """Inspect instantaneous projection forwards, including jumps between pillars.
+
+    Parameters
+    ----------
+    curve : ForwardCurve
+        Projection factors for one floating-rate index. Rust evaluates its
+        instantaneous derivative on the curve's own year-fraction clock.
+    ax : Axes or None
+        Existing axes to overlay or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Continuous annual rates as percentages over the stored knot range.
+        These are instantaneous forwards. Contractual period fixings also
+        require the index accrual fraction.
+
+    Raises:
+    ------
+    ValueError
+        If the curve cannot evaluate a factor or derivative.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import ForwardCurve
+    >>> from finstack_quant.reporting import plots
+    >>> curve = ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.04, "act_360")
+    >>> ax = plots.forward_curve(curve, ax=Figure().subplots())
+    >>> round(float(ax.lines[0].get_ydata()[0]), 4)
+    0.04
+    """
+    import numpy as np
+
+    knots = curve.knots
+    # Sample both sides of a knot so a derivative jump draws vertically.
+    times = np.unique(
+        np.concatenate([
+            np.linspace(knots[0], knots[-1], 251),
+            knots,
+            np.nextafter(knots[1:-1], -np.inf),
+            np.nextafter(knots[1:-1], np.inf),
+        ])
+    )
+    rates = [curve.instantaneous_forward(float(t)) for t in times]
+    ax = _axes(ax, title="Instantaneous forwards", xlabel="Maturity (years)", ylabel="Continuous rate")
+    ax.plot(times, rates, label=f"{curve.id} · {curve.base_date}")
+    _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def inflation_curve(curve: InflationCurve, *, ax: Axes | None = None) -> Axes:
+    """Show annualized inflation from the base CPI to each positive maturity.
+
+    Parameters
+    ----------
+    curve : InflationCurve
+        CPI projection with knot times measured in years from the base date.
+    ax : Axes or None
+        Existing axes to overlay or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Rust-computed compound annual growth rates in decimals, formatted as percentages.
+
+    Raises:
+    ------
+    ValueError
+        If the grid has no positive maturity or the curve rejects a CPI lookup.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import InflationCurve
+    >>> from finstack_quant.reporting import plots
+    >>> cpi = InflationCurve(
+    ...     "CPI",
+    ...     "2025-01-01",
+    ...     [(0.0, 300.0), (1.0, 306.0)],
+    ...     day_count="act_365f",
+    ...     interp="log_linear",
+    ...     extrapolation="extend",
+    ... )
+    >>> ax = plots.inflation_curve(cpi, ax=Figure().subplots())
+    >>> round(float(ax.lines[0].get_ydata()[0]), 4)
+    0.02
+    """
+    times = [t for t in curve.knots if t > 0]
+    if not times:
+        raise ValueError("An inflation curve needs a positive maturity")
+    rates = [curve.inflation_rate(0.0, t) for t in times]
+    ax = _axes(ax, title="Zero-coupon inflation", xlabel="Maturity (years)", ylabel="Annualized inflation")
+    ax.plot(times, rates, marker="o", label=f"{curve.id} · {curve.base_date}")
+    _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def price_curve(curve: PriceCurve, *, ax: Axes | None = None) -> Axes:
+    """Display the quoted forward strip for a commodity or volatility index.
+
+    Parameters
+    ----------
+    curve : PriceCurve
+        Original price pillars. A vol_index curve carries volatility index points.
+    ax : Axes or None
+        Existing axes for the same price unit or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Forward prices against maturity in years. Values retain their original
+        price or index units, including negative commodity prices.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import PriceCurve
+    >>> from finstack_quant.reporting import plots
+    >>> strip = PriceCurve(
+    ...     "WTI",
+    ...     "2025-01-01",
+    ...     [(0.0, 70.0), (1.0, 72.0)],
+    ...     kind="price",
+    ...     day_count="act_365f",
+    ...     interp="linear",
+    ...     extrapolation="flat",
+    ... )
+    >>> ax = plots.price_curve(strip, ax=Figure().subplots())
+    >>> list(ax.lines[0].get_ydata()) == strip.prices
+    True
+    """
+    unit = "Volatility index points" if curve.kind == "vol_index" else "Forward price"
+    ax = _axes(ax, title="Forward strip", xlabel="Maturity (years)", ylabel=unit)
+    ax.plot(curve.knots, curve.prices, marker="o", label=f"{curve.id} · {curve.base_date}")
+    _legend(ax)
+    return ax
+
+
+def calibration_jacobian(report: CalibrationReport, *, ax: Axes | None = None) -> Axes:
+    """Map signed quote sensitivities to the parameters of a global calibration.
+
+    Parameters
+    ----------
+    report : CalibrationReport
+        Step report from a global fit with compute_diagnostics enabled.
+        Sequential bootstraps do not supply a full Jacobian.
+    ax : Axes or None
+        Existing axes for the matrix or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Unweighted derivatives in native residual units per parameter unit,
+        in solver order. The title includes the condition number from the
+        weighted normal equations (JᵀWJ) when available.
+
+    Raises:
+    ------
+    ValueError
+        If the step lacks a nonempty Jacobian aligned to its quote rows.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import calibration as cal
+    >>> from finstack_quant.reporting import plots
+    >>> params = cal.DiscountCurveParams(
+    ...     currency="USD",
+    ...     base_date="2025-01-15",
+    ...     interpolation="monotone_convex",
+    ...     overnight_projection={"index_id": "USD-SOFR-OIS", "projection_curve_id": "USD-OIS"},
+    ... )
+    >>> quotes = [
+    ...     cal.RateQuote.deposit("1M", "USD-SOFR-OIS", "1M", 0.05),
+    ...     cal.RateQuote.swap("2Y", "USD-SOFR-OIS", "2Y", 0.044),
+    ... ]
+    >>> plan = cal.CalibrationPlan(
+    ...     [cal.CalibrationStep("USD-OIS", params, quote_set="rates")],
+    ...     quote_sets={"rates": [q.id for q in quotes]},
+    ...     settings={"compute_diagnostics": True},
+    ... )
+    >>> step = cal.calibrate(cal.CalibrationEnvelope(plan, quotes)).step_report("USD-OIS")
+    >>> ax = plots.calibration_jacobian(step, ax=Figure().subplots())
+    >>> ax.images[0].get_array().shape
+    (2, 2)
+    """
+    diagnostics = report.diagnostics
+    grid = diagnostics.jacobian if diagnostics else None
+    if diagnostics is None or not grid or not grid[0]:
+        raise ValueError("A global fit with compute_diagnostics enabled and a recorded Jacobian is required")
+    title = "Calibration Jacobian"
+    if diagnostics.condition_number is not None:
+        title += f" · κ(JᵀWJ) = {diagnostics.condition_number:.3g}"
+    unit = (report.residual_units or "native residual").replace("_", " ").replace("pv ", "PV ")
+    ax = _axes(ax, title=title, xlabel=f"Parameter index · Δ({unit}) / Δparameter", ylabel="Quote")
+    columns = [str(i + 1) for i in range(len(grid[0]))]
+    rows = [q.quote_label for q in diagnostics.per_quote]
+    limit = max(abs(v) for row in grid for v in row)
+    return _heatmap(ax, grid, columns, rows, limit=limit, fmt=".3g")
+
+
+def fitted_curves(curve: PublishedCurve, *, xlabel: str, ylabel: str, ax: Axes | None = None) -> Axes:
+    """Compare published base curves within each cohort's training range.
+
+    Parameters
+    ----------
+    curve : PublishedCurve
+        Published fit. Rust supplies the base response at the weighted-average
+        categorical mix. Only cohorts with a published curve have a line.
+    xlabel : str
+        Spline input name and unit, for example "Duration (years)".
+    ylabel : str
+        Response name and unit from the model specification, for example "Spread (bp)".
+    ax : Axes or None
+        Existing axes to overlay or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Each line samples the served response at 101 points in its own fitted
+        interval. The cohort_support chart shows outcomes for excluded cohorts.
+
+    Raises:
+    ------
+    ValueError
+        If no cohort converged or the native curve cannot be evaluated.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> import pandas as pd
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import curve_fit
+    >>> from finstack_quant.reporting import plots
+    >>> spec = curve_fit.ModelSpec({
+    ...     "schema": "finstack_quant.curve_fit_spec/1",
+    ...     "cohort": {"mode": "pooled", "label": "ALL"},
+    ...     "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+    ...     "weights": {"kind": "raw", "column": "w"},
+    ...     "terms": [
+    ...         {
+    ...             "kind": "spline",
+    ...             "name": "base",
+    ...             "x": "duration",
+    ...             "basis": "natural_cubic",
+    ...             "knots": {"kind": "fixed", "values": [1.0, 3.0, 7.0]},
+    ...             "scope": "per_cohort",
+    ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
+    ...         }
+    ...     ],
+    ...     "loss": {"kind": "squared"},
+    ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
+    ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10, "feasibility_tolerance": 1e-9},
+    ...     "constraints": [],
+    ... })
+    >>> frame = pd.DataFrame({
+    ...     "duration": [1.0, 3.0, 5.0, 7.0],
+    ...     "spread": [60.0, 70.0, 90.0, 95.0],
+    ...     "w": [1.0, 1.0, 1.0, 2.0],
+    ... })
+    >>> fit = curve_fit.fit(spec, frame)
+    >>> curve = fit.publish("2025-01-15")
+    >>> ax = plots.fitted_curves(curve, xlabel="Duration (years)", ylabel="Spread (bp)", ax=Figure().subplots())
+    >>> ax.lines[0].get_label()
+    'ALL'
+    """
+    import numpy as np
+
+    fitted = [entry for entry in curve.cohorts if entry["curve"] is not None]
+    if not fitted:
+        raise ValueError("No published cohort curves. Inspect the cohort support diagnostics")
+    ax = _axes(ax, title=f"Fitted curves · {curve.as_of}", xlabel=xlabel, ylabel=ylabel)
+    for entry in fitted:
+        cohort = entry["summary"]["cohort"]
+        bounds = entry["curve"]
+        x = np.linspace(bounds["x_min"], bounds["x_max"], 101)
+        y = [curve.value({"cohort": cohort, "x": float(t), "levels": {}}) for t in x]
+        ax.plot(x, y, label=cohort)
+    _legend(ax)
+    return ax
+
+
+def cohort_support(diagnostics: Diagnostics, *, ax: Axes | None = None) -> Axes:
+    """Compare row counts with effective sample sizes for every declared curve.
+
+    Parameters
+    ----------
+    diagnostics : Diagnostics
+        Native curve-fit diagnostics from FittedModel.get_diagnostics().
+    ax : Axes or None
+        Existing axes for the bar chart or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Training counts and Kish effective sample sizes in declared cohort
+        order. Each label includes the solver outcome, including absent cohorts.
+
+    Raises:
+    ------
+    ValueError
+        If the diagnostics have no declared cohorts.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> import pandas as pd
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import curve_fit
+    >>> from finstack_quant.reporting import plots
+    >>> spec = curve_fit.ModelSpec({
+    ...     "schema": "finstack_quant.curve_fit_spec/1",
+    ...     "cohort": {"mode": "pooled", "label": "ALL"},
+    ...     "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+    ...     "weights": {"kind": "raw", "column": "w"},
+    ...     "terms": [
+    ...         {
+    ...             "kind": "spline",
+    ...             "name": "base",
+    ...             "x": "duration",
+    ...             "basis": "natural_cubic",
+    ...             "knots": {"kind": "fixed", "values": [1.0, 3.0, 7.0]},
+    ...             "scope": "per_cohort",
+    ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
+    ...         }
+    ...     ],
+    ...     "loss": {"kind": "squared"},
+    ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
+    ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10, "feasibility_tolerance": 1e-9},
+    ...     "constraints": [],
+    ... })
+    >>> frame = pd.DataFrame({
+    ...     "duration": [1.0, 3.0, 5.0, 7.0],
+    ...     "spread": [60.0, 70.0, 90.0, 95.0],
+    ...     "w": [1.0, 1.0, 1.0, 2.0],
+    ... })
+    >>> fit = curve_fit.fit(spec, frame)
+    >>> ax = plots.cohort_support(fit.get_diagnostics(), ax=Figure().subplots())
+    >>> ax.get_yticklabels()[0].get_text()
+    'ALL · converged'
+    """
+    rows = diagnostics.cohorts
+    if not rows:
+        raise ValueError("No declared cohorts to display")
+    labels = [f"{row['cohort']} · {row['outcome']['status'].replace('_', ' ')}" for row in rows]
+    ax = _axes(ax, title="Curve fit support", xlabel="Observations", ylabel="")
+    for field, label, offset in (("observations", "Rows", -0.18), ("effective_sample_size", "Effective size", 0.18)):
+        ax.barh([i + offset for i in range(len(rows))], [r[field] for r in rows], height=0.34, label=label)
+    ax.set_yticks(range(len(rows)), labels)
+    ax.yaxis.set_inverted(True)
+    _legend(ax)
+    return ax

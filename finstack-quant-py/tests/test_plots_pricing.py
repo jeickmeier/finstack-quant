@@ -20,6 +20,13 @@ from finstack_quant.valuations.instruments import Bond, EquityOption, Instrument
 _ROOT = Path(__file__).parent
 
 
+def test_factor_order_tracks_the_engine() -> None:
+    from finstack_quant.attribution import default_waterfall_order
+    from finstack_quant.reporting.plots._pricing import _WF_FIELD
+
+    assert list(_WF_FIELD) == list(default_waterfall_order())
+
+
 def test_payoffs_overlay_per_unit_on_the_same_axes() -> None:
     ax = Figure().subplots()
     call = EquityOption.example()

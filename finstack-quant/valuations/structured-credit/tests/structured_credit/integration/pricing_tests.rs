@@ -360,7 +360,15 @@ fn test_structured_credit_full_metric_suite() {
     );
 
     let result = result.unwrap();
-    assert_eq!(result.measures.len(), 13, "Should compute all 13 metrics");
+    assert_eq!(
+        result.measures.len(),
+        14,
+        "13 metrics plus the deal's CS01 component"
+    );
+    assert_eq!(
+        result.measures["cs01::TEST_CLO"],
+        result.measures[&MetricId::Cs01]
+    );
 
     // Verify all metrics are finite
     for (key, value) in &result.measures {

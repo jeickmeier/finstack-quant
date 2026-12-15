@@ -310,7 +310,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1300291
+            "bytes": 1301232
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
@@ -3063,7 +3063,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
             "type_name": "MetricSeriesEntry",
             "kind": "output",
-            "bytes": 27182
+            "bytes": 27378
           },
           {
             "path": "schemas/portfolio/1/portfolio_cashflows.schema.json",
@@ -3126,7 +3126,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 62316
+            "bytes": 62512
           },
           {
             "path": "schemas/portfolio/1/portfolio_spec.schema.json",
@@ -3168,14 +3168,14 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 99381
+            "bytes": 99577
           },
           {
             "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 150743
+            "bytes": 150939
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
@@ -3189,7 +3189,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 93689
+            "bytes": 93885
           },
           {
             "path": "schemas/portfolio/1/sector_period.schema.json",
@@ -3302,7 +3302,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1176002
+            "bytes": 1176943
           },
           {
             "path": "schemas/scenarios/1/horizon_result.schema.json",
@@ -4250,7 +4250,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1071745
+            "bytes": 1072734
           },
           {
             "path": "schemas/common/1/instrument_pricing_overrides.schema.json",
@@ -4432,7 +4432,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1079620
+            "bytes": 1080609
           },
           {
             "path": "schemas/instruments/1/credit_derivatives/cds_index.schema.json",
@@ -4586,7 +4586,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1078624
+            "bytes": 1079613
           },
           {
             "path": "schemas/instruments/1/exotics/callable_range_accrual.schema.json",
@@ -4719,7 +4719,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/trs_fixed_income_index.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 43806
+            "bytes": 44856
           },
           {
             "path": "schemas/instruments/1/fx/fx_barrier_option.schema.json",
@@ -4810,7 +4810,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1176125
+            "bytes": 1177175
           },
           {
             "path": "schemas/instruments/1/rates/basis_swap.schema.json",
@@ -4971,7 +4971,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1081228
+            "bytes": 1082217
           },
           {
             "path": "schemas/results/1/convertible_greeks.schema.json",
@@ -5153,7 +5153,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 191381
+            "bytes": 191577
           },
           {
             "path": "schemas/results/1/var_result.schema.json",
@@ -5467,7 +5467,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1300291
+            "bytes": 1301232
           },
           {
             "domain": "attribution",
@@ -7331,7 +7331,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
             "type_name": "MetricSeriesEntry",
             "kind": "output",
-            "bytes": 27182
+            "bytes": 27378
           },
           {
             "domain": "portfolio",
@@ -7403,7 +7403,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 62316
+            "bytes": 62512
           },
           {
             "domain": "portfolio",
@@ -7451,7 +7451,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 99381
+            "bytes": 99577
           },
           {
             "domain": "portfolio",
@@ -7459,7 +7459,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 150743
+            "bytes": 150939
           },
           {
             "domain": "portfolio",
@@ -7475,7 +7475,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 93689
+            "bytes": 93885
           },
           {
             "domain": "portfolio",
@@ -7547,7 +7547,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1176002
+            "bytes": 1176943
           },
           {
             "domain": "scenarios",
@@ -8635,7 +8635,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1071745
+            "bytes": 1072734
           },
           {
             "domain": "valuations",
@@ -8843,7 +8843,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1079620
+            "bytes": 1080609
           },
           {
             "domain": "valuations",
@@ -9019,7 +9019,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1078624
+            "bytes": 1079613
           },
           {
             "domain": "valuations",
@@ -9171,7 +9171,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/trs_fixed_income_index.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 43806
+            "bytes": 44856
           },
           {
             "domain": "valuations",
@@ -9275,7 +9275,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1176125
+            "bytes": 1177175
           },
           {
             "domain": "valuations",
@@ -9459,7 +9459,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1081228
+            "bytes": 1082217
           },
           {
             "domain": "valuations",
@@ -9667,7 +9667,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 191381
+            "bytes": 191577
           },
           {
             "domain": "valuations",

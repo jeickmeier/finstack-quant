@@ -2917,7 +2917,16 @@
         "path": "finstack-quant/valuations/tests/instruments/json_examples/structured_credit.json",
         "pointer": []
       },
-      "instrumentPatches": [],
+      "instrumentPatches": [
+        {
+          "path": [
+            "instrument",
+            "spec",
+            "quote_settlement_date"
+          ],
+          "value": "2024-01-01"
+        }
+      ],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
         "pointer": []
@@ -2962,7 +2971,17 @@
         "path": "finstack-quant/valuations/tests/instruments/json_examples/structured_credit_tranche.json",
         "pointer": []
       },
-      "instrumentPatches": [],
+      "instrumentPatches": [
+        {
+          "path": [
+            "instrument",
+            "spec",
+            "deal",
+            "quote_settlement_date"
+          ],
+          "value": "2024-01-01"
+        }
+      ],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
         "pointer": []

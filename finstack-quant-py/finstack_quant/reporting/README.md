@@ -1,60 +1,147 @@
-# Reporting
+# Notebook plots
 
-Use `plots` for ad hoc notebook analysis and tear sheets for self-contained HTML exports.
-This is the only public `finstack_quant.*` namespace with no Rust crate behind it:
-it is pure Python, has no rustdoc, and has no WASM twin.
+Install `finstack-quant-py[plots]` in an existing kernel, or use the `notebooks`
+extra for Jupyter and Matplotlib together. Importing the package leaves Matplotlib
+and the compiled extension unloaded until they are needed.
 
-It is a **presentation layer only**. Every module reads values that an engine has
-already computed and lays them out. Nothing here prices, aggregates, converts
-currency, or derives a statistic. If a number is missing from a result, the fix is
-to expose it from the Rust crate and its binding — not to compute it in a
-`_section_*` helper. The exemption from crate-mirroring that lets this directory
-exist is recorded in
-[`../../../.agents/rules/python/code-standards.md`](../../../.agents/rules/python/code-standards.md)
-and in `parity_contract.toml` under `[crates.reporting]`.
-
-## Notebook plots
-
-Install the `plots` extra for Matplotlib or `notebooks` for Matplotlib and Jupyter.
-Importing `finstack_quant.reporting` loads neither Matplotlib nor the Rust extension.
-Each function draws on one panel and returns it. Passing `ax=` keeps the caller's
-figure, existing artists and custom titles. Omitting it creates a new figure.
-The functions never call `show` or change global plotting settings.
+Each function in `finstack_quant.reporting.plots` draws one panel. Pass `ax=` to
+reuse a subplot, or omit it for a new figure. The return value is the Matplotlib
+`Axes`. Use it for annotations, comparison series and reference lines. The
+functions preserve existing artists and custom titles. You control the layout,
+display, and export.
 
 ```python
 import matplotlib.pyplot as plt
+import pandas as pd
+
+from finstack_quant.analytics import Performance
 from finstack_quant.reporting import plots
 
-# perf is an analytics.Performance with Fund and Market columns
+prices = pd.DataFrame(
+    {"Fund": [100, 103, 96, 102, 104], "Market": [100, 101, 98, 99, 103]},
+    index=pd.date_range("2025-01-06", periods=5),
+)
+perf = Performance(prices)
 fig, (top, bottom) = plt.subplots(2, 1, sharex=True, layout="constrained")
-plots.cumulative_returns(perf, tickers=["Fund", "Market"], ax=top)
-plots.drawdown(perf, ticker="Fund", ax=bottom)
-bottom.axhline(-0.10, color="gray", linestyle=":")
+plots.cumulative_returns(perf, ax=top)
+for name in prices:
+    plots.drawdown(perf, ticker=name, ax=bottom)
+bottom.axhline(-0.05, color="gray", linestyle=":", label="Review at −5%")
+bottom.legend()
 plt.show()
 ```
 
-The axes use native decimal returns. A line at −0.10 therefore appears at −10%.
-For a heatmap, use `fig.colorbar(ax.images[0], ax=ax)` to add a scale to your layout.
-Hover and zoom depend on the notebook's Matplotlib backend.
+Decimal returns stay in decimal coordinates. A line at −0.05 appears at −5%.
+For a large matrix, use `fig.colorbar(ax.images[-1], ax=ax)` to show the scale.
+For publication, use the figure’s `savefig` method. For further analysis, use the
+underlying result’s table exports. For example, use `report.to_findings_table().to_pandas()`
+beside `plots.check_summary(report)` for a statement check suite.
 
-| Result or input | Charts in `plots` |
+## Chart index
+
+Follow a notebook link to see how to build each input and combine the panels.
+In Jupyter, use `plots.yield_curve?` or `help(plots.yield_curve)` for conventions,
+arguments and an independent example.
+
+| Notebook | Functions demonstrated |
 |---|---|
-| `Performance`, `CorrelationResult` | `cumulative_returns`, `drawdown`, `return_distribution`, `correlation_heatmap` |
-| Position risk decomposition and stress attribution | `risk_contributions`, `stress_heatmap` |
-| Discount curve and calibration report | `yield_curve`, `discount_factors`, `calibration_residuals` |
-| Volatility surface | `volatility_smile`, `volatility_surface` |
-| Priced instrument, cashflows, equity option, hazard curve and P&L attribution | `key_rate_dv01`, `cashflow_ladder`, `expiry_payoff`, `survival_curve`, `pnl_waterfall` |
-| Linear, rolling, correlogram and difference-in-differences fits | `coefficients`, `residuals`, `influence`, `rolling_coefficient`, `correlogram`, `event_study` |
-| Signal and spread studies | `information_coefficient`, `signal_decay`, `quantile_returns`, `spread_history`, `spread_zscore` |
-| Risk replay, GARCH and Markov fits | `var_backtest`, `conditional_variance`, `regime_probability` |
-| Principal components | `pca_scree`, `pca_loadings` |
+| [Start here · calibration, risk and regression](../../examples/notebooks/03_analytics/diagnostic_plots.ipynb) | `calibration_residuals`, `cashflow_ladder`, `correlation_heatmap`, `correlogram`, `cumulative_returns`, `drawdown`, `expiry_payoff`, `influence`, `key_rate_dv01`, `residuals`, `return_distribution`, `rolling_coefficient`, `var_backtest`, `volatility_smile`, `volatility_surface`, `yield_curve` |
+| [Market curves, calibration and panel signals](../../examples/notebooks/03_analytics/curves_and_features.ipynb) | `calibration_jacobian`, `calibration_residuals`, `cohort_support`, `discount_factors`, `fitted_curves`, `forward_curve`, `inflation_curve`, `price_curve`, `signal_heatmap`, `signal_history` |
+| [Instrument metrics](../../examples/notebooks/02_pricing/instrument_metrics.ipynb) | `carry_bridge`, `futures_curve`, `metric_buckets`, `metric_comparison`, `metric_grid`, `metric_history`, `price_profile` |
+| [Spot and rate shock ladders](../../examples/notebooks/02_pricing/risk_ladders.ipynb) | `delta_ladder`, `gamma_ladder`, `pnl_ladder` |
+| [Credit spread risk](../../examples/notebooks/02_pricing/credit_spread_risk.ipynb) | `cs01`, `bucketed_cs01` |
+| [Callable bond OAS](../../examples/notebooks/02_pricing/bond_oas_tree.ipynb) | `pricing_tree`, `exercise_values` |
+| [Payment schedules](../../examples/notebooks/02_pricing/payment_diagnostics.ipynb) | `accrued_interest`, `cashflow_buckets`, `coupon_rates`, `outstanding_balance`, `projected_fixings` |
+| [Option trees and exercise](../../examples/notebooks/02_pricing/option_diagnostics.ipynb) | `exercise_values`, `fx_delta_smile`, `payoff_distribution`, `pricing_tree`, `terminal_distribution` |
+| [Model dynamics](../../examples/notebooks/02_pricing/model_dynamics.ipynb) | `path_events`, `path_payoffs`, `simulated_paths`, `state_distribution`, `state_phase` |
+| [Bonds, loans and convertibles](../../examples/notebooks/02_pricing/fixed_income_diagnostics.ipynb) | `breakeven_ladder`, `convertible_ladder`, `price_spread`, `price_yield`, `spread_duration`, `workout_ladder` |
+| [Rates, inflation and FX](../../examples/notebooks/02_pricing/rates_diagnostics.ipynb) | `cashflow_pv_bridge`, `inflation_index_ratio`, `leg_pv`, `sabr_grid`, `swaption_smile` |
+| [Credit derivatives](../../examples/notebooks/02_pricing/credit_derivative_diagnostics.ipynb) | `cds_legs`, `cds_option_smile`, `cds_spread_curve`, `tranche_losses` |
+| [Mortgages and facilities](../../examples/notebooks/02_pricing/securitized_diagnostics.ipynb) | `default_curve`, `excess_spread`, `facility_cashflows`, `pool_credit_flows`, `prepayment_sensitivity`, `prepayment_speed`, `revolver_utilization` |
+| [Funds, property and baskets](../../examples/notebooks/02_pricing/private_market_diagnostics.ipynb) | `basket_weights`, `cashflow_profile`, `fund_cashflows`, `fund_multiples`, `metric_buckets`, `metric_history`, `property_cashflows`, `property_coverage` |
+| [Options, FX and Monte Carlo](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb) | `exercise_boundary`, `fx_forward_curve`, `mc_convergence`, `option_profile`, `price_profile`, `simulated_paths`, `terminal_distribution`, `vega_heatmap` |
+| [Structured credit](../../examples/notebooks/02_pricing/structured_credit_diagnostics.ipynb) | `coverage_cushion`, `credit_enhancement`, `payment_waterfall`, `pool_concentration`, `pool_factor`, `tranche_cashflows`, `tranche_scenarios` |
+| [Model checks](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) | `check_summary` |
+| [Credit losses, recoveries and valuation](../../examples/notebooks/04_statement_modeling/capital_diagnostics.ipynb) | `ecl_profile`, `ecl_scenarios`, `lbo_exit_bridge`, `peer_multiples`, `recovery_waterfall`, `relative_value` |
+| [Econometrics and model diagnostics](../../examples/notebooks/07_advanced_quant/econometric_diagnostics.ipynb) | `coefficients`, `conditional_variance`, `event_study`, `forecast_errors`, `forecast_path`, `forecast_revision`, `impulse_response`, `kalman_state`, `output_decomposition`, `pca_loadings`, `pca_scree`, `quantile_calibration`, `regime_probability`, `variance_decomposition` |
+| [Signal research and risk replay](../../examples/notebooks/07_advanced_quant/finance_research.ipynb) | `information_coefficient`, `quantile_returns`, `signal_decay`, `spread_history`, `spread_zscore`, `var_backtest` |
+| [Margin, XVA and capital](../../examples/notebooks/07_advanced_quant/margin_and_exposure.ipynb) | `effective_exposure`, `exposure_profile`, `frtb_charges`, `frtb_scenarios`, `im_breakdown`, `im_profile`, `margin_by_netting_set`, `saccr_addons`, `vm_calls`, `xva_breakdown`, `xva_buckets` |
+| [Performance and benchmark](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb) | `capture_ratios`, `cumulative_returns`, `drawdown`, `factor_betas`, `lookback_returns`, `monthly_returns`, `period_returns`, `relative_performance`, `return_distribution`, `risk_return`, `rolling_greeks`, `rolling_metric` |
+| [Instrument and attribution](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb) | `base_correlation`, `bucketed_cs01`, `cashflow_ladder`, `cashflow_profile`, `debt_service`, `hazard_rates`, `key_rate_dv01`, `metric_comparison`, `outstanding_balance`, `pnl_detail`, `pnl_distribution`, `pnl_waterfall`, `return_contributions`, `survival_curve` |
+| [Portfolio and risk](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb) | `brinson_attribution`, `campisi_attribution`, `factor_contributions`, `factor_pnl`, `factor_sensitivities`, `holdings`, `portfolio_cashflows`, `portfolio_replay`, `portfolio_sensitivity`, `portfolio_weights`, `risk_budget`, `risk_contributions`, `stress_heatmap` |
+| [Statements and credit](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) | `borrowing_coverage`, `breach_probability`, `covenant_headroom`, `covenant_test`, `credit_ratios`, `credit_scores`, `maturity_wall`, `statement_trend`, `statement_variance` |
+| [DCF and scenarios](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) | `breach_probability`, `dcf_cashflows`, `dcf_distribution`, `dcf_grid`, `equity_bridge`, `forecast_fan`, `horizon_returns`, `scenario_comparison`, `statement_variance`, `tornado`, `variance_bridge` |
 
-The [diagnostics notebook](../../examples/notebooks/03_analytics/diagnostic_plots.ipynb)
-walks through calibration, pricing and a simulated fund shock. The
-[financial research notebook](../../examples/notebooks/07_advanced_quant/finance_research.ipynb)
-shows the effect of delaying a trade and freezing a spread hedge.
+## Instrument diagnostics
 
-### Reading the charts
+The [instrument coverage table](INSTRUMENTS.md) lists the results available
+for each of the 79 reference cases. Use the following entry points when
+building an analysis in a notebook.
+
+- **Metrics.** Check `result.metrics` and `result.metric_units()`. Use an exact
+  key in `metric_history`, `metric_comparison`, `price_profile` or `metric_grid`.
+  Use `metric_buckets` for all coordinates under a base such as `delta`.
+  A single unknown unit is marked explicitly. Supply a common `unit=` to
+  compare unknowns after confirming the contract conventions. This changes
+  the label only. A clean quote per 100 and a decimal yield use different
+  coordinates even when both axes show percent signs.
+- **Cashflows.** For payment timing use `cashflow_profile`. For period netting
+  use `cashflow_buckets` with an explicit calendar. Keep currency legs separate.
+  To reconcile to the reporting currency use `cashflow_pv_bridge` and `leg_pv`.
+  Noncash principal movements belong on `outstanding_balance`.
+- **Shock ladders.** Pass a one-factor repricing function to
+  `valuations.instruments.risk_ladder`. Apply each shock independently to the
+  original market. Set `spot=` for percentage shocks or omit it for additive
+  basis points. Reuse the resulting table for `pnl_ladder`, `delta_ladder`
+  and `gamma_ladder`. The chart units distinguish curvature per unit of the
+  underlying squared from curvature per bp squared. Check the factor, bump
+  size and sampling noise before interpreting a small gamma.
+- **Credit spreads.** Request `cs01` for a parallel widening and use
+  `plots.cs01` to compare signed exposures. Request `bucketed_cs01` separately
+  for tenor bars when the valuation provides them. A cash bond with a single
+  Z-spread has no independent tenor quotes. An index TRS requires the
+  underlying’s explicit `spread_duration_id` and a unitless market observation.
+- **Option trees.** Pass `result.capture.tree` to `pricing_tree` and
+  `exercise_values`. Select a compact capture window to read conditional
+  probabilities and propagated values. The date of the last retained level
+  can precede expiry. The tree uses the kernel's units before position sizing.
+- **Model dynamics.** Use `simulated_paths` and `state_phase` to track the same
+  physical paths. Overlay `path_events` to see when paths stop. Read sample
+  counts on `state_distribution` before comparing dates. Payoff histograms
+  describe retained outcomes. For estimator uncertainty use `mc_convergence`.
+  The [pricing capture guide](../../../docs/PRICING_CAPTURE.md) describes
+  state retention, truncation and sampling.
+
+For examples of contract conventions, see CME Group’s
+[futures curve explanation](https://www.cmegroup.com/education/courses/introduction-to-ferrous-metals/what-is-contango-and-backwardation)
+and [option calculator](https://www.cmegroup.com/tools-information/quikstrike/options-calculator.html).
+
+## Compose an analyst view
+
+The ten former HTML layouts are now examples of combinations you can change
+in a cell. Start with one result, choose the relevant panels and keep numerical
+detail in native tables or DataFrames. Each row below uses a notebook in the
+index above.
+
+| Analysis | Suggested panels | Evidence to keep alongside |
+|---|---|---|
+| Performance | Cumulative return, drawdown, monthly heatmap and rolling risk | Statistics and drawdown episodes |
+| Benchmark | Relative performance, capture ratios, rolling Greeks and factor betas | Benchmark definition, alpha, beta and model fit |
+| Instrument | Price and risk comparisons, cashflows, tenor risk and credit curves | Terms, valuation metrics and payment schedule |
+| Attribution | Signed P&L waterfall, carry and credit detail, return contributions | Total, period, currency and reconciliation flags |
+| Portfolio | Holdings, exposures by entity, sensitivities and cashflows | Position marks, failed risk calculations and currency partitions |
+| Portfolio risk | Component VaR and ES, budget utilization, stress heatmap | Full position contributions and scenario IDs |
+| Statement | Fiscal trends, margins and variance | P&L lines, historical cutoff and forecast assumptions |
+| Credit | Borrowing coverage, maturity wall, leverage and covenant headroom | EBITDA build, tests by date, missing evidence and breaches |
+| DCF | Equity bridge, cashflows, sensitivity grid and outcome distribution | Valuation date, terminal method and forecast table |
+| Scenario | Tornado, scenario comparison, forecast fan and variance bridge | Input shocks, application warnings and unexplained changes |
+
+The [PM decision example](../../examples/notebooks/09_reporting/pm_decisions.ipynb)
+combines a six-metric table with holdings and checks the cash reconciliation.
+For a deeper attribution example, inspect the
+[credit hierarchy](../../examples/notebooks/05_portfolio/credit_factor_hierarchy.ipynb).
+
+## Reading the charts
 
 - `yield_curve` plots continuously compounded zero rates and **interval** forwards
   between adjacent curve pillars. The [ECB yield curve overview](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_area_yield_curves/html/index.en.html)
@@ -71,183 +158,64 @@ shows the effect of delaying a trade and freezing a spread hedge.
   and unavailable statistics. For background, see the
   [regression diagnostics examples](https://www.statsmodels.org/stable/examples/notebooks/generated/regression_diagnostics.html).
 
-### HTML exports
+- Separate signed P&L from positive loss measures. Respect the units on the
+  result and supply currency labels where the engine has no currency field.
+  Use separate axes for unrelated units or incompatible bump conventions.
+- Forecast intervals and distributions require native evidence. Missing forecasts,
+  unavailable confidence intervals and unassessed covenants have explicit markers
+  or gaps. Consult the original diagnostics before interpreting a gap.
+- A plotted comparison does not change the financial model. For example, an
+  interval forward is sampled from the curve, a VaR breach comes from the
+  replay, and a waterfall ends at the engine’s reported total.
 
-For option payoff analysis, use `plots.expiry_payoff(option)`. The HTML
-instrument sheet no longer accepts a `payoff` section. The portfolio risk
-sheet keeps the full contribution tables. Use `plots.risk_contributions(decomposition)`
-to compare position-level VaR and ES in one panel.
+## Coverage by workspace crate
 
-## Layout
+Paths below follow the [workspace manifest](../../../Cargo.toml). Some crates
+produce results through a shared binding. For a scalar such as one instrument’s
+price, use a table or compare a set of prices across shocks. The chart layer
+does not create paths or quantiles from a scalar.
 
-| File | Role |
-|------|------|
-| `__init__.py` | Public exports include `plots`, ten `*_tearsheet` functions, `Theme`, `INSTITUTIONAL`, `TearSheet`, `Section`, `KPI`, and `data_table` |
-| `plots/` | Notebook charts grouped by domain with shared axes, scales and interval markers |
-| `theme.py` | `Theme` (frozen dataclass of design tokens) and `Theme.to_css(scope)`; the `INSTITUTIONAL` house style instance |
-| `document.py` | Composition layer: `TearSheet`, `Section`, `KPI`, the scope constant `_SCOPE = "fq-ts"`, the tooltip `<script>`, and `_resolve_sections` |
-| `format.py` | Display formatters: `pct`, `ratio`, `money`, `sign_class`, `fmt_date`; the internal `_escape_html`, `_missing`, `_dates_of` |
-| `charts.py` | Hand-built inline-SVG primitives: `line_chart`, `bar_chart`, `waterfall_chart`, `tornado_chart`, `fan_chart`, `cashflow_ladder`, plus `rgba`, `nice_ticks`, `color_scale` |
-| `tables.py` | HTML table primitives: `kv_table`, `data_table`, `heatmap`, `scroll` |
-| `statements_common.py` | Shared statement-result access: `StatementView`, `parse_statement`, `json_or_dict`, `pl_matrix_table`, `variance_table`, and the reusable `_section_variance` |
-| `performance.py` | `performance_tearsheet` — cumulative, stats, drawdown, rolling, monthly heatmap, drawdown episodes |
-| `benchmark.py` | `benchmark_tearsheet` — alpha/beta, capture, rolling greeks, relative series, optional multi-factor block |
-| `attribution.py` | `attribution_tearsheet` — single-instrument T0→T1 P&L waterfall plus factor / carry / credit detail |
-| `instrument.py` | `instrument_tearsheet` — definition terms, analytics, key-rate buckets, cashflows, schedule and survival |
-| `portfolio.py` | `portfolio_tearsheet` — holdings, exposure, sensitivities, tenor buckets, cashflow ladder |
-| `portfolio_risk.py` | `portfolio_risk_tearsheet` — Euler VaR/ES contributions and risk budget |
-| `statement.py` | `statement_tearsheet` — P&L summary, trend, margins, variance |
-| `credit.py` | `credit_tearsheet` — leverage/coverage trend, per-instrument coverage, covenant compliance, EBITDA build |
-| `dcf.py` | `dcf_tearsheet` — EV→equity bridge, UFCF projection, sensitivity tornado, forecast summary |
-| `scenario.py` | `scenario_tearsheet` — driver tornado, scenario comparison, Monte-Carlo percentile fan, variance vs baseline |
+| Workspace member | Result and notebook coverage |
+|---|---|
+| `finstack-quant/core` | Discount, forward, price, inflation, hazard and volatility objects feed curve, surface and survival plots. |
+| `finstack-quant/calibration` | Step and plan residuals, success thresholds and the global Jacobian. Sequential fits without a Jacobian use residuals. |
+| `finstack-quant/curve_fit` | Published cohort curves, convergence and effective sample support. Supply observed points separately when comparing the fit. |
+| `finstack-quant/features` | Transformed panel columns by date and entity. Supply the original keys alongside the values. |
+| `finstack-quant/analytics` | Performance, benchmark-relative results, correlation matrices, rolling statistics and risk. |
+| `finstack-quant/econ` | Regression, time series, vintage forecasts, event studies, signal sorts, spreads and risk replay. |
+| `finstack-quant/models` | Option profiles, pricing lattices, exercise decisions, joint stochastic states, distributions, convergence and credit scoring. |
+| `finstack-quant/factor` | Factor sensitivities, Euler risk, budget utilization, scenario P&L and tail attribution. |
+| `finstack-quant/portfolio` | Valuation, exposures, optimization, replay, currency-specific cashflows and linked Brinson and Campisi effects. |
+| `finstack-quant/attribution` | Instrument and portfolio waterfall, bucket detail and return contributions. |
+| `finstack-quant/cashflows` | Gross and net payments, resets, projected fixings, accrued interest, outstanding balances and sculpted debt service. |
+| `finstack-quant/scenarios` | Portfolio revaluation, application warnings and holding-period return components. |
+| `finstack-quant/margin` | Exposure profiles, XVA legs, initial and variation margin, netting sets, FRTB and SA-CCR. Expected exposures alone do not supply PFE quantiles. |
+| `finstack-quant/statements` | Line items, scenario variance, forecast percentiles, breach probabilities and check results. |
+| `finstack-quant/statements-analytics` | DCF, debt, credit ratios, checks, expected loss, recovery, buyout and relative value results. |
+| `finstack-quant/covenants` | Dated tests against limits, signed headroom, breach probabilities and inactive tests. |
+| `finstack-quant/valuations` | Cross-instrument metric comparisons, cashflow envelopes, scenario P&L distribution and visible risk coordinates. |
+| `finstack-quant/valuations/core` | Common valuation results, metric units, risk series and Monte Carlo capture used by the pricing plots. |
+| `finstack-quant/valuations/fixed-income` | Bond and loan schedules, price and spread curves, workout ladders, convertible values, DV01 and credit sensitivity. |
+| `finstack-quant/valuations/rates` | Rate-sensitive PVs, bucketed DV01, coupon schedules and discounting. |
+| `finstack-quant/valuations/credit` | Survival, hazard, base correlation, CS01 buckets and factor attribution. |
+| `finstack-quant/valuations/equity` | Option payoff, model Greeks, volatility nodes and residual vega. |
+| `finstack-quant/valuations/exotics` | Repricing profiles, exercise boundaries and sampled simulation outcomes. |
+| `finstack-quant/valuations/fx` | Outright forwards, near and far settlement PVs and delta smiles. |
+| `finstack-quant/valuations/structured-credit` | Pool runoff, concentration, waterfall allocations, coverage cushions, enhancement, tranche cashflows and scenario grids. |
+| `finstack-quant/arrow-interchange` | Supplies result tables used for inspection, including findings and margin calls. |
+| `finstack-quant` | Umbrella re-exports the domain results above. |
+| `finstack-quant-py` | Hosts the optional notebook presentation code and exposes engine results. |
+| `finstack-quant-wasm`, `finstack-quant-wasm/macros` | Other host and binding macros. No independent Python financial results. |
+| `finstack-quant/valuations/macros` | Generates instrument and valuation plumbing. Plots use the resulting public values. |
+| `finstack-quant/test-utils`, `finstack-quant/valuations/test-support` | Test fixtures and helpers, with no independent production results. |
 
-There are no `.pyi` stubs here. The `.py` files *are* the IntelliSense surface, so
-they are held to the same docstring bar as the stubs elsewhere in the package (see
-[`../../DOCS_STYLE.md`](../../DOCS_STYLE.md)).
+## Adding a chart
 
-## Public API vs internal
-
-The package exports the following names through `__all__`.
-
-```
-INSTITUTIONAL  KPI  Section  TearSheet  Theme  data_table  plots
-attribution_tearsheet  benchmark_tearsheet  credit_tearsheet  dcf_tearsheet
-instrument_tearsheet   performance_tearsheet  portfolio_risk_tearsheet
-portfolio_tearsheet    scenario_tearsheet     statement_tearsheet
-```
-
-The topology and ledger tests check the package and plot names against
-`[crates.reporting]` and `[crates.reporting.module_symbols.plots]` in
-[`../../parity_contract.toml`](../../parity_contract.toml). Adding a public name
-without updating the contract fails the suite, and so does the reverse.
-
-Everything else is a shared primitive for building tear sheets. `charts`, `tables`,
-`format`, `document`, and `statements_common` each declare a module `__all__` and
-are importable by their full path, but aside from `TearSheet`, `Section`, `KPI`,
-and `data_table` they are not re-exported from the package
-and are not covered by the parity contract — treat them as internal to this
-directory. Names prefixed with `_` (`_escape_html`, `_resolve_sections`,
-`_section_variance`, every `_section_*` builder) are private even within it.
-
-`ALL_SECTIONS` is defined per tear-sheet module and is deliberately *not* in the
-package `__all__`; import it as
-`from finstack_quant.reporting.performance import ALL_SECTIONS` when you need the
-valid section names.
-
-## The tear-sheet contract
-
-Every `*_tearsheet` returns a `TearSheet` and takes the same keyword-only tail:
-
-| Keyword | Meaning |
-|---------|---------|
-| `sections` | Subset of that module's `ALL_SECTIONS`, in the order given. `None` renders all. An unknown name raises `ValueError` via `_resolve_sections` |
-| `title`, `subtitle` | Heading overrides; `None` derives from the payload |
-| `theme` | A `Theme`; defaults to `INSTITUTIONAL`. Build variants with `dataclasses.replace` |
-| `generated` | The stamped generation date. Pass a fixed `datetime.date` for reproducible output; omit it and no stamp is rendered |
-
-Positional inputs differ by sheet, and `scenario_tearsheet` has none — it is
-entirely keyword-driven. Several accept either a typed binding object or its
-canonical dict payload (normalized through `statements_common.json_or_dict` or
-`parse_statement`); JSON text is loaded first with the class's `from_json` or
-`json.loads`. Three do not:
-`performance_tearsheet` and `benchmark_tearsheet` need a live
-`analytics.Performance`, and `instrument_tearsheet` raises `TypeError` on a `str`
-or `dict` rather than re-parsing a `ValuationResult`.
-
-`TearSheet` renders three ways:
-
-- `_repr_html_()` — scoped fragment for inline Jupyter display
-- `to_html()` — standalone `<!DOCTYPE html>` document
-- `save(path)` — writes `to_html()` as UTF-8
-
-## Conventions a contributor must honor
-
-- **No financial logic.** Sign flips for display direction (the DCF bridge's net-debt
-  step), `x * 100.0` (or `x * 10000.0` for bp) to move a decimal the engine labelled
-  as such into display units, magnitude sort keys for rows the engine returns
-  unordered, and top-N selection are the whole permitted set. An engine-ordered
-  result (the Rust tornado ranking) keeps its order. Each module's docstring states
-  which of these it uses; keep that note accurate.
-- **Units come from Rust.** A metric's unit family is read from the result
-  (`ValuationResult.metric_units()`), never from a Python table; only display labels
-  live here. Shares and rolling windows are likewise read from Rust
-  (`PnlAttribution.pct_of_total`, `PeriodKind.annualization_factor`).
-- **Provenance is read, never asserted.** A numeric-mode header line comes from the
-  result's own stamp (`ValuationResult` meta); a sheet whose input carries no
-  stamp prints none.
-- **Typed results are inputs.** Every result argument is normalised through
-  `statements_common.json_or_dict` (typed → `to_json()`), so a typed Rust result
-  renders exactly like its dict form; an unsupported type raises `TypeError`
-  rather than silently dropping its section.
-- **Units at the boundary.** `format.pct` takes a value *already in percentage
-  points* — `13.2` renders `13.2%`. Engine metrics that arrive as decimals are scaled
-  by the caller at the call site, not inside `pct`. `charts.line_chart(..., y_pct=True)`
-  only appends `%` to tick labels; it does not scale.
-- **Missing renders as `·`.** `format._missing` catches `None`, non-finite
-  floats/`Decimal`s (`NaN`, `±inf`), and pandas `NA`/`NaT`, and every formatter
-  and table cell returns the `·` placeholder rather than `nan` or `inf`. Charts
-  skip missing points instead of plotting zero.
-- **Escape everything.** Text into HTML goes through `format._escape_html`; text into
-  SVG attributes or `<title>` goes through `charts._xml_attr` (built on `html.escape`).
-- **Determinism.** No wall clock, no RNG, no locale-dependent formatting anywhere in
-  this directory — `generated` is the only date and the caller supplies it. The CSS
-  scope class is the fixed constant `fq-ts`. Three tear sheets are pinned
-  byte-for-byte against goldens, so any rendering change is a golden change.
-- **HTML stays dependency-free.** The internal SVG helpers in `charts.py` use
-  `viewBox` (`_W = 620`) with `width:100%; height:auto`. Keep Matplotlib imports
-  inside the optional notebook plotting functions.
-- **HTML tables use duck typing.** The tear sheets consume whatever
-  `.to_pandas()` returned from the compiled bindings via `.index`, `.columns`,
-  `.iloc`, `.tolist()` (and `Section.from_dataframe` / `credit_tearsheet` also
-  accept `ArrowTable`, `polars.DataFrame`, or `pyarrow.Table`). This lets
-  `format._dates_of` accept both a `DatetimeIndex` and a plain list. Notebook
-  plots can use NumPy for array layout and missing points.
-- **Compiled imports are deferred.** Importing `finstack_quant.reporting` leaves
-  the Rust extension unloaded. Report builders import compiled types and
-  helpers when they need to parse a typed payload or render its results.
-
-## Adding a tear sheet
-
-1. New module `finstack_quant/reporting/<name>.py` with `ALL_SECTIONS`, private
-   `_section_*` builders returning `Section | None`, and one public
-   `<name>_tearsheet(...) -> TearSheet` carrying the keyword tail above.
-2. Route section selection through `document._resolve_sections` so unknown names
-   raise consistently.
-3. Import and re-export it from `__init__.py`, and add the name to `__all__`
-   (sorted; ruff `RUF022` enforces the ordering).
-4. Add the same name to `[crates.reporting].public` and the reporting parity ledger in
-   `parity_contract.toml`.
-5. Write NumPy-style docstrings with `Parameters` / `Returns` / `Raises` /
-   `Examples` on every public callable — `scripts/check_python_api_input_docs.py`
-   scans this directory and `mise run python-test --doctest` *executes* the examples.
-6. Add `tests/test_reporting_<name>.py`.
-
-## Tests
-
-The `test_plots_*.py` tests check chart data against engine results and verify
-that callers can reuse their own axes. Tear-sheet tests live alongside them in
-[`../../tests/`](../../tests/README.md), one `test_reporting_<module>.py` per
-module here — `theme`, `format`, `document`, `tables`, `charts`,
-`statements_common`, and the ten tear sheets.
-(`test_reporting_periodic_returns.py` is misnamed: it covers
-`analytics.Performance.periodic_returns`, not this directory.)
-
-`tests/data/{performance,attribution,instrument_bond}_tearsheet_golden.html` are
-byte-exact renders from RNG-free, clock-free inputs with a pinned `generated` date.
-There is no `--update-goldens` flag; regenerate by capturing what the test computes
-and writing it back.
-
-```bash
-mise run python-build                                   # required: tests hit the extension
-uv run --no-sync pytest finstack-quant-py/tests -k 'reporting or test_plots' -q
-mise run python-lint                                    # ruff + the API-doc checkers
-mise run python-test --doctest                          # executes the docstring examples
-```
-
-## Related
-
-- [`../../README.md`](../../README.md) — the `finstack-quant-py` package
-- [`../../tests/README.md`](../../tests/README.md) — suite layout and golden policy
-- [`../../DOCS_STYLE.md`](../../DOCS_STYLE.md) — docstring requirements
-- [`../../src/bindings/README.md`](../../src/bindings/README.md) — the PyO3 layer
-  that produces every result this directory renders
+Keep financial calculations in the Rust engine. Use the existing axes, date,
+interval and waterfall helpers in `plots/_style.py`. Import Matplotlib locally
+so that ordinary engine use has no plotting dependency. Add the function to
+`plots/__init__.py` and both plot inventories in
+[`parity_contract.toml`](../../parity_contract.toml). Include a runnable example,
+a numerical test against the native result, and an executable `plots.name(...)`
+cell in the linked notebook. The suite checks the public surface and the
+examples. The notebook runner checks the cells end to end.

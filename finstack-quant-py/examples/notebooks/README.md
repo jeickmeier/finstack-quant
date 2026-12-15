@@ -90,7 +90,7 @@ directories are the reading order.
 A notebook's inputs are on the page: quotes, contracts and specs are typed into
 the cell that uses them, as a literal, a DataFrame or a typed object. There is
 no `data/` folder beside the notebooks, and the style test fails if one appears
-(rule `input-file` below). The JSON, CSV, HTML and image files in the tree are
+(rule `input-file` below). The JSON, CSV and image files in the tree are
 outputs that notebooks write, tracked so a change in them shows in review.
 
 Reuse across notebooks goes through the example-only `_shared` package, which sits
@@ -199,6 +199,18 @@ Deep dives:
 | `pricing_fundamentals.ipynb` | A typed instrument and its JSON document, `MarketContext`, `ValuationResult`, model keys, metrics, result tables |
 | `pricing_across_asset_classes.ipynb` | A deposit, a swap, a CDS, an equity option, an FX option and a commodity forward through one pricing call |
 | `pnl_attribution.ipynb` | Decomposing daily MTM changes by risk factor |
+| [Instrument metrics](02_pricing/instrument_metrics.ipynb) | Compare clean and dirty prices, carry, Greeks, two-factor repricing grids and calendar futures strips |
+| [Spot and rate shock ladders](02_pricing/risk_ladders.ipynb) | Reprice an equity option and a bond across shocks and inspect P&L, delta and gamma |
+| [Credit spread risk](02_pricing/credit_spread_risk.ipynb) | Compare parallel CS01 and tenor buckets for cash bonds, credit-index TRS, structured deals and notes |
+| [Callable bond OAS](02_pricing/bond_oas_tree.ipynb) | Solve the option-adjusted spread, recover the clean quote and inspect exercise on the pricing tree |
+| [Payment schedules](02_pricing/payment_diagnostics.ipynb) | Inspect principal, fees, resets, accrued interest and gross versus net payments |
+| [Option trees and exercise](02_pricing/option_diagnostics.ipynb) | Trace American exercise, node values, conditional probabilities, callable bonds, FX smiles and discounted outcomes |
+| [Model dynamics](02_pricing/model_dynamics.ipynb) | Follow joint Heston states, mean reversion, observation counts and early exercise along pricing paths |
+| [Bonds, loans and convertibles](02_pricing/fixed_income_diagnostics.ipynb) | Inspect price versus yield or spread, relative value, callable exits, carry breakevens and the conversion floor |
+| [Rates, inflation and FX](02_pricing/rates_diagnostics.ipynb) | Reconcile payment PVs by leg and currency, inspect indexation, swaption smiles and SABR parameters |
+| [Credit derivatives](02_pricing/credit_derivative_diagnostics.ipynb) | Compare premium and protection legs, par spreads, tranche losses and option smiles |
+| [Mortgages and facilities](02_pricing/securitized_diagnostics.ipynb) | Explore prepayments, seasoning, defaults and recoveries, excess spread, drawdowns and revolver utilization |
+| [Funds, property and baskets](02_pricing/private_market_diagnostics.ipynb) | Inspect LP returns, multiples, settlements, NOI, financing coverage and constituent risk |
 
 Deep dives — `instruments/` (22): complex cashflows, bonds and fixed income,
 bond risk with curve buckets and spread measures, rates derivatives (deposits /
@@ -224,7 +236,7 @@ replication and VIX, commodity curves and spread options.
 | `return_contribution.ipynb` | Single-period return contribution, group/factor decomposition, Brinson-Fachler, weighting modes |
 | `portfolio_returns_and_attribution.ipynb` | TWRR/MWRR, multi-period Brinson-Fachler, Carino linking |
 
-Tear sheets that render these analytics live in `09_reporting/`.
+Use [performance and benchmark](09_reporting/performance_and_benchmark.ipynb) for rolling and relative diagnostics.
 
 ## Level 4 — Financial statement modeling (`04_statement_modeling/`)
 
@@ -297,32 +309,33 @@ Deep dives:
 | Path | Topics |
 |------|--------|
 | [Credit review](08_capstone/credit_review.ipynb) | A dated borrower review from financial statements and cash conversion through a covenant test, a recovery waterfall and competing portfolio tickets |
-| `end_to_end_credit_portfolio_workflow.ipynb` | The credit-track reference submission, in eight stages: market construction, pricing, risk, stress, margin, borrower credit, three-period attribution and the PM tear sheet, on the common book with the credit-track positions and a CLO note |
+| `end_to_end_credit_portfolio_workflow.ipynb` | The credit-track reference submission, in eight stages: market construction, pricing, risk, stress, margin, borrower credit, three-period attribution and a PM decision view, on the common book with the credit-track positions and a CLO note |
 | `end_to_end_volatility_portfolio_workflow.ipynb` | The volatility-track reference submission, the same eight stages on the common book with a bond future, a variance swap and a commodity spread option |
 
 ## Level 9 — Reporting (`09_reporting/`)
 
-Rendering demos for `finstack_quant.reporting`, the pure-Python presentation
-layer. Read the corresponding analytics or modeling notebook first, then use
-these to learn how to package results for review.
+Use the [chart guide](../../finstack_quant/reporting/README.md) to find the function for a result. The notebooks below pair independent panels with the underlying tables. Run the setup once, then change the axes, add a reference line or compare a different result.
 
-| Path | API |
-|------|-----|
-| `reporting_statement_tearsheet.ipynb` | `statement_tearsheet` — P&L summary, margins, variance vs plan |
-| `reporting_credit_tearsheet.ipynb` | `credit_tearsheet` — leverage/coverage trend, per-instrument coverage, covenant compliance |
-| `reporting_dcf_tearsheet.ipynb` | `dcf_tearsheet` — EV-to-equity bridge, UFCF projection, WACC / terminal-growth sensitivity |
-| `reporting_scenario_tearsheet.ipynb` | `scenario_tearsheet` — driver tornado, scenario comparison, Monte Carlo fan, variance |
-| `reporting_portfolio_tearsheet.ipynb` | `portfolio_tearsheet` — holdings, exposure by entity, aggregated sensitivities, cashflow ladder |
-| `reporting_portfolio_risk_tearsheet.ipynb` | `portfolio_risk_tearsheet` — Euler VaR/ES contributions and risk budget |
-| `reporting_benchmark_tearsheet.ipynb` | `benchmark_tearsheet` — alpha/beta, capture, rolling greeks, relative series, multi-factor |
-| `reporting_instrument_tearsheet.ipynb` | `instrument_tearsheet` — instrument valuation tear sheet |
-| `reporting_performance_tearsheet.ipynb` | `performance_tearsheet` — performance analytics tear sheet |
-| `reporting_attribution_tearsheet.ipynb` | `attribution_tearsheet` — return and P&L attribution tear sheet |
+| Notebook | What to inspect |
+|---|---|
+| [Performance and benchmark](09_reporting/performance_and_benchmark.ipynb) | Calendar returns, drawdown episodes, relative performance, factor exposure and capture |
+| [Instrument and attribution](09_reporting/instrument_and_attribution.ipynb) | Valuation metrics, schedules, credit curves, bucket risk, P&L drivers and residuals |
+| [Portfolio and risk](09_reporting/portfolio_and_risk.ipynb) | Holdings, allocation, tenor buckets, cashflows, VaR and ES, risk budgets, linked attribution |
+| [Statements and credit](09_reporting/statements_and_credit.ipynb) | Income statement, cash flow, debt service, maturity dates and covenants |
+| [DCF and scenarios](09_reporting/dcf_and_scenarios.ipynb) | Equity bridge, terminal assumptions, scenario comparison, forecast fan and variance |
+| [PM decisions](09_reporting/pm_decisions.ipynb) | Position reconciliation, dated returns, stress, model risk and a six-metric decision view |
+
+## Further chart examples
+
+- [Derivatives and simulation](02_pricing/derivative_diagnostics.ipynb) and [structured credit](02_pricing/structured_credit_diagnostics.ipynb)
+- [Curves and panel features](03_analytics/curves_and_features.ipynb)
+- [Credit losses, recovery and capital](04_statement_modeling/capital_diagnostics.ipynb)
+- [Econometrics](07_advanced_quant/econometric_diagnostics.ipynb) and [margin, XVA and regulatory risk](07_advanced_quant/margin_and_exposure.ipynb)
 
 ## Related
 
 - [`../README.md`](../README.md) — the rest of `examples/`: standalone scripts
-  and the reports they produce
+  and their output files
 - [`../../README.md`](../../README.md) — `finstack-quant-py` package overview,
   namespaces, and conventions
 - [`../../DOCS_STYLE.md`](../../DOCS_STYLE.md) — docstring and stub standards

@@ -314,8 +314,7 @@
       "finstack_quant.portfolio.campisi_carino_link",
       "finstack_quant.portfolio.carino_link",
       "finstack_quant.portfolio.value_portfolio",
-      "finstack_quant.reporting.charts.waterfall_chart",
-      "finstack_quant.reporting.theme.INSTITUTIONAL",
+      "finstack_quant.reporting.plots.pnl_waterfall",
       "finstack_quant.valuations.instruments.price_instrument"
     ],
     "models": [],
@@ -682,8 +681,8 @@
       "_shared.borrower_model.borrower_vintage",
       "finstack_quant.core.money.Money",
       "finstack_quant.portfolio.mwr_xirr",
-      "finstack_quant.reporting.charts.tornado_chart",
-      "finstack_quant.reporting.theme.INSTITUTIONAL",
+      "finstack_quant.reporting.plots.dcf_distribution",
+      "finstack_quant.reporting.plots.tornado",
       "finstack_quant.statements.Evaluator",
       "finstack_quant.statements.ForecastSpec",
       "finstack_quant.statements.ModelBuilder",
@@ -988,7 +987,7 @@
   },
   {
     "lesson_id": "4.5",
-    "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+    "notebook": "09_reporting/pm_decisions.ipynb",
     "cell_ids": [
       "common-book-holdings",
       "native-pm-report",
@@ -1005,62 +1004,62 @@
     ],
     "source_cells": [
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "common-book-holdings",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "native-pm-report",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "report-performance-source",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "report-attribution-source",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "report-date-acquisition",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "performance-report-primitives",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "attribution-and-proxy-risk",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "report-pack-and-primitives",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "six-pm-kpis",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "one-page-pm-report",
         "role": "build"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "exercise-redesign-report",
         "role": "exercise"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "id": "exercise-add-stress-row",
         "role": "exercise"
       }
@@ -1082,40 +1081,32 @@
       "finstack_quant.attribution.attribute_pnl",
       "finstack_quant.attribution.default_waterfall_order",
       "finstack_quant.models.factor.risk.position_risk_report",
-      "finstack_quant.portfolio.Portfolio",
       "finstack_quant.portfolio.aggregate_full_cashflows",
       "finstack_quant.portfolio.aggregate_metrics",
       "finstack_quant.portfolio.attribute_portfolio_pnl",
       "finstack_quant.portfolio.twrr_linked",
       "finstack_quant.portfolio.twrr_modified_dietz",
       "finstack_quant.portfolio.value_portfolio",
-      "finstack_quant.reporting.attribution_tearsheet",
-      "finstack_quant.reporting.charts.line_chart",
-      "finstack_quant.reporting.charts.waterfall_chart",
-      "finstack_quant.reporting.document.KPI",
-      "finstack_quant.reporting.document.Section",
-      "finstack_quant.reporting.document.TearSheet",
-      "finstack_quant.reporting.performance_tearsheet",
-      "finstack_quant.reporting.portfolio_risk_tearsheet",
-      "finstack_quant.reporting.scenario_tearsheet",
-      "finstack_quant.reporting.tables.data_table",
-      "finstack_quant.reporting.theme.INSTITUTIONAL",
+      "finstack_quant.reporting.plots.cumulative_returns",
+      "finstack_quant.reporting.plots.drawdown",
+      "finstack_quant.reporting.plots.holdings",
+      "finstack_quant.reporting.plots.pnl_waterfall",
+      "finstack_quant.reporting.plots.risk_contributions",
+      "finstack_quant.reporting.plots.scenario_comparison",
       "finstack_quant.scenarios.CurveKind",
       "finstack_quant.scenarios.OperationSpec",
-      "finstack_quant.scenarios.ScenarioSpec",
-      "finstack_quant.scenarios.apply_scenario",
-      "finstack_quant.valuations.instruments.price_instrument"
+      "finstack_quant.scenarios.ScenarioSpec"
     ],
     "models": [],
     "metrics": [
       "cs01::ACME-HZD"
     ],
     "returned_types": [
-      "finstack_quant.reporting.document.TearSheet"
+      "matplotlib.axes.Axes"
     ],
     "expected_exceptions": [],
     "support_notes": [
-      "Principal proof uses displayed calculations and explicit assertions. Additional mandatory labs remain mapped in curriculum.toml."
+      "The cumulative chart reconciles to the linked return. Current holdings and settled cash reconcile to NAV. Scenario bars use full repricing."
     ]
   }
 ]

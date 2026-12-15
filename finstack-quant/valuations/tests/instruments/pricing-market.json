@@ -2358,6 +2358,9 @@
     "US-CORP-DURATION": {
       "unitless": 5
     },
+    "US-CORP-SPREAD-DURATION": {
+      "unitless": 4.5
+    },
     "US-CORP-YIELD": {
       "unitless": 0.05
     },

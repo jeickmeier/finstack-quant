@@ -1,6 +1,7 @@
 //! Duration calculators for structured credit.
 
-use crate::structured_credit::metrics::discounted_flows;
+use crate::structured_credit::metrics::quote::settlement_date;
+use crate::structured_credit::metrics::{discounted_flows, metric_deal};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -35,10 +36,7 @@ pub(crate) struct MacaulayDurationCalculator;
 
 impl MetricCalculator for MacaulayDurationCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let settlement = super::super::quote::settlement_date(
-            context.instrument_as::<crate::structured_credit::StructuredCredit>()?,
-            context.as_of,
-        )?;
+        let settlement = settlement_date(metric_deal(context)?, context.as_of)?;
         let flows = context.require_cashflows()?;
 
         let disc_curve_id = context.require_discount_curve_id()?;
@@ -88,20 +86,15 @@ pub(crate) struct ModifiedDurationCalculator;
 
 impl MetricCalculator for ModifiedDurationCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let quote = super::super::quote::SettlementQuote::from_context(context)?;
-        let flows = context.cashflows.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "structured-credit duration requires projected cashflows".into(),
-            )
-        })?;
-        let deal = context.instrument_as::<crate::structured_credit::StructuredCredit>()?;
+        let settlement = settlement_date(metric_deal(context)?, context.as_of)?;
+        let flows = context.require_cashflows()?;
         let curve = context
             .curves
-            .get_discount(deal.discount_curve_id.as_str())?;
+            .get_discount(context.require_discount_curve_id()?.as_str())?;
         let ytm_bump_bp = bump_config::resolve(context)?
             .ytm_bump_bp
             .unwrap_or(DEFAULT_DURATION_YTM_BUMP_BP);
-        calculate_tranche_duration(flows, &curve, quote.settlement, ytm_bump_bp)
+        calculate_tranche_duration(flows, &curve, settlement, ytm_bump_bp)
     }
 }
 

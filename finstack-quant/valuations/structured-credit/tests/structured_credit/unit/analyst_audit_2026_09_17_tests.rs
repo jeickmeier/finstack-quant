@@ -14,10 +14,11 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CreditRating;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_core::metrics::{MetricId, ShockBasis};
 use finstack_quant_valuations_core::results::structured_credit::{
     StructuredCreditPricingMode, TrancheSeniority,
 };
@@ -25,8 +26,9 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
     AllocationMode, AssetPool, AssetType, CallAssumption, CardPortfolioSpec,
     ControlledAccumulationSpec, CoverageRules, CoverageTestSpec, DealType, LiquidationSpec,
     PaymentCalculation, PaymentType, PoolAsset, Recipient, RecipientType, ReinvestmentCriteria,
-    ReinvestmentPeriod, StepDownSpec, StepDownTrigger, StructuredCredit, Tranche, TrancheStructure,
-    Waterfall, WaterfallContext, WaterfallRules, WaterfallTier, execute_waterfall, tranche_metrics,
+    ReinvestmentPeriod, StepDownSpec, StepDownTrigger, StructuredCredit, StructuredCreditTranche,
+    Tranche, TrancheStructure, Waterfall, WaterfallContext, WaterfallRules, WaterfallTier,
+    execute_waterfall, tranche_metrics,
 };
 use time::Month;
 
@@ -1119,10 +1121,7 @@ fn rating_haircuts_key_by_rating_bucket() {
     );
 }
 
-/// Task 5: the registry's generic rate sensitivities reprice the NOTE too:
-/// the senior and the equity carry different DV01s that sum to the deal's.
-#[test]
-fn tranche_dv01_is_per_tranche_and_sums_to_the_deal() {
+fn two_tranche_clo() -> StructuredCredit {
     let close = d(2024, 1, 1);
     let legal = d(2030, 1, 1);
     let mut pool = AssetPool::new("P", DealType::Clo, Currency::USD);
@@ -1154,7 +1153,7 @@ fn tranche_dv01_is_per_tranche_and_sums_to_the_deal() {
         ),
     ])
     .expect("structure");
-    let deal = quiet(
+    quiet(
         StructuredCredit::new_standard(
             finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
             finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
@@ -1169,7 +1168,15 @@ fn tranche_dv01_is_per_tranche_and_sums_to_the_deal() {
         )
         .expect("valid structured-credit dates"),
         0.0,
-    );
+    )
+}
+
+/// Task 5: the registry's generic rate sensitivities reprice the NOTE too:
+/// the senior and the equity carry different DV01s that sum to the deal's.
+#[test]
+fn tranche_dv01_is_per_tranche_and_sums_to_the_deal() {
+    let deal = two_tranche_clo();
+    let close = deal.closing_date;
     let mkt = market(close);
     let a = tranche_metrics(&deal, "A", &mkt, close, None, &[MetricId::Dv01])
         .expect("A metrics")
@@ -1190,4 +1197,138 @@ fn tranche_dv01_is_per_tranche_and_sums_to_the_deal() {
         ((a + eq) - whole).abs() < 1.0,
         "A {a:.2} + EQ {eq:.2} must sum to the deal DV01 {whole:.2}"
     );
+}
+
+#[test]
+fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
+    let deal = two_tranche_clo();
+    let close = deal.closing_date;
+    let mkt = market(close);
+    let check = |instrument: &dyn Instrument| {
+        let result = instrument
+            .price_with_metrics(
+                &mkt,
+                close,
+                &[MetricId::Cs01, MetricId::BucketedCs01],
+                PricingOptions::default(),
+            )
+            .expect("unquoted model CS01");
+        let value = result.measures[&MetricId::Cs01];
+        assert!(value < 0.0);
+        assert_eq!(
+            result.metric_series(&MetricId::Cs01),
+            vec![(vec![instrument.id().to_owned()], value)]
+        );
+        let buckets = result.metric_series(&MetricId::BucketedCs01);
+        assert!(!buckets.is_empty());
+        assert!(buckets.iter().all(|(coordinates, _)| coordinates.len() == 2 && coordinates[0] == instrument.id()));
+        let total: f64 = buckets.iter().map(|(_, amount)| *amount).sum();
+        assert!((total - value).abs() < 1e-6);
+        for key in result
+            .measures
+            .keys()
+            .filter(|key| key.as_str().contains("cs01"))
+        {
+            let basis = instrument
+                .metric_basis(instrument.family().metrics(), key)
+                .expect("CS01 basis");
+            assert_eq!(basis.shock, ShockBasis::ZSpread);
+        }
+        value
+    };
+    let senior = StructuredCreditTranche::from_deal(deal.clone(), "A").expect("A");
+    let equity = StructuredCreditTranche::from_deal(deal.clone(), "EQ").expect("EQ");
+    let a = check(&senior);
+    let eq = check(&equity);
+    assert!(a < eq);
+    assert!((a + eq - check(&deal)).abs() < 1e-6);
+}
+
+#[test]
+fn tranche_cs01_uses_the_explicit_note_quote_in_summary_and_registry() {
+    let mut deal = two_tranche_clo();
+    let close = deal.closing_date;
+    let mkt = market(close);
+    let metrics = [MetricId::Cs01, MetricId::BucketedCs01, MetricId::ZSpread];
+    for dirty in [None, Some(89_000_000.0)] {
+        deal.instrument_pricing_overrides
+            .market_quotes
+            .quoted_dirty_price_currency = dirty;
+        let quoted = tranche_metrics(&deal, "A", &mkt, close, Some(96.0), &metrics)
+            .expect("explicit senior quote");
+        assert!(quoted.z_spread_bp > 0.0);
+        assert!((quoted.metrics[&MetricId::ZSpread] * 10_000.0 - quoted.z_spread_bp).abs() < 1e-7);
+        assert!((quoted.metrics[&MetricId::Cs01] - quoted.cs01).abs() < 1e-6);
+        assert!((quoted.metrics[&MetricId::BucketedCs01] - quoted.cs01).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn standalone_note_uses_collateral_for_pool_metrics_and_own_cashflows_for_risk() {
+    let mut deal = two_tranche_clo();
+    deal.pool.assets[0].rating = Some(CreditRating::B);
+    deal.pool.assets[0].spread_bp = Some(325.0);
+    let settlement = d(2024, 5, 15);
+    deal.quote_settlement_date = Some(settlement);
+    let close = deal.closing_date;
+    let mkt = market(close);
+    let note = StructuredCreditTranche::from_deal(deal.clone(), "A").expect("senior");
+    let metrics = [
+        MetricId::CloWarf,
+        MetricId::CloWas,
+        MetricId::DurationMac,
+        MetricId::DurationMod,
+        MetricId::Convexity,
+        MetricId::Cs01,
+    ];
+    let result = note
+        .price_with_metrics(&mkt, close, &metrics, PricingOptions::default())
+        .expect("standalone note metrics");
+    let parent = deal
+        .price_with_metrics(
+            &mkt,
+            close,
+            &[MetricId::CloWarf, MetricId::CloWas],
+            PricingOptions::default(),
+        )
+        .expect("parent pool");
+    assert_eq!(result.measures[&MetricId::CloWas], 325.0);
+    assert_eq!(
+        result.measures[&MetricId::CloWarf],
+        parent.measures[&MetricId::CloWarf]
+    );
+    assert!(result.measures[&MetricId::CloWarf] > 0.0);
+
+    let flows = deal
+        .tranche_cashflows("A", &mkt, close)
+        .expect("senior cashflows");
+    let curve = mkt.get_discount("USD-OIS").expect("funding curve");
+    let mut weighted = 0.0;
+    let mut receipts = Vec::new();
+    for (date, amount) in flows.cashflows {
+        if date > settlement {
+            let years = DayCount::Act365F
+                .year_fraction(settlement, date, DayCountContext::default())
+                .expect("years");
+            let pv = amount.amount()
+                * curve
+                    .df_between_dates(settlement, date)
+                    .expect("discount factor");
+            weighted += years * pv;
+            receipts.push((years, pv));
+        }
+    }
+    let reprice = |spread: f64| {
+        receipts
+            .iter()
+            .map(|(years, pv)| pv * (-spread * years).exp())
+            .sum::<f64>()
+    };
+    let base = reprice(0.0);
+    let change = reprice(0.0001) - base;
+    let convexity = (reprice(0.001) + reprice(-0.001) - 2.0 * base) / (base * 1e-6);
+    assert!((result.measures[&MetricId::Cs01] - change).abs() < 1e-6);
+    assert!((result.measures[&MetricId::DurationMac] - weighted / base).abs() < 1e-9);
+    assert!((result.measures[&MetricId::DurationMod] + change / (base * 0.0001)).abs() < 1e-9);
+    assert!((result.measures[&MetricId::Convexity] - convexity).abs() < 1e-7);
 }

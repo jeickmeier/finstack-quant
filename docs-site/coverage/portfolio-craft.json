@@ -485,69 +485,69 @@
     "lesson_id": "4.5",
     "scope": "Full original lesson concepts and all original exercise groups with approved supported substitutions.",
     "concepts": [
-      "Traceable performance, attribution, current holdings, proxy risk and stress report pack",
+      "Composable charts and tables for performance, attribution, current holdings, proxy risk and stress",
       "Dated self-financing loan acquisition after the three-period historical account ledger",
-      "Exact public primitive reconstruction and independent cumulative-return arithmetic",
+      "Panel reconciliation and independent cumulative-return arithmetic",
       "Six-KPI PM brief with decision, conditions, units, source windows and monetary reconciliation",
       "Misleading-report redesign and an additional actionable full-repricing stress"
     ],
     "build_workflows": [
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "common-book-holdings",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "native-pm-report",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "report-performance-source",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "report-attribution-source",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "report-date-acquisition",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "performance-report-primitives",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "attribution-and-proxy-risk",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "report-pack-and-primitives",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "six-pm-kpis",
         "role": "build",
         "status": "proven"
       },
       {
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "one-page-pm-report",
         "role": "build",
         "status": "proven"
@@ -557,7 +557,7 @@
       {
         "original_group": "a",
         "original_requirement": "Redesign a deliberately bad report without changing source numbers",
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "exercise-redesign-report",
         "role": "exercise",
         "status": "proven",
@@ -566,7 +566,7 @@
       {
         "original_group": "b",
         "original_requirement": "Add an equity full-repricing stress and explain the position-level loss",
-        "notebook": "09_reporting/reporting_performance_tearsheet.ipynb",
+        "notebook": "09_reporting/pm_decisions.ipynb",
         "cell_id": "exercise-add-stress-row",
         "role": "exercise",
         "status": "proven",

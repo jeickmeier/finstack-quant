@@ -12,10 +12,30 @@ True
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from itertools import accumulate
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
+    import numpy as np
+    import numpy.typing as npt
+
+
+_INK = "#10243f"
+_MUTED = "#7a8190"
+_POS = "#1b6b4f"
+_NEG = "#9b2335"
+_SECONDARY = "#3a5a82"
+
+
+def _tenor_years(label: str) -> float | None:
+    """Return a tenor's approximate year fraction when the label is recognized."""
+    from finstack_quant.core.dates import Tenor
+
+    try:
+        return Tenor.parse(label).to_years_approx()
+    except ValueError:
+        return None
 
 
 def _axes(ax: Axes | None, *, title: str, xlabel: str, ylabel: str) -> Axes:
@@ -39,6 +59,41 @@ def _axes(ax: Axes | None, *, title: str, xlabel: str, ylabel: str) -> Axes:
     if not ax.get_ylabel():
         ax.set_ylabel(ylabel)
     return ax
+
+
+def _date_ticks(ax: Axes) -> None:
+    from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
+
+    locator = AutoDateLocator(minticks=3, maxticks=7)
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
+
+
+def _format_path(ax: Axes, *, percent: bool = True) -> Axes:
+    _date_ticks(ax)
+    if percent:
+        _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def _period_ticks(ax: Axes, labels: list[str]) -> None:
+    """Thin long fiscal calendars without discarding observations."""
+    step = max(1, (len(labels) + 9) // 10)
+    ax.set_xticks(range(0, len(labels), step), labels[::step], rotation=35 if len(labels) > 6 else 0)
+
+
+def _closing_dates(ax: Axes, dates: npt.NDArray[np.datetime64]) -> None:
+    """Keep December observations under their December year on sparse date axes."""
+    import numpy as np
+
+    if len(dates) > 8:
+        _date_ticks(ax)
+        return
+    labels = np.datetime_as_string(dates, unit="D").tolist()
+    if all(label.endswith("-12-31") for label in labels):
+        labels = [label[:4] for label in labels]
+    ax.set_xticks(dates, labels, rotation=30 if len(labels) > 3 and len(labels[0]) > 4 else 0)
 
 
 def _percent(ax: Axes) -> None:
@@ -86,7 +141,7 @@ def _heatmap(
     dx, dy = max(1, (nx + 11) // 12), max(1, (ny + 14) // 15)
     ax.set_xticks(range(0, nx, dx), list(xlabels[::dx]), rotation=35, ha="right", rotation_mode="anchor")
     ax.set_yticks(range(0, ny, dy), list(ylabels[::dy]))
-    if nx <= 10 and ny <= 12:
+    if nx <= 12 and ny <= 12:
         colors = image.to_rgba(data)
         for (i, j), value in np.ndenumerate(data):
             if np.isfinite(value):
@@ -135,3 +190,23 @@ def _intervals(
         x, y = (points, missing) if horizontal else (missing, points)
         ax.plot(x, y, "x", markersize=7, markeredgewidth=1.8, label=f"{prefix}CI unavailable")
     _legend(ax)
+
+
+def _waterfall(
+    ax: Axes, labels: Sequence[str], values: Sequence[float], total_label: str, total: float, *, annotate: bool = False
+) -> Axes:
+    """Position each signed bar at the previous endpoint and the engine total at zero."""
+    colors = [_POS if v > 0 else _NEG for v in values]
+    # Cumulative offsets locate the floating bars only. Keep the supplied total independent.
+    offsets = list(accumulate(values, initial=0.0))
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    bars = ax.bar(range(len(values) + 1), [*values, total], bottom=[*offsets[:-1], 0.0], color=[*colors, _INK])
+    for bar in bars:
+        bar.sticky_edges.y.clear()
+    if annotate:
+        ax.bar_label(bars, labels=[f"{v:,.2f}" for v in [*values, total]], padding=3, fontsize=8)
+        ax.margins(y=0.12)
+    for i, offset in enumerate(offsets[1:]):
+        ax.plot([i + 0.4, i + 0.6], [offset, offset], color=_MUTED, linewidth=0.8)
+    ax.set_xticks(range(len(values) + 1), [*labels, total_label], rotation=30, ha="right", rotation_mode="anchor")
+    return ax

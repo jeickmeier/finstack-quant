@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from finstack_quant._wire.models import CaptureRequest
 
+from collections.abc import Callable, Sequence
 import datetime
 from typing import Any, Literal
 import pandas as pd
@@ -317,6 +318,69 @@ def price_instrument(
     >>> traced.explanation is not None
     True
 
+    """
+    ...
+
+def risk_ladder(
+    reprice: Callable[[float], ValuationResult],
+    *,
+    spot: float | None = None,
+    shocks: Sequence[float] | None = None,
+    step: float | None = None,
+) -> ArrowTable:
+    """Reprice one instrument across shocks and measure local delta and gamma.
+
+    Parameters
+    ----------
+    reprice : Callable[[float], ValuationResult]
+        Synchronous function of one signed shock. Apply each shock to the
+        original market and return a valuation for the same instrument ID,
+        valuation date and currency. The engine also requests the unshocked
+        value and the two neighbours of each selected shock. Identical
+        shocks reuse the first mark. Exceptions propagate unchanged.
+    spot : float or None
+        Positive finite base spot. With a spot, the callback receives
+        percentage points, so 5 means a 5% increase from that base. Omit
+        for an additive shift in basis points, such as a parallel rate move.
+    shocks : sequence of float or None
+        Nonempty sequence of distinct finite shocks in the callback's units.
+        Defaults to
+        ``[-50, -25, -10, -5, 0, 5, 10, 25, 50]``.
+    step : float or None
+        Positive finite distance on either side of each shock for central
+        differences. Defaults to 0.1 percentage point or 1 basis point.
+
+    Returns
+    -------
+    ArrowTable
+        One row per requested shock, sorted in ascending order. Columns
+        include ``instrument_id``, ISO date ``as_of``, ``currency``,
+        ``shock_unit`` ("percent" or "bp"), ``shock``, ``step``, shifted ``spot``
+        (null in basis point mode), ``pv`` and ``pnl`` relative to zero shock.
+        The signed ``delta`` and ``gamma`` are in valuation currency per unit
+        of spot and per squared unit of spot, or per bp and per bp squared.
+
+    Raises
+    ------
+    TypeError
+        If the callback is not callable, returns something other than a
+        ValuationResult, or a numeric argument has an incompatible type.
+    ValueError
+        If the grid, spot or step is invalid, a bumped spot is nonpositive,
+        local bumps are indistinguishable, a result is nonfinite, or the
+        callback changes instrument ID, valuation date or currency.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.valuations.instruments import Equity, price_instrument, risk_ladder
+    >>> holding = Equity.example()
+    >>> def reprice(pct):
+    ...     market = MarketContext().insert_price("AAPL-SPOT", 200 * (1 + pct / 100), "USD")
+    ...     return price_instrument(holding, market, "2025-01-02")
+    >>> rows = risk_ladder(reprice, spot=200, shocks=[-5, 0, 5]).to_dict()
+    >>> rows["pnl"]
+    [-1000.0, 0.0, 1000.0]
     """
     ...
 

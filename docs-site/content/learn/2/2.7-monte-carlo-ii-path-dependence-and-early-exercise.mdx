@@ -157,11 +157,10 @@ def compare_asian(convention, payoffs):
         f"{convention}: MC={payoffs.mean():.6f}; SE={standard_error:.6f}; "
         f"{label}={reference:.6f}; difference={payoffs.mean() - reference:.6f}"
     )
-    return reference, standard_error
 
 
 compare_asian("arithmetic", arithmetic_payoffs)
-geometric_price, geometric_se = compare_asian("geometric", geometric_payoffs)
+compare_asian("geometric", geometric_payoffs)
 ```
 {/* /notebook-block */}
 
@@ -292,10 +291,6 @@ for spot in spot_grid:
     estimate = pricer.price_american_unbiased(put_at_spot, pricing_start=4096).estimate
     european = bs_price(put_at_spot)
     intrinsic = max(100.0 - float(spot), 0.0)
-    if estimate.stderr is None:
-        pass
-    else:
-        pass
     # Immediate exercise has no pricing sample. Draw no error bar there.
     price_rows.append((spot, estimate.mean.amount, estimate.stderr, european, intrinsic))
 price_grid = np.asarray(price_rows, dtype=float)

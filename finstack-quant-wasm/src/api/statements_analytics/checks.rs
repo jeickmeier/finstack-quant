@@ -169,22 +169,3 @@ pub fn render_check_report_text(
         serde_json::from_str(report_json).map_err(to_js_err)?;
     Ok(finstack_quant_statements_analytics::analysis::render_check_report_text(&report))
 }
-
-/// Render a check report as HTML.
-///
-/// # Errors
-///
-/// Rejects `report_json` when it is malformed or incompatible with the check
-/// report schema.
-/// @param reportJson - Check-report JSON.
-/// @returns HTML check report.
-#[wasm_bindgen(js_name = renderCheckReportHtml)]
-pub fn render_check_report_html(
-    #[wasm_bindgen(js_name = "reportJson", unchecked_param_type = "JsonInput")]
-    report_json: JsValue,
-) -> Result<String, JsValue> {
-    let report_json: &str = &json_text(&report_json, "reportJson")?;
-    let report: finstack_quant_statements::checks::CheckReport =
-        serde_json::from_str(report_json).map_err(to_js_err)?;
-    Ok(finstack_quant_statements_analytics::analysis::render_check_report_html(&report))
-}

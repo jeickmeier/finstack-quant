@@ -294,32 +294,6 @@ class ThreeStatementPolicy:
         """
         ...
 
-def render_check_report_html(report: CheckReport | CheckReportWire) -> str:
-    """Render a check report as HTML with inline styles.
-
-    Parameters
-    ----------
-    report : CheckReport | dict
-        Typed report or its serde dict.
-
-    Returns
-    -------
-    str
-        HTML-formatted report suitable for Jupyter notebooks.
-
-    Raises
-    ------
-    ValueError
-        If ``report`` is not a valid ``CheckReport`` payload.
-
-    Examples
-    --------
-    >>> from finstack_quant.statements_analytics import render_check_report_html
-    >>> render_check_report_html({})
-    Traceback (most recent call last):
-    ValueError: ...
-    """
-
 def render_check_report_text(report: CheckReport | CheckReportWire) -> str:
     """Render a check report as plain text.
 

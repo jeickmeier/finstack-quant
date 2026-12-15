@@ -1,15 +1,15 @@
 /**
  * The `*Table` exports turn a plain result object into the `TableEnvelope`
  * Python's `to_dataframe` reads (Rust `to_table`): the columns in order, one
- * row per result row, and each cell the result's own value. The results are
- * the cross-host goldens of `valuations_parity.golden.json`.
+ * row per result row, and each cell the result's own value. Risk ladders use
+ * live valuations. Other results use `valuations_parity.golden.json`.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { valuations } from '../../index.js';
+import init, { core, valuations } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -23,6 +23,91 @@ const { instruments } = valuations;
 /** Column name -> values, in table order. */
 const columns = (table) =>
   Object.fromEntries(table.columns.map((column) => [column.name, column.data.values]));
+
+test('riskLadder accepts percentage shifts and reports derivatives per spot unit', () => {
+  const equity = instruments.Equity.example();
+  const market = new core.MarketContext();
+  try {
+    const spot = 200;
+    const reprice = (shock) => {
+      market.insertPrice('AAPL-SPOT', spot * (1 + shock / 100), 'USD');
+      return equity.price(market.toJson(), '2025-01-02');
+    };
+    const cells = columns(instruments.riskLadder(reprice, spot, new Float64Array([5, -5, 0])));
+    assert.deepEqual(cells.instrument_id, Array(3).fill(equity.id));
+    assert.deepEqual(cells.as_of, Array(3).fill('2025-01-02'));
+    assert.deepEqual(cells.currency, Array(3).fill('USD'));
+    assert.deepEqual(cells.shock_unit, Array(3).fill('percent'));
+    assert.deepEqual(cells.shock, [-5, 0, 5]);
+    assert.deepEqual(cells.step, [0.1, 0.1, 0.1]);
+    assert.deepEqual(cells.spot, [190, 200, 210]);
+    assert.deepEqual(cells.pv, [19000, 20000, 21000]);
+    assert.deepEqual(cells.pnl, [-1000, 0, 1000]);
+    assert.ok(cells.delta.every((d) => Math.abs(d - 100) < 1e-8));
+    assert.ok(cells.gamma.every((g) => Math.abs(g) < 1e-8));
+    assert.throws(
+      () => instruments.riskLadder((s) => ({ ...reprice(s), instrument_id: String(s) }), spot),
+      { kind: 'validation' }
+    );
+  } finally {
+    market.free();
+    equity.free();
+  }
+});
+
+test('riskLadder defaults to bp and permits a local step independent of the grid', () => {
+  const bond = instruments.Bond.example();
+  const market = new core.MarketContext();
+  try {
+    const reprice = (bp) => {
+      const curve = core.DiscountCurve.flat(
+        bond.discountCurveId,
+        '2025-01-02',
+        0.04 + bp / 10000,
+        'act_365f'
+      );
+      market.insert(curve);
+      curve.free();
+      return bond.price(market.toJson(), '2025-01-02');
+    };
+    const grid = columns(instruments.riskLadder(reprice));
+    assert.deepEqual(grid.shock, [-50, -25, -10, -5, 0, 5, 10, 25, 50]);
+    assert.deepEqual(grid.shock_unit, Array(9).fill('bp'));
+    assert.deepEqual(grid.step, Array(9).fill(1));
+    assert.deepEqual(grid.spot, Array(9).fill(null));
+    const cells = columns(instruments.riskLadder(reprice, null, [-5, 0, 5], 5));
+    assert.deepEqual(cells.step, [5, 5, 5]);
+    const [down, base, up] = cells.pv;
+    assert.equal(up, Number(reprice(5).value.amount));
+    assert.ok(up < base && base < down);
+    assert.ok(Math.abs(cells.delta[1] - (up - down) / 10) < 1e-8);
+    assert.ok(Math.abs(cells.gamma[1] - (up - 2 * base + down) / 25) < 1e-8);
+  } finally {
+    market.free();
+    bond.free();
+  }
+});
+
+test('riskLadder preserves exceptions and rejects invalid callbacks and host inputs', () => {
+  const { riskLadder } = instruments;
+  const failure = new Error('missing quote');
+  const fail = () => {
+    throw failure;
+  };
+  assert.throws(
+    () => riskLadder(fail),
+    (error) => error === failure
+  );
+  for (const reprice of [null, async () => 1, () => Promise.resolve(1), () => 1]) {
+    assert.throws(() => riskLadder(reprice), { kind: 'invalid_type' });
+  }
+  assert.throws(() => riskLadder(() => ({})), { kind: 'validation' });
+  assert.throws(() => riskLadder(fail, '100'), { kind: 'invalid_type' });
+  assert.throws(() => riskLadder(fail, null, ['0']), { kind: 'invalid_type' });
+  assert.throws(() => riskLadder(fail, null, [0], false), { kind: 'invalid_type' });
+  assert.throws(() => riskLadder(fail, null, [0, 0]), { kind: 'validation' });
+  assert.throws(() => riskLadder(fail, 200, [-99], 1), { kind: 'validation' });
+});
 
 test('bondWorkoutLadderTable has one row per exit', () => {
   const { ladder } = golden.bond_workout_ladder.cases[0];

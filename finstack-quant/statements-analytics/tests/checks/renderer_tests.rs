@@ -1,6 +1,4 @@
-//! Tests for the surrounding crate component and its documented behavior.
-//!
-#![allow(clippy::unwrap_used)]
+//! Plain-text statement check rendering.
 
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::checks::{
@@ -8,9 +6,7 @@ use finstack_quant_statements::checks::{
     Severity,
 };
 use finstack_quant_statements::types::NodeId;
-use finstack_quant_statements_analytics::analysis::{
-    render_check_report_html, render_check_report_text,
-};
+use finstack_quant_statements_analytics::analysis::render_check_report_text;
 
 fn sample_report() -> CheckReport {
     let error_result = CheckResult {
@@ -85,25 +81,6 @@ fn sample_report() -> CheckReport {
     }
 }
 
-#[test]
-fn render_html_escapes_every_report_text_field() {
-    let mut report = sample_report();
-    let finding = &mut report.results[0].findings[0];
-    finding.check_id = "<b>identifier & text</b>".into();
-    finding.message = "<script>unsafe()</script>".into();
-    finding.materiality.as_mut().unwrap().reference_label = "<em>reference</em>".into();
-    finding.nodes = vec![NodeId::new("<img>node")];
-    let html = render_check_report_html(&report);
-    assert!(html.contains("&lt;b&gt;identifier &amp; text&lt;/b&gt;"));
-    assert!(html.contains("&lt;script&gt;unsafe()&lt;/script&gt;"));
-    assert!(html.contains("&lt;em&gt;reference&lt;/em&gt;"));
-    assert!(html.contains("&lt;img&gt;node"));
-    for tag in ["<script>", "<img>", "<em>reference", "<b>identifier"] {
-        assert!(!html.contains(tag));
-    }
-    assert!(render_check_report_text(&report).contains("<script>unsafe()</script>"));
-}
-
 // Text renderer
 
 #[test]
@@ -143,28 +120,4 @@ fn render_text_shows_nodes() {
     let text = render_check_report_text(&sample_report());
     assert!(text.contains("total_assets"));
     assert!(text.contains("total_liabilities"));
-}
-
-// HTML renderer
-
-#[test]
-fn render_html_produces_div() {
-    let html = render_check_report_html(&sample_report());
-    assert!(html.starts_with("<div"));
-    assert!(html.contains("</div>"));
-}
-
-#[test]
-fn render_html_has_summary() {
-    let html = render_check_report_html(&sample_report());
-    assert!(html.contains("3"));
-    assert!(html.contains("2 passed"));
-    assert!(html.contains("1 failed"));
-}
-
-#[test]
-fn render_html_has_error_section() {
-    let html = render_check_report_html(&sample_report());
-    assert!(html.contains("Errors"));
-    assert!(html.contains("balance_sheet_articulation"));
 }

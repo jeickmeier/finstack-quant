@@ -51,7 +51,6 @@ export const statements_analytics = {
   runThreeStatementChecks: wasm.runThreeStatementChecks,
   runCreditUnderwritingChecks: wasm.runCreditUnderwritingChecks,
   renderCheckReportText: wasm.renderCheckReportText,
-  renderCheckReportHtml: wasm.renderCheckReportHtml,
   percentileRank: wasm.percentileRank,
   zScore: wasm.zScore,
   peerStats: wasm.peerStats,

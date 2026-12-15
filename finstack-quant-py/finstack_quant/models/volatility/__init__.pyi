@@ -1686,8 +1686,10 @@ def get_cube_expiry_slice_vol_clamped(slice: VolCubeExpirySlice, tenor: float, s
     """
     ...
 
-def get_fx_delta_pillar_vols(surface: FxDeltaVolSurface, expiry_index: int) -> tuple[float, float, float]:
-    """Recover ATM, 25-delta put, and 25-delta call vols.
+def get_fx_delta_pillar_vols(
+    surface: FxDeltaVolSurface, expiry_index: int
+) -> tuple[float, float, float] | tuple[float, float, float, float, float]:
+    """Recover ATM, 25-delta and optional 10-delta put and call volatilities.
 
     Parameters
     ----------

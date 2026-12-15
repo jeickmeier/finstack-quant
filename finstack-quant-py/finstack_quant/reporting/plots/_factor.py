@@ -1,0 +1,244 @@
+"""Risk budgets, factor exposures, decomposition and full-repricing diagnostics.
+
+Examples:
+--------
+>>> from matplotlib.figure import Figure
+>>> from finstack_quant.models.factor.risk import evaluate_risk_budget
+>>> from finstack_quant.reporting import plots
+>>> budget = evaluate_risk_budget(["A", "B"], [-8.0, -2.0], [0.5, 0.5], -10.0, 1.1)
+>>> ax = Figure().subplots()
+>>> plots.risk_budget(budget, ax=ax) is ax
+True
+"""
+
+from __future__ import annotations
+
+from math import isfinite, isnan
+from typing import TYPE_CHECKING
+
+from ._style import _INK, _MUTED, _NEG, _SECONDARY, _axes, _heatmap, _legend
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
+    from finstack_quant.models.factor import SensitivityMatrix
+    from finstack_quant.models.factor.risk import RiskBudgetResult, RiskDecomposition
+    from finstack_quant.portfolio import FactorPnlProfile
+
+
+def risk_budget(budget: RiskBudgetResult, *, ax: Axes | None = None) -> Axes:
+    """Compare position VaR utilization with each position's risk budget.
+
+    Parameters
+    ----------
+    budget : RiskBudgetResult
+        Evaluated budget from position_risk_report or evaluate_risk_budget.
+        Red bars and an explicit label flag the engine's breach decisions
+        at the threshold used during evaluation.
+    ax : Axes or None
+        Existing panel to populate. Omit for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Utilization ratios in decimal units on a percent scale. Negative
+        ratios identify diversifiers. A dashed line marks the 100% target.
+        Infinite utilization for a zero target appears only in the label.
+        A missing utilization (NaN) is marked N/A without a bar.
+
+    Raises:
+    ------
+    ValueError
+        If the evaluated budget contains no positions.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.factor.risk import evaluate_risk_budget
+    >>> from finstack_quant.reporting import plots
+    >>> budget = evaluate_risk_budget(["A", "B"], [-8.0, -2.0], [0.5, 0.5], -10.0, 1.1)
+    >>> ax = plots.risk_budget(budget, ax=Figure().subplots())
+    >>> [float(bar.get_width()) for bar in ax.patches]
+    [1.6, 0.4]
+    """
+    rows = budget.positions
+    if not rows:
+        raise ValueError("No positions in the risk budget.")
+    ax = _axes(ax, title="Risk budget", xlabel="VaR budget utilization", ylabel="Position")
+    labels = []
+    for i, row in enumerate(rows):
+        name = row.position_id
+        if isfinite(row.utilization):
+            ax.barh(i, row.utilization, height=0.6, color=_NEG if row.breach else _SECONDARY)
+        elif isnan(row.utilization):
+            name += " (N/A)"
+        else:
+            name += " (+∞)" if row.utilization > 0 else " (-∞)"
+        labels.append(f"{name} (breach)" if row.breach else name)
+    ax.set_yticks(range(len(labels)), labels)
+    ax.yaxis.set_inverted(True)
+    ax.axvline(0, color=_MUTED, linewidth=0.8)
+    ax.axvline(1, linestyle="--", color=_INK, linewidth=1.0)
+    from matplotlib.ticker import PercentFormatter
+
+    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
+    return ax
+
+
+def factor_contributions(result: RiskDecomposition, *, unit: str = "Risk", ax: Axes | None = None) -> Axes:
+    """Display signed Euler contributions by factor and any residual risk.
+
+    Parameters
+    ----------
+    result : RiskDecomposition
+        Result of decompose_factors or FactorModel.analyze, in the requested
+        risk measure. Negative VaR and expected shortfall denote losses.
+        The total retains the engine's sign convention.
+    unit : str
+        Label for the result units, e.g. "USD²" for variance or "USD" for
+        volatility of dollar P&L. Defaults to "Risk". No rescaling is applied.
+    ax : Axes or None
+        Existing panel to populate. Omit for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Contributions ordered by absolute magnitude with nonzero residual
+        risk appended. The legend identifies uncovered model risk.
+
+    Raises:
+    ------
+    ValueError
+        If neither factor contributions nor nonzero residual risk are available.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.factor import FactorCovarianceMatrix, SensitivityMatrix
+    >>> from finstack_quant.models.factor.risk import decompose_factors
+    >>> from finstack_quant.reporting import plots
+    >>> matrix = SensitivityMatrix.from_json(
+    ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["F"],"data":[[2.0]]}'
+    ... )
+    >>> risk = decompose_factors(matrix, FactorCovarianceMatrix(["F"], [[0.04]]), "volatility")
+    >>> ax = plots.factor_contributions(risk, unit="USD", ax=Figure().subplots())
+    >>> round(float(ax.patches[0].get_width()), 4)
+    0.4
+    """
+    entries = sorted(result.factor_contributions, key=lambda row: -abs(row.absolute_risk))
+    labels = [row.factor_id for row in entries]
+    values = [row.absolute_risk for row in entries]
+    if result.residual_risk:
+        labels.append("Residual")
+        values.append(result.residual_risk)
+    if not values:
+        raise ValueError("No factor or residual contributions.")
+    kind = result.measure.kind
+    title = {"var": "VaR", "expected_shortfall": "Expected shortfall"}.get(kind, kind.title())
+    if (confidence := result.measure.confidence) is not None:
+        title += f" · {confidence:.2%}"
+    label = f"Portfolio {result.total_risk:,.4g}"
+    if result.unmodelled_risk:
+        label += " · unmodelled risk"
+    ax = _axes(ax, title=f"Factor contributions · {title}", xlabel=unit, ylabel="Factor")
+    ax.barh(range(len(labels)), values, label=label)
+    ax.set_yticks(range(len(labels)), labels)
+    ax.yaxis.set_inverted(True)
+    ax.axvline(0, color=_MUTED, linewidth=0.8)
+    _legend(ax)
+    return ax
+
+
+def factor_sensitivities(matrix: SensitivityMatrix, *, ax: Axes | None = None) -> Axes:
+    """Map signed position sensitivities to model factors on a zero-centered scale.
+
+    Parameters
+    ----------
+    matrix : SensitivityMatrix
+        Result of compute_factor_sensitivities or FactorModel.compute_sensitivities.
+        Rows represent positions and columns represent factors. Cells are in
+        base currency per configured factor bump, which can differ by column.
+    ax : Axes or None
+        Existing panel to populate. Omit for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Heatmap in engine order. Add a colorbar to the first image if desired.
+
+    Raises:
+    ------
+    ValueError
+        If there are no positions or no factors.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.factor import SensitivityMatrix
+    >>> from finstack_quant.reporting import plots
+    >>> matrix = SensitivityMatrix.from_json(
+    ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["F","G"],"data":[[2.0,-3.0]]}'
+    ... )
+    >>> plots.factor_sensitivities(matrix, ax=Figure().subplots()).images[0].get_clim()
+    (-3.0, 3.0)
+    """
+    if not matrix.n_positions or not matrix.n_factors:
+        raise ValueError("A sensitivity matrix needs both positions and factors.")
+    rows = [matrix.position_deltas(i) for i in range(matrix.n_positions)]
+    limit = max(abs(value) for row in rows for value in row)
+    ax = _axes(ax, title=f"Sensitivities · {matrix.base_currency} per bump", xlabel="Factor", ylabel="Position")
+    return _heatmap(ax, rows, matrix.factor_ids, matrix.position_ids, limit=limit, fmt=",.3g")
+
+
+def factor_pnl(profile: FactorPnlProfile, *, ax: Axes | None = None) -> Axes:
+    """Compare repriced position P&L across a single factor's shock grid.
+
+    Parameters
+    ----------
+    profile : FactorPnlProfile
+        One element of compute_pnl_profiles. Columns identify positions and
+        rows identify shift multiples of the configured bump size.
+    ax : Axes or None
+        Existing panel to populate. Omit for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Signed base-currency changes by position at the reported coordinates.
+        Each legend entry names its factor and position to support overlays.
+
+    Raises:
+    ------
+    ValueError
+        If the shift grid is empty or its dimensions disagree with the labels.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.portfolio import FactorPnlProfile
+    >>> from finstack_quant.reporting import plots
+    >>> profile = FactorPnlProfile.from_json(
+    ...     '{"base_currency":"USD","factor_id":"F","position_ids":["A"],"shifts":[-1,0,1],"position_pnls":[[-1],[0],[1]]}'
+    ... )
+    >>> plots.factor_pnl(profile, ax=Figure().subplots()).get_ylabel()
+    'P&L (USD)'
+    """
+    names, shifts, rows = profile.position_ids, profile.shifts, profile.position_pnls
+    if not names or not shifts or len(rows) != len(shifts) or any(len(row) != len(names) for row in rows):
+        raise ValueError("Expected a nonempty shift-by-position P&L grid.")
+    ax = _axes(
+        ax, title="Factor shock profile", xlabel="Shift (bump multiples)", ylabel=f"P&L ({profile.base_currency})"
+    )
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    for name, values in zip(names, zip(*rows, strict=True), strict=True):
+        ax.plot(shifts, values, ".-", label=f"{profile.factor_id} · {name}")
+    _legend(ax)
+    return ax

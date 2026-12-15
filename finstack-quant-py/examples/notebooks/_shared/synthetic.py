@@ -39,7 +39,7 @@ def demo_pl_builder(
 
     Lines are always ``revenue``, ``cogs``, ``gross_profit`` (computed),
     ``opex``, and ``ebitda`` (computed). Currency metadata is stamped so
-    downstream DCF and tear-sheet helpers work. All derived lines are computed
+    downstream DCF and credit analysis use consistent units. All derived lines are computed
     in-model via ``compute``; nothing is precomputed in Python.
 
     The caller extends the builder before it calls ``build``, as

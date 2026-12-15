@@ -2207,6 +2207,11 @@
           "type": "string"
         },
         {
+          "const": "index_spread_duration",
+          "description": "Credit-index spread risk implied by the reference spread duration in years.",
+          "type": "string"
+        },
+        {
           "const": "hazard_rate",
           "description": "One basis point on the hazard intensity, with no quote replay. A\ndiagnostic for testing, not a market shock.",
           "type": "string"

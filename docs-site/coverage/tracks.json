@@ -843,7 +843,7 @@
       "Three weekly actual no-flow periods with FX, variance realized observations and futures VM wealth identity; Carino active-return reconciliation",
       "Credit stressed waterfall and first-writedown CDR, conditional revolver draw model and convertible regime diagnostics",
       "Volatility fixed-option-inventory replication PnL with visible residual, actual realized/implied variance attribution and CTD/gross-basis report",
-      "Actual HTML reporting of valuation, sensitivity, tail/factor risk, stress, margin, covenants, ECL and performance; independent eight-stage acceptance exercises"
+      "Notebook charts and tables for valuation, sensitivity, tail and factor risk, stress, margin, covenants, ECL and performance, with eight independent acceptance exercises"
     ],
     "build_workflows": [
       {

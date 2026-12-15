@@ -13,13 +13,10 @@ True
 from __future__ import annotations
 
 from collections.abc import Sequence
-from itertools import accumulate, pairwise
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from finstack_quant.reporting.attribution import _WF_FIELD, _WF_TAIL
-from finstack_quant.reporting.theme import INSTITUTIONAL
-
-from ._style import _axes, _legend, _percent
+from ._style import _INK, _MUTED, _NEG, _axes, _legend, _percent, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -28,6 +25,28 @@ if TYPE_CHECKING:
     from finstack_quant.core.market_data import HazardCurve
     from finstack_quant.portfolio import PortfolioAttribution
     from finstack_quant.valuations.instruments import EquityOption, InstrumentCashflowEnvelope
+
+
+# Canonical waterfall-order factor name -> (display label, PnlAttribution attribute).
+# Order matches `attribution.default_waterfall_order()`; see the drift guard test.
+_WF_FIELD: dict[str, tuple[str, str]] = {
+    "carry": ("Carry", "carry"),
+    "rates_curves": ("Rates", "rates_curves_pnl"),
+    "credit_curves": ("Credit", "credit_curves_pnl"),
+    "inflation_curves": ("Inflation", "inflation_curves_pnl"),
+    "correlations": ("Correlations", "correlations_pnl"),
+    "fx": ("FX", "fx_pnl"),
+    "volatility": ("Vol", "vol_pnl"),
+    "model_parameters": ("Model Params", "model_params_pnl"),
+    "market_scalars": ("Market Scalars", "market_scalars_pnl"),
+}
+# Factors not in default_waterfall_order() but present on PnlAttribution; appended so
+# the bars still sum to total_pnl.
+_WF_TAIL: list[tuple[str, str]] = [
+    ("FX Translation", "fx_translation_pnl"),
+    ("Cross-Factor", "cross_factor_pnl"),
+    ("Residual", "residual"),
+]
 
 
 def expiry_payoff(option: EquityOption, *, ax: Axes | None = None) -> Axes:
@@ -194,12 +213,10 @@ def cashflow_ladder(
         ax, title=f"Cashflows · {cashflows.instrument_id}", xlabel="Calendar year", ylabel=f"Amount ({currency})"
     )
     ax.set_xticks(years[:: max(1, (len(years) + 7) // 8)])
-    ax.axhline(0, color=INSTITUTIONAL.muted, linewidth=0.8)
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
     ax.bar(years, other, label="Non-principal")
     ax.bar(years, principal, bottom=bottom, label="Principal")
-    ax.scatter(
-        years, [row["pv"] for row in rows], marker="D", s=22, color=INSTITUTIONAL.ink, label="Native PV", zorder=3
-    )
+    ax.scatter(years, [row["pv"] for row in rows], marker="D", s=22, color=_INK, label="Native PV", zorder=3)
     _legend(ax)
     return ax
 
@@ -250,16 +267,11 @@ def pnl_waterfall(attribution: PnlAttribution | PortfolioAttribution, *, ax: Axe
     """
     from finstack_quant.attribution import PnlAttribution
 
-    warnings = []
     if isinstance(attribution, PnlAttribution):
         attribution.validate_currencies()
         currency, total = attribution.currency, attribution.total_pnl
-        if not attribution.residual_within_tolerance():
-            warnings.append("Residual outside tolerance")
     else:
         currency, total = str(attribution.total_pnl.currency), attribution.total_pnl.amount
-    if attribution.result_invalid:
-        warnings.append("Invalid result")
 
     amounts = {row["field"]: row["amount"] for row in attribution.pct_of_total_by_bucket()}
     if any(amount["currency"] != currency for amount in amounts.values()):
@@ -267,10 +279,20 @@ def pnl_waterfall(attribution: PnlAttribution | PortfolioAttribution, *, ax: Axe
     steps = [(label, float(amounts[field]["amount"])) for label, field in (*_WF_FIELD.values(), *_WF_TAIL)]
     labels = [label for label, value in steps if value]
     values = [value for _, value in steps if value]
-    colors = [INSTITUTIONAL.pos if v > 0 else INSTITUTIONAL.neg for v in values]
-    # Cumulative offsets locate the floating bars only. Keep the supplied total independent.
-    offsets = list(accumulate(values, initial=0.0))
     ax = _axes(ax, title="P&L attribution", xlabel="Factor", ylabel=f"P&L ({currency})")
+    _attribution_note(ax, attribution)
+    return _waterfall(ax, labels, values, "Total P&L", total)
+
+
+def _attribution_note(ax: Axes, attribution: PnlAttribution | PortfolioAttribution) -> None:
+    """Keep engine reconciliation flags visible even when the caller sets the title."""
+    from finstack_quant.attribution import PnlAttribution
+
+    warnings = []
+    if isinstance(attribution, PnlAttribution) and not attribution.residual_within_tolerance():
+        warnings.append("Residual outside tolerance")
+    if attribution.result_invalid:
+        warnings.append("Invalid result")
     if warnings:
         ax.margins(y=0.18)
         ax.text(
@@ -280,13 +302,7 @@ def pnl_waterfall(attribution: PnlAttribution | PortfolioAttribution, *, ax: Axe
             transform=ax.transAxes,
             ha="center",
             va="top",
-            color=INSTITUTIONAL.neg,
+            color=_NEG,
             fontsize=9,
             fontweight="bold",
         )
-    ax.axhline(0, color=INSTITUTIONAL.muted, linewidth=0.8)
-    ax.bar(range(len(values) + 1), [*values, total], bottom=[*offsets[:-1], 0.0], color=[*colors, INSTITUTIONAL.ink])
-    for i, offset in enumerate(offsets[1:]):
-        ax.plot([i + 0.4, i + 0.6], [offset, offset], color=INSTITUTIONAL.muted, linewidth=0.8)
-    ax.set_xticks(range(len(values) + 1), [*labels, "Total P&L"], rotation=30, ha="right", rotation_mode="anchor")
-    return ax

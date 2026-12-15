@@ -345,11 +345,12 @@ fn truncate_at_call(
 ///   moves discounting and the settlement quote, and scenario value
 ///   overrides apply to `pv`.
 /// * `market_price_pct` - Clean settlement quote (% of the tranche's CURRENT
-///   balance, the factor-adjusted secondary-market basis) the yield,
-///   z-spread and CS01 are solved against. When `None`, the deal's
-///   clean/dirty quote override is used, else the tranche's own model price;
-///   the model target gives a zero z-spread while CS01, duration and
-///   convexity remain meaningful sensitivities.
+///   balance, the factor-adjusted secondary-market basis) used by both
+///   the summary and additional registry metrics. When `None`, the summary
+///   uses the deal's clean or dirty price override if present, otherwise
+///   the note's model price. At model price the initial Z-spread is zero.
+///   Registry CS01 can use either basis. Registry Z-spread and spread
+///   duration require an external quote.
 /// * `metrics` - Additional registry metrics to compute for this note
 ///   (empty for none). A yield is never requested from the registry for an
 ///   impaired note.
@@ -408,7 +409,7 @@ pub fn tranche_metrics(
         tranche_id,
         market,
         as_of,
-        valuation_date,
+        market_price_pct,
         metrics,
         &cashflows,
     )?;
@@ -554,7 +555,7 @@ fn registry_metrics(
     tranche_id: &str,
     market: &MarketContext,
     as_of: Date,
-    valuation_date: Date,
+    market_price_pct: Option<f64>,
     metrics: &[MetricId],
     to_maturity: &TrancheCashflows,
 ) -> Result<BTreeMap<MetricId, f64>> {
@@ -566,13 +567,20 @@ fn registry_metrics(
         None => to_maturity.clone(),
     };
     let tranche = deal.tranches.require(tranche_id)?;
+    let valuation_date = deal.resolve_pricing_as_of(market, as_of);
     let pv = deal.value_tranche_cashflows(&flows, market, valuation_date)?;
+    // An explicit note quote takes precedence over the originating deal's
+    // price driver, just as it does for the named summary fields.
+    let mut note_deal = deal.clone();
+    if let Some(clean) = market_price_pct {
+        let quotes = &mut note_deal.instrument_pricing_overrides.market_quotes;
+        quotes.clear_price_drivers();
+        quotes.quoted_clean_price_pct = Some(clean);
+    }
     let mut context = MetricContext::new(
-        std::sync::Arc::new(crate::structured_credit::StructuredCreditTranche::new(
-            deal.id.clone(),
-            deal.clone(),
-            tranche_id,
-        )?),
+        std::sync::Arc::new(
+            crate::structured_credit::StructuredCreditTranche::from_deal(note_deal, tranche_id)?,
+        ),
         std::sync::Arc::new(market.clone()),
         valuation_date,
         pv,

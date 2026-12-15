@@ -49,6 +49,7 @@ import {
   type MaterializationReport,
   type WasmOwned,
   type ValuationResult,
+  type TableEnvelope,
 } from '../../index.js';
 
 const numberValues: number[] = [0, 1, 1, 0.99];
@@ -256,6 +257,14 @@ const materializationTimingAvailable: boolean = materializationReport.timing_ava
 const materializationDependencies: number = materializationReport.dependencies;
 
 declare const price: () => ValuationResult;
+declare const reprice: (shock: number) => ValuationResult;
+valuations.instruments.riskLadder(reprice) satisfies TableEnvelope;
+valuations.instruments.riskLadder(reprice, 200, typedValues, 0.1) satisfies TableEnvelope;
+valuations.instruments.riskLadder(reprice, null, [-5, 0, 5]) satisfies TableEnvelope;
+// @ts-expect-error The callback must return a valuation synchronously.
+valuations.instruments.riskLadder(async () => price());
+// @ts-expect-error A bare price omits the instrument, date and currency.
+valuations.instruments.riskLadder(() => 1);
 declare const receive: () => void;
 const streamedPrice: ValuationResult = models.capture.withPathChunks((chunk) => {
   chunk.outcomesTable();

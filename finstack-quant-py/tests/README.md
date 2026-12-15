@@ -17,7 +17,7 @@ tests/
   test_*.py                   runtime/behavioural tests, one module per area
   parity/                     structural + return-shape parity against parity_contract.toml
   golden/                     external-benchmark pricing comparisons (marked `slow`)
-  data/                       rendered tear-sheet goldens and JSON payloads
+  data/                       JSON result payloads
   fixtures/                   JSON baselines for attribution DataFrame tests
 ```
 
@@ -64,7 +64,6 @@ Roughly one module per binding area. The recurring groups:
 | `test_margin_*`, `models/test_monte_carlo`, `test_features_*`, `test_scenario_resolution_mode` | margin/IM/MVA, Monte Carlo, panel feature transforms, scenario resolution mode |
 | `test_structured_credit_bindings`, `test_recovery_waterfall`, `test_envelope_diagnostics` | tranche analytics, recovery waterfalls, calibration-envelope diagnostics |
 | `test_plots_*` | Matplotlib notebook plots, including overlays, missing observations and agreement with engine results |
-| `test_reporting_*` | the pure-Python `finstack_quant.reporting` tear sheets and tables |
 | `test_*_dataframes`, `test_leaf_dataframes`, `test_to_arrow_producers`, `test_arrow_interchange` | pandas/Arrow exits from result wrappers |
 | `test_namespace`, `test_schema_access`, `test_schema_registry` | package topology, `__all__`, and the per-domain `finstack_quant.<domain>.schema` and workspace-wide `finstack_quant.schema` registries |
 | `test_error_handling`, `test_error_hierarchy` | Rust error → Python exception mapping |
@@ -181,16 +180,11 @@ it is vendor data.
 
 | File | Used by |
 |------|---------|
-| `data/attribution_bond.json` | `test_reporting_attribution.py` — a serialized `PnlAttribution` |
-| `data/instrument_bond_result.json`, `data/instrument_bond_cashflows.json` | `test_reporting_instrument.py`, `test_valuation_metric_series.py` — a serialized `ValuationResult` plus its cashflow records |
-| `data/*_tearsheet_golden.html` | byte-exact rendered tear sheets for `test_reporting_{performance,attribution,instrument}.py` |
+| `data/attribution_bond.json` | `test_plots_pricing.py` — a serialized `PnlAttribution` |
+| `data/instrument_bond_result.json` | `test_valuation_metric_series.py` — a serialized `ValuationResult` |
 | `fixtures/attribution_baseline.json` | `test_attribution_dataframes.py`, `test_empty_frame_dtypes.py` |
 
-The HTML goldens are compared byte-for-byte against a tear sheet rendered from
-a literal, RNG-free, clock-free input series with a pinned `generated` date.
-Any deliberate change to the reporting layer means re-rendering them; there is
-no `--update-goldens` flag, so regenerate by capturing the value the test
-computes and writing it back.
+The chart tests compare plotted coordinates and labels with engine results. The notebook hygiene tests require a call to each public plotting function in a code cell.
 
 ## Conventions
 

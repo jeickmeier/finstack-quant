@@ -1,43 +1,18 @@
-"""Publication-quality tear sheets, tables, and charts (pure-Python presentation layer).
+"""Notebook charts for financial analysis.
 
 Examples:
 --------
->>> from finstack_quant.reporting import INSTITUTIONAL
->>> INSTITUTIONAL.name
-'institutional'
+>>> from matplotlib.figure import Figure
+>>> from finstack_quant.core.market_data import DiscountCurve
+>>> from finstack_quant.reporting import plots
+>>> curve = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
+>>> left, right = Figure().subplots(1, 2)
+>>> plots.yield_curve(curve, ax=left) is left
+True
+>>> plots.discount_factors(curve, ax=right) is right
+True
 """
 
 from . import plots
-from .attribution import attribution_tearsheet
-from .benchmark import benchmark_tearsheet
-from .credit import credit_tearsheet
-from .dcf import dcf_tearsheet
-from .document import KPI, Section, TearSheet
-from .instrument import instrument_tearsheet
-from .performance import performance_tearsheet
-from .portfolio import portfolio_tearsheet
-from .portfolio_risk import portfolio_risk_tearsheet
-from .scenario import scenario_tearsheet
-from .statement import statement_tearsheet
-from .tables import data_table
-from .theme import INSTITUTIONAL, Theme
 
-__all__ = [
-    "INSTITUTIONAL",
-    "KPI",
-    "Section",
-    "TearSheet",
-    "Theme",
-    "attribution_tearsheet",
-    "benchmark_tearsheet",
-    "credit_tearsheet",
-    "data_table",
-    "dcf_tearsheet",
-    "instrument_tearsheet",
-    "performance_tearsheet",
-    "plots",
-    "portfolio_risk_tearsheet",
-    "portfolio_tearsheet",
-    "scenario_tearsheet",
-    "statement_tearsheet",
-]
+__all__ = ["plots"]

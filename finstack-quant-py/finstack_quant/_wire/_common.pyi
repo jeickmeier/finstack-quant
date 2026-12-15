@@ -4407,6 +4407,12 @@ class IndexUnderlyingParams(TypedDict):
     """
     Index identifier (e.g., "CDX.IG", "HY.BOND.INDEX")
     """
+    spread_duration_id: NotRequired[Id | None]
+    """
+    Market scalar for a credit index's signed spread duration in years.
+    Supplying this ID enables CS01. A positive duration means the index
+    falls when spreads widen. Omit it for indices without credit exposure.
+    """
     yield_id: NotRequired[Id | None]
     """
     Optional yield curve/scalar identifier for carry calculation
@@ -8756,6 +8762,7 @@ ShockBasis: TypeAlias = Literal[
     "par_spread",
     "z_spread",
     "option_adjusted_spread",
+    "index_spread_duration",
     "hazard_rate",
 ]
 """
@@ -25313,6 +25320,13 @@ class FiIndexTotalReturnSwapDict(TypedDict):
     Receive-total-return value is `PV(total return) - PV(financing)`;
     pay-total-return value reverses that sign.
 
+    Index duration DV01 and CS01 measure the economic exposure of the
+    reference position using independent rate and credit spread durations.
+    CS01 requires `underlying.spread_duration_id`. A receiver loses
+    `notional × spread duration × 0.0001` for a one basis point widening
+    when spread duration is positive. Both are first-order index risks,
+    separate from the carry model and the financing leg's curve sensitivity.
+
     # Model limitations
 
     This deterministic carry analytic omits roll-down, underlying rate/spread
@@ -25389,7 +25403,7 @@ class FiIndexTotalReturnSwapDict(TypedDict):
     """
     underlying: IndexUnderlyingParams
     """
-    Underlying index parameters (index ID, yield, duration, base currency).
+    Reference index, currency, carry yield, rate duration and optional credit spread duration.
     """
 
 class FloatingCouponSpecDict(TypedDict):

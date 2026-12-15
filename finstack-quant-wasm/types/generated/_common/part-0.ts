@@ -6210,6 +6210,7 @@ export type ShockBasis =
   | "par_spread"
   | "z_spread"
   | "option_adjusted_spread"
+  | "index_spread_duration"
   | "hazard_rate";
 /**
  * Quantity or reference level underlying a normalized metric.

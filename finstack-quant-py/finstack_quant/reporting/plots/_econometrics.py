@@ -1,0 +1,558 @@
+"""Study forecasts, information updates, economic shocks and sector output.
+
+Examples:
+--------
+>>> from matplotlib.figure import Figure
+>>> from finstack_quant import econ
+>>> from finstack_quant.reporting import plots
+>>> spec = {"names": ["output"], "lags": 1, "intercept": True, "horizon": 4}
+>>> fit = econ.var([[0], [1], [0], [2], [1], [2], [3]], spec)
+>>> left, right = Figure().subplots(1, 2)
+>>> _ = plots.impulse_response(fit, "output", "output", ax=left)
+>>> _ = plots.variance_decomposition(fit, "output", ax=right)
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal, cast
+
+from ._style import _INK, _MUTED, _NEG, _POS, _axes, _integer_ticks, _legend, _percent
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from matplotlib.axes import Axes
+
+    from finstack_quant._wire.econ import (
+        ArimaFit,
+        DecompositionFit,
+        ForecastExplanation,
+        ForecastSummary,
+        KalmanFit,
+        VarFit,
+    )
+
+
+def _index(names: list[str], name: str | None) -> int:
+    if name not in names:
+        raise ValueError(f"Unknown or missing series {name!r}. Available series {names}")
+    return names.index(name)
+
+
+def _var_title(fit: VarFit, title: str) -> str:
+    return title if fit["stable"] else f"{title} · unstable VAR"
+
+
+def impulse_response(fit: VarFit, response: str, shock: str, *, ax: Axes | None = None) -> Axes:
+    """Trace the response to a one-standard-deviation orthogonalized VAR shock.
+
+    Parameters
+    ----------
+    fit : VarFit
+        Result of econ.var. The Cholesky identification follows the series
+        order in the fitted specification. Changing the order can change
+        the responses. The title flags unstable systems.
+    response : str
+        Exact fitted series name of the response equation.
+    shock : str
+        Exact fitted series name identifying the Cholesky innovation.
+    ax : Axes or None
+        Existing axes for the chart. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Impulse response in the response series' original units from
+        impact at step zero through the last requested horizon.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    KeyError
+        If required fields are missing from the result.
+    ValueError
+        If a name is unknown or the response tensor has the wrong size.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> spec = {"names": ["output"], "lags": 1, "intercept": True, "horizon": 2}
+    >>> fit = econ.var([[0], [1], [0], [2], [1], [2], [3]], spec)
+    >>> ax = plots.impulse_response(fit, "output", "output", ax=Figure().subplots())
+    >>> ax.lines[0].get_xdata().tolist()
+    [0, 1, 2]
+    """
+    names = fit["spec"]["names"]
+    width = len(names)
+    horizon = fit["spec"]["horizon"]
+    offset = _index(names, response) * width + _index(names, shock)
+    if len(fit["irf"]) != (horizon + 1) * width * width:
+        raise ValueError("Expected an impact matrix and one response matrix per forecast step")
+    title = _var_title(fit, f"{response} response to {shock} shock")
+    ax = _axes(ax, title=title, xlabel="Periods after shock", ylabel=f"Response ({response})")
+    ax.plot(range(horizon + 1), fit["irf"][offset :: width * width], marker="o", markersize=3)
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    _integer_ticks(ax)
+    return ax
+
+
+def variance_decomposition(fit: VarFit, response: str, *, ax: Axes | None = None) -> Axes:
+    """Split forecast error variance by orthogonalized VAR shock at each horizon.
+
+    Parameters
+    ----------
+    fit : VarFit
+        Result of econ.var with fractional shares in the engine's Cholesky
+        ordering. Each forecast horizon starts one period after estimation.
+        Shares retain the fitted normalization.
+    response : str
+        Exact fitted series name of the equation whose variance is explained.
+    ax : Axes or None
+        Existing axes for the chart. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Stacked bars with a percentage scale for the selected equation.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    KeyError
+        If required fields are missing from the result.
+    ValueError
+        If the response name is unknown or the variance share tensor is misaligned.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> spec = {"names": ["output"], "lags": 1, "intercept": True, "horizon": 2}
+    >>> fit = econ.var([[0], [1], [0], [2], [1], [2], [3]], spec)
+    >>> ax = plots.variance_decomposition(fit, "output", ax=Figure().subplots())
+    >>> len(ax.patches)
+    2
+    """
+    import numpy as np
+
+    names = fit["spec"]["names"]
+    width = len(names)
+    horizon = fit["spec"]["horizon"]
+    index = _index(names, response)
+    shares = np.asarray(fit["fevd"]).reshape(horizon, width, width)[:, index, :]
+    title = _var_title(fit, f"Forecast error variance · {response}")
+    ax = _axes(ax, title=title, xlabel="Forecast horizon (periods)", ylabel="Share of variance")
+    bottom = np.zeros(horizon)
+    for name, values in zip(names, shares.T, strict=True):
+        ax.bar(range(1, horizon + 1), values, bottom=bottom, label=name)
+        bottom += values
+    ax.set_ylim(0, 1.15)
+    _integer_ticks(ax)
+    _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def forecast_path(
+    fit: ArimaFit | VarFit, *, series: str | None = None, history: Sequence[float] | None = None, ax: Axes | None = None
+) -> Axes:
+    """Compare a conditional mean forecast with optional observed history.
+
+    Parameters
+    ----------
+    fit : ArimaFit or VarFit
+        Result of econ.arima or econ.var. The forecast is in the original
+        series units. Forecast variances do not define a confidence band here.
+    series : str or None
+        Exact series name for a multivariate VAR. A univariate VAR defaults
+        to its only series. Omit for ARIMA.
+    history : sequence of float or None
+        Optional nonempty observations for the selected series in chronological
+        order through the fit date. Supply any trailing window in the original
+        series units. The default shows only the forecast.
+    ax : Axes or None
+        Existing axes for the chart. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Conditional means at horizons one and above. With history, zero
+        marks the final observation and negative steps show earlier observations.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    KeyError
+        If required fields are missing from the result.
+    ValueError
+        If the selection is ambiguous or unknown, history is empty, or forecast dimensions disagree.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> spec = {"p": 0, "d": 1, "q": 0, "intercept": True, "select_p": False, "horizon": 2}
+    >>> y = [1, 3, 4, 7, 9]
+    >>> fit = econ.arima(y, spec)
+    >>> ax = plots.forecast_path(fit, history=y, ax=Figure().subplots())
+    >>> ax.lines[-1].get_xdata().tolist()
+    [1, 2]
+    """
+    horizon = fit["spec"]["horizon"]
+    if "irf" in fit:
+        fit = cast("VarFit", fit)
+        names = fit["spec"]["names"]
+        if series is None and len(names) == 1:
+            series = names[0]
+        index = _index(names, series)
+        title = _var_title(fit, f"VAR forecast · {series}")
+        width = len(names)
+    else:
+        if series is not None:
+            raise ValueError("Omit series for an ARIMA forecast")
+        title, index, width = "ARIMA forecast", 0, 1
+    if not horizon or len(fit["forecasts"]) != horizon * width:
+        raise ValueError("Expected one forecast per horizon and series")
+    if history is not None and not len(history):
+        raise ValueError("History must include the final observation")
+    ax = _axes(ax, title=title, xlabel="Periods from forecast origin", ylabel="Series value")
+    if history is not None:
+        ax.plot(range(1 - len(history), 1), history, label="Observed", marker="." if len(history) == 1 else None)
+        ax.axvline(0, color=_MUTED, linestyle=":", linewidth=0.9)
+    ax.plot(range(1, horizon + 1), fit["forecasts"][index::width], marker="o", markersize=4, label="Conditional mean")
+    _integer_ticks(ax)
+    _legend(ax)
+    return ax
+
+
+def kalman_state(fit: KalmanFit, *, state: int = 0, smoothed: bool = False, ax: Axes | None = None) -> Axes:
+    """Compare a latent state before and after each Kalman measurement update.
+
+    Parameters
+    ----------
+    fit : KalmanFit
+        Result of econ.kalman. Predicted and filtered means retain state
+        units and every in-sample period, including missing measurements.
+    state : int, default 0
+        Zero-based component index in the engine's state vector.
+    smoothed : bool, default False
+        Include the retrospective state estimate using all observations,
+        including those after the period shown.
+    ax : Axes or None
+        Existing axes for the chart. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        State estimates by one-based observation number. The filtered
+        series includes measurements from the current period.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    KeyError
+        If required fields are missing from the result.
+    ValueError
+        If state is outside the fitted dimensions or a requested path is misaligned.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> import json
+    >>> spec = json.loads(econ.schema.get("kalman_spec.schema.json"))["examples"][0]
+    >>> fit = econ.kalman([10, None, 12], spec)
+    >>> len(plots.kalman_state(fit, smoothed=True, ax=Figure().subplots()).lines)
+    3
+    """
+    n, width = fit["periods"], fit["states"]
+    if isinstance(state, bool) or not isinstance(state, int) or not 0 <= state < width:
+        raise ValueError(f"Expected a zero-based state index below {width}")
+    paths = [(fit["predicted_mean"], "Predicted", ":"), (fit["filtered_mean"], "Filtered", "-")]
+    if smoothed:
+        paths.append((fit["smoothed_mean"], "Smoothed (retrospective)", "--"))
+    if not n or any(len(path) != n * width for path, _, _ in paths):
+        raise ValueError("Expected one state vector per observation period")
+    ax = _axes(ax, title=f"Kalman state · index {state}", xlabel="Observation", ylabel="State mean")
+    for path, label, style in paths:
+        ax.plot(range(1, n + 1), path[state::width], linestyle=style, marker="." if n == 1 else None, label=label)
+    _integer_ticks(ax)
+    _legend(ax)
+    return ax
+
+
+def forecast_revision(report: ForecastExplanation, *, ax: Axes | None = None) -> Axes:
+    """Reconcile two pre-publication forecasts in a revision waterfall.
+
+    Parameters
+    ----------
+    report : ForecastExplanation
+        Result of econ.explain_forecast with an update. The original forecast,
+        signed changes and updated forecast share the target's units. Historical
+        revisions enter before news, assumptions, refitting and blend changes.
+        Realized outcome revisions do not enter this chart.
+    ax : Axes or None
+        Existing axes for the chart. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Waterfall with independent original and updated totals. Nonzero
+        components show the effect of each step on the forecast.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    KeyError
+        If required fields are missing from the result.
+    ValueError
+        If the report lacks an update or any component of the change.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> report = econ.explain_forecast({
+    ...     "target": "FCF (USDm)",
+    ...     "period": 4,
+    ...     "decision": 10,
+    ...     "components": [{"model": "plan", "weight": 1, "forecast": 10}],
+    ...     "update": {"decision": 15, "components": [{"model": "plan", "weight": 1, "forecast": 12, "revised": 11}]},
+    ... })
+    >>> ax = plots.forecast_revision(report, ax=Figure().subplots())
+    >>> float(ax.patches[-1].get_height())
+    12.0
+    """
+    from itertools import accumulate
+
+    updated = report.get("updated")
+    drivers = [
+        ("Revisions", report.get("revisions")),
+        ("News", report.get("news")),
+        ("Assumptions", report.get("assumptions")),
+        ("Refit", report.get("refit")),
+        ("Weights", report.get("reweight")),
+        ("Membership", report.get("membership")),
+    ]
+    if updated is None or any(value is None for _, value in drivers):
+        raise ValueError("Expected a forecast explanation with a complete update")
+    steps = [value for _, value in drivers if value]
+    labels = ["Original", *[label for label, value in drivers if value], "Updated"]
+    # Running levels position the floating bars. Both totals come from the engine.
+    offsets = list(accumulate(steps, initial=report["forecast"]))
+    ax = _axes(ax, title=f"Forecast revision · {report['target']}", xlabel="", ylabel="Target value")
+    bars = ax.bar(
+        range(len(labels)),
+        [report["forecast"], *steps, updated],
+        bottom=[0, *offsets[:-1], 0],
+        color=[_INK, *[_POS if value > 0 else _NEG for value in steps], _INK],
+    )
+    ax.bar_label(
+        bars,
+        labels=[f"{report['forecast']:.3g}", *[f"{v:+.3g}" for v in steps], f"{updated:.3g}"],
+        padding=3,
+        fontsize=8,
+    )
+    ax.margins(y=0.15)
+    for i, level in enumerate(offsets):
+        ax.plot([i + 0.4, i + 0.6], [level, level], color=_MUTED, linewidth=0.8)
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    ax.set_xticks(range(len(labels)), labels, rotation=25, ha="right", rotation_mode="anchor")
+    return ax
+
+
+def _forecast_title(summary: ForecastSummary) -> str:
+    return f"{summary['issuer']} · {summary['target']} · h={summary['horizon']} · {summary['policy']} release"
+
+
+def forecast_errors(summary: ForecastSummary, *, ax: Axes | None = None) -> Axes:
+    """Compare signed bias, mean absolute error and root mean square error.
+
+    Parameters
+    ----------
+    summary : ForecastSummary
+        One item from the summaries of econ.evaluate_forecasts. All model
+        scores use the same matched issuer, target, horizon, slot and scenario.
+        Positive bias means the forecast exceeded the selected actual on average.
+    ax : Axes or None
+        Existing axes for the chart. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Grouped error bars in target units for each model. The axis label
+        reports the matched sample size and the title identifies the release policy.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    KeyError
+        If required fields are missing from the result.
+    ValueError
+        If the summary has no matched model scores.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> import json
+    >>> spec = json.loads(econ.schema.get("forecast_evaluation_spec.schema.json"))["examples"][0]
+    >>> summary = econ.evaluate_forecasts(spec)["summaries"][0]
+    >>> ax = plots.forecast_errors(summary, ax=Figure().subplots())
+    >>> len(ax.containers)
+    3
+    """
+    scores = summary["scores"]
+    if not scores:
+        raise ValueError("Expected at least one matched forecast score")
+    ax = _axes(
+        ax,
+        title=_forecast_title(summary),
+        xlabel=f"Model · {summary['matched']} matched",
+        ylabel=f"Error ({summary['unit']})",
+    )
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    metrics: tuple[Literal["bias", "mae", "rmse"], ...] = ("bias", "mae", "rmse")
+    for i, metric in enumerate(metrics):
+        ax.bar(
+            [j + (i - 1) * 0.25 for j in range(len(scores))],
+            [score[metric] for score in scores.values()],
+            width=0.24,
+            label="Bias" if metric == "bias" else metric.upper(),
+        )
+    ax.margins(y=0.22)
+    ax.set_xticks(range(len(scores)), list(scores), rotation=25, ha="right", rotation_mode="anchor")
+    _legend(ax)
+    return ax
+
+
+def quantile_calibration(summary: ForecastSummary, *, ax: Axes | None = None) -> Axes:
+    """Compare observed forecast quantile coverage with the nominal probability.
+
+    Parameters
+    ----------
+    summary : ForecastSummary
+        One summary from econ.evaluate_forecasts. Coverage is the fraction
+        of actuals at or below each predicted quantile, including ties. Each
+        level uses the observations on which it was supplied. Models without
+        quantile scores are omitted.
+    ax : Axes or None
+        Existing axes for the chart. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Calibration diagram with both axes formatted as percentages.
+        Points on the diagonal have observed coverage equal to the nominal level.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    KeyError
+        If required fields are missing from the result.
+    ValueError
+        If no model provides scored forecast quantiles.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> import json
+    >>> spec = json.loads(econ.schema.get("forecast_evaluation_spec.schema.json"))["examples"][0]
+    >>> summary = econ.evaluate_forecasts(spec)["summaries"][0]
+    >>> ax = plots.quantile_calibration(summary, ax=Figure().subplots())
+    >>> ax.lines[-1].get_xdata().tolist()
+    [0.1, 0.5, 0.9]
+    """
+    paths = [(model, s["quantiles"]) for model, s in summary["scores"].items() if s["quantiles"]]
+    if not paths:
+        raise ValueError("Expected at least one scored forecast quantile")
+    ax = _axes(ax, title=_forecast_title(summary), xlabel="Nominal quantile", ylabel="Observed coverage")
+    from matplotlib.ticker import PercentFormatter
+
+    ax.plot([0, 1], [0, 1], color=_MUTED, linestyle="--", linewidth=1)
+    for name, scores in paths:
+        ax.plot([q["level"] for q in scores], [q["coverage"] for q in scores], marker="o", label=name)
+    ax.set(xlim=(-0.03, 1.03), ylim=(-0.03, 1.03))
+    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
+    _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def output_decomposition(fit: DecompositionFit, *, ax: Axes | None = None) -> Axes:
+    """Compare the technology and final demand effects on each sector's output.
+
+    Parameters
+    ----------
+    fit : DecompositionFit
+        Result of econ.decompose in base-sector order. Additive effects use
+        the original table units with a zero reference. Multiplicative effects
+        are ratios with a neutral value of one. Final demand includes all
+        of its subcomponents.
+    ax : Axes or None
+        Existing axes for the chart. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Paired sector bars with diamonds for the reported overall changes.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+    KeyError
+        If required fields are missing from the result.
+    ValueError
+        If sector labels are empty or the contribution vectors do not align.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> base = {"sectors": ["A"], "transactions": [[10]], "final_demand": [90]}
+    >>> current = {"sectors": ["A"], "transactions": [[12]], "final_demand": [108]}
+    >>> fit = econ.decompose({"base": base, "current": current})
+    >>> ax = plots.output_decomposition(fit, ax=Figure().subplots())
+    >>> len(ax.patches)
+    2
+    """
+    labels = fit["sectors"]
+    n = len(labels)
+    if not n or any(len(values) != n for values in (fit["technology"], fit["final_demand"], fit["change"])):
+        raise ValueError("Expected technology, demand and output changes for each sector")
+    ratio = fit["method"] == "multiplicative"
+    base = 1 if ratio else 0
+    ax = _axes(
+        ax,
+        title="Sector output decomposition",
+        xlabel="Sector",
+        ylabel="Output ratio" if ratio else "Change (table units)",
+    )
+    ax.axhline(base, color=_MUTED, linewidth=0.8)
+    for offset, label, values in [
+        (-0.18, "Technology", fit["technology"]),
+        (0.18, "Final demand", fit["final_demand"]),
+    ]:
+        ax.bar([j + offset for j in range(n)], [v - base for v in values], width=0.34, bottom=base, label=label)
+    ax.scatter(range(n), fit["change"], marker="D", s=28, color=_INK, label="Total", zorder=3)
+    ax.set_xticks(range(n), labels, rotation=25, ha="right", rotation_mode="anchor")
+    _legend(ax)
+    return ax

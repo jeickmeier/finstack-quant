@@ -51,8 +51,7 @@ Two more names are exported from the package root and are not domain crates:
   `validate(selector, payload)`, `domains()`. It merges the per-domain registries
   (`domains()` lists the ten that publish schemas) into one domain-labelled
   index, so a caller does not have to hard-code the domain list.
-- `finstack_quant.reporting` — a **pure-Python** presentation layer (tear
-  sheets, tables, charts, themes) with no Rust counterpart. It is explicitly
+- `finstack_quant.reporting` — a **pure-Python** presentation layer for notebook charts with no Rust counterpart. It is explicitly
   exempt from crate mirroring and has no WASM twin.
 
 `finstack_quant.__version__` mirrors the workspace version. It is also lazy;
@@ -116,6 +115,11 @@ The Python test tasks rebuild the extension with the dev profile first, so
 `mise run python-test` is safe to run directly after a Rust change.
 
 ## Notebook plots
+
+Start with [instrument diagnostics](finstack_quant/reporting/README.md#instrument-diagnostics)
+for cashflows, valuation metrics, option trees and model paths. The
+[coverage table](finstack_quant/reporting/INSTRUMENTS.md) distinguishes priced
+cashflows from net schedules for each reference instrument.
 
 Use `from finstack_quant.reporting import plots` for [individual charts](finstack_quant/reporting/README.md#notebook-plots).
 Each function returns a Matplotlib Axes. Omit `ax` to get a new figure, or
@@ -390,7 +394,7 @@ primary IntelliSense surface; `py.typed` marks the package as typed. Runtime
 | Performance / risk | `analytics` | `Performance`, `PeriodStats`, `BetaResult`, `DrawdownEpisode`, `RollingGreeks` |
 | Portfolio | `portfolio` | `Portfolio`, `value_portfolio`, `optimize_portfolio`, `brinson_fachler`, `replay_portfolio`, … |
 | Schemas | `schema` | `index`, `get`, `validate`, `domains` |
-| Tear sheets | `reporting` | `statement_tearsheet`, `credit_tearsheet`, `dcf_tearsheet`, `scenario_tearsheet`, `portfolio_tearsheet`, `portfolio_risk_tearsheet`, `benchmark_tearsheet`, `instrument_tearsheet`, `performance_tearsheet`, `attribution_tearsheet`, `Theme`, `INSTITUTIONAL` |
+| Notebook charts | `reporting.plots` | [Chart guide and example notebooks](finstack_quant/reporting/README.md) |
 
 Full surface: `finstack_quant/**/*.pyi`.
 

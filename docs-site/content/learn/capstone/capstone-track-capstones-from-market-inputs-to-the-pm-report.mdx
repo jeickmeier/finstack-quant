@@ -29,7 +29,7 @@ Both references below use the same common book and borrower, then add their own 
 
 ### Submission and grading brief
 
-Deliver eight stage notebooks in the numbered order below and a final HTML tear sheet. Each notebook must execute from a fresh kernel, import shared inputs visibly and identify its outputs consumed downstream. Provide a short README with the valuation date, currency, chosen track, market/position provenance and the run order. Include visible reconciliations and displayed results; do not submit only screenshots. The integrated reference notebook is supplied as an executable comparison of the same eight stages, not as a requirement to hide all stages in one file.
+Submit one notebook per stage in the order below. Each must run from a fresh kernel, show its shared inputs, display the reconciliations and identify its outputs for later stages. Combine charts, tables and the PM recommendation in the final notebook. Include a short README with the valuation date, currency, chosen track, market and position sources, and run order. Use the integrated reference notebook to compare your results across all eight stages.
 
 Each stage is worth ten points: six for the explicit correctness checks and four for financial interpretation. The remaining twenty points assess reproducibility, traceability and the PM recommendation. The numerical identities are acceptance gates: a material unaccounted position, flow or currency mismatch must be resolved before presentation quality can earn a passing submission. A disclosed supported-model limitation is acceptable; silently substituting another payoff or treating missing risk as zero is not.
 
@@ -42,7 +42,7 @@ Each stage is worth ten points: six for the explicit correctness checks and four
 | 5. Margin and financing | Use an explicitly eligible OTC netting set; reconcile VM threshold/MTA treatment and native sensitivity-based SIMM plus schedule IM. | Separate model margin, collateral liquidity, funding and exchange margin; do not advertise partial SIMM coverage as a complete regulatory calculation. [3.6](/learn/3.6), [V1](/learn/V1) |
 | 6. Borrower credit | Evaluate the shared borrower statements, reconcile the balance sheet within USD 0.01 and report four-quarter base/downside covenant forecasts and amortizing physical ECL with an independent USD 1e-8 bucket-sum check. Tie the held loan to the stated notional. | Separate enterprise credit analysis from the market price of the held loan; identify forecast and annualization assumptions. [4.3](/learn/4.3), [C2](/learn/C2) |
 | 7. History and attribution | Use at least three genuine repriced periods with current FX and flow handling. Reconcile each NAV and linked attribution to active return within 1e-12. | Distinguish cash flows, price return and wealth return; explain benchmark choice and the attribution residual. [3.1](/learn/3.1), [3.4](/learn/3.4), [4.4](/learn/4.4) |
-| 8. Reporting | Export a tear sheet whose holdings, stress, margin, credit and performance figures match the calculations. Link each conclusion to its evidence. | Recommend a position or hedge with size, expected benefit, residual risks and a falsifiable monitoring condition. [4.1](/learn/4.1), [4.2](/learn/4.2), [4.3](/learn/4.3), [4.5](/learn/4.5) |
+| 8. Reporting | Show holdings, stress, margin, credit and performance in the notebook and reconcile the displayed values to their sources. Link each conclusion to its evidence. | Recommend a position or hedge with size, expected benefit, residual risks and a falsifiable monitoring condition. [4.1](/learn/4.1), [4.2](/learn/4.2), [4.3](/learn/4.3), [4.5](/learn/4.5) |
 
 ### Track-specific requirements
 
@@ -52,7 +52,7 @@ Volatility submissions must identify delivery-bond/CTD and basis risk, variance 
 
 ### PM recommendation in each reference
 
-The credit tear sheet proposes a conditional 25% reduction of the USD 15 million-face BBB holding: USD 3.75 million face. At the stated model marks and before costs, the sale proceeds held as USD cash preserve starting wealth and reduce the composed-stress loss by about USD 2.48 million. The volatility tear sheet proposes reducing the long Treasury future from ten to five contracts while delivery-basket basis is reviewed; the stated stress loss falls by about USD 51,171. These are sized responses to the displayed scenarios, not estimates of expected return or claims that the model marks are executable. Both references set additional borrower-loan exposure to zero pending the four-quarter DSCR remediation, without treating existing revolver commitments as cancellable. The reports state the monitoring triggers and retained risks beside each recommendation.
+The credit reference proposes a conditional 25% reduction of the USD 15 million-face BBB holding: USD 3.75 million face. At the stated model marks and before costs, the sale proceeds held as USD cash preserve starting wealth and reduce the composed-stress loss by about USD 2.48 million. The volatility reference proposes reducing the long Treasury future from ten to five contracts while delivery-basket basis is reviewed; the stated stress loss falls by about USD 51,171. These are sized responses to the displayed scenarios, not estimates of expected return or claims that the model marks are executable. Both references set additional borrower-loan exposure to zero pending the four-quarter DSCR remediation, without treating existing revolver commitments as cancellable. The notebooks list monitoring triggers and retained risks beside each recommendation.
 
 ### Scope of the executable references
 
@@ -77,7 +77,7 @@ The reference performance window has four weekly valuation dates from 15 January
 The code below is materialized from the two reference notebooks. Each variant constructs its own markets and positions. The snapshot preserves its results before the next variant runs, and the eight gate blocks after it each add one row to that variant's acceptance table. The acceptance exercises then require all eight gates of either reference from a fresh displayed build baseline. The small margin-source loader names and validates its three source cells explicitly, and that notebook dependency is fingerprinted by the lab build.
 
 <details>
-<summary>Credit reference — all eight stages and exported tear sheet</summary>
+<summary>Credit reference — all eight stages and notebook charts</summary>
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-imports" role="build" */}
 ```python exec id=credit-imports role=build
@@ -85,7 +85,6 @@ from copy import deepcopy
 from datetime import date, timedelta
 import json
 import math
-from pathlib import Path
 
 from _shared import analyst_tracks as tracks
 from _shared.analyst_history import history_market, history_quotes
@@ -668,7 +667,8 @@ trace_rows = [
 
 print(pd.DataFrame(trace_rows).to_string(index=False))
 print(
-    "Trace contains remaining post-as-of cash only; exported defaulted-notional rows are loss records, not investor cash receipts, and zero-PV as-of records are excluded from the remaining-value reconciliation."
+    f"Total remaining investor cash (USD) {sum(flow['amount'] for flow in cash_flows):,.2f}. "
+    "The total excludes defaulted notional and cash flows on or before the valuation date."
 )
 ```
 {/* /notebook-block */}
@@ -1053,10 +1053,13 @@ print(attribution_table)
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-reporting-proof" role="build" */}
 ```python exec id=credit-reporting-proof role=build
-from finstack_quant.reporting.document import KPI, Section, TearSheet
-from finstack_quant.reporting.theme import INSTITUTIONAL
+from textwrap import fill
 
-# A conditional PM decision for this synthetic case; no trade is executed.
+import matplotlib.pyplot as plt
+
+from finstack_quant.reporting import plots
+
+# A conditional PM decision for this synthetic case. No trade is executed.
 trim_fraction = 0.25
 trim_row = scenario.loc[scenario.position == "CLO-BBB"].iloc[0]
 trim_face = 15_000_000 * trim_fraction
@@ -1064,65 +1067,59 @@ trim_base = bbb_pv * trim_fraction
 stress_loss_avoided = -float(trim_row.pnl_usd) * trim_fraction
 
 pm_recommendation = (
-    f"Reduce the USD 15m-face BBB holding by 25% (USD {trim_face:,.0f} face), subject to an executable quote. "
-    f"At model value this releases USD {trim_base:,.2f}; holding those proceeds as USD cash preserves initial wealth and reduces this composed stress loss by USD {stress_loss_avoided:,.2f}. "
-    "This is a model-sized risk reduction, not an expected return forecast or an assumption that the model price is executable. "
-    "The retained 75% still bears default, recovery, liquidity and index/tranche basis risk. Reassess the trim when observed collateral deterioration approaches the displayed first-writedown CDR; do not equate that model threshold with a physical default forecast. "
-    "Add USD 0 to the held borrower loan until all four forecast DSCR tests clear 1.10x or a documented remediation changes the underwriting conclusion. Existing revolver commitments remain obligations and the conditional-draw stress remains relevant."
+    f"Reduce the USD 15m-face BBB holding by 25% (USD {trim_face:,.0f} face), "
+    "subject to an executable quote. At the model mark, holding the proceeds "
+    f"of USD {trim_base:,.2f} in cash preserves initial wealth before costs and "
+    f"reduces the joint stress loss by USD {stress_loss_avoided:,.2f}. "
+    "The benefit depends on this scenario. The retained 75% still bears default, "
+    "recovery, liquidity and index/tranche basis risk. Reassess the trim when collateral "
+    f"deterioration approaches the model's first-writedown CDR of {first_loss_base:.2%} "
+    f"({first_loss_stress:.2%} under lower recovery). Both thresholds concern principal loss. "
+    "Hold additional loan exposure at USD 0 until all four DSCR forecasts clear 1.10x "
+    "or underwriting documents a remedy. Existing revolver commitments still apply."
 )
-report = TearSheet(
-    INSTITUTIONAL,
-    f"Analyst {TRACK} capstone — reference submission",
-    [
-        Section("PM recommendation", pm_recommendation),
-        Section("Position values", positions.to_html(index=False)),
-        Section("Supported sensitivities", risk_table.to_html(index=False)),
-        Section("Full-repricing scenario VaR and ES", tail_risk_table.to_html(index=False)),
-        Section("Factor variance decomposition", factor_risk_table.to_html(index=False)),
-        Section(
-            "Historical-pattern fixed-date stress", historical_stress_table.to_html(index=False)
-        ),
-        Section("Stress P&L", scenario.to_html(index=False)),
-        Section(
-            "Bilateral IRS margin",
-            margin_table.to_html(index=False),
-            subtitle="SIMM and schedule are bilateral methods; neither is CCP IM.",
-        ),
-        Section("Borrower quarterly covenant forecasts", credit_table.to_html(index=False)),
-        Section("Physical expected credit loss", physical_loss_table.to_html(index=False)),
-        Section("Dated wealth", nav.to_html(index=False)),
-        Section(
-            "Credit waterfall and loss threshold",
-            waterfall_table.to_html(index=False)
-            + f"<p>BBB annual first-writedown CDR: base {first_loss_base:.6%}; lower-recovery stress {first_loss_stress:.6%}. These are model principal-loss thresholds, not physical default forecasts.</p>"
-            + "<h3>Controlled stressed one-period cash trace</h3>"
-            + pd.DataFrame(trace_rows).to_html(index=False)
-            + f"<p>Post-as-of collateral cash: USD {sum(flow['amount'] for flow in cash_flows):,.2f}; total tranche distributions: USD {sum(row['stressed_one_period_cash'] for row in trace_rows):,.2f}; reconciliation error: USD {sum(row['stressed_one_period_cash'] for row in trace_rows) - sum(flow['amount'] for flow in cash_flows):.8f}.</p>"
-            + "<p>This controlled 90-day trace uses 5% annual CDR, 25% recovery and immediate recovery. It excludes defaulted-notional loss records and zero-PV as-of records from remaining investor cash; it is distinct from the full-life joint stress above.</p>",
-        ),
-        Section("Expected revolver draws", expected_draw_table.to_html(index=False)),
-        Section("Convertible regimes", convert_regimes.to_html(index=False)),
-        Section("Three-period linked attribution", attribution_table.to_html()),
-    ],
-    kpis=[
-        KPI("Combined value", f"USD {combined_base:,.2f}"),
-        KPI("Stress P&L", f"USD {combined_stress - combined_base:,.2f}"),
-        KPI("IRS SIMM v2.6", f"USD {simm_im:,.2f}"),
-        KPI("Linked active return", f"{active:.4%}"),
-    ],
-    subtitle="Synthetic inputs; actual native repricing. BBB is a separate analytical sleeve.",
-    generated=AS_OF,
-)
-report_html = report.to_html()
 
-tearsheet_path = Path("credit_capstone_tearsheet.html")
-report.save(tearsheet_path)
-print({
-    "export": str(tearsheet_path),
-    "combined_USD": combined_base,
-    "stress_PnL_USD": combined_stress - combined_base,
-    "active_return": active,
-})
+pm_summary = pd.DataFrame(
+    {
+        "Value (USD)": [combined_base],
+        "Joint stress (USD)": [combined_stress - combined_base],
+        "IRS SIMM (USD)": [simm_im],
+        "Physical ECL (USD)": [physical_loss.ecl],
+        "Active return (next 3 weeks)": [active],
+    },
+    index=pd.Index([AS_OF], name="Valuation date"),
+)
+print(
+    pm_summary.to_string(
+        float_format="{:,.2f}".format, formatters={"Active return (next 3 weeks)": "{:.4%}".format}
+    )
+)
+print(fill(pm_recommendation, width=90))
+
+stress_by_position = scenario.set_index("position").pnl_usd.sort_values().to_dict()
+
+_, (losses, effects) = plt.subplots(1, 2, figsize=(13, 5), layout="constrained")
+losses.set_title(f"Joint stress P&L · {AS_OF}")
+losses.set_ylabel("Position")
+plots.scenario_comparison(
+    stress_by_position, unit="Scale in USD millions · labels in USD", ax=losses
+)
+# The bars retain USD coordinates, including the rounded dollar labels.
+losses.xaxis.set_major_formatter(lambda value, _: f"{value / 1_000_000:g}")
+losses.margins(x=0.25)
+losses.bar_label(losses.containers[0], fmt="{:,.0f}", padding=3, fontsize=8)
+
+effects.set_title(f"Linked active return · {dates[0]} to {dates[-1]}")
+effects.set_xlabel("Sleeve")
+plots.brinson_attribution(linked, ax=effects)
+effects.margins(y=0.20)
+effects.set_xticks(
+    effects.get_xticks(),
+    [
+        {"common": "Common", "track_extension": "Track extension"}.get(row["sector"], row["sector"])
+        for row in linked.linked_sectors
+    ],
+)
 ```
 {/* /notebook-block */}
 
@@ -1159,7 +1156,8 @@ credit_reference = {
     "linked_effects": linked_effects,
     "active_return": active,
     "linked_return": linked.portfolio_return_compounded,
-    "report_html": report_html,
+    "pm_summary": pm_summary.copy(deep=True),
+    "stress_by_position": stress_by_position.copy(),
     "waterfall": waterfall_table.copy(deep=True),
     "first_loss_CDR": first_loss_base,
     "expected_draw": expected_draw_table.copy(deep=True),
@@ -1486,11 +1484,18 @@ add_check(
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-gate-8-report" role="build" */}
 ```python exec id=credit-gate-8-report role=build
 # Gate 8: reproducible report and credit artifacts.
-report_contains_recommendation = "PM recommendation" in ref["report_html"] and bool(
-    ref["PM_recommendation"]
+recommendation_present = bool(ref["PM_recommendation"].strip())
+stress_matches = (
+    ref["stress_by_position"] == ref["scenario"].set_index("position").pnl_usd.to_dict()
 )
-report_is_html = "<html" in ref["report_html"].lower()
-report_contains_total = f"{ref['total_value']:,.2f}" in ref["report_html"]
+summary = ref["pm_summary"].loc[ref["as_of"]]
+summary_matches = bool(
+    abs(summary["Value (USD)"] - ref["total_value"]) < 0.01
+    and abs(summary["Joint stress (USD)"] - ref["scenario"].pnl_usd.sum()) < 0.01
+    and abs(summary["IRS SIMM (USD)"] - ref["SIMM"]) < 0.01
+    and abs(summary["Physical ECL (USD)"] - ref["physical_ECL"]) < 1e-8
+    and abs(summary["Active return (next 3 weeks)"] - ref["linked_effects"]) < 1e-12
+)
 waterfall_rows = len(ref["waterfall"])
 first_loss_cdr = float(ref["first_loss_CDR"])
 conditional_draw_increases = bool(
@@ -1500,9 +1505,9 @@ conditional_draw_increases = bool(
 convertible_regimes = len(ref["convert_regimes"])
 
 report_conditions = (
-    report_contains_recommendation,
-    report_is_html,
-    report_contains_total,
+    recommendation_present,
+    stress_matches,
+    summary_matches,
     waterfall_rows == 6,
     first_loss_cdr > 0,
     conditional_draw_increases,
@@ -1514,9 +1519,9 @@ report_passed = report_failures == 0
 add_check(
     "8 reproducible report and credit artifacts",
     {
-        "recommendation_present": report_contains_recommendation,
-        "HTML_present": report_is_html,
-        "reported_total_present": report_contains_total,
+        "recommendation_present": recommendation_present,
+        "stress_matches": stress_matches,
+        "summary_matches": summary_matches,
         "waterfall_rows": waterfall_rows,
         "first_loss_CDR": first_loss_cdr,
         "conditional_draw_increases": conditional_draw_increases,
@@ -1542,7 +1547,7 @@ add_check(
 </details>
 
 <details>
-<summary>Volatility reference — all eight stages and exported tear sheet</summary>
+<summary>Volatility reference — all eight stages and notebook charts</summary>
 
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-imports" role="build" */}
 ```python exec id=vol-imports role=build
@@ -1550,7 +1555,6 @@ from copy import deepcopy
 from datetime import date, timedelta
 import json
 import math
-from pathlib import Path
 
 from _shared import analyst_tracks as tracks
 from _shared.analyst_history import history_market, history_quotes
@@ -2528,10 +2532,13 @@ print(attribution_table)
 
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-reporting-proof" role="build" */}
 ```python exec id=vol-reporting-proof role=build
-from finstack_quant.reporting.document import KPI, Section, TearSheet
-from finstack_quant.reporting.theme import INSTITUTIONAL
+from textwrap import fill
 
-# A conditional PM decision for this synthetic case; no trade is executed.
+import matplotlib.pyplot as plt
+
+from finstack_quant.reporting import plots
+
+# A conditional PM decision for this synthetic case. No trade is executed.
 trim_fraction = 0.50
 trim_row = scenario.loc[scenario.position == "UST-FUTURE"].iloc[0]
 held_contracts = contracts["UST-FUTURE"].terms.contracts
@@ -2542,58 +2549,61 @@ trim_base = (
 stress_loss_avoided = -float(trim_row.pnl_usd) * trim_fraction
 
 pm_recommendation = (
-    f"Reduce the long Treasury future from {held_contracts:.0f} to {held_contracts - trim_contracts:.0f} contracts while its delivery-basket basis is reviewed. "
-    f"Closing {trim_contracts:.0f} contracts at the model mark transfers USD {trim_base:,.2f} into cash and reduces this composed stress loss by USD {stress_loss_avoided:,.2f}; initial mark-plus-cash wealth is unchanged before costs. "
-    f"The benefit is scenario-specific, not a forecast of expected profit. The remaining {held_contracts - trim_contracts:.0f} contracts still carry duration, repo and CTD-switch risk, and the native fixed-deliverable proxy omits the delivery option. "
-    "Recompute the delivery ranking and gross basis on every candidate price update; a changed CTD blocks new exposure until the basket economics are reviewed. "
-    "Retain the variance position only with its stated USD 1m variance notional, and recheck the finite-strike replication if its residual exceeds USD 1,000. That bound is an analytical diagnostic, not a stop-loss or a guarantee of hedge liquidity. "
-    "Add USD 0 to the borrower loan until the four DSCR forecasts clear 1.10x or underwriting remediation is documented."
+    f"Reduce the long Treasury future from {held_contracts:.0f} to "
+    f"{held_contracts - trim_contracts:.0f} contracts during the delivery-basket review. "
+    f"Closing {trim_contracts:.0f} at the model mark transfers USD {trim_base:,.2f} into "
+    f"cash and reduces the joint stress loss by USD {stress_loss_avoided:,.2f}. "
+    "Initial mark-plus-cash wealth is unchanged before costs. The benefit depends on "
+    "this scenario. The remaining contracts carry duration, repo and CTD-switch risk, "
+    "and the fixed-deliverable proxy omits the delivery option. Recompute the ranking "
+    "and gross basis as candidate prices change. Pause new exposure on a CTD switch. "
+    "Retain the USD 1m variance notional and recheck the finite-strike replication "
+    "if its residual exceeds USD 1,000. This test gives no assurance of hedge liquidity. "
+    "Hold additional loan exposure at USD 0 until all four DSCR forecasts clear 1.10x "
+    "or underwriting documents a remedy."
 )
-report = TearSheet(
-    INSTITUTIONAL,
-    f"Analyst {TRACK} capstone — reference submission",
-    [
-        Section("PM recommendation", pm_recommendation),
-        Section("Position values", positions.to_html(index=False)),
-        Section("Supported sensitivities", risk_table.to_html(index=False)),
-        Section("Full-repricing scenario VaR and ES", tail_risk_table.to_html(index=False)),
-        Section("Factor variance decomposition", factor_risk_table.to_html(index=False)),
-        Section(
-            "Historical-pattern fixed-date stress", historical_stress_table.to_html(index=False)
-        ),
-        Section("Stress P&L", scenario.to_html(index=False)),
-        Section(
-            "Bilateral IRS margin",
-            margin_table.to_html(index=False),
-            subtitle="SIMM and schedule are bilateral methods; neither is CCP IM.",
-        ),
-        Section("Borrower quarterly covenant forecasts", credit_table.to_html(index=False)),
-        Section("Physical expected credit loss", physical_loss_table.to_html(index=False)),
-        Section("Dated wealth", nav.to_html(index=False)),
-        Section("Option strip replication", replication_table.to_html(index=False)),
-        Section("Variance attribution", variance_attribution.to_html(index=False)),
-        Section("CTD and gross basis", delivery_table.to_html(index=False)),
-        Section("Three-period linked attribution", attribution_table.to_html()),
-    ],
-    kpis=[
-        KPI("Combined value", f"USD {combined_base:,.2f}"),
-        KPI("Stress P&L", f"USD {combined_stress - combined_base:,.2f}"),
-        KPI("IRS SIMM v2.6", f"USD {simm_im:,.2f}"),
-        KPI("Linked active return", f"{active:.4%}"),
-    ],
-    subtitle="Synthetic inputs; actual native repricing. Variance swap theta is unavailable.",
-    generated=AS_OF,
-)
-report_html = report.to_html()
 
-tearsheet_path = Path("vol_capstone_tearsheet.html")
-report.save(tearsheet_path)
-print({
-    "export": str(tearsheet_path),
-    "combined_USD": combined_base,
-    "stress_PnL_USD": combined_stress - combined_base,
-    "active_return": active,
-})
+pm_summary = pd.DataFrame(
+    {
+        "Value (USD)": [combined_base],
+        "Joint stress (USD)": [combined_stress - combined_base],
+        "IRS SIMM (USD)": [simm_im],
+        "Physical ECL (USD)": [physical_loss.ecl],
+        "Active return (next 3 weeks)": [active],
+    },
+    index=pd.Index([AS_OF], name="Valuation date"),
+)
+print(
+    pm_summary.to_string(
+        float_format="{:,.2f}".format, formatters={"Active return (next 3 weeks)": "{:.4%}".format}
+    )
+)
+print(fill(pm_recommendation, width=90))
+
+stress_by_position = scenario.set_index("position").pnl_usd.sort_values().to_dict()
+
+_, (losses, effects) = plt.subplots(1, 2, figsize=(13, 5), layout="constrained")
+losses.set_title(f"Joint stress P&L · {AS_OF}")
+losses.set_ylabel("Position")
+plots.scenario_comparison(
+    stress_by_position, unit="Scale in USD thousands · labels in USD", ax=losses
+)
+# The bars retain USD coordinates, including the rounded dollar labels.
+losses.xaxis.set_major_formatter(lambda value, _: f"{value / 1_000:g}")
+losses.margins(x=0.25)
+losses.bar_label(losses.containers[0], fmt="{:,.0f}", padding=3, fontsize=8)
+
+effects.set_title(f"Linked active return · {dates[0]} to {dates[-1]}")
+effects.set_xlabel("Sleeve")
+plots.brinson_attribution(linked, ax=effects)
+effects.margins(y=0.20)
+effects.set_xticks(
+    effects.get_xticks(),
+    [
+        {"common": "Common", "track_extension": "Track extension"}.get(row["sector"], row["sector"])
+        for row in linked.linked_sectors
+    ],
+)
 ```
 {/* /notebook-block */}
 
@@ -2630,7 +2640,8 @@ vol_reference = {
     "linked_effects": linked_effects,
     "active_return": active,
     "linked_return": linked.portfolio_return_compounded,
-    "report_html": report_html,
+    "pm_summary": pm_summary.copy(deep=True),
+    "stress_by_position": stress_by_position.copy(),
     "replication": replication_table.copy(deep=True),
     "variance_attribution": variance_attribution.copy(deep=True),
     "delivery": delivery_table.copy(deep=True),
@@ -2953,20 +2964,27 @@ add_check(
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-gate-8-report" role="build" */}
 ```python exec id=vol-gate-8-report role=build
 # Gate 8: reproducible report and volatility artifacts.
-report_contains_recommendation = "PM recommendation" in ref["report_html"] and bool(
-    ref["PM_recommendation"]
+recommendation_present = bool(ref["PM_recommendation"].strip())
+stress_matches = (
+    ref["stress_by_position"] == ref["scenario"].set_index("position").pnl_usd.to_dict()
 )
-report_is_html = "<html" in ref["report_html"].lower()
-report_contains_total = f"{ref['total_value']:,.2f}" in ref["report_html"]
+summary = ref["pm_summary"].loc[ref["as_of"]]
+summary_matches = bool(
+    abs(summary["Value (USD)"] - ref["total_value"]) < 0.01
+    and abs(summary["Joint stress (USD)"] - ref["scenario"].pnl_usd.sum()) < 0.01
+    and abs(summary["IRS SIMM (USD)"] - ref["SIMM"]) < 0.01
+    and abs(summary["Physical ECL (USD)"] - ref["physical_ECL"]) < 1e-8
+    and abs(summary["Active return (next 3 weeks)"] - ref["linked_effects"]) < 1e-12
+)
 replication_rows = len(ref["replication"])
 finite_strike_residual = float(ref["replication"].finite_strike_residual.abs().max())
 variance_attribution_rows = len(ref["variance_attribution"])
 delivery_rows = len(ref["delivery"])
 
 report_failures = sum((
-    not report_contains_recommendation,
-    not report_is_html,
-    not report_contains_total,
+    not recommendation_present,
+    not stress_matches,
+    not summary_matches,
     replication_rows != 2,
     not (finite_strike_residual < 1_000),
     variance_attribution_rows != 3,
@@ -2977,9 +2995,9 @@ report_passed = report_failures == 0
 add_check(
     "8 reproducible report and volatility artifacts",
     {
-        "recommendation_present": report_contains_recommendation,
-        "HTML_present": report_is_html,
-        "reported_total_present": report_contains_total,
+        "recommendation_present": recommendation_present,
+        "stress_matches": stress_matches,
+        "summary_matches": summary_matches,
         "replication_rows": replication_rows,
         "max_finite_strike_residual": finite_strike_residual,
         "variance_attribution_rows": variance_attribution_rows,
@@ -3006,7 +3024,7 @@ add_check(
 
 </BuildIt>
 
-<LabCard notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" title="Credit capstone reference" description="Run the independent eight-stage reference, reconciliations and HTML tear sheet export." />
+<LabCard notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" title="Credit capstone reference" description="Run the eight stages, reconcile the results and compose the PM charts." />
 
 <Exercise id="capstone-credit" title="Accept the credit reference" question="Run the eight acceptance gates from a fresh baseline. Explain each scoped limitation before using this reference to assess a submission.">
 
@@ -3025,7 +3043,7 @@ print(acceptance_table.to_string(index=False))
 
 </Exercise>
 
-<LabCard notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" title="Vol capstone reference" description="Run the independent eight-stage reference, reconciliations and HTML tear sheet export." />
+<LabCard notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" title="Vol capstone reference" description="Run the eight stages, reconcile the results and compose the PM charts." />
 
 <Exercise id="capstone-vol" title="Accept the vol reference" question="Run the eight acceptance gates from a fresh baseline. Explain each scoped limitation before using this reference to assess a submission.">
 

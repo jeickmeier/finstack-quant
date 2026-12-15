@@ -20,6 +20,13 @@ from finstack_quant._wire.valuations import (
 class FiIndexTotalReturnSwap(_FactoryOnly):
     """Total-return swap on a fixed-income index priced with a carry model.
 
+    Credit indices can supply a separate ``spread_duration_id`` in the
+    underlying. Request ``cs01`` to measure first-order index exposure to
+    one basis point of credit spread widening, holding benchmark rates and
+    carry fixed. The amount in notional currency is negative for a receiver
+    with positive spread duration. Results include ``cs01::<index_id>``.
+    The independent ``duration_dv01`` uses the rate duration scalar.
+
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import FiIndexTotalReturnSwap
@@ -322,7 +329,8 @@ class FiIndexTotalReturnSwap(_FactoryOnly):
         Returns
         -------
         dict[str, object] | str
-            Underlying index parameters (index ID, yield, duration, base currency).
+            Index ID, currency and market scalar IDs for annual decimal yield,
+            rate duration and optional credit spread duration in years.
 
         Notes
         -----
@@ -495,7 +503,12 @@ class FiIndexTotalReturnSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : IndexUnderlyingParams
-            Underlying index parameters (index ID, yield, duration, base currency).
+            Index ID and currency with optional market scalar IDs. Use
+            ``yield_id`` for continuously compounded annual decimal carry,
+            ``duration_id`` for rate duration and ``spread_duration_id``
+            for credit spread duration. Durations are finite, signed,
+            unitless scalars in years. Omit ``spread_duration_id`` for
+            non-credit indices. An explicit CS01 request then fails.
 
         Returns
         -------

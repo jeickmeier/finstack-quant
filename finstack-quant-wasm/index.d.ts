@@ -8464,6 +8464,30 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly standardOptionGreeks: typeof wasm.standardOptionGreeks;
   /**
+   * Reprice a position across a shock grid and estimate local delta and gamma at each point.
+   * @param reprice - Synchronous function of a signed shock from the base market. Return a ValuationResult for the same instrument, date and currency on each call. The engine also requests zero and both neighbours of each shock and reuses identical marks.
+   * @param spot - Positive finite base spot for percentage shocks (5 means +5%). Omit or pass null for basis-point shocks (5 means +5 bp).
+   * @param shocks - Nonempty list of distinct finite shifts in percentage points or bp. Defaults to [-50, -25, -10, -5, 0, 5, 10, 25, 50].
+   * @param step - Positive finite central difference half-width in shock units. Defaults to 0.1 percentage point or 1 bp.
+   * @returns TableEnvelope in ascending shock order with instrument_id, ISO date as_of, currency, shock_unit ("percent" or "bp"), shock, step, shifted spot (null for bp), pv and pnl from zero shock in valuation currency. Signed delta and gamma are currency per spot unit and squared spot unit, or per bp and squared bp.
+   * @throws TypeError - A parameter has the wrong type, the callback is asynchronous or a generator, or its return value is not a plain object.
+   * @throws Error - Invalid grid, nonpositive stressed spot, indistinguishable bumps, malformed or inconsistent valuations, or nonfinite results. Exceptions thrown by reprice propagate unchanged.
+   * @example
+   * ```typescript
+   * import init, { core, valuations } from "finstack-quant-wasm";
+   * await init();
+   * const equity = valuations.instruments.Equity.example();
+   * const market = new core.MarketContext();
+   * const spot = 200;
+   * const ladder = valuations.instruments.riskLadder(shock => {
+   *   market.insertPrice("AAPL-SPOT", spot * (1 + shock / 100), "USD");
+   *   return equity.price(market.toJson(), "2025-01-02");
+   * }, spot, [-5, 0, 5]);
+   * console.log(ladder.columns.find(column => column.name === "pnl")?.data.values);
+   * ```
+   */
+  readonly riskLadder: typeof wasm.riskLadder;
+  /**
    * Per-flow cashflow envelope for an instrument, as a plain object.
    *
    * Returns the Rust `InstrumentCashflowEnvelope` as a structured value.
@@ -11348,17 +11372,6 @@ export interface StatementsAnalyticsNamespace {
    * @returns Plain-text check report.
    */
   readonly renderCheckReportText: typeof wasm.renderCheckReportText;
-  /**
-   * Render a check report as HTML.
-   *
-   * # Errors
-   *
-   * Rejects `report_json` when it is malformed or incompatible with the check
-   * report schema.
-   * @param reportJson - Check-report JSON.
-   * @returns HTML check report.
-   */
-  readonly renderCheckReportHtml: typeof wasm.renderCheckReportHtml;
   /**
    * Percentile rank of `value` within `values` on a 0-1 scale (Rust `percentile_rank(values, value)`).
    *

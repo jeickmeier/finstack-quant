@@ -149,6 +149,8 @@ pub enum ShockBasis {
     ZSpread,
     /// One basis point on the option-adjusted spread itself.
     OptionAdjustedSpread,
+    /// Credit-index spread risk implied by the reference spread duration in years.
+    IndexSpreadDuration,
     /// One basis point on the hazard intensity, with no quote replay. A
     /// diagnostic for testing, not a market shock.
     HazardRate,

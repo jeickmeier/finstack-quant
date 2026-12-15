@@ -12,7 +12,7 @@ status: published
 
 <DeskContext question={"The PM has five minutes. What should they do, and which evidence supports that decision?"}>
 
-A report is the final stage of an analytical process. It must preserve dates, units, model assumptions and reconciliations while making the decision easy to find. In this lesson the same native results produce a detailed report pack, an exact reconstruction from public presentation primitives and a compact six-KPI PM brief.
+A portfolio manager needs a decision, the evidence for it and the conditions that could change it. Start with a marked book. Use individual charts and tables to check the numbers, then choose which panels earn space in the brief.
 
 Complete two sessions: assemble the traceable evidence pack, then design and challenge the decision brief. The report date is 15 October 2025. The performance history covers the three earlier observation periods. The loan introduced in 4.3 is acquired at the report date using settled cash; that disclosed acquisition prevents a later holding from being silently inserted into historical returns.
 
@@ -26,7 +26,7 @@ Traceability requires an unbroken path from fixture to calculation to output. Ke
 
 The evidence pack contains different windows and methods. Three-period account performance is historical within this synthetic fixture. The January–February attribution is a separately dated methodological example. The risk report uses the synthetic covariance panel and a fixed risk-capital denominator, while the stress report uses actual native revaluation of the current holdings. These outputs must retain their labels. In particular, a model VaR is not a realized return, a Taylor residual is not alpha and an unknown liquidity estimate is not zero.
 
-The reporting package is a pure presentation layer. `TearSheet`, `Section` and `KPI` compose the convenience functions. A primitive reconstruction should preserve numerical results exactly. The performance helper prints no numeric-mode line, because `Performance` carries no provenance stamp; add verified arithmetic and observation metadata before rendering. Presentation text does not establish calculation precision. Charts need an explicit origin, units and observation window. Use restrained colour for meaning, remove decoration and explain missing or undefined values rather than hiding them.
+Each plotting function reads a result from the engine and returns a Matplotlib axis. Use a shared date axis when two series cover the same window. Use separate panels for the one-month attribution, the current book’s proxy risk and the immediate stress. Keep unrounded numbers in the working tables.
 
 </Standard>
 
@@ -36,7 +36,7 @@ The reporting package is a pure presentation layer. `TearSheet`, `Section` and `
 
 First value the 15 January common book, which lesson 4.3 completes, as a dated opening snapshot. Its native position subtotal reconciles in decimal USD.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="common-book-holdings" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="common-book-holdings" role="build" */}
 ```python exec id=common-book-holdings role=build
 from datetime import date
 
@@ -77,44 +77,25 @@ print("Reconciled USD total:", total)
 
 <ExecutedOutput lesson="4.5" block="common-book-holdings" />
 
-Compose the opening holdings report from that valuation: the holdings table, the credit sensitivity by qualified key and the liquidity evidence. It does not claim to be the October account's performance report.
+Inspect January holdings alongside the credit sensitivity by qualified key and the liquidity evidence. Compare native currencies with the USD marks before reading the ranking.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="native-pm-report" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="native-pm-report" role="build" */}
 ```python exec id=native-pm-report role=build
 from _shared.analyst_liquidity import liquidity_panel
+import matplotlib.pyplot as plt
 
 from finstack_quant.portfolio import aggregate_metrics
-from finstack_quant.reporting.document import KPI, Section, TearSheet
-from finstack_quant.reporting.theme import INSTITUTIONAL
+from finstack_quant.reporting import plots
 
 risk = aggregate_metrics(valuation)
 totals = risk.to_pandas().rename(columns={"metric_id": "key", "total": "USD per bp"})
 credit = totals[totals["key"].str.startswith("cs01::")]
+capacity = liquidity_panel()[["source", "daily_capacity"]]
 
-report = TearSheet(
-    INSTITUTIONAL,
-    "Analyst common book",
-    [
-        Section(
-            "Decision and conditions",
-            "<p>Hold pending confirmation of the private loan's executable liquidity. Size any hedge from qualified curve and credit sensitivities; positive bump P&amp;L sets the sign.</p>",
-        ),
-        Section.from_dataframe("Holdings and currency reconciliation", frame),
-        Section.from_dataframe(
-            "Credit risk by qualified key", credit, formats={"USD per bp": "{:,.2f}".format}
-        ),
-        Section.from_dataframe(
-            "Liquidity evidence", liquidity_panel()[["source", "daily_capacity"]].reset_index()
-        ),
-    ],
-    kpis=[KPI("Native common-book PV", f"{total:,.2f} USD"), KPI("Positions", str(len(rows)))],
-    generated=AS_OF,
-    subtitle="Teaching fixture; no CLO sleeve in this common book",
-)
-report.save("analyst-pm-report.html")
-
+ax = plots.holdings(valuation, limit=None)
+ax.set_title(f"Common book on {AS_OF} · USD {total:,.2f}")
 print(credit.to_string(index=False))
-print("Saved analyst-pm-report.html and pm-report-positions.csv from the same valuation.")
+print(capacity.to_string())
 ```
 {/* /notebook-block */}
 
@@ -122,7 +103,7 @@ print("Saved analyst-pm-report.html and pm-report-positions.csv from the same va
 
 The performance section needs the account of lesson 3.1: the dated book, its payments, trades and external flows, and the linked return they give. Compute it again here from the same dated records. `history_spec` returns the book held on a date, which lesson 3.1 builds in view as `book_on`, and `history_market` returns that date's market. Payments settle to USD cash, a trade exchanges cash for units at the day's unit value, and an external flow ends one linking segment and starts the next.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="report-performance-source" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="report-performance-source" role="build" */}
 ```python exec id=report-performance-source role=build
 from datetime import timedelta
 
@@ -232,7 +213,7 @@ print({"linked_return": linked.cumulative, "settled_cash_usd": cash, "nav_usd": 
 
 The attribution section needs the month of lesson 3.4. One call attributes the base book's USD P&L between 16 January and 16 February by factor, with currency translation as its own bucket. The last line prints the book's P&L beside the sum of those buckets, and the two agree. A Taylor expansion of the USD corporate bond is a second method for one position; its residual is approximation error and is reported as such.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="report-attribution-source" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="report-attribution-source" role="build" */}
 ```python exec id=report-attribution-source role=build
 from _shared.analyst_book import instruments
 
@@ -284,7 +265,7 @@ print({
 
 At 15 October, the original deposits have matured and their proceeds are already in settled cash. Historical option trades remain in the current quantities; `history_spec` returns that dated book, which lesson 3.1 builds in view as `book_on`. Add the term loan at its current native PV and fund it from that cash. Check required risk applicability and the native-currency/USD subtotal before composing the report. The plus-100 bp experiment shifts USD-OIS zeros with hazards fixed; `scenario_pnl` reprices the book under the shock and reports the PV difference, rather than inconsistent quote-space credit sensitivities.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="report-date-acquisition" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="report-date-acquisition" role="build" */}
 ```python exec id=report-date-acquisition role=build
 from decimal import Decimal
 
@@ -341,73 +322,28 @@ print({
 
 <ExecutedOutput lesson="4.5" block="report-date-acquisition" />
 
-The convenience performance report and its primitive reconstruction have identical HTML. The additional chart independently reconstructs cumulative return from the three derived returns, including the zero-return starting observation.
+Compare the benchmark and the account over exactly three observed periods. The cumulative path ends at the linked return. The lower panel shows where the account fell below its peak.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="performance-report-primitives" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="performance-report-primitives" role="build" */}
 ```python exec id=performance-report-primitives role=build
 from pathlib import Path
 
 import numpy as np
 
-from finstack_quant.reporting import performance_tearsheet
-from finstack_quant.reporting.charts import line_chart
-
-perf_report = performance_tearsheet(
-    book_performance,
-    sections=["summary", "stats", "cumulative", "drawdown"],
-    title="Account performance: January 15-October 15, 2025",
-    subtitle="Three observed periods; base holdings before the report-date loan purchase",
-    generated=report_date,
-    risk_free_rate=0.0,
-    mar=0.0,
-    omega_threshold=0.0,
-    confidence=0.95,
-    window=63,
-)
-# Add verified provenance: Performance carries no numeric-mode stamp, so the helper prints none.
-perf_report.meta_lines = [
-    "Native analytical returns (f64); display formatting only",
-    "Three quarterly observations; zero risk-free rate",
-]
-perf_report.save("performance-report.html")
-
-# The convenience report is composed entirely of the public primitives.
-primitive = TearSheet(
-    INSTITUTIONAL,
-    perf_report.title,
-    [Section(s.title, s.body, s.subtitle) for s in perf_report.sections],
-    eyebrow=perf_report.eyebrow,
-    subtitle=perf_report.subtitle,
-    meta_lines=list(perf_report.meta_lines),
-    kpis=[KPI(k.label, k.value, k.cls) for k in perf_report.kpis],
-    generated=perf_report.generated,
-    footer_left=perf_report.footer_left,
-    footer_right=perf_report.footer_right,
-)
-primitive.save("performance-primitives.html")
-
-# Also reconstruct the data behind the cumulative-return chart independently.
-curve = np.r_[0.0, np.cumprod(1 + np.array(returns)) - 1]
-Path("performance-primitive-curve.svg").write_text(
-    line_chart(list(history_dates), curve.tolist(), theme=INSTITUTIONAL, y_pct=True, zero=True)
-    + "\n"
-)
-
-print({
-    "sections": len(primitive.sections),
-    "kpis": len(primitive.kpis),
-    "same_html_as_the_convenience_report": primitive.to_html() == perf_report.to_html(),
-    "independent_curve_end": float(curve[-1]),
-    "linked_cumulative_return": linked.cumulative,
-})
+fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(9, 5), layout="constrained")
+plots.cumulative_returns(book_performance, tickers=["BOOK", "BENCH"], ax=top)
+plots.drawdown(book_performance, ticker="BOOK", ax=bottom)
+fig.suptitle(f"Account before loan purchase · {start_date} to {end_date}")
+book_curve = top.lines[0].get_ydata()
+print(f"Linked return across {len(book_curve)} quarters {linked.cumulative:.2%}")
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="4.5" block="performance-report-primitives" />
 
-The attribution report retains the Taylor residual; its companion whole-book waterfall reconciles within USD 1e-6. The risk report uses the same aligned synthetic proxy method studied in 3.2 and 4.4, with current quantities and USD 100,000 risk capital per full contract. Euler contributions close within USD 1e-8.
+The single-bond Taylor approximation keeps its residual. Compare it with the base book’s factor waterfall over the same month. The proxy model uses the October holdings and synthetic daily observations.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="attribution-and-proxy-risk" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="attribution-and-proxy-risk" role="build" */}
 ```python exec id=attribution-and-proxy-risk role=build
 from _shared.analyst_liquidity import position_factor_panel
 
@@ -417,21 +353,13 @@ from finstack_quant.models.factor.risk import (
     PositionRiskSource,
     position_risk_report,
 )
-from finstack_quant.reporting import attribution_tearsheet, portfolio_risk_tearsheet
-from finstack_quant.reporting.charts import waterfall_chart
 
-attr_report = attribution_tearsheet(
-    taylor,
-    title="USD corporate bond: January 16-February 16, 2025",
-    subtitle="Native Taylor attribution; residual retained",
-    generated=report_date,
-)
-attr_report.save("instrument-attribution.html")
-
-Path("whole-book-attribution.svg").write_text(
-    waterfall_chart(list(waterfall_totals), list(waterfall_totals.values()), theme=INSTITUTIONAL)
-    + "\n"
-)
+fig, (left, right) = plt.subplots(1, 2, figsize=(13, 4), layout="constrained")
+plots.pnl_waterfall(book_attribution, ax=left)
+plots.pnl_waterfall(taylor, ax=right)
+left.set_title("Base book · waterfall")
+right.set_title("USD corporate · Taylor")
+fig.suptitle(f"Attribution from {a0} to {a1}")
 
 # Same synthetic proxy exposures as lessons 3.2/4.4, with shrinkage for the current holdings.
 report_ids = report_book.position_ids
@@ -444,14 +372,6 @@ report_var = position_risk_report(
         report_ids, PositionRiskSource.parametric(proxy_exposures, proxy_cov), confidence=0.99
     )
 ).decomposition
-risk_report = portfolio_risk_tearsheet(
-    report_var,
-    title="Current holdings: synthetic proxy risk",
-    subtitle="99% one-day Gaussian; USD 100,000 fixed risk capital per full contract; not actual historical book returns",
-    generated=report_date,
-)
-risk_report.save("proxy-risk-report.html")
-
 print(
     report_var.to_pandas()[["position_id", "component_var", "relative_var"]].to_string(index=False)
 )
@@ -461,22 +381,26 @@ print("Portfolio 99% one-day VaR (USD):", round(report_var.portfolio_var, 2))
 
 <ExecutedOutput lesson="4.5" block="attribution-and-proxy-risk" />
 
-The stress report shows the full repricing P&L of the plus-100 bp shock. The provenance table records the input, the window and the unit behind each output of the pack.
+Compare the risk contributions to the immediate USD-OIS zero-curve shock. The proxy covariance uses fixed risk capital per contract. The stress uses the marked positions. Keep each calculation’s inputs, window and units next to its result.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="report-pack-and-primitives" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="report-pack-and-primitives" role="build" */}
 ```python exec id=report-pack-and-primitives role=build
-from finstack_quant.reporting import scenario_tearsheet
+fig, (left, right) = plt.subplots(1, 2, figsize=(13, 5), layout="constrained")
+plots.risk_contributions(report_var, unit="USD", ax=left)
 
-scenario_report = scenario_tearsheet(
-    scenarios={"USD-OIS zero +100 bp, fixed hazard": stress_pnl},
-    title="Current book full repricing",
-    subtitle="Immediate curve-space shock; unchanged cash; no quote-space risk request",
-    generated=report_date,
-)
-scenario_report.meta_lines = [
-    "Native currency PVs and f64 scenario differences; display formatting only"
+# Match the rows across panels so each position reads straight across.
+order = [
+    row.position_id
+    for row in sorted(report_var.var_contributions, key=lambda row: row.component_var)
 ]
-scenario_report.save("stress-report.html")
+by_position = stress.pnl.by_position
+changes = {name: by_position[name] for name in order}
+
+right.set_title(f"USD-OIS +100 bp · USD {stress_pnl:,.0f}")
+right.set_ylabel("Position")
+plots.scenario_comparison(changes, unit="Change in value (USD thousands)", ax=right)
+right.xaxis.set_major_formatter(lambda value, _: f"{value / 1_000:,.0f}")
+fig.suptitle(f"Current positions on {report_date} · one-day proxy risk and immediate stress")
 
 provenance = pd.DataFrame([
     {
@@ -515,7 +439,7 @@ print(provenance.to_string(index=False))
 
 Choose account NAV, linked TWR, linked Modified Dietz, sum of qualified USD-OIS bucketed DV01, qualified ACME-HZD CS01 and the full repricing rates-stress P&L. TWR and Modified Dietz answer different questions: the first removes the timing of external flows and the second keeps it. The bucket sum and qualified credit key are selected exposures, not a claim to summarize every currency, curve or option Greek. Keep the full risk inventory in the detailed pack. The bucket sum is a local sensitivity summary under the native tenor bump convention; it need not exactly equal a finite parallel-zero shock. `metric_series` returns each bucket with its financial basis and coverage. Here we use complete groups only. `require_total` raises `KeyError` for an absent key and `ValueError` for ambiguous or incomplete totals.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="six-pm-kpis" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="six-pm-kpis" role="build" */}
 ```python exec id=six-pm-kpis role=build
 import json
 
@@ -541,9 +465,12 @@ kpi_values = {
     "ACME-HZD CS01 USD/bp": report_risk.require_total("cs01::ACME-HZD"),
     "USD-OIS +100 bp P&L USD": stress_pnl,
 }
-kpis = [
-    KPI(k, f"{v:.2%}" if "TWR" in k or "Dietz" in k else f"{v:,.2f}") for k, v in kpi_values.items()
-]
+kpis = pd.DataFrame({
+    "Metric": list(kpi_values),
+    "Value": [
+        f"{v:.2%}" if "TWR" in k or "Dietz" in k else f"{v:,.2f}" for k, v in kpi_values.items()
+    ],
+})
 Path("one-page-kpis.json").write_text(json.dumps(kpi_values, indent=2) + "\n")
 
 print(
@@ -556,11 +483,11 @@ print(
 
 <ExecutedOutput lesson="4.5" block="six-pm-kpis" />
 
-Lay the six KPIs over the account subtotal bridge and the actionable stress. Both tables go from a data frame to the page through `Section.from_dataframe`, which rounds for display only.
+Display the six KPIs next to the current holdings. Verify that the native position subtotal and remaining cash reconcile to NAV before rounding the table for display.
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="one-page-pm-report" role="build" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="one-page-pm-report" role="build" */}
 ```python exec id=one-page-pm-report role=build
-# Preserve Decimal values for reconciliation; round only the HTML display.
+# Use unrounded amounts to reconcile NAV.
 reconciliation = pd.DataFrame([
     {"Component": "Native current positions", "Amount (USD)": native_total},
     {"Component": "Settled USD cash after loan acquisition", "Amount (USD)": settled_cash},
@@ -574,135 +501,57 @@ stress_row = pd.DataFrame([
     }
 ])
 
-# Local presentation rules travel with this standalone brief and its redesigns.
-# Existing table primitives retain the institutional theme; finance inputs are unchanged.
-pm_brief_css = """<style>
-.fq-ts { max-width:800px; margin:0 auto; padding:24px 30px; box-sizing:border-box; }
-.fq-ts .head { align-items:flex-start; margin-bottom:14px; padding-bottom:12px; gap:18px; }
-.fq-ts .head .title { font-size:24px; }
-.fq-ts .head .meta { max-width:235px; flex-shrink:0; font-size:10px; }
-.fq-ts .kpis { grid-template-columns:repeat(3,minmax(0,1fr)); padding:10px 0; margin-bottom:16px; row-gap:12px; }
-.fq-ts .kpi { min-width:0; padding:0 12px; }
-.fq-ts .kpi:nth-child(3n) { border-right:0; }
-.fq-ts .kpi:nth-child(n+4) { padding-top:12px; border-top:1px solid #e4e1d8; }
-.fq-ts .kpi .lbl { font-size:9px; line-height:1.35; min-height:2.7em; margin-bottom:5px; }
-.fq-ts .kpi .val { font-size:22px; font-variant-numeric:tabular-nums; }
-.fq-ts .secttl { margin-top:18px; padding-bottom:5px; }
-.fq-ts p { margin:6px 0 10px; font-size:12px; line-height:1.45; }
-.fq-ts table.dd th, .fq-ts table.dd td { padding:6px 4px; }
-.fq-ts .foot { margin-top:20px; gap:16px; font-size:9px; }
-@media (max-width:600px) {
- .fq-ts { padding:20px; } .fq-ts .head { display:block; }
- .fq-ts .head .meta { text-align:left; margin-top:8px; max-width:none; }
- .fq-ts .kpi { padding:0 8px; } .fq-ts .kpi .val { font-size:18px; }
- .fq-ts .kpi .lbl { font-size:8px; }
-}
-@media print {
- @page { size:letter; margin:0.45in; }
- body { margin:0 !important; padding:0 !important; background:white !important; }
- .fq-ts { max-width:none; padding:0; border-radius:0; }
- .fq-ts .head, .fq-ts .kpis, .fq-ts table { break-inside:avoid; }
- .fq-ts .secttl { break-after:avoid; }
-}
-</style>"""
-
-pm_report = TearSheet(
-    INSTITUTIONAL,
-    "PM decision brief",
-    [
-        Section(
-            "Decision and conditions",
-            pm_brief_css
-            + "<p>Maintain the current allocation pending review of the private loan's covenant breach and unobservable exit capacity. Use the qualified USD-OIS sensitivity to size a rates hedge; assess credit separately.</p>",
-        ),
-        Section.from_dataframe(
-            "Account reconciliation", reconciliation, formats={"Amount (USD)": "{:,.2f}".format}
-        ),
-        Section.from_dataframe(
-            "Stress the PM can act on",
-            stress_row,
-            formats={"P&L (USD)": "{:,.2f}".format, "NAV impact": "{:.2%}".format},
-            subtitle="Immediate; fixed credit hazard and other inputs; cash unchanged",
-        ),
-        Section(
-            "What these numbers mean",
-            "<p>TWR removes external-flow timing; Modified Dietz weights each external flow by the share of its quarter remaining, so it keeps the investor's flow timing. XIRR is not reported: the withdrawal followed by a subscription gives the investor cashflows more than one sign change, outside the solver's single-root contract. The loan was bought at today's native PV using settled cash, so historical returns precede that acquisition. Risk KPIs cover the named curve and hazard only, not every factor. Three observed return periods cannot establish skill. Synthetic liquidity is not an executable quote.</p>",
-        ),
-    ],
-    kpis=kpis,
-    generated=report_date,
-    subtitle="Common-book account after deposit maturities; synthetic teaching case",
-    meta_lines=[
-        "As of " + str(report_date),
-        "Amounts in USD; qualified sensitivities retain their sign",
-    ],
-    footer_left="Source pack: holdings, provenance, performance, attribution, proxy risk and stress",
+fig, (left, right) = plt.subplots(1, 2, figsize=(13, 4), layout="constrained")
+left.set_axis_off()
+table = left.table(
+    cellText=kpis.values,
+    colLabels=kpis.columns,
+    cellLoc="left",
+    colLoc="left",
+    colWidths=[0.68, 0.32],
+    bbox=[0, 0.12, 1, 0.8],
 )
-pm_report.save("one-page-pm-report.html")
+table.auto_set_font_size(False)
+table.set_fontsize(10)
+left.set_title(f"Account on {report_date}")
 
-print("Saved one-page-pm-report.html; every displayed number comes from this execution.")
+plots.holdings(report_valuation, limit=None, ax=right)
+fig.suptitle("Hold pending covenant and liquidity review", fontweight="bold")
+
+print(reconciliation.to_string(index=False))
+print(stress_row.to_string(index=False))
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="4.5" block="one-page-pm-report" />
 
-The decision remains conditional: the private loan's covenant position and unavailable exit capacity need attention. A well-formatted positive return does not resolve those issues. The PM brief contains the decision, six KPIs, the account subtotal bridge, the actionable stress and interpretation. Downloads preserve unrounded values and provenance for review. The brief rounds only display values, builds its themed tables with `Section.from_dataframe` under human column labels, and arranges six KPIs in a compact three-column, two-row strip. Its local print rules target one standard letter page; the Decimal subtotal checks remain unchanged.
+The loan’s covenant position and unavailable exit capacity need attention before increasing the allocation. Preserve the unrounded downloads so another analyst can reconcile NAV, verify the shock and review the decision.
 
 </BuildIt>
 
-<LabCard notebook="09_reporting/reporting_performance_tearsheet.ipynb" title="Two-session reporting lab" description="Run every report, reconstruct the primitives, explain the six KPIs and complete both redesign exercises." />
-<LabCard notebook="09_reporting/reporting_portfolio_risk_tearsheet.ipynb" title="Detailed risk report lab" description="Inspect VaR/ES contributions and risk-budget presentation; retain the loss and exposure units." />
-<Exercise title="Remove chart junk and ambiguity" question={"Redesign the deliberately bad report. Preserve every underlying calculation while removing decoration, ambiguous labels and unsupported claims."}>
+<LabCard notebook="09_reporting/pm_decisions.ipynb" title="Two-session reporting lab" description="Combine individual panels, reconcile NAV, explain the six KPIs and complete both exercises." />
+<LabCard notebook="09_reporting/portfolio_and_risk.ipynb" title="Detailed risk report lab" description="Inspect VaR/ES contributions and risk-budget presentation; retain the loss and exposure units." />
+<Exercise title="Remove chart junk and ambiguity" question={"Turn the unlabeled stress result into a chart that identifies the date, unit and shock. Verify that the value is unchanged."}>
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="exercise-redesign-report" role="exercise" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="exercise-redesign-report" role="exercise" */}
 ```python exec id=exercise-redesign-report role=exercise
-# Deliberately bad presentation variant, isolated from the good source data.
-bad = TearSheet(
-    INSTITUTIONAL,
-    "Amazing performance!",
-    [
-        Section(
-            "Chart",
-            '<div style="height:240px;background:linear-gradient(45deg,red,cyan);font-size:52px">UP!</div>',
-        ),
-        Section(
-            "Numbers",
-            pd.DataFrame(list(kpi_values.items()), columns=["metric", "value"]).to_html(
-                index=False
-            ),
-        ),
-    ],
-    kpis=[
-        KPI("Return", str(linked.cumulative)),
-        KPI("VaR", str(report_var.portfolio_var)),
-    ],
-)
-bad.save("deliberately-bad-report.html")
-# Reuse checked calculations; change presentation, labels and hierarchy only.
-redesigned = TearSheet(
-    INSTITUTIONAL,
-    "Decision, evidence, conditions",
-    list(pm_report.sections),
-    kpis=list(pm_report.kpis),
-    subtitle=pm_report.subtitle,
-    meta_lines=list(pm_report.meta_lines),
-    generated=report_date,
-)
-redesigned.save("redesigned-report.html")
-print(
-    "Removed decorative gradient, ambiguous Return/VaR labels and excessive precision; retained source values, dates, units and six decision KPIs."
-)
+# A number without its unit or horizon can be mistaken for a total loss.
+print("Unlabelled observation", stress_pnl)
+ax = plots.scenario_comparison({"USD-OIS zero +100 bp": stress.pnl})
+ax.set_title(f"Immediate repricing on {report_date} · fixed hazard")
+ax.set_xlabel("Change in portfolio value (USD)")
+print("Cash stays fixed. The bar shows the change in the marked positions.")
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="4.5" block="exercise-redesign-report" />
 
-The bad report omits dates, units and context, uses a decorative gradient and celebrates an unexplained direction. The redesign leads with a conditional decision and restores the checked six-KPI set. Displayed values must remain identical. Reject a cosmetic improvement that changes a negative result to a positive number or hides a material residual.
+A bare number leaves the portfolio manager guessing which risk it measures. The revised view identifies the shock, date, currency and fixed assumptions while retaining the same P&L.
 
 </Exercise>
 <Exercise title="Add the stress the PM needs" question={"Add an immediate 20% SPX spot decline, showing full repricing P&L, NAV impact and fixed-input assumptions. Explain which position drives the result."}>
 
-{/* notebook-block notebook="09_reporting/reporting_performance_tearsheet.ipynb" cell="exercise-add-stress-row" role="exercise" */}
+{/* notebook-block notebook="09_reporting/pm_decisions.ipynb" cell="exercise-add-stress-row" role="exercise" */}
 ```python exec id=exercise-add-stress-row role=exercise
 # Add a separately named downside equity scenario, not an unlabeled historical loss.
 equity_shock = ScenarioSpec(
@@ -721,26 +570,11 @@ additional = pd.DataFrame([
 ])
 additional.to_csv("additional-stress-row.csv", index=False)
 
-expanded = TearSheet(
-    INSTITUTIONAL,
-    "PM brief with equity stress",
-    [
-        *pm_report.sections,
-        Section.from_dataframe(
-            "Additional actionable stress",
-            additional.rename(
-                columns={"scenario": "Scenario", "PnL_USD": "P&L (USD)", "NAV_change": "NAV impact"}
-            ),
-            columns=["Scenario", "P&L (USD)", "NAV impact"],
-            formats={"P&L (USD)": "{:,.2f}".format, "NAV impact": "{:.2%}".format},
-            subtitle=additional.assumptions.iloc[0],
-        ),
-    ],
-    kpis=list(pm_report.kpis),
-    generated=report_date,
-)
-expanded.save("pm-report-with-equity-stress.html")
-
+ax = plots.scenario_comparison({
+    "USD-OIS zero +100 bp": stress.pnl,
+    "SPX spot −20%": equity_stress.pnl,
+})
+ax.set_title(f"Independent shocks on {report_date}")
 print(additional.to_string(index=False))
 print(equity_stress.pnl.to_pandas().to_string(index=False))
 print(

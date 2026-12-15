@@ -17,9 +17,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from finstack_quant.reporting.theme import INSTITUTIONAL
-
-from ._style import _axes, _heatmap, _legend, _percent
+from ._style import _INK, _MUTED, _NEG, _axes, _format_path, _heatmap, _legend
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -28,6 +26,7 @@ if TYPE_CHECKING:
 
     from finstack_quant.analytics import CorrelationResult, Performance
     from finstack_quant.models.factor.risk import PositionRiskDecomposition, StressAttribution
+    from finstack_quant.valuations import VarResult
 
 
 def _active_ticker(perf: Performance, ticker: str | int) -> tuple[int, str, npt.NDArray[np.datetime64]]:
@@ -38,17 +37,6 @@ def _active_ticker(perf: Performance, ticker: str | int) -> tuple[int, str, npt.
         raise ValueError(f"No active return observations for ticker {ticker!r}")
     index = perf.get_ticker_index(ticker) if isinstance(ticker, str) else ticker
     return index, perf.get_ticker_names()[index], np.asarray(dates, dtype="datetime64[D]")
-
-
-def _format_path(ax: Axes) -> Axes:
-    from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
-
-    locator = AutoDateLocator(minticks=3, maxticks=7)
-    ax.xaxis.set_major_locator(locator)
-    ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
-    _percent(ax)
-    _legend(ax)
-    return ax
 
 
 def cumulative_returns(
@@ -232,18 +220,77 @@ def return_distribution(
         xlabel="Return per observation",
         ylabel="Observations",
     )
+    return _tail_histogram(ax, returns, bins, var, es, percent=True)
+
+
+def pnl_distribution(result: VarResult, *, currency: str, bins: int = 30, ax: Axes | None = None) -> Axes:
+    """Show signed scenario P&L with the portfolio VaR and expected shortfall.
+
+    Parameters
+    ----------
+    result : VarResult
+        Historical scenario distribution from valuations.calculate_var.
+        The confidence level and both signed thresholds come from that result.
+    currency : str
+        Reporting currency code for the P&L amounts. The result omits this
+        label. No FX conversion or sign reversal is performed.
+    bins : int
+        Positive histogram bin count. Defaults to 30, or a single bar if
+        every scenario gives identical P&L.
+    ax : Axes or None
+        Existing axes or None to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Scenario counts by P&L in whole currency units, with a single marker
+        if the two engine thresholds coincide.
+
+    Raises:
+    ------
+    ValueError
+        If bins is invalid or the scenario distribution or currency label is empty.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.valuations import VarResult
+    >>> risk = VarResult.from_json(
+    ...     '{"var": -10.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 3.0],'
+    ...     ' "num_scenarios": 2, "confidence_level": 0.95}'
+    ... )
+    >>> plots.pnl_distribution(risk, currency="USD", ax=Figure().subplots()).get_xlabel()
+    'P&L (USD)'
+    """
+    if type(bins) is not int or bins < 1:
+        raise ValueError("bins must be a positive integer")
+    values = result.pnl_distribution
+    if not values or not currency.strip():
+        raise ValueError("Supply a nonempty scenario distribution and currency label.")
+    ax = _axes(
+        ax, title=f"Scenario risk at {result.confidence_level:.2%}", xlabel=f"P&L ({currency})", ylabel="Scenarios"
+    )
+    return _tail_histogram(ax, values, bins, result.var, result.expected_shortfall, percent=False)
+
+
+def _tail_histogram(ax: Axes, values: Sequence[float], bins: int, var: float, es: float, *, percent: bool) -> Axes:
     from matplotlib.ticker import MaxNLocator, PercentFormatter
 
-    if min(returns) == max(returns):
-        ax.bar(returns[0], len(returns), width=0.0002, alpha=0.72)
+    if min(values) == max(values):
+        ax.bar(values[0], len(values), width=0.0002 if percent else 1.0, alpha=0.72)
     else:
-        ax.hist(returns, bins=bins, rwidth=0.96, alpha=0.72)
+        ax.hist(values, bins=bins, rwidth=0.96, alpha=0.72)
+    fmt = ".2%" if percent else ",.2f"
     if var == es:
-        ax.axvline(var, color=INSTITUTIONAL.neg, linestyle="--", label=f"VaR = ES {var:.2%}")
+        ax.axvline(var, color=_NEG, linestyle="--", label=f"VaR = ES {var:{fmt}}")
     else:
-        ax.axvline(var, color=INSTITUTIONAL.ink, linestyle="--", label=f"VaR {var:.2%}")
-        ax.axvline(es, color=INSTITUTIONAL.neg, label=f"ES {es:.2%}")
-    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
+        ax.axvline(var, color=_INK, linestyle="--", label=f"VaR {var:{fmt}}")
+        ax.axvline(es, color=_NEG, label=f"ES {es:{fmt}}")
+    if percent:
+        ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     _legend(ax)
     return ax
@@ -355,7 +402,7 @@ def risk_contributions(decomposition: PositionRiskDecomposition, *, unit: str = 
         )
     ax.set_yticks(range(len(rows)), labels)
     ax.yaxis.set_inverted(True)
-    ax.axvline(0, color=INSTITUTIONAL.muted, linewidth=0.8)
+    ax.axvline(0, color=_MUTED, linewidth=0.8)
     _legend(ax)
     return ax
 

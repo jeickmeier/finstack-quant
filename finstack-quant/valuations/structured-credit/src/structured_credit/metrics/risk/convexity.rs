@@ -17,7 +17,8 @@
 //! an effective measure would reprice through the cashflow engine at ±Δy. Units
 //! are years².
 
-use crate::structured_credit::metrics::discounted_flows;
+use crate::structured_credit::metrics::quote::settlement_date;
+use crate::structured_credit::metrics::{discounted_flows, metric_deal};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -110,10 +111,7 @@ impl MetricCalculator for ConvexityCalculator {
         let disc_curve_id = context.require_discount_curve_id()?;
         let disc = context.curves.get_discount(disc_curve_id.as_str())?;
 
-        let settlement = super::super::quote::settlement_date(
-            context.instrument_as::<crate::structured_credit::StructuredCredit>()?,
-            context.as_of,
-        )?;
+        let settlement = settlement_date(metric_deal(context)?, context.as_of)?;
         let ytm_bump_bp =
             finstack_quant_valuations_core::metrics::sensitivities::bump_config::resolve(context)?
                 .ytm_bump_bp

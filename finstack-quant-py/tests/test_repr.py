@@ -17,7 +17,6 @@ import pytest
 from finstack_quant import finstack_quant
 from finstack_quant.core.rating_scales import RatingLevel, RatingScaleEntry, RatingScaleRegistry, ScorecardScale
 from finstack_quant.portfolio import Position, StrategyAllocationInput
-from finstack_quant.reporting.statements_common import StatementView
 from finstack_quant.statements_analytics import (
     CorkscrewConfig,
     CorkscrewExtension,
@@ -88,13 +87,6 @@ def test_extensions_repr_identifies_the_active_configuration() -> None:
     registry = RatingScaleRegistry([RatingScaleEntry("internal", "credit policy", scale)])
     extension = CreditScorecardExtension(ScorecardConfig("Internal"), registry)
     assert repr(extension) == 'CreditScorecardExtension(rating_scale="internal")'
-
-
-def test_statement_view_repr_identifies_the_view() -> None:
-    """Report a concise view summary in notebooks."""
-    rendered = repr(StatementView({"revenue": {"2025": 100.0}}))
-    assert rendered.startswith("StatementView(")
-    assert " object at 0x" not in rendered
 
 
 def test_serde_repr_formats_scalar_fields() -> None:

@@ -1,7 +1,7 @@
 # Instrument and metric reference
 
-**12 December 2026** · 79 priced instrument types · 217 unique metric IDs ·
-1,562 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
+**14 December 2026** · 79 priced instrument types · 217 unique metric IDs ·
+1,563 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
 defines the type-level menu. Present value is the result's `value` field.
 It is separate from the requested metrics.
 
@@ -23,21 +23,19 @@ denominator. Quotes and ratios remain independent of holding size and FX.
 
 ## Reading the tables
 
-Error annotations refer to the 10 December baseline. Its sample predates
-the cash and quote split and the dedicated bond option sensitivity.
+The 79 [pricing cases](../finstack-quant/valuations/tests/instruments/pricing-cases.json)
+were priced through Python `price_instrument` with the supplied model, market,
+date, history and overrides. Each registered ID received a separate request.
+Of 1,563 requests, 1,210 returned a finite scalar and 353 failed. The
+[coverage review](../finstack-quant-py/finstack_quant/reporting/INSTRUMENTS.md#metric-coverage)
+distinguishes those reference results from demonstrations on other inputs.
 
-Each row includes **all 12 shared IDs** below plus the IDs in the second column.
+Each row includes the 12 shared IDs below plus the listed additional IDs.
 The number in parentheses is the full count. A dagger (†) marks an additional
-ID that returned an error on the test case. The third column lists errors
-among the nine shared time and carry IDs. A dash means no entries.
-
-The three remaining shared IDs, `breakeven`, `hvar` and `expected_shortfall`,
-returned errors on every baseline case. They are omitted from the error
-column to keep the rows readable. The run used the instrument, market, patches,
-date and model in the [pricing cases](../finstack-quant/valuations/tests/instruments/pricing-cases.json)
-with default pricing options and no request-level overrides, history or
-recalibration provider. Each ID received an independent result through
-[`price_metric_values`](../finstack-quant/valuations/src/pricer/json/dispatch.rs#L644).
+ID that failed on this case. The third column lists the failed shared time
+and carry IDs. All 79 cases lacked a configured `breakeven` target. Only
+the bond had history and returned `hvar` and `expected_shortfall` in the
+reference run. These three shared IDs are omitted from the error column.
 
 | Shared IDs | Conditions |
 | --- | --- |
@@ -46,23 +44,29 @@ recalibration provider. Each ID received an independent result through
 | `breakeven` | Requires a configured target, carry and a usable sensitivity. |
 | `hvar`, `expected_shortfall` | Historical risk needs market history. The structured-credit deal overrides shortfall with a stochastic model output. |
 
-**Credit spread risk.** `cs01` and `bucketed_cs01` are the market measures:
-on a hazard curve they bump the par CDS quotes and recalibrate, and a bond or
-loan with no hazard curve bumps its z-spread. `hazard01` and
-`bucketed_hazard01` bump hazard intensities directly. They are diagnostics for
-testing, not market risk: portfolios publish no total for them and attribution
-does not use them. `recovery01` holds the credit spread quotes
-constant, shocks the recovery rate and recalibrates the hazard rates. The
-hazard curves in the test markets are calibrated from par CDS quotes, so
-both compute for the CDS, index, option and tranche cases.
+**Credit spread risk.** The signed scalar `cs01` measures sensitivity to
+a 1 bp widening. The applicable basis depends on the contract and model.
 
-**Interpreting errors.** Of 1,556 requests, 1,171 returned finite numbers and
-385 returned errors. Missing quotes, model choices, dates and calibration
-inputs can all cause errors. A finite result alone does not validate the
-shock, units or position sizing. The last column gives review priorities,
-including conditional enhancements for desks using those features.
-Dynamic result coordinates and measures published only as side effects sit
-outside the static list.
+- Calibrated hazard curves use par CDS quote shocks and recalibration. A
+  cash bond without a hazard curve can have parallel Z-spread or option-adjusted
+  spread risk without any `bucketed_cs01` quotes.
+- Deterministic structured deals and notes use projected waterfall payments
+  from settlement. A supplied price sets the Z-spread. Without a quote the
+  model mark uses zero incremental spread. The tenor bars allocate payment
+  sensitivity over time. The reference cases settle at closing.
+- For a credit-index TRS, set `underlying.spread_duration_id` to the unitless
+  index spread duration observation. A receiver loses notional times that
+  duration times 0.0001 for a 1 bp widening. The rate duration and funding
+  spread are separate inputs. Without this ID, CS01 is inapplicable.
+
+`hazard01` and `bucketed_hazard01` directly bump intensities. These
+diagnostics have no portfolio total. `recovery01` holds quoted spreads
+constant while recalibrating after a recovery change. See the
+[spread risk examples](../finstack-quant-py/examples/notebooks/02_pricing/credit_spread_risk.ipynb).
+
+A finite value alone does not validate the shock, units or position sizing.
+The last column gives review priorities. Dynamic coordinates and measures
+published only as side effects sit outside the static list.
 
 ## Rates and inflation
 
@@ -96,7 +100,7 @@ outside the static list.
 | `term_loan` (30) | `all_in_rate`, `bucketed_cs01`, `bucketed_dv01`, `cs01`, `discount_margin`†, `dv01`, `embedded_option_value`, `jump_to_default`†, `oas`†, `oid_eir_amortization`, `oid_eir_rate`, `recovery01`†, `yt2y`, `yt3y`, `yt4y`, `ytc`, `ytm`, `ytw` | — | Add accrued, weighted average life and callable volatility risk where modeled. |
 | `revolving_credit` (33) | `accrued`, `all_in_rate`, `available_capacity`, `bucketed_cs01`, `bucketed_dv01`, `bucketed_hazard01`†, `cs01`, `discount_margin`, `draw_option_cost`, `dv01`, `expected_loss`, `exposure_at_default`, `hazard01`†, `jump_to_default`†, `oid_eir_amortization`†, `oid_eir_rate`†, `price_from_dm`†, `recovery01`†, `utilization_rate`, `weighted_average_cost`, `ytm` | — | Add draw and utilization shocks. |
 | `repo` (23) | `accrued`, `bucketed_dv01`, `collateral_coverage`†, `collateral_value`†, `dv01`, `effective_rate`, `funding_risk`, `implied_collateral_return`†, `repo_interest`, `required_collateral`, `time_to_maturity` | — | Separate funding spread BPV from market DV01. Add collateral and haircut stress. |
-| `trs_fixed_income_index` (17) | `bucketed_dv01`, `duration_dv01`, `dv01`, `financing_annuity`, `par_spread` | — | Distinguish the duration proxy from repriced index spread and price risk. |
+| `trs_fixed_income_index` (18) | `bucketed_dv01`, `cs01`, `duration_dv01`, `dv01`, `financing_annuity`, `par_spread` | — | Supply index spread duration for credit CS01. Keep rate duration and financing risk separate. |
 
 ## Credit derivatives
 
@@ -116,8 +120,8 @@ outside the static list.
 | `agency_tba` (14) | `bucketed_dv01`, `dv01` | All five carry IDs, `theta`, `theta_carry`, `theta_period_days`, `theta_roll_down` | Support physical-delivery carry and forward mark, spread and prepayment risk. |
 | `dollar_roll` (16) | `bucketed_dv01`, `dv01`, `implied_financing_rate`, `roll_specialness` | — | Add front and back price risk and a financing-rate shock. |
 | `asset_backed_facility` (23) | `abf_advance_rate_utilization`, `abf_borrowing_base`, `abf_borrowing_base_cushion`, `abf_facility_irr`, `abf_residual_irr`, `bucketed_cs01`, `bucketed_dv01`, `bucketed_hazard01`†, `cs01`, `dv01`, `hazard01`† | — | Replace unusable hazard shocks with modeled default, recovery and prepayment risk. |
-| `structured_credit` (44) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`†, `bucketed_cs01`†, `bucketed_dv01`, `cdr`, `clean_price`†, `clean_price_pct`, `clo_warf`, `clo_was`, `cmbs_dscr`†, `convexity`†, `cpr`, `cs01`†, `default01`, `dirty_price`†, `dirty_price_pct`, `duration_mac`†, `duration_mod`†, `dv01`, `expected_loss`†, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`†, `z_spread`† | All five carry IDs | Separate model loss tails from historical shortfall. Identify the deal in spread buckets. |
-| `structured_credit_tranche` (43) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`†, `bucketed_cs01`†, `bucketed_dv01`, `cdr`, `clean_price`†, `clean_price_pct`, `clo_warf`†, `clo_was`†, `cmbs_dscr`†, `convexity`†, `cpr`, `cs01`†, `default01`, `dirty_price`†, `dirty_price_pct`, `duration_mac`†, `duration_mod`†, `dv01`, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`†, `z_spread`† | All five carry IDs | Repair note-specific price, yield, duration, convexity and pool lookups. |
+| `structured_credit` (44) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`, `bucketed_cs01`, `bucketed_dv01`, `cdr`, `clean_price`, `clean_price_pct`, `clo_warf`, `clo_was`, `cmbs_dscr`†, `convexity`, `cpr`, `cs01`, `default01`, `dirty_price`, `dirty_price_pct`, `duration_mac`, `duration_mod`, `dv01`, `expected_loss`†, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`, `z_spread`† | — | Separate model loss tails from historical shortfall. Identify the deal in spread buckets. |
+| `structured_credit_tranche` (43) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`, `bucketed_cs01`, `bucketed_dv01`, `cdr`, `clean_price`, `clean_price_pct`, `clo_warf`, `clo_was`, `cmbs_dscr`†, `convexity`, `cpr`, `cs01`, `default01`, `dirty_price`, `dirty_price_pct`, `duration_mac`, `duration_mod`, `dv01`, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`, `z_spread`† | — | Keep pool statistics separate from the note’s projected payments. Check the settlement date and quote basis. |
 
 ## Equities and volatility
 

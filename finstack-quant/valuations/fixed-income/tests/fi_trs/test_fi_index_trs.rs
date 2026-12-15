@@ -560,6 +560,94 @@ fn test_fi_index_trs_hy_vs_ig() {
     assert!(tr_pv_ig.amount().is_finite());
 }
 
+#[test]
+fn credit_index_cs01_uses_signed_spread_duration_independently_of_rate_duration() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::{MetricId, ShockBasis};
+
+    let market = create_market_context().insert_price(
+        "HY-SPREAD-DURATION",
+        MarketScalar::unitless(3.25).expect("spread duration"),
+    );
+    for (side, sign) in [(PayReceive::Receive, -1.0), (PayReceive::Pay, 1.0)] {
+        let mut trs = TestFIIndexTrsBuilder::new().side(side).build();
+        let pv = trs.value(&market, as_of_date()).expect("carry PV");
+        trs.underlying = trs.underlying.with_spread_duration_id("HY-SPREAD-DURATION");
+        let deps = trs.market_dependencies().expect("market inputs");
+        assert!(
+            deps.market_scalar_ids
+                .iter()
+                .any(|id| id == "HY-SPREAD-DURATION")
+        );
+        let registry = trs.family().metrics();
+        let menu = [MetricId::Cs01, MetricId::DurationDv01];
+        assert_eq!(trs.applicable_metrics(&menu, registry), menu);
+        let exposure = MetricId::composite(&MetricId::Cs01, &["HY-INDEX"]);
+        for key in [&MetricId::Cs01, &exposure] {
+            assert_eq!(
+                registry.metric_basis(key, &trs).expect("basis").shock,
+                ShockBasis::IndexSpreadDuration
+            );
+        }
+        let result = trs
+            .price_with_metrics(&market, as_of_date(), &menu, PricingOptions::default())
+            .expect("credit and rate risks");
+        assert_eq!(result.value, pv);
+        assert_eq!(result.measures["cs01"], sign * 3_250.0);
+        assert_eq!(result.measures["cs01::HY-INDEX"], sign * 3_250.0);
+        assert_eq!(result.measures["duration_dv01"], sign * 4_500.0);
+    }
+}
+
+#[test]
+fn cs01_requires_an_explicit_credit_reference_and_unitless_spread_duration() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let mut trs = TestFIIndexTrsBuilder::new().build();
+    let menu = [MetricId::Cs01, MetricId::DurationDv01];
+    assert_eq!(
+        trs.applicable_metrics(&menu, trs.family().metrics()),
+        [MetricId::DurationDv01]
+    );
+    let market = create_market_context();
+    let err = trs
+        .price_with_metrics(
+            &market,
+            as_of_date(),
+            &[MetricId::Cs01],
+            PricingOptions::default(),
+        )
+        .expect_err("a rate duration cannot stand in for credit risk");
+    assert!(err.to_string().contains("spread_duration_id"), "{err}");
+
+    trs.underlying = trs.underlying.with_spread_duration_id(" ");
+    assert!(trs.validate().is_err());
+    trs.underlying = trs.underlying.with_spread_duration_id("HY-SPREAD-DURATION");
+    let err = trs
+        .price_with_metrics(
+            &market,
+            as_of_date(),
+            &[MetricId::Cs01],
+            PricingOptions::default(),
+        )
+        .expect_err("missing spread duration");
+    assert!(err.to_string().contains("HY-SPREAD-DURATION"), "{err}");
+    let market = market.insert_price(
+        "HY-SPREAD-DURATION",
+        MarketScalar::price(Money::from((3_i64, USD))),
+    );
+    let err = trs
+        .price_with_metrics(
+            &market,
+            as_of_date(),
+            &[MetricId::Cs01],
+            PricingOptions::default(),
+        )
+        .expect_err("duration cannot be a monetary price");
+    assert!(err.to_string().contains("unitless"), "{err}");
+}
+
 // Analytical Verification Tests
 
 /// Verifies TRS pricing against a closed-form result under flat rates and flat yield.
@@ -1096,7 +1184,8 @@ fn serde_rejects_invalid_and_expired_fi_trs_zero_risk() {
         .is_err()
     );
 
-    let trs = TestFIIndexTrsBuilder::new().build();
+    let mut trs = TestFIIndexTrsBuilder::new().build();
+    trs.underlying = trs.underlying.with_spread_duration_id("HY-SPREAD-DURATION");
     let market = create_market_context();
     let expired_as_of = trs.schedule.end;
     let sens = trs
@@ -1111,9 +1200,11 @@ fn serde_rejects_invalid_and_expired_fi_trs_zero_risk() {
         .price_with_metrics(
             &market,
             expired_as_of,
-            &[MetricId::DurationDv01],
+            &[MetricId::DurationDv01, MetricId::Cs01],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("expired duration dv01");
+        .expect("expired rate and spread duration risk");
     assert_eq!(metrics.measures["duration_dv01"], 0.0);
+    assert_eq!(metrics.measures["cs01"], 0.0);
+    assert_eq!(metrics.measures["cs01::HY-INDEX"], 0.0);
 }

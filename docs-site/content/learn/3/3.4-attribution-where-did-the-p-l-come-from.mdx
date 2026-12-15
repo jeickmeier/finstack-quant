@@ -11,7 +11,7 @@ references:
 - '#dynkin-hyman-vankudre-1998'
 - '#jeet-partani-2023'
 - '#grinold-kahn-1999-active-portfolio'
-api: []
+api: ["finstack_quant.reporting.plots.pnl_waterfall"]
 status: published
 ---
 
@@ -148,14 +148,11 @@ Use 16 January to 16 February 2025, a month with no trades, external flows or sc
 
 {/* notebook-block notebook="03_analytics/portfolio_returns_and_attribution.ipynb" cell="native-book-waterfall" role="build" */}
 ```python exec id=native-book-waterfall role=build
-from pathlib import Path
-
 from _shared.analyst_book import build_book, instruments
 
 from finstack_quant.attribution import AttributionInputs, attribute_pnl, default_waterfall_order
 from finstack_quant.portfolio import attribute_portfolio_pnl
-from finstack_quant.reporting.charts import waterfall_chart
-from finstack_quant.reporting.theme import INSTITUTIONAL
+from finstack_quant.reporting import plots
 
 # Avoid coupon-date boundary ambiguity: this month has no external flows, trades or payments.
 a0, a1 = date(2025, 1, 16), date(2025, 2, 16)
@@ -195,10 +192,9 @@ print({
     "sum_of_waterfall_buckets": sum(waterfall_totals.values()),
     "translation_by_position": translation,
 })
-Path("book-pnl-waterfall.svg").write_text(
-    waterfall_chart(list(waterfall_totals), list(waterfall_totals.values()), theme=INSTITUTIONAL)
-    + "\n"
-)
+# Compare the bridge with closing less opening value across all positions.
+ax = plots.pnl_waterfall(attribution)
+ax.set_title(f"Base book · {a0} to {a1}")
 
 taylor = attribute_pnl(
     instruments("base")["USD-CORP"],
@@ -224,7 +220,7 @@ print("Taylor residual is disclosed approximation error, not added to explained 
 
 <ExecutedOutput lesson="3.4" block="native-book-waterfall" />
 
-The SVG is generated from the reconciled USD factors. The explicitly displayed translation term (`fx_translation_pnl`) is distinct from an instrument's internal FX risk (`fx_pnl`). The Taylor bond comparison reports the same total actual P&L and its approximation residual; it does not conceal the residual inside an alpha category. Reversing a waterfall's factor order can change contributions even when total P&L is unchanged.
+The waterfall uses the reconciled USD factors. Its last bar is the portfolio's reported P&L. Compare it with the sum of the position changes above. The translation term (`fx_translation_pnl`) is distinct from an instrument's internal FX risk (`fx_pnl`). The Taylor bond comparison reports the same total actual P&L and discloses its approximation residual separately. Reversing a waterfall's factor order can change contributions even when total P&L is unchanged.
 
 </BuildIt>
 

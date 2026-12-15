@@ -142,7 +142,7 @@ pub use checks::reconciliation::capex::CapexReconciliation;
 pub use checks::reconciliation::depreciation::DepreciationReconciliation;
 pub use checks::reconciliation::dividends::DividendReconciliation;
 pub use checks::reconciliation::interest::InterestExpenseReconciliation;
-pub use checks::renderer::{render_check_report_html, render_check_report_text};
+pub use checks::renderer::render_check_report_text;
 pub use checks::suites::{credit_underwriting_checks, lbo_model_checks, three_statement_checks};
 
 pub use ecl::cecl::{CeclConfig, CeclEngine, CeclMethodology, CeclResult, ReversionMethod};

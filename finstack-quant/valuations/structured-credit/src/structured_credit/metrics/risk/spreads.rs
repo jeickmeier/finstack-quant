@@ -1,4 +1,8 @@
-//! Spread calculators for structured credit (Z-spread, CS01, Spread Duration).
+//! Structured-credit Z-spread and spread risk on projected waterfall cashflows.
+//!
+//! CS01 uses a forward 1 bp widening of the continuous discount spread.
+//! The deal and each standalone note use their own projected cashflows.
+//! Their collateral assumptions and funding curve stay fixed throughout.
 
 use crate::structured_credit::StructuredCredit;
 use crate::structured_credit::metrics::discounted_flows;
@@ -16,6 +20,8 @@ use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
+use finstack_quant_valuations_core::pricer::ModelKey;
+use std::borrow::Cow;
 
 // Z-spread bounds in decimal (not basis points)
 // -500 bp to allow for premium bonds at tight spreads
@@ -98,63 +104,59 @@ impl MetricCalculator for ZSpreadCalculator {
     }
 }
 
-/// Calculates CS01 (credit spread DV01) for structured credit.
-///
-/// CS01 measures the dollar change in tranche value for a 1 basis point
-/// parallel widening of the credit spread; for structured credit this is
-/// **the primary risk metric**.
-///
-/// # Methodology
-///
-/// Structured-credit tranches are not priced off a par CDS curve, so this
-/// calculator deviates from the workspace's canonical CS01 convention
-/// (parallel 1 bp shock to par CDS curve, central difference — see
-/// `metrics::sensitivities::cs01`). Instead it shocks the tranche's
-/// **z-spread** by 1 bp and uses a forward finite difference:
-///
-/// ```text
-/// CS01 = PV(z + 1bp) - PV(z)
-///       = Σ CF_i · DF_i · (exp(-(z + 1bp) · t_i) − exp(-z · t_i))
-/// ```
-///
-/// The forward form is preserved for deterministic golden parity; it agrees
-/// with the canonical central form to `O(bump²) ≈ 10⁻⁸` of CS01 magnitude
-/// for a 1 bp shock.
-///
-/// # Sign Convention
-///
-/// Identical to the workspace canonical reference:
-/// - Long tranche → CS01 negative (wider spreads reduce PV).
-/// - Short tranche → CS01 positive.
-///
-/// # Market Conventions (magnitudes for orientation)
-///
-/// - **CLO AAA**: $0.30-$0.50 per $100 face (30-50 DV01)
-/// - **ABS AAA**: $2-$6 per $100 face
-/// - **RMBS AAA**: $3-$8 per $100 face
-/// - **CMBS AAA**: $4-$8 per $100 face
-///
-/// For **floating-rate CLO**, `|CS01| >> |DV01|` (spread risk dominates IR risk).
+/// A price quote requires a solved Z-spread. The model already discounts the
+/// projected cashflows on the base curve, so its incremental spread is zero.
+fn cs01_dependencies(context: &MetricContext) -> &'static [MetricId] {
+    if context.pricing_model() != Some(ModelKey::StructuredCreditStochastic)
+        && context
+            .instrument
+            .get_instrument_pricing_overrides()
+            .is_some_and(|inputs| inputs.market_quotes.has_price_driver())
+    {
+        &[MetricId::ZSpread]
+    } else {
+        &[]
+    }
+}
+
+fn cs01_anchor(context: &MetricContext) -> Result<f64> {
+    if context.pricing_model() == Some(ModelKey::StructuredCreditStochastic) {
+        return Err(finstack_quant_core::Error::Validation(
+            "structured-credit CS01 requires deterministic discounting cashflows, not a stochastic valuation".into(),
+        ));
+    }
+    if cs01_dependencies(context).is_empty() {
+        Ok(0.0)
+    } else {
+        context.computed_metric(&MetricId::ZSpread)
+    }
+}
+
+/// Signed change in settlement value for a 1 bp widening of the Z-spread.
+/// A long position with positive receipts has negative CS01.
 pub(crate) struct Cs01Calculator;
 
 impl MetricCalculator for Cs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let base_spread = context.computed_metric(&MetricId::ZSpread)?;
-
-        let flows = context.require_cashflows()?;
-
-        let disc_curve_id = context.require_discount_curve_id()?;
-
-        let disc = context.curves.get_discount(disc_curve_id.as_str())?;
-        let as_of = super::super::quote::settlement_date(
-            crate::structured_credit::metrics::metric_deal(context)?,
-            context.as_of,
+        let base_spread = cs01_anchor(context)?;
+        let deal = crate::structured_credit::metrics::metric_deal(context)?;
+        let settlement = super::super::quote::settlement_date(deal, context.as_of)?;
+        let disc = context
+            .curves
+            .get_discount(deal.discount_curve_id.as_str())?;
+        let cs01 = calculate_tranche_cs01(
+            context.require_cashflows()?,
+            disc.as_ref(),
+            base_spread,
+            settlement,
         )?;
-        calculate_tranche_cs01(flows, disc.as_ref(), base_spread, as_of)
+        let component = MetricId::composite(&MetricId::Cs01, &[context.instrument.id()]);
+        context.computed.insert(component, cs01);
+        Ok(cs01)
     }
 
-    fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::ZSpread]
+    fn dynamic_dependencies<'a>(&'a self, context: &MetricContext) -> Cow<'a, [MetricId]> {
+        Cow::Borrowed(cs01_dependencies(context))
     }
 }
 
@@ -286,55 +288,38 @@ pub fn calculate_tranche_z_spread(
     Ok(z_spread * BASIS_POINTS_PER_UNIT)
 }
 
-/// Calculate tranche-specific CS01 (credit spread sensitivity).
-///
-/// CS01 measures the dollar change in tranche value for a 1 basis point
-/// parallel widening of the credit spread.
-///
-/// # Methodology
-///
-/// Structured-credit tranches are not priced off a par CDS curve, so this
-/// helper deviates from the workspace's canonical CS01 convention
-/// (parallel 1 bp shock to par CDS curve, central difference — see
-/// `metrics::sensitivities::cs01`). It shocks the supplied `z_spread` by
-/// 1 bp and uses a forward finite difference
-/// `CS01 = PV(z + 1bp) − PV(z)`. The forward form is preserved for
-/// deterministic golden parity; it agrees with the canonical central form to
-/// `O(bump²) ≈ 10⁻⁸` of CS01 magnitude for a 1 bp shock.
+/// Signed spread change on one discounted cashflow. exp_m1 preserves small
+/// changes for cashflows close to settlement.
+fn spread_change(t: f64, df: f64, amount: f64, spread: f64) -> f64 {
+    amount * df * (-spread * t).exp() * (-ONE_BASIS_POINT * t).exp_m1()
+}
+
+/// Calculate the signed currency change from widening the continuous
+/// Z-spread by 1 bp: `PV(z + 1bp) − PV(z)`. The projected waterfall stays
+/// fixed. A long tranche with positive receipts has negative CS01.
 ///
 /// # Arguments
 ///
-/// * `cashflows` - The dated cashflows for the tranche
-/// * `discount_curve` - The discount curve for PV calculation
-/// * `z_spread` - The Z-spread in decimal (not basis points)
-/// * `as_of` - The valuation date
+/// * `cashflows` - Projected payments in one currency. Payments on or before
+///   settlement are excluded.
+/// * `discount_curve` - Base discount factors from settlement to payment dates.
+/// * `z_spread` - Annual continuous spread as a decimal, zero at model value.
+/// * `as_of` - Settlement date from which the spread accrues on Act/365F.
 ///
-/// # Returns
+/// # Errors
 ///
-/// CS01 in currency units (dollar value change per 1 bp spread increase).
-/// Sign convention follows the workspace canonical reference: long tranche /
-/// sell protection → negative; short tranche / buy protection → positive.
+/// Returns an error on invalid discount factors, year fractions or nonfinite amounts.
 pub fn calculate_tranche_cs01(
     cashflows: &[(Date, Money)],
     discount_curve: &DiscountCurve,
     z_spread: f64,
     as_of: Date,
 ) -> Result<f64> {
-    let mut base_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-    let mut bumped_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-    let bumped_spread = z_spread + ONE_BASIS_POINT;
-
-    for (t_from_as_of, df, amount) in discounted_flows(cashflows, discount_curve, as_of)? {
-        // Base PV
-        let df_base = df * (-z_spread * t_from_as_of).exp();
-        base_pv.add(amount * df_base)?;
-
-        // Bumped PV
-        let df_bumped = df * (-bumped_spread * t_from_as_of).exp();
-        bumped_pv.add(amount * df_bumped)?;
+    let mut change = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    for (t, df, amount) in discounted_flows(cashflows, discount_curve, as_of)? {
+        change.add(spread_change(t, df, amount, z_spread))?;
     }
-
-    Ok(bumped_pv.get_total()? - base_pv.get_total()?)
+    change.get_total()
 }
 
 /// Spread convexity of a tranche's cashflows at `z_spread` (years²).
@@ -526,7 +511,7 @@ fn locate_bucket(t: f64, buckets: &[f64]) -> (usize, usize, f64) {
 /// There is no credit *curve* here — the z-spread is a scalar — so "key-rate"
 /// means *where in time* the spread sensitivity sits, not a per-tenor curve
 /// bump. The per-tenor series is stored under
-/// `bucketed_cs01::{discount_curve_id}`.
+/// `bucketed_cs01::{instrument_id}::{tenor}`.
 pub struct BucketedCs01Calculator;
 
 impl MetricCalculator for BucketedCs01Calculator {
@@ -535,33 +520,21 @@ impl MetricCalculator for BucketedCs01Calculator {
             STANDARD_BUCKETS_YEARS, format_bucket_label,
         };
 
-        let base_spread = context.computed_metric(&MetricId::ZSpread)?;
-        let bumped_spread = base_spread + ONE_BASIS_POINT;
-        let as_of = super::super::quote::settlement_date(
-            crate::structured_credit::metrics::metric_deal(context)?,
-            context.as_of,
-        )?;
-
-        let disc_curve_id = context.require_discount_curve_id().cloned()?;
-
-        // Collect (year_fraction, discount_factor, amount) for surviving flows
-        // into owned data, so no borrow of `context` outlives the curve/cashflow
-        // reads — `store_bucketed_series` below needs `&mut context`.
-        let cached = {
-            let flows = context.require_cashflows()?;
-            let disc = context.curves.get_discount(disc_curve_id.as_str())?;
-            // Discount from `as_of` (settlement) so bucketed CS01 reconciles to the
-            // parallel z-spread CS01, which now uses the same convention.
-            discounted_flows(flows, &disc, as_of)?
-        };
+        let base_spread = cs01_anchor(context)?;
+        let deal = crate::structured_credit::metrics::metric_deal(context)?;
+        let settlement = super::super::quote::settlement_date(deal, context.as_of)?;
+        let disc = context
+            .curves
+            .get_discount(deal.discount_curve_id.as_str())?;
+        let cached = discounted_flows(context.require_cashflows()?, &disc, settlement)?;
 
         // Each cashflow's z-spread CS01 contribution, triangular-allocated to
         // the surrounding standard tenor buckets.
         let buckets = STANDARD_BUCKETS_YEARS;
         let mut bucket_pnl = vec![0.0_f64; buckets.len()];
-        for (t, df, amt) in &cached {
-            let sens = amt * df * ((-bumped_spread * t).exp() - (-base_spread * t).exp());
-            let (lo, hi, w_hi) = locate_bucket(*t, &buckets);
+        for (t, df, amt) in cached {
+            let sens = spread_change(t, df, amt, base_spread);
+            let (lo, hi, w_hi) = locate_bucket(t, &buckets);
             bucket_pnl[lo] += sens * (1.0 - w_hi);
             if hi != lo {
                 bucket_pnl[hi] += sens * w_hi;
@@ -576,14 +549,14 @@ impl MetricCalculator for BucketedCs01Calculator {
         let total: f64 = bucket_pnl.iter().sum();
 
         context.store_bucketed_series(
-            MetricId::composite(&MetricId::BucketedCs01, &[disc_curve_id.as_str()]),
+            MetricId::composite(&MetricId::BucketedCs01, &[context.instrument.id()]),
             series,
         );
         Ok(total)
     }
 
-    fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::ZSpread]
+    fn dynamic_dependencies<'a>(&'a self, context: &MetricContext) -> Cow<'a, [MetricId]> {
+        Cow::Borrowed(cs01_dependencies(context))
     }
 }
 
@@ -643,12 +616,7 @@ mod zspread_quote_tests {
 
     #[test]
     fn registry_quote_dependent_spread_metrics_reject_a_missing_quote() {
-        for requested in [
-            MetricId::ZSpread,
-            MetricId::Cs01,
-            MetricId::BucketedCs01,
-            MetricId::SpreadDuration,
-        ] {
+        for requested in [MetricId::ZSpread, MetricId::SpreadDuration] {
             let mut context = context_without_quote();
             let err = crate::STRUCTURED_CREDIT
                 .metrics()
@@ -665,6 +633,46 @@ mod zspread_quote_tests {
     #[test]
     fn spread_duration_depends_only_on_cs01() {
         assert_eq!(SpreadDurationCalculator.dependencies(), &[MetricId::Cs01]);
+    }
+
+    #[test]
+    fn cs01_reprices_a_single_receipt_at_model_or_quoted_settlement_value() {
+        for (mut context, target) in [
+            (context_without_quote(), 95.0),
+            (context_with_quote(90.0), 90.0),
+        ] {
+            crate::STRUCTURED_CREDIT
+                .metrics()
+                .compute(&[MetricId::Cs01, MetricId::BucketedCs01], &mut context)
+                .expect("spread risk");
+            // A single receipt at exactly one year has an exact finite shock.
+            let expected = target * ((-0.0001_f64).exp() - 1.0);
+            for metric in [MetricId::Cs01, MetricId::BucketedCs01] {
+                assert!((context.computed[&metric] - expected).abs() < 1e-10);
+            }
+            assert_eq!(
+                context.computed.contains_key(&MetricId::ZSpread),
+                target == 90.0
+            );
+        }
+    }
+
+    #[test]
+    fn cs01_rejects_deterministic_cashflows_seeded_under_stochastic_pricing() {
+        use finstack_quant_valuations_core::pricer::PricingDispatch;
+
+        for metric in [MetricId::Cs01, MetricId::BucketedCs01] {
+            let mut context = context_without_quote();
+            context.set_pricer_dispatch(PricingDispatch::registered(
+                ModelKey::StructuredCreditStochastic,
+                crate::STRUCTURED_CREDIT.shared_pricers(),
+            ));
+            let error = crate::STRUCTURED_CREDIT
+                .metrics()
+                .compute(&[metric], &mut context)
+                .expect_err("an MC value must not silently use deterministic sensitivities");
+            assert!(error.to_string().contains("stochastic valuation"));
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ title: "Fundamental Valuation: DCF, Sensitivity, and Scenarios"
 description: "Value the shared borrower from native unlevered cash flow, connect scenario and terminal assumptions to equity value, and separate operating value from financing returns."
 desk_question: "What assumptions justify this equity price, and how much of the answer comes after the explicit forecast?"
 references: ["#koller-valuation", "#rosenbaum-pearl-2020"]
-api: ["finstack_quant.statements.Evaluator", "finstack_quant.statements.ModelBuilder", "finstack_quant.statements.ForecastSpec", "finstack_quant.statements_analytics.evaluate_dcf", "finstack_quant.statements_analytics.wacc", "finstack_quant.statements_analytics.dcf_sensitivity_on_results", "finstack_quant.statements_analytics.evaluate_scenario_set", "finstack_quant.statements_analytics.goal_seek", "finstack_quant.statements_analytics.evaluate_lbo", "finstack_quant.statements_analytics.variance_bridge", "finstack_quant.reporting.charts.tornado_chart"]
+api: ["finstack_quant.statements.Evaluator", "finstack_quant.statements.ModelBuilder", "finstack_quant.statements.ForecastSpec", "finstack_quant.statements_analytics.evaluate_dcf", "finstack_quant.statements_analytics.wacc", "finstack_quant.statements_analytics.dcf_sensitivity_on_results", "finstack_quant.statements_analytics.evaluate_scenario_set", "finstack_quant.statements_analytics.goal_seek", "finstack_quant.statements_analytics.evaluate_lbo", "finstack_quant.statements_analytics.variance_bridge", "finstack_quant.reporting.plots.tornado", "finstack_quant.reporting.plots.dcf_distribution"]
 status: "published"
 ---
 
@@ -203,16 +203,13 @@ Record annual rates, quarterly cash-flow units, the terminal annualization rule 
 
 ### 2. Compare growth and WACC, then operating drivers
 
-The 3×3 grid reprices the same native model at WACC 8.76875%, 9.76875% and 10.76875%, crossed with perpetual growth 1.5%, 2.5% and 3.5%. The grid reports equity value in USD. Within this positive-cash-flow fixture, higher WACC lowers value and higher terminal growth raises it; the acceptance checks verify those directions.
+The 2×3 grid reprices the same model at WACC 8.76875% and 10.76875%, one percentage point either side of the base case, crossed with perpetual growth of 1.5%, 2.5% and 3.5%. The grid reports equity value in USD. Within this positive-cash-flow example, higher WACC lowers value and higher terminal growth raises it.
 
 {/* notebook-block notebook="04_statement_modeling/models/dcf_valuation.ipynb" cell="dcf-sensitivity" role="build" */}
 ```python exec id=dcf-sensitivity role=build
-from pathlib import Path
+import matplotlib.pyplot as plt
 
-from IPython.display import SVG, display
-
-from finstack_quant.reporting.charts import tornado_chart
-from finstack_quant.reporting.theme import INSTITUTIONAL
+from finstack_quant.reporting import plots
 from finstack_quant.statements_analytics import (
     DcfSensitivityGridSpec,
     ParameterSpec,
@@ -250,17 +247,6 @@ print(
     )
 )
 
-# One bar per parameter, in USD millions.
-changes = [
-    (pair.parameter_id, pair.low.change.amount, pair.high.change.amount)
-    for pair in dcf_shocks.pairs
-]
-dcf_svg = tornado_chart(
-    [(parameter, min(low, high) / 1e6, max(low, high) / 1e6) for parameter, low, high in changes],
-    theme=INSTITUTIONAL,
-)
-Path("dcf-tornado-usd-millions.svg").write_text(dcf_svg + "\n")
-display(SVG(dcf_svg))
 operating_sensitivity = run_sensitivity(
     valuation_model,
     SensitivityConfig(
@@ -275,26 +261,26 @@ operating_sensitivity = run_sensitivity(
 operating_entries = generate_tornado_entries(operating_sensitivity, "ufcf", "2025Q4")
 
 print(
-    "Operating sensitivity is quarterly UFCF, not EV:",
+    "Change in 2025Q4 UFCF (USD)",
     [(e.parameter_id, e.downside, e.upside) for e in operating_entries],
 )
-operating_svg = tornado_chart(
-    [
-        (e.parameter_id, min(e.downside, e.upside) / 1e3, max(e.downside, e.upside) / 1e3)
-        for e in operating_entries
-    ],
-    theme=INSTITUTIONAL,
-)
-Path("operating-tornado-usd-thousands.svg").write_text(operating_svg + "\n")
-display(SVG(operating_svg))
+
+# Use separate axes. Both series are in USD, but the effects have different scales.
+_, (ev_ax, cash_ax) = plt.subplots(1, 2, figsize=(12, 3.6), layout="constrained")
+plots.tornado(dcf_shocks, ax=ev_ax)
+plots.tornado(operating_entries, unit="Change in 2025Q4 UFCF (USD thousands)", ax=cash_ax)
+ev_ax.set(title="Discounted cash flow", xlabel="Change in enterprise value (USD millions)")
+cash_ax.set_title("Quarterly operating sensitivity")
+ev_ax.xaxis.set_major_formatter(lambda x, _: f"{x / 1e6:,.1f}")
+cash_ax.xaxis.set_major_formatter(lambda x, _: f"{x / 1e3:,.0f}")
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="4.2" block="dcf-sensitivity" />
 
-Read the two chart units carefully. The first shows native **enterprise-value changes in USD millions** under parameter shocks. Its table preserves lower/higher parameter direction; the plotted bars are ordered by economic downside/upside. Each endpoint retains the requested level and records why it is unavailable if it cannot be priced.
+Read the two chart units carefully. The first shows **enterprise-value changes in USD millions** under parameter shocks. Its table identifies the lower and higher parameter levels. Each endpoint retains the requested level and records why it is unavailable if it cannot be priced.
 
-The second chart comes from `run_sensitivity` and `generate_tornado_entries`. It reports **one quarter's UFCF changes in USD thousands** from revenue-growth and opex-growth shocks. It is not an EV tornado. Converting it into an EV effect would require repricing the resulting cash-flow path. This distinction makes the charts suitable for reuse in [reporting lesson 4.5](/learn/4.5).
+The second chart comes from `run_sensitivity` and `generate_tornado_entries`. It reports **one quarter's UFCF changes in USD thousands** from revenue-growth and opex-growth shocks. Converting these changes into EV effects would require repricing the resulting cash-flow path. Both plots preserve the engine's USD coordinates. Only the tick labels change, so you can add your own USD reference lines when composing a [portfolio review](/learn/4.5).
 
 ### 3. Evaluate forecast-only operating scenarios
 
@@ -605,8 +591,6 @@ The supported method is `Evaluator.evaluate_monte_carlo` with `ForecastSpec.log_
 ```python exec id=borrower-monte-carlo-dcf role=exercise
 import math
 
-import matplotlib.pyplot as plt
-
 from finstack_quant.statements import ForecastSpec, MonteCarloConfig
 from finstack_quant.statements_analytics import evaluate_dcf_monte_carlo
 
@@ -635,28 +619,27 @@ path_values = distribution.to_pandas()
 enterprise_values = path_values["enterprise_value"].to_numpy()
 
 print(
-    "Native statement paths / native DCF EV p5,p50,p95 (USD):",
+    f"DCF enterprise value across {len(enterprise_values):,} paths (USD, P5, P50, P95)",
     distribution.quantiles_to_table().to_pandas()["enterprise_value"].to_list(),
 )
 print(
     "Distribution of modeled outcomes, not a confidence interval for a known fair value. WACC, terminal growth and costs are fixed."
 )
-fig, ax = plt.subplots(figsize=(8, 3.6))
-ax.hist(enterprise_values / 1e6, bins=35, color="#167d77", edgecolor="white")
-ax.axvline(base_dcf.enterprise_value.amount / 1e6, color="#a45227", label="Deterministic base")
+ax = plots.dcf_distribution(distribution, bins=35)
+ax.axvline(base_dcf.enterprise_value.amount, color="#a45227", ls="--", label="Deterministic base")
+ax.xaxis.set_major_formatter(lambda x, _: f"{x / 1e6:,.0f}")
 ax.set(
     xlabel="Enterprise value (USD millions)",
     ylabel="Simulated paths",
     title="Revenue-growth uncertainty through the borrower UFCF graph",
 )
-ax.legend()
-fig.tight_layout()
+ax.legend(fontsize="small", ncols=2)
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="4.2" block="borrower-monte-carlo-dcf" />
 
-The 5th, 50th and 95th EV percentiles are approximately USD 155.6 million, USD 210.5 million and USD 269.1 million for this seed and setup. Each valuation uses one internally consistent four-quarter path. Stitching marginal 5th-percentile cash flows from different paths would fabricate a path that may never occur and would not be the 5th-percentile valuation.
+The 5th, 50th and 95th EV percentiles are approximately USD 155.6 million, USD 210.5 million and USD 269.1 million for this seed and setup. The dashed base-case marker almost coincides with the median, yet the simulated values span a wide range. Each valuation uses one internally consistent four-quarter path. Stitching marginal 5th-percentile cash flows from different paths would fabricate a path that may never occur and would not be the 5th-percentile valuation.
 
 These are modelled outcome percentiles conditional on fixed costs, WACC, terminal growth and the selected revenue process. They are not confidence bounds around a known fair value. More paths reduce simulation noise in those percentiles; they do not validate the revenue distribution or account for omitted economic risks.
 

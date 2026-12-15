@@ -9,9 +9,8 @@ pub struct CloWarfCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for CloWarfCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let clo = context
-            .instrument_as::<crate::structured_credit::StructuredCredit>()?
-            .resolved_for_pricing()?;
+        let clo =
+            crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
 
         // Performing par only: defaulted assets are carried at recovery in
         // OC haircuts, not in the rating-factor average. A metric is a number: no
@@ -39,9 +38,8 @@ pub(crate) struct CloWasCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for CloWasCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let clo = context
-            .instrument_as::<crate::structured_credit::StructuredCredit>()?
-            .resolved_for_pricing()?;
+        let clo =
+            crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
 
         // A metric is a number: no spread-bearing collateral reports zero.
         Ok(clo.pool.weighted_avg_spread_bp().unwrap_or(0.0))

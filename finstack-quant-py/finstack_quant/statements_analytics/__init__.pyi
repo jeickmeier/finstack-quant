@@ -194,7 +194,6 @@ from finstack_quant.statements_analytics._reports import (
 from finstack_quant.statements_analytics._checks import (
     CreditPolicy as CreditPolicy,
     ThreeStatementPolicy as ThreeStatementPolicy,
-    render_check_report_html as render_check_report_html,
     render_check_report_text as render_check_report_text,
     run_checks as run_checks,
     run_credit_underwriting_checks as run_credit_underwriting_checks,
@@ -388,7 +387,6 @@ __all__ = [
     "recovery_waterfall",
     "regression_fair_value",
     "relative_value_report",
-    "render_check_report_html",
     "render_check_report_text",
     "run_checks",
     "run_corporate_analysis",

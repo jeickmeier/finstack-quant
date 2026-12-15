@@ -36,6 +36,7 @@
         "currency": "USD",
         "duration_id": "US-CORP-DURATION",
         "index_id": "US-CORP-INDEX",
+        "spread_duration_id": "US-CORP-SPREAD-DURATION",
         "yield_id": "US-CORP-YIELD"
       }
     },

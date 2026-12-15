@@ -1,0 +1,379 @@
+"""Scenario, operating driver and forecast diagnostics for notebook axes.
+
+Examples:
+--------
+>>> from matplotlib.figure import Figure
+>>> from finstack_quant.reporting import plots
+>>> ax = Figure().subplots()
+>>> plots.scenario_comparison({"Base": 4.0, "Stress": -3.0}, unit="P&L (USD)", ax=ax) is ax
+True
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from math import isfinite
+from typing import TYPE_CHECKING
+
+from ._pricing import _WF_FIELD, _attribution_note
+from ._style import _INK, _MUTED, _NEG, _POS, _axes, _legend, _percent, _period_ticks, _waterfall
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
+    from finstack_quant.portfolio import ScenarioPnl, ScenarioPnlBatchItem
+    from finstack_quant.scenarios import HorizonResult
+    from finstack_quant.statements import MonteCarloResults
+    from finstack_quant.statements_analytics import BridgeChart, DcfShockReport, TornadoEntry
+
+
+def tornado(
+    report: DcfShockReport | Sequence[TornadoEntry], *, unit: str | None = None, ax: Axes | None = None
+) -> Axes:
+    """Compare signed target changes at low and high input levels in engine ranking order.
+
+    Parameters
+    ----------
+    report : DcfShockReport or sequence of TornadoEntry
+        DCF repricings or generate_tornado_entries output. Each bar starts
+        at the baseline and ends at the signed change. Low inputs can have
+        a positive effect. Unpriced endpoints are marked N/A. Inspect the
+        DCF report's reason column for details.
+    unit : str or None
+        Horizontal axis label, for example "Change in EBITDA (USD)".
+        Defaults to the change in EV with its currency for DCF reports
+        and "Change from baseline" for statements. Values are never rescaled.
+    ax : Axes or None
+        Destination axes. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Paired horizontal bars with one row per driver, preserving
+        same-direction impacts and gaps where a level cannot be priced.
+
+    Raises:
+    ------
+    ValueError
+        If there are no parameter rows or a DCF change has the wrong currency.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.statements_analytics import TornadoEntry
+    >>> row = TornadoEntry.from_json('{"parameter_id":"cost","downside":5,"upside":-2}')
+    >>> ax = plots.tornado([row], ax=Figure().subplots())
+    >>> [float(p.get_width()) for p in ax.patches]
+    [5.0, -2.0]
+    """
+    from finstack_quant.statements_analytics import DcfShockReport
+
+    rows: list[tuple[str, float | None, float | None]] = []
+    if isinstance(report, DcfShockReport):
+        currency = report.baseline_enterprise_value.currency
+        for pair in report.pairs:
+            low, high = pair.low.change, pair.high.change
+            if any(change.currency != currency for change in (low, high) if change is not None):
+                raise ValueError("DCF changes must use the baseline currency.")
+            rows.append((pair.parameter_id, None if low is None else low.amount, None if high is None else high.amount))
+        label = f"Change in EV ({currency})"
+    else:
+        rows = [(row.parameter_id, row.downside, row.upside) for row in report]
+        label = "Change from baseline"
+    if not rows:
+        raise ValueError("No driver sensitivities to plot.")
+    ax = _axes(ax, title="Driver sensitivity", xlabel=unit or label, ylabel="")
+    ax.axvline(0, color=_MUTED, linewidth=0.85)
+    for side, offset, name in ((1, -0.19, "Low input"), (2, 0.19, "High input")):
+        positions, values = [], []
+        for i, row in enumerate(rows):
+            if row[side] is None:
+                ax.annotate("N/A", (0, i + offset), xytext=(4, 0), textcoords="offset points", va="center", fontsize=8)
+            else:
+                positions.append(i + offset)
+                values.append(row[side])
+        ax.barh(positions, values, height=0.35, label=name)
+    ax.set_yticks(range(len(rows)), [row[0] for row in rows])
+    ax.set_ylim(len(rows) - 0.5, -0.5)
+    ax.margins(x=0.15)
+    _legend(ax)
+    return ax
+
+
+def _scenario_label(item: ScenarioPnlBatchItem) -> str:
+    """Distinguish an unmatched shock from a clean zero P&L."""
+    kinds = dict.fromkeys(warning["kind"] for warning in item.report.warnings)
+    notes = [f"Warning · {kind.replace('_', ' ')}" for kind in kinds]
+    return "\n".join([item.scenario_id, *notes])
+
+
+def scenario_comparison(
+    scenarios: Mapping[str, float | ScenarioPnl] | Sequence[ScenarioPnlBatchItem],
+    *,
+    unit: str | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Compare a scalar metric or full portfolio P&L across named scenarios.
+
+    Parameters
+    ----------
+    scenarios : mapping or sequence of ScenarioPnlBatchItem
+        Scenario labels mapped to finite metric levels in common units or to
+        ScenarioPnl objects. A batch from portfolio.scenario_pnl keeps the
+        scenario IDs and original order, including repeated identifiers.
+        Each affected batch row lists the warning kinds from the application
+        report. A zero with an unmatched target can reflect an unapplied shock.
+    unit : str or None
+        Horizontal axis label in supplied units. Defaults to "Value" for
+        scalar inputs or the P&L base currency for portfolio totals.
+        No FX conversion or normalization is applied.
+    ax : Axes or None
+        Destination axes. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Signed horizontal bars in the input order with a zero reference line.
+
+    Raises:
+    ------
+    ValueError
+        For an empty comparison, nonfinite values, mixed currencies or
+        a mix of scalar levels and P&L results.
+    TypeError
+        If a sequence contains an unlabeled result or a mapping lacks a numeric value.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.reporting import plots
+    >>> scenarios = {"Base": 20, "Downside": -8, "Upside": 25}
+    >>> ax = plots.scenario_comparison(scenarios, unit="EBITDA (USD)", ax=Figure().subplots())
+    >>> [float(p.get_width()) for p in ax.patches]
+    [20.0, -8.0, 25.0]
+    """
+    from finstack_quant.portfolio import ScenarioPnl, ScenarioPnlBatchItem
+
+    items: list[tuple[str, float | ScenarioPnl]]
+    if isinstance(scenarios, Mapping):
+        items = []
+        for label, value in scenarios.items():
+            if not isinstance(label, str) or not isinstance(value, float | int | ScenarioPnl):
+                raise TypeError("Each scenario requires a name and a numeric value or ScenarioPnl.")
+            items.append((label, value))
+    else:
+        if not all(isinstance(item, ScenarioPnlBatchItem) for item in scenarios):
+            raise TypeError("Expected labeled scenario batch items.")
+        items = [(_scenario_label(item), item.pnl) for item in scenarios]
+    if not items:
+        raise ValueError("No scenarios to compare.")
+    currencies = {item.currency if isinstance(item, ScenarioPnl) else None for _, item in items}
+    if len(currencies) != 1:
+        raise ValueError("Supply one base currency or only scalar metric values.")
+    currency = currencies.pop()
+    values = [item.total if isinstance(item, ScenarioPnl) else item for _, item in items]
+    if not all(isfinite(value) for value in values):
+        raise ValueError("Scenario values must be finite.")
+    label = f"P&L ({currency})" if currency is not None else "Value"
+    ax = _axes(ax, title="Scenario comparison", xlabel=unit or label, ylabel="Scenario")
+    ax.barh(range(len(items)), values, height=0.62, color=[_NEG if v < 0 else _POS for v in values])
+    if len(items) == 1:
+        ax.margins(y=1)
+    ax.set_yticks(range(len(items)), [name for name, _ in items])
+    ax.yaxis.set_inverted(True)
+    ax.axvline(0, color=_MUTED, linewidth=0.85)
+    return ax
+
+
+def forecast_fan(
+    result: MonteCarloResults,
+    metric: str,
+    *,
+    bounds: tuple[float, float] = (0.05, 0.95),
+    unit: str | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Show the median and a pointwise Monte Carlo band by forecast period.
+
+    Parameters
+    ----------
+    result : MonteCarloResults
+        Complete simulation returned by Evaluator.evaluate_monte_carlo.
+        The simulation must include the median and both selected probabilities.
+    metric : str
+        A simulated statement node identifier, for example "ebitda".
+    bounds : tuple of float
+        Two configured probabilities in [0, 1] bracketing 0.5. The default
+        (0.05, 0.95) displays the 5th to 95th percentiles. No interpolation.
+    unit : str or None
+        Vertical axis label. Defaults to the metric identifier. Probabilities
+        on the legend refer to percentiles, while amounts retain native units.
+    ax : Axes or None
+        Destination axes. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Forecast median and shaded interval, or one vertical interval for a
+        single period. Successive medians need not belong to the same path.
+
+    Raises:
+    ------
+    ValueError
+        For invalid bounds, incomplete samples, no periods, or any unavailable
+        metric, percentile or period.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder, MonteCarloConfig
+    >>> model = ModelBuilder("plan").periods("2025..2025").value("volume", [("2025", 10.0)]).build()
+    >>> result = Evaluator().evaluate_monte_carlo(model, MonteCarloConfig(8, 1, ["volume"]))
+    >>> plots.forecast_fan(result, "volume", ax=Figure().subplots()).get_ylabel()
+    'volume'
+    """
+    low, high = bounds
+    if not 0 <= low < 0.5 < high <= 1:
+        raise ValueError("Select probabilities bracketing the median in [0, 1].")
+    periods = result.forecast_periods
+    if not periods or result.incomplete is not None:
+        raise ValueError("A forecast fan requires complete simulation paths and at least one forecast period.")
+    curves = []
+    for probability in (low, 0.5, high):
+        curve = result.percentile_by_period(metric, probability)
+        if curve is None or any(period not in curve for period in periods):
+            raise ValueError(f"Missing {metric} percentile {probability:g} for one or more forecast periods.")
+        curves.append([curve[period] for period in periods])
+    lower, median, upper = curves
+    ax = _axes(ax, title=f"Forecast distribution · {metric}", xlabel="Forecast period", ylabel=unit or metric)
+    x = range(len(periods))
+    (line,) = ax.plot(x, median, marker="o", markersize=4, label=f"{metric} · median")
+    band = f"P{low * 100:g} to P{high * 100:g}"
+    if len(periods) == 1:
+        ax.vlines(x, lower, upper, color=line.get_color(), label=band)
+    else:
+        ax.fill_between(x, lower, upper, color=line.get_color(), alpha=0.2, label=band)
+    _period_ticks(ax, periods)
+    _legend(ax)
+    return ax
+
+
+def variance_bridge(bridge: BridgeChart, *, unit: str = "Value", ax: Axes | None = None) -> Axes:
+    """Reconcile a baseline and comparison value with the engine's raw driver deltas.
+
+    Parameters
+    ----------
+    bridge : BridgeChart
+        Result of statements_analytics.variance_bridge. Choose drivers with
+        the same units as the target. The engine reports raw driver changes
+        and leaves the unexplained gap as an explicit step.
+    unit : str
+        Vertical axis label, default "Value". The chart preserves supplied amounts.
+    ax : Axes or None
+        Destination axes. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Waterfall from baseline to the reported comparison value with
+        driver steps in source order and any nonzero residual.
+
+    Raises:
+    ------
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.statements_analytics import BridgeChart
+    >>> result = BridgeChart.from_json(
+    ...     '{"target_metric":"profit","period":"2025Q1","baseline_label":"Base","comparison_label":"Plan",'
+    ...     '"baseline_value":10,"comparison_value":13,"steps":[{"driver":"revenue","contribution":4}],"unexplained":-1}'
+    ... )
+    >>> len(plots.variance_bridge(result, ax=Figure().subplots()).patches)
+    4
+    """
+    steps = bridge.steps
+    labels = [bridge.baseline_label, *(step.driver for step in steps)]
+    values = [bridge.baseline_value, *(step.contribution for step in steps)]
+    if bridge.unexplained:
+        labels.append("Unexplained")
+        values.append(bridge.unexplained)
+    ax = _axes(ax, title=f"Variance · {bridge.target_metric} · {bridge.period}", xlabel="", ylabel=unit)
+    return _waterfall(ax, labels, values, bridge.comparison_label, bridge.comparison_value)
+
+
+def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
+    """Inspect nonzero factor returns against the total holding-period return.
+
+    Parameters
+    ----------
+    result : HorizonResult
+        Output of scenarios.compute_horizon_return. The engine supplies
+        decimal returns on opening value. Factor contributions can leave
+        an attribution residual. Inspect result.attribution for details.
+    ax : Axes or None
+        Destination axes. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Signed factor and total returns on a percentage scale, without
+        annualization. The total bar uses the engine's independent result.
+        A note flags invalid attribution or an out-of-tolerance residual.
+
+    Raises:
+    ------
+    ValueError
+        If attribution currencies differ or a factor or total return is
+        undefined, for example on a nonpositive opening value.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import MarketContext, DiscountCurve
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec, compute_horizon_return
+    >>> from finstack_quant.valuations.instruments import Bond
+    >>> bond = Bond.example()
+    >>> day = "2025-01-15"
+    >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+    >>> op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, 25)
+    >>> result = compute_horizon_return(bond, market, day, ScenarioSpec("up", [op]))
+    >>> plots.horizon_returns(result, ax=Figure().subplots()).get_ylabel()
+    'Return'
+    """
+    attribution = result.attribution
+    attribution.validate_currencies()
+    if not isfinite(result.total_return):
+        raise ValueError("Undefined holding-period return. Check initial value and currency.")
+    labels, values = [], []
+    for factor, (label, _) in _WF_FIELD.items():
+        contribution = result.factor_contribution(factor)
+        if not isfinite(contribution):
+            raise ValueError(f"Undefined return contribution for {factor}.")
+        if contribution:
+            labels.append(label)
+            values.append(contribution)
+    title = "Horizon returns" if result.horizon_days is None else f"Horizon returns · {result.horizon_days} days"
+    ax = _axes(ax, title=title, xlabel="", ylabel="Return")
+    _attribution_note(ax, attribution)
+    colors = [_NEG if v < 0 else _POS for v in values]
+    x = range(len(values) + 1)
+    ax.bar(x, [*values, result.total_return], color=[*colors, _INK], width=0.62)
+    ax.set_xticks(x, [*labels, "Total"], rotation=30, ha="right", rotation_mode="anchor")
+    ax.axhline(0, color=_MUTED, linewidth=0.85)
+    _percent(ax)
+    return ax

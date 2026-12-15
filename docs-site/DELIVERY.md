@@ -12,7 +12,7 @@ The initial P1 checkpoint passed on 3 September 2026 at 03:50 UTC against Python
 3.12.13 and the built finstack-quant 0.8.0 extension. The checkpoint executed 98 copied notebooks,
 verified 33 principal workflows, passed 63 focused tests and built 138 static
 routes with resolving local links. Representative inspection covered the program
-overview, equations, Monte Carlo plots and a rich reporting tear sheet.
+overview, equations, Monte Carlo plots and a portfolio decision view with charts and tables.
 
 The immutable fixture sequence is foundations, rates, options, base and common.
 The common stage introduces the priced term loan in 4.3. Credit and volatility

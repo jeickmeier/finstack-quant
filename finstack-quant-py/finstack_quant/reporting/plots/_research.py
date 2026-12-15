@@ -17,9 +17,7 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING, Literal
 
-from finstack_quant.reporting.theme import INSTITUTIONAL
-
-from ._style import _axes, _integer_ticks, _intervals, _legend, _percent
+from ._style import _INK, _NEG, _SECONDARY, _axes, _integer_ticks, _intervals, _legend, _percent
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -83,8 +81,8 @@ def var_backtest(replay: RiskReplay, *, currency: str | None = None, ax: Axes | 
         if any(value is not None for value in values):
             ax.plot(periods, [nan if v is None else v for v in values], style, marker=".", markersize=3, label=label)
     for label, selected, marker, color in (
-        ("Breach", [r for r in rows if r.get("breached")], "o", INSTITUTIONAL.neg),
-        ("Unscored", [r for r in rows if r.get("failure")], "x", INSTITUTIONAL.ink),
+        ("Breach", [r for r in rows if r.get("breached")], "o", _NEG),
+        ("Unscored", [r for r in rows if r.get("failure")], "x", _INK),
     ):
         if selected:
             ax.scatter(
@@ -135,7 +133,7 @@ def _estimates(
             ax.text(pos, 0, "N/A", ha="center", va="bottom", fontsize=8)
     ax.axhline(0, color="0.5", linewidth=0.9)
     if bars:
-        ax.bar([p[0] for p in present], [p[1] for p in present], width=0.65, color=INSTITUTIONAL.secondary, alpha=0.35)
+        ax.bar([p[0] for p in present], [p[1] for p in present], width=0.65, color=_SECONDARY, alpha=0.35)
     _intervals(ax, present, level)
     ax.margins(y=0.16)
     return ax

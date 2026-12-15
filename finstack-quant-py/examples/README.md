@@ -44,20 +44,19 @@ pass/fail summary. Flags: `--directory` (a subdirectory or a single `.ipynb`),
 ## `scripts/`
 
 Standalone examples. Each is a plain module with a `main()`, runnable directly
-from the repository root, and each carries its run command in its module
-docstring.
+from the repository root. The plot examples need the `plots` extra or the development environment.
 
 | Script | What it does |
 |--------|--------------|
-| `reporting_instrument_tearsheet.py` | Prices a fixed-rate bond against a `MarketContext` built from a standard-tenor `DiscountCurve`, pulls its cashflows, and renders an instrument tear sheet through `finstack_quant.reporting` |
-| `reporting_performance_tearsheet.py` | Builds a `Performance` from a returns `DataFrame` and renders a performance tear sheet, writing `performance_tearsheet.html` to the current directory |
+| `instrument_plots.py` | Price a fixed-rate bond and save its key-rate DV01 and cashflows to `instrument.png` |
+| `performance_plots.py` | Plot returns and drawdown on a shared date axis and save `performance.png` |
 | `statements_test_a.py` | Runs the Test A financial-statements readiness checks: model round-trip, schema validation of `FinancialModelSpec` and `NormalizationConfig`, Rust evaluation, and normalization. Optionally writes a signed Markdown report |
 | `run_all_scripts.py` | Discovers and executes the other scripts, skipping itself and `.ipynb_checkpoints`, and prints a per-script pass/fail line |
 
 Run one:
 
 ```bash
-uv run python finstack-quant-py/examples/scripts/reporting_performance_tearsheet.py
+uv run python finstack-quant-py/examples/scripts/performance_plots.py
 ```
 
 Run them all:

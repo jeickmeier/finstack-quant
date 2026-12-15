@@ -1414,10 +1414,8 @@
       "finstack_quant.portfolio.carino_link",
       "finstack_quant.portfolio.twrr_linked",
       "finstack_quant.portfolio.value_portfolio",
-      "finstack_quant.reporting.document.KPI",
-      "finstack_quant.reporting.document.Section",
-      "finstack_quant.reporting.document.TearSheet",
-      "finstack_quant.reporting.theme.INSTITUTIONAL",
+      "finstack_quant.reporting.plots.brinson_attribution",
+      "finstack_quant.reporting.plots.scenario_comparison",
       "finstack_quant.statements.Evaluator",
       "finstack_quant.statements.ForecastSpec",
       "finstack_quant.statements.ModelBuilder",
@@ -1469,7 +1467,7 @@
       "finstack_quant.portfolio.CarinoLinkedAttribution",
       "finstack_quant.portfolio.Portfolio",
       "finstack_quant.portfolio.PortfolioValuation",
-      "finstack_quant.reporting.document.TearSheet",
+      "matplotlib.axes.Axes",
       "finstack_quant.statements_analytics.EclResult",
       "finstack_quant.statements_analytics.StageResult",
       "finstack_quant.valuations.instruments.TrancheMetrics",
@@ -1477,7 +1475,7 @@
     ],
     "expected_exceptions": [],
     "support_notes": [
-      "Both independent submissions execute eight stages: complete market, position pricing, strict supported risk, full repricing stress, bilateral IRS margin, shared borrower statements/covenants, three-period attribution and a native tear sheet.",
+      "Both independent submissions execute eight stages: complete market, position pricing, strict supported risk, full repricing stress, bilateral IRS margin, shared borrower statements/covenants, three-period attribution and a notebook decision summary.",
       "The credit submission holds the common native book plus credit additions and a separate actual CLO-BBB analytical sleeve. The volatility submission holds the common native book plus volatility additions. BBB is independently repriced at every stress and history date and added exactly once.",
       "The three consecutive weekly periods run 2025-01-15 through 2025-02-05 without external flows or trades. This independent short model-mark history complements Part III\u2019s separate three-quarter proof of external-flow handling.",
       "Dated FX is applied on every valuation date. The variance swap receives observed closes through that date. UST futures mark-to-VM-cash transfer plus a zero-valued reset contract preserves wealth; variance-swap theta remains explicitly unavailable.",
@@ -1494,7 +1492,7 @@
       "A synthetic future-dated observation pattern is reapplied at the frozen valuation date as a historical-pattern stress. It is not a contemporaneous backtest or a real crisis replay.",
       "Credit includes stressed tranche metrics, controlled one-period cash reconciliation, first-writedown CDR, conditional revolver draws and convertible floor/parity/delta diagnostics.",
       "Volatility includes fixed option-inventory replication PnL with the forward/cash correction and finite-strike residual, actual realized/implied variance attribution, and CTD/gross-basis diagnostics.",
-      "Tear sheets include sensitivity, tail/factor risk, both stress cases, margin, covenants, physical ECL, dated performance and track-specific diagnostics."
+      "The notebook summary pairs joint stress by position with linked active contributions, margin and physical ECL."
     ]
   }
 ]

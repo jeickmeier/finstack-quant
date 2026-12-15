@@ -14,6 +14,7 @@ use finstack_quant_core::{
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive, TrsScheduleSpec};
+use finstack_quant_valuations_core::metrics::{MetricId, MetricRegistry, ShockBasis};
 use rust_decimal::Decimal;
 
 /// Fixed-income index total-return swap priced with a carry analytic.
@@ -25,6 +26,13 @@ use rust_decimal::Decimal;
 /// financing leg projects `financing.forward_curve_id` plus `spread_bp`.
 /// Receive-total-return value is `PV(total return) - PV(financing)`;
 /// pay-total-return value reverses that sign.
+///
+/// Index duration DV01 and CS01 measure the economic exposure of the
+/// reference position using independent rate and credit spread durations.
+/// CS01 requires `underlying.spread_duration_id`. A receiver loses
+/// `notional × spread duration × 0.0001` for a one basis point widening
+/// when spread duration is positive. Both are first-order index risks,
+/// separate from the carry model and the financing leg's curve sensitivity.
 ///
 /// # Model limitations
 ///
@@ -62,7 +70,8 @@ use rust_decimal::Decimal;
 ///     .underlying(
 ///         IndexUnderlyingParams::new("US-CORP", Currency::USD)
 ///             .with_yield_id("US-CORP-YIELD")
-///             .with_duration_id("US-CORP-DURATION"),
+///             .with_duration_id("US-CORP-DURATION")
+///             .with_spread_duration_id("US-CORP-SPREAD-DURATION"),
 ///     )
 ///     .financing_leg(FinancingLegSpec::new(
 ///         "USD-OIS", "USD-SOFR-3M", Decimal::from(35), DayCount::Act360,
@@ -94,7 +103,7 @@ pub struct FiIndexTotalReturnSwap {
     pub id: InstrumentId,
     /// Notional amount for the swap.
     pub notional: Money,
-    /// Underlying index parameters (index ID, yield, duration, base currency).
+    /// Reference index, currency, carry yield, rate duration and optional credit spread duration.
     pub underlying: IndexUnderlyingParams,
     /// Financing leg specification (curves, spread, day count).
     pub financing_leg: FinancingLegSpec,
@@ -208,7 +217,8 @@ impl FiIndexTotalReturnSwap {
         use time::macros::date;
         let underlying = IndexUnderlyingParams::new("US-CORP-INDEX", Currency::USD)
             .with_yield_id("US-CORP-YIELD")
-            .with_duration_id("US-CORP-DURATION");
+            .with_duration_id("US-CORP-DURATION")
+            .with_spread_duration_id("US-CORP-SPREAD-DURATION");
         let financing = FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
@@ -313,6 +323,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
         self.validate()
     }
 
+    fn credit_spread_basis(&self, _id: &MetricId) -> ShockBasis {
+        ShockBasis::IndexSpreadDuration
+    }
+
+    fn applicable_metrics(&self, menu: &[MetricId], registry: &MetricRegistry) -> Vec<MetricId> {
+        let mut metrics = registry.applicable_subset(menu, self.key());
+        if self.underlying.spread_duration_id.is_none() {
+            metrics.retain(|metric| metric.base_str() != MetricId::Cs01.as_str());
+        }
+        metrics
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -325,6 +347,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
         }
         if let Some(duration_id) = &self.underlying.duration_id {
             deps.add_market_scalar_id(duration_id);
+        }
+        if let Some(spread_duration_id) = &self.underlying.spread_duration_id {
+            deps.add_market_scalar_id(spread_duration_id);
         }
         if let Some(id) = &self.fixing_series_id {
             deps.add_series_id(id);

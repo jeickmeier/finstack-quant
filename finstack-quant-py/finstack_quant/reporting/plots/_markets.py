@@ -14,12 +14,11 @@ Examples:
 from __future__ import annotations
 
 from itertools import pairwise
+from math import isfinite
 from typing import TYPE_CHECKING
 
-from finstack_quant.reporting.format import _tenor_years
-from finstack_quant.reporting.theme import INSTITUTIONAL
-
-from ._style import _axes, _heatmap, _legend, _percent
+from ._metrics import _measure
+from ._style import _INK, _MUTED, _NEG, _POS, _axes, _heatmap, _legend, _percent, _tenor_years
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -122,7 +121,7 @@ def discount_factors(curve: DiscountCurve, *, ax: Axes | None = None) -> Axes:
 
 
 def _sign_colors(values: Sequence[float]) -> list[str]:
-    return [INSTITUTIONAL.neg if value < 0 else INSTITUTIONAL.pos for value in values]
+    return [_NEG if value < 0 else _POS for value in values]
 
 
 def calibration_residuals(report: CalibrationReport, *, max_quotes: int | None = 12, ax: Axes | None = None) -> Axes:
@@ -197,13 +196,13 @@ def calibration_residuals(report: CalibrationReport, *, max_quotes: int | None =
     if zoom and tolerance is not None:
         xlabel += f" · tolerance {tolerance * scale:g} (off scale)"
     ax = _axes(ax, title=title, xlabel=xlabel, ylabel="")
-    colors = [INSTITUTIONAL.neg if v > 1 else INSTITUTIONAL.pos for v in values] if ratio else _sign_colors(values)
+    colors = [_NEG if v > 1 else _POS for v in values] if ratio else _sign_colors(values)
     bars = ax.barh(quotes, values, color=colors, height=0.65)
     ax.yaxis.set_inverted(True)
-    ax.axvline(0, color=INSTITUTIONAL.ink, lw=0.8)
+    ax.axvline(0, color=_INK, lw=0.8)
     if tolerance is not None:
         for threshold in [tolerance] if ratio else [-tolerance, tolerance]:
-            ax.axvline(threshold * scale, color=INSTITUTIONAL.muted, ls="--", lw=1.2)
+            ax.axvline(threshold * scale, color=_MUTED, ls="--", lw=1.2)
     ax.bar_label(bars, fmt="%.2g", padding=3, fontsize=8)
     ax.margins(x=0.17)
     if zoom:
@@ -389,27 +388,149 @@ def key_rate_dv01(result: ValuationResult, *, curve_id: str | None = None, ax: A
     >>> ax.get_ylabel()
     'DV01 (USD / bp)'
     """
+    return _tenor_risk(result, "bucketed_dv01", curve_id, ax)
+
+
+def cs01(result: ValuationResult | Sequence[ValuationResult], *, ax: Axes | None = None) -> Axes:
+    """Compare signed PV changes for a one basis point credit spread widening.
+
+    Parameters
+    ----------
+    result : ValuationResult or sequence of ValuationResult
+        One or more marks with the scalar cs01 requested, one per instrument
+        in a common currency on a common date. Each keeps its pricing basis,
+        such as Z-spread, par CDS quotes or index spread duration.
+    ax : Axes or None, optional
+        Existing panel or None to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        One horizontal bar per mark in native currency per bp. Qualified risk
+        sources appear on the labels when distinct from the instrument ID.
+        Components and tenor buckets are never added to the scalar.
+
+    Raises:
+    ------
+    KeyError
+        If a valuation lacks scalar cs01, even when it contains buckets.
+    ValueError
+        If marks are empty, IDs repeat, dates or currencies differ, or CS01
+        is nonfinite or lacks a common declared unit.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.valuations.instruments import Bond, price_instrument
+    >>> bond = Bond.example()
+    >>> curve = DiscountCurve.flat(bond.discount_curve_id, bond.issue_date, 0.04, "act_365f")
+    >>> mark = price_instrument(bond, MarketContext().insert(curve), bond.issue_date, metrics=["cs01"])
+    >>> ax = plots.cs01(mark, ax=Figure().subplots())
+    >>> float(ax.patches[0].get_width()) == mark["cs01"]
+    True
+    """
+    from finstack_quant.valuations import ValuationResult
+
+    marks = [result] if isinstance(result, ValuationResult) else list(result)
+    if not marks or len({r.instrument_id for r in marks}) != len(marks):
+        raise ValueError("Provide one valuation per instrument ID.")
+    if len({r.as_of for r in marks}) != 1:
+        raise ValueError("Select valuations on a common date.")
+    values, currency, _ = _measure(marks, "cs01")
+    labels = []
+    for mark in marks:
+        sources = [" / ".join(keys) for keys, _ in mark.metric_series("cs01") if keys != [mark.instrument_id]]
+        labels.append("\n".join([mark.instrument_id, *sources]))
+    ax = _axes(ax, title=f"Parallel CS01 · {marks[0].as_of}", xlabel=f"CS01 ({currency} / bp)", ylabel="")
+    ax.grid(visible=False, axis="y")
+    ax.grid(visible=True, axis="x", alpha=0.22, linewidth=0.7)
+    ax.axvline(0, color=_MUTED, linewidth=0.8)
+    bars = ax.barh(range(len(marks)), values, color=_sign_colors(values), height=0.55)
+    ax.set_yticks(range(len(marks)), labels)
+    ax.yaxis.set_inverted(True)
+    amounts = [f"{v:+,.2f}" if abs(v) >= 1 else f"{v:+.3g}" if v else "0" for v in values]
+    ax.bar_label(bars, labels=amounts, padding=4, fontsize=9)
+    ax.margins(x=0.25, y=0.2)
+    return ax
+
+
+def bucketed_cs01(result: ValuationResult, *, curve_id: str | None = None, ax: Axes | None = None) -> Axes:
+    """Show signed credit spread risk by native pricing bucket, in currency per basis point.
+
+    Parameters
+    ----------
+    result : ValuationResult
+        Valuation containing bucketed_cs01. A CDS uses its replay quotes.
+        Other instruments can have instrument-specific spread buckets.
+    curve_id : str or None
+        Restrict to one decoded curve or instrument ID. The default shows
+        all risk sources side by side, leaving absent buckets blank.
+    ax : Axes or None
+        Existing axes or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Tenor-ordered bars retaining any quote disambiguators. The scalar
+        CS01 and its aggregate bucketed measure are excluded.
+
+    Raises:
+    ------
+    ValueError
+        If no selected buckets exist or their source or tenor is invalid.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.valuations.instruments import TermLoan, price_instrument
+    >>> loan = TermLoan.example()
+    >>> curve = DiscountCurve.flat(loan.discount_curve_id, loan.issue_date, 0.04, "act_365f")
+    >>> result = price_instrument(loan, MarketContext().insert(curve), loan.issue_date, metrics=["bucketed_cs01"])
+    >>> plots.bucketed_cs01(result, ax=Figure().subplots()).get_ylabel()
+    'CS01 (USD / bp)'
+    """
+    return _tenor_risk(result, "bucketed_cs01", curve_id, ax)
+
+
+def _tenor_risk(result: ValuationResult, metric: str, curve_id: str | None, ax: Axes | None) -> Axes:
     curves: dict[str, dict[str, float]] = {}
     maturities: dict[str, float] = {}
-    for coordinates, value in result.metric_series("bucketed_dv01"):
+    for coordinates, value in result.metric_series(metric):
         if len(coordinates) != 2 or not coordinates[0]:
-            raise ValueError("Expected bucketed_dv01 coordinates of curve and tenor")
+            raise ValueError(f"Expected {metric} coordinates of curve and tenor")
         name, tenor = coordinates
         if curve_id is not None and name != curve_id:
             continue
-        years = _tenor_years(tenor)
-        if years is None:
-            raise ValueError(f"Invalid bucketed_dv01 tenor {tenor!r}")
+        # A replay pillar can carry an @date@quote suffix. Only the sort
+        # key drops it. Exact key-rate coordinates may be fractional years.
+        term = tenor.partition("@")[0]
+        if term == "0m":
+            years = 0.0
+        elif term.endswith("y"):
+            years = float(term[:-1])
+        else:
+            years = _tenor_years(term)
+        if years is None or not isfinite(years) or years < 0:
+            raise ValueError(f"Invalid {metric} tenor {tenor!r}")
         maturities[tenor] = years
         curves.setdefault(name, {})[tenor] = value
     if not curves:
-        raise ValueError("No matching rate buckets. Request bucketed_dv01 and check the curve_id")
-    labels = sorted(maturities, key=maturities.__getitem__)
+        raise ValueError(f"No matching buckets. Request {metric} and check the curve_id")
+    labels = sorted(maturities, key=lambda key: (maturities[key], key))
     positions = {label: i for i, label in enumerate(labels)}
-    title = f"Key rate DV01 · {result.instrument_id}"
-    if len(curves) == 1:
+    name, unit = ("Key rate DV01", "DV01") if metric == "bucketed_dv01" else ("Bucketed CS01", "CS01")
+    title = f"{name} · {result.instrument_id}"
+    if len(curves) == 1 and result.instrument_id not in curves:
         title += f" · {next(iter(curves))}"
-    ax = _axes(ax, title=title, xlabel="Tenor", ylabel=f"DV01 ({result.currency} / bp)")
+    ax = _axes(ax, title=title, xlabel="Tenor", ylabel=f"{unit} ({result.currency} / bp)")
     width = 0.8 / len(curves)
     for index, (name, buckets) in enumerate(curves.items()):
         offset = (index - (len(curves) - 1) / 2) * width
@@ -418,8 +539,10 @@ def key_rate_dv01(result: ValuationResult, *, curve_id: str | None = None, ax: A
         values = [buckets[tenor] for tenor in tenors]
         colors = _sign_colors(values) if len(curves) == 1 else None
         ax.bar(x, values, width=width, color=colors, label=name)
-    ax.axhline(0, color=INSTITUTIONAL.ink, lw=0.8)
+    ax.axhline(0, color=_INK, lw=0.8)
     ax.set_xticks(range(len(labels)), labels)
+    if any("@" in label for label in labels):
+        ax.tick_params(axis="x", labelrotation=70, labelsize=8)
     if len(curves) > 1:
         _legend(ax)
     return ax

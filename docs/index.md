@@ -47,7 +47,7 @@ The notebook curriculum is the main tutorial path:
 2. `02_pricing`: instrument JSON, valuation results, deposits, swaps, CDS,
    equity options, FX options, exotics, and attribution.
 3. `03_analytics`: performance, risk, factor analytics, attribution, and
-   reporting tear sheets.
+   regression diagnostics.
 4. `04_statement_modeling`: statement formulas, forecasts, sensitivities,
    covenants, and credit scoring.
 5. `05_portfolio`: portfolio valuation, optimization, horizon total return,
@@ -56,7 +56,7 @@ The notebook curriculum is the main tutorial path:
 7. `07_advanced_quant`: Monte Carlo, correlation, credit models, margin, XVA,
    and regulatory capital.
 8. `08_capstone`: end-to-end credit portfolio workflow.
-9. `09_reporting`: reporting tear sheets.
+9. `09_reporting` combines [notebook charts](../finstack-quant-py/finstack_quant/reporting/README.md) with result tables.
 
 Run the full curriculum from the repository root:
 

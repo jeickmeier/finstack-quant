@@ -2789,6 +2789,7 @@
     "trs_fixed_income_index": {
       "basis": {
         "bucketed_dv01": "native_money/direct_rate",
+        "cs01": "native_money/par_spread",
         "dv01": "native_money/direct_rate",
         "theta": "theta_period_money/none"
       },
@@ -2797,6 +2798,7 @@
         "bucketed_dv01",
         "carry_total",
         "coupon_income",
+        "cs01",
         "duration_dv01",
         "dv01",
         "expected_shortfall",

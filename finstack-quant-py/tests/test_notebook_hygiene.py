@@ -1167,6 +1167,26 @@ def test_repository_notebooks_are_valid_and_compile() -> None:
             )
 
 
+def test_every_plot_has_a_notebook_call() -> None:
+    """Require an executable plots.name(...) example, separate from the API doctests."""
+    from finstack_quant.reporting import plots
+
+    examples = set()
+    for path in _notebook_paths():
+        for cell in _code_cells(nbformat.read(path, as_version=4)):
+            if "plots." not in cell.source:
+                continue
+            for node in ast.walk(ast.parse(cell.source)):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "plots"
+                ):
+                    examples.add(node.func.attr)
+    assert examples == set(plots.__all__)
+
+
 def test_allowlist_has_no_pending_f6_entries() -> None:
     """Slice 14 must not retain temporary F6 migration exemptions."""
     assert all("pending_f6" not in reason for reason in ALLOWLIST.values())

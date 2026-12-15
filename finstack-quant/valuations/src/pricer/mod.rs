@@ -16,6 +16,7 @@ pub use finstack_quant_valuations_core::pricer::*;
 
 mod catalog;
 mod json;
+mod ladder;
 mod standard;
 #[cfg(test)]
 mod tests;
@@ -31,5 +32,6 @@ pub use json::dispatch::{
     parse_boxed_instruments_from_json, parse_instrument_from_json, parse_typed_instrument_json,
     price_instrument, price_metric_values, standard_option_greeks, validate_instrument_json,
 };
+pub use ladder::risk_ladder;
 pub use standard::{FAMILIES, STANDARD};
 pub use var::calculate_var;

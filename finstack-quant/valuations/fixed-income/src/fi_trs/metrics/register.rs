@@ -3,9 +3,12 @@
 use super::ParSpreadCalculator;
 use crate::fi_trs::FiIndexTotalReturnSwap;
 use finstack_quant_core::Result;
+use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::pricing::market_inputs::get_unitless_scalar_strict;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
 use finstack_quant_valuations_core::pricer::InstrumentType;
 
@@ -26,6 +29,7 @@ pub(crate) fn register_fi_trs_metrics(
             // because this measures yield sensitivity (N × D × 1bp), which is conceptually
             // distinct from equity TRS Delta (dV/dS per unit of index level change).
             (DurationDv01, DurationDv01Calculator),
+            (Cs01, IndexCs01Calculator),
             (ParSpread, ParSpreadCalculator),
             (FinancingAnnuity, FinancingAnnuityCalculator),
             // DV01 for financing leg sensitivity
@@ -48,6 +52,53 @@ impl MetricCalculator for FinancingAnnuityCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let trs: &FiIndexTotalReturnSwap = context.instrument_as()?;
         trs.financing_annuity(context.curves.as_ref(), context.as_of)
+    }
+}
+
+/// First-order change in reference-index value for a one basis point
+/// increase in the yield or credit spread associated with this duration.
+fn signed_duration_risk(trs: &FiIndexTotalReturnSwap, duration: f64) -> Result<f64> {
+    let risk = trs.notional.amount() * duration * ONE_BASIS_POINT;
+    if !risk.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FI TRS '{}' index duration sensitivity must be finite",
+            trs.id
+        )));
+    }
+    Ok(match trs.side {
+        PayReceive::Receive => -risk,
+        PayReceive::Pay => risk,
+    })
+}
+
+/// Signed index exposure to a parallel one basis point credit spread widening.
+///
+/// The credit index's spread duration measures price risk at fixed rates
+/// and carry. The resulting exposure is keyed by the reference index,
+/// independently of the funding spread and the index's rate duration.
+struct IndexCs01Calculator;
+
+impl MetricCalculator for IndexCs01Calculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let trs: &FiIndexTotalReturnSwap = context.instrument_as()?;
+        let id = trs.underlying.spread_duration_id.as_ref().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "FI TRS CS01 requires a credit index with spread_duration_id".into(),
+            )
+        })?;
+        let cs01 = if context.as_of >= trs.schedule.end {
+            0.0
+        } else {
+            let duration = get_unitless_scalar_strict(
+                &context.curves,
+                id.as_str(),
+                "FI TRS index spread duration",
+            )?;
+            signed_duration_risk(trs, duration)?
+        };
+        let key = MetricId::composite(&MetricId::Cs01, &[trs.underlying.index_id.as_str()]);
+        context.computed.insert(key, cs01);
+        Ok(cs01)
     }
 }
 
@@ -89,15 +140,6 @@ impl MetricCalculator for DurationDv01Calculator {
             return Ok(0.0);
         }
 
-        let duration = trs.index_duration(context.curves.as_ref())?;
-
-        // DV01 = Notional × Duration × 1bp
-        let dv01 = trs.notional.amount() * duration * 0.0001;
-
-        // Long the reference bond (receive TR) loses when yields rise → negative.
-        Ok(match trs.side {
-            PayReceive::Receive => -dv01,
-            PayReceive::Pay => dv01,
-        })
+        signed_duration_risk(trs, trs.index_duration(&context.curves)?)
     }
 }
