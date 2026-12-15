@@ -29,6 +29,8 @@ Use when the documented surface is generated from contracts, bindings, stubs, or
 
 Use when examples, snippets, notebooks, or command docs need validation against current code.
 
+When adding notebook charts for viewing without rerunning cells, save their executed outputs in the source `.ipynb` and verify each added chart has a saved display output.
+
 ## Core Standard
 
 Good finstack docs are:
