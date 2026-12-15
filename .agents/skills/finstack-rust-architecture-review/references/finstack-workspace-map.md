@@ -9,7 +9,6 @@ Use this reference before broad Rust architecture reviews.
 - `finstack-quant/scenarios`: scenario specs, engines, market-data transformations, and stress workflows.
 - `finstack-quant/portfolio`: portfolio aggregation, performance, and attribution-facing workflows.
 - `finstack-quant/margin`: SIMM, margin calculators, XVA-related types, and collateral terms.
-- `finstack-quant/monte_carlo`: stochastic engines and payoff evaluation.
 - `finstack-quant/statements*`: financial statement modeling and analytics.
 - `finstack-quant-py`: PyO3 bindings and Python package/stub surface.
 - `finstack-quant-wasm`: wasm-bindgen bindings and JS facade.
