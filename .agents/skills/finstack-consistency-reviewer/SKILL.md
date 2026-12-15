@@ -68,7 +68,6 @@ Work through each category. For every check, compare **at least 3 instances** ac
 
 **Error handling:**
 - [ ] All crate error enums use `#[non_exhaustive]`
-- [ ] All crates define `pub type Result<T> = std::result::Result<T, Error>`
 - [ ] Error location pattern: consistent `error.rs` vs `error/mod.rs` across crates
 - [ ] Error variant naming: consistent `{Source}Error` vs `{Description}` style
 - [ ] `#[from]` and `#[error(transparent)]` used consistently for wrapped errors
