@@ -116,6 +116,7 @@
   ],
   "properties": {
     "clusters": {
+      "default": null,
       "description": "First grouping dimension, one code per observation for all clustered methods.",
       "items": {
         "format": "int32",
@@ -147,6 +148,7 @@
       "type": "array"
     },
     "other_clusters": {
+      "default": null,
       "description": "Second grouping dimension, one code per observation for two-way clustering only.",
       "items": {
         "format": "int32",
@@ -170,6 +172,7 @@
       ]
     },
     "weights": {
+      "default": null,
       "description": "Positive finite inverse-variance weights, one per row. None gives OLS.",
       "items": {
         "format": "double",

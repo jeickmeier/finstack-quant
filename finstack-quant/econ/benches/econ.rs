@@ -1,22 +1,20 @@
-//! Panel inference, bootstrap regression, wide factors and quarterly forecasts.
+//! Panel inference, bootstrap regression, wide factors and forecast kernels.
 //! Keep the synthetic designs in sync with the WASM Econ benchmarks.
 
-#[path = "econ/blend.rs"]
-mod blend;
-#[path = "econ/macro_path.rs"]
-mod macro_path;
 #[path = "econ/quantile_prediction.rs"]
 mod quantile_prediction;
 #[path = "econ/research.rs"]
 mod research;
-#[path = "econ/simulated_paths.rs"]
-mod simulated_paths;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_econ::{
-    BootstrapSpec, Covariance, FeSpec, PanelIndex, PcaSpec, QuantileSpec, QuarterlyForecastSpec,
-    RobustSpec, fixed_effects, forecast, pca, quantile, robust,
+    ArdlOrder, ArdlSimulationSpec, ArdlSpec, BootstrapSpec, BridgeRule, ConditionalVarSpec,
+    Covariance, FeSpec, FiscalPeriod, InitialMoments, MonthlyRelease, NowcastSpec, PanelIndex,
+    PcaSpec, QuantileSpec, Release, RobustSpec, Scenario, SimulationSpec, ardl, conditional_var,
+    fixed_effects, nowcast, pca, quantile, robust, simulate_ardl,
 };
+use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::hint::black_box;
 
 fn panels(c: &mut Criterion) {
@@ -147,36 +145,137 @@ fn wide_pca(c: &mut Criterion) {
     });
 }
 
-fn quarterly(c: &mut Criterion) {
-    let replay: QuarterlyForecastSpec =
-        serde_json::from_str(include_str!("../examples/quarterly_borrower.json"))
-            .expect("quarterly borrower example");
-    let mut review = replay.clone();
-    review.decisions.retain(|d| d.id == "2025-09-30");
-    review
-        .targets
-        .retain(|t| matches!(t.name.as_str(), "fcf" | "ebitda_margin"));
-    review.simulation.as_mut().expect("simulation").replications = 49;
-
-    let mut group = c.benchmark_group("quarterly");
-    group.sample_size(10);
-    for (name, spec) in [("review", review), ("replay", replay)] {
-        group.bench_function(name, |b| {
-            // Verify the full numerical path is exercised outside the timed loop.
-            let run = forecast(&spec).expect("valid Juniper forecast");
-            assert_eq!(run.decisions.len(), spec.decisions.len());
-            assert!(run.rows.iter().any(|r| {
-                r.point.model == "dynamic"
-                    && r.scenario == "downside"
-                    && r.target == "fcf"
-                    && r.decision == 20361
-                    && r.period == 8103
-                    && r.point.value.is_some()
-            }));
-            drop(run);
-            b.iter(|| forecast(black_box(&spec)).expect("valid Juniper forecast"));
-        });
+fn forecast_kernels(c: &mut Criterion) {
+    #[derive(Deserialize)]
+    struct Bridge {
+        monthly: Vec<MonthlyRelease>,
+        rules: Vec<BridgeRule>,
+        min_history: usize,
+        min_errors: usize,
     }
+    #[derive(Deserialize)]
+    struct Fixture {
+        calendar: Vec<FiscalPeriod>,
+        releases: Vec<Release>,
+        scenarios: Vec<Scenario>,
+        nowcast: Bridge,
+        max_lags: usize,
+    }
+    let fixture: Fixture =
+        serde_json::from_str(include_str!("../examples/quarterly_borrower.json"))
+            .expect("quarterly borrower fixture");
+    let cutoff = 20360;
+    let bridge = NowcastSpec {
+        entity: "macro".into(),
+        targets: vec!["output".into(), "cost".into(), "rate".into()],
+        releases: fixture.releases.clone(),
+        monthly: fixture.nowcast.monthly,
+        rules: fixture.nowcast.rules,
+        calendar: fixture.calendar,
+        first: 8102,
+        last: 8102,
+        period_end: 20361,
+        cutoff,
+        previous_cutoff: None,
+        window: None,
+        min_history: fixture.nowcast.min_history,
+        min_errors: fixture.nowcast.min_errors,
+        factor: None,
+    };
+    let bridge_fit = nowcast(&bridge).expect("bridge fit");
+
+    let mut macro_rows: BTreeMap<i32, [Option<f64>; 3]> = BTreeMap::new();
+    for r in &fixture.releases {
+        if r.entity == "macro"
+            && r.period <= 8101
+            && r.available <= cutoff
+            && let Some(idx) = ["output", "cost", "rate"].iter().position(|k| *k == r.name)
+        {
+            macro_rows.entry(r.period).or_default()[idx] = Some(r.value);
+        }
+    }
+    let macro_history: Vec<(i32, Vec<f64>)> = macro_rows
+        .iter()
+        .filter_map(|(&p, row)| Some((p, vec![row[0]?, row[1]?, row[2]?])))
+        .collect();
+    let var_spec = ConditionalVarSpec {
+        names: vec!["output".into(), "cost".into(), "rate".into()],
+        history: macro_history.clone(),
+        initial: Some(InitialMoments {
+            mean: bridge_fit.means.iter().map(|v| v.expect("mean")).collect(),
+            covariance: bridge_fit.covariance.expect("covariance"),
+        }),
+        current: 8102,
+        end: 8106,
+        max_lags: fixture.max_lags,
+        scenarios: fixture.scenarios,
+    };
+    let var_fit = conditional_var(&var_spec).expect("conditional var");
+
+    let mut fcf_by_period: BTreeMap<i32, f64> = BTreeMap::new();
+    for r in &fixture.releases {
+        if r.entity == "Juniper Packaging" && r.name == "fcf" && r.available <= cutoff {
+            fcf_by_period.insert(r.period, r.value);
+        }
+    }
+    let periods: Vec<i32> = macro_history.iter().map(|(p, _)| *p).collect();
+    let x_flat: Vec<f64> = macro_history
+        .iter()
+        .flat_map(|(_, v)| v.iter().copied())
+        .collect();
+    let y_vec: Vec<Option<f64>> = periods
+        .iter()
+        .map(|p| fcf_by_period.get(p).copied())
+        .collect();
+    let ardl_spec = ArdlSpec {
+        names: vec!["output".into(), "cost".into(), "rate".into()],
+        orders: vec![ArdlOrder { p: 1, q: 0 }, ArdlOrder { p: 1, q: 1 }],
+        seasonal: true,
+        start: None,
+    };
+    let ardl_fit = ardl(&x_flat, &y_vec, &periods, &ardl_spec).expect("ardl fit");
+    let last_fcf = *fcf_by_period.last_key_value().expect("last fcf").0;
+    let sim_spec = ArdlSimulationSpec {
+        fit: ardl_fit.clone(),
+        history: fcf_by_period.into_iter().collect(),
+        drivers: macro_history
+            .into_iter()
+            .filter(|(p, _)| *p < var_fit.paths[0].first)
+            .collect(),
+        path: var_fit.paths[1].clone(),
+        end: 8106,
+        macro_innovations: None,
+        simulation: SimulationSpec {
+            seed: 20261214,
+            replications: 49,
+            retain_draws: false,
+        },
+    };
+    assert_eq!(last_fcf, 8101);
+    let _ = simulate_ardl(&sim_spec).expect("ardl simulation");
+
+    let mut group = c.benchmark_group("forecast_kernels");
+    group.sample_size(10);
+    group.bench_function("nowcast", |b| {
+        b.iter(|| nowcast(black_box(&bridge)).expect("bridge"))
+    });
+    group.bench_function("conditional_var", |b| {
+        b.iter(|| conditional_var(black_box(&var_spec)).expect("conditional_var"))
+    });
+    group.bench_function("ardl", |b| {
+        b.iter(|| {
+            ardl(
+                black_box(&x_flat),
+                black_box(&y_vec),
+                black_box(&periods),
+                black_box(&ardl_spec),
+            )
+            .expect("ardl")
+        })
+    });
+    group.bench_function("simulate_ardl", |b| {
+        b.iter(|| simulate_ardl(black_box(&sim_spec)).expect("simulate_ardl"))
+    });
     group.finish();
 }
 
@@ -185,10 +284,7 @@ criterion_group!(
     panels,
     bootstrap,
     wide_pca,
-    quarterly,
-    simulated_paths::replay,
-    blend::sparse,
-    macro_path::wide,
+    forecast_kernels,
     quantile_prediction::wide,
     research::stages
 );

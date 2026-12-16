@@ -194,12 +194,17 @@ rules and the difference between filtered and retrospective estimates.
 #### Dated forecasts
 
 The [Econ registry](../finstack-quant/econ/src/schema/registry.rs) exposes
-three pairs of input and result components. Names below omit the
+eight pairs of input and result components. Names below omit the
 `.schema.json` suffix. Wire fields retain snake case in every host.
 
 | Rust and Python | WebAssembly | Input | Result |
 | --- | --- | --- | --- |
-| `forecast` | `forecast` | `quarterly_forecast_spec` | `forecast_run` |
+| `ardl` | `ardl` | `ardl_spec` | `ardl_fit` |
+| `predict_ardl` | `predictArdl` | `ardl_prediction_spec` | `ardl_prediction` |
+| `nowcast` | `nowcast` | `nowcast_spec` | `nowcast_fit` |
+| `conditional_var` | `conditionalVar` | `conditional_var_spec` | `conditional_var_fit` |
+| `combine_forecasts` | `combineForecasts` | `combination_spec` | `combination_result` |
+| `simulate_ardl` | `simulateArdl` | `ardl_simulation_spec` | `ardl_simulation` |
 | `evaluate_forecasts` | `evaluateForecasts` | `forecast_evaluation_spec` | `forecast_evaluation` |
 | `explain_forecast` | `explainForecast` | `explanation_spec` | `forecast_explanation` |
 
@@ -210,14 +215,16 @@ accepts a monthly grid. Keep `origin_end`, `period_end`, `available`, `issued`, 
 forecast must be visible by the inclusive information cutoff, which
 strictly precedes the decision. Each forecast must precede first publication.
 The scoring cutoff can be later. Keep the release history, peer membership,
-prior forecast archive, model options and seeds with the run. Future actuals
-in the result are for evaluation only.
+prior forecast archive, kernel options and seeds with the workflow. Build each
+kernel input directly from dated releases, fiscal calendars, and optional
+simulated or conditioned paths.
 
 Record both fiscal closes (`origin_end` and `period_end`) on each schedule
 row. Decisions follow the last known earlier close. A forward decision
 must occur by the close of its origin period.
-For scoring, select each model row's `point` from the run. Supply those
-points as `forecasts` linked to `schedule` by `schedule_id`, with at most
+For scoring, collect each candidate forecast point from `predict_ardl`,
+`nowcast`, `simulate_ardl`, `combine_forecasts`, or an external benchmark.
+Supply those points as `forecasts` linked to `schedule` by `schedule_id`, with at most
 one submission per model and schedule row. A failed attempt has a missing
 `value` and a reason. An omitted submission remains missing. A genuine zero
 is a usable value. Match `actuals` by issuer, target and period, retaining

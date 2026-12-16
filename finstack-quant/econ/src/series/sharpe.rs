@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Reporting frequency and paired inference settings for two excess return series.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SharpeSpec {
     /// Positive finite observations per year. Use one to report per-period ratios.
@@ -29,7 +29,7 @@ pub struct SharpeSpec {
 }
 
 /// Paired test of equal Sharpe ratios with a normal interval for their difference.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SharpeTest {
     /// Number of matched return periods.
@@ -95,11 +95,7 @@ pub fn sharpe_test(a: &[f64], b: &[f64], spec: &SharpeSpec) -> Result<SharpeTest
     }
     let critical = crate::normal_critical(spec.level)?;
     let horizon = spec.bandwidth + 1;
-    if n.saturating_mul(horizon) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Sharpe test exceeds the lag work limit".into(),
-        ));
-    }
+    crate::check_work(n.saturating_mul(horizon), "Sharpe lag")?;
     // Scores, consecutive dates, HAC permutation and standardized data, lag products.
     crate::check_workspace(
         n.saturating_mul(5)

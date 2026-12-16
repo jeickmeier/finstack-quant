@@ -3,7 +3,7 @@
 //! doi:10.18637/jss.v067.i01. Within-issuer contrasts are independent
 //! of the variance ratio, so their thin QR factor can be reused.
 
-use crate::{check_names, check_workspace, forecast::peers::Design};
+use crate::{check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
     math::{solver::BrentSolver, summation::neumaier_sum},
@@ -131,6 +131,81 @@ pub struct PredictMixedFit {
     pub offset: Option<f64>,
     /// Conditional mean in the training outcome units.
     pub mean: f64,
+}
+
+#[derive(Debug)]
+struct Design {
+    width: usize,
+    sectors: Vec<String>,
+    interactions: Vec<usize>,
+    within: bool,
+}
+
+impl Design {
+    fn new(
+        sectors: Vec<String>,
+        drivers: &[String],
+        interactions: &[String],
+        within: bool,
+    ) -> Result<Self> {
+        if (within || sectors.len() < 2) && !interactions.is_empty() {
+            return Err(Error::Validation(
+                "sector interactions require multiple represented sectors in a population fit"
+                    .into(),
+            ));
+        }
+        Ok(Self {
+            width: drivers.len(),
+            sectors,
+            interactions: interactions
+                .iter()
+                .map(|term| {
+                    drivers.iter().position(|name| name == term).ok_or_else(|| {
+                        Error::Validation(format!("unsupported panel interaction driver {term:?}"))
+                    })
+                })
+                .collect::<Result<_>>()?,
+            within,
+        })
+    }
+
+    fn terms(&self, drivers: &[String]) -> Vec<String> {
+        let mut names = drivers.to_vec();
+        for sector in self.sectors.iter().skip(1) {
+            names.push(format!("sector[{sector}]"));
+            names.extend(
+                self.interactions
+                    .iter()
+                    .map(|&k| format!("sector[{sector}] × {}", drivers[k])),
+            );
+        }
+        names
+    }
+
+    fn encode(&self, sector: &str, x: &[f64], out: &mut Vec<f64>) -> Result<()> {
+        if x.len() != self.width || x.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation(
+                "panel forecast requires complete finite driver values".into(),
+            ));
+        }
+        let index = self
+            .sectors
+            .binary_search_by(|s| s.as_str().cmp(sector))
+            .map_err(|_| Error::Validation(format!("unrepresented forecast sector {sector:?}")))?;
+        out.extend_from_slice(x);
+        if !self.within {
+            for j in 1..self.sectors.len() {
+                let active = index == j;
+                out.push(f64::from(active));
+                out.extend(
+                    self.interactions
+                        .iter()
+                        .map(|&k| if active { x[k] } else { 0.0 }),
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 fn invalid(msg: &str) -> Error {
@@ -753,78 +828,229 @@ mod tests {
 
     #[test]
     fn juniper_mixed_and_asymmetric_replay() -> Result<()> {
-        let mut spec: crate::QuarterlyForecastSpec =
+        #[derive(Deserialize)]
+        struct Decision {
+            origin: i32,
+            period_end: i32,
+            cutoff: i32,
+            decision: i32,
+        }
+        #[derive(Deserialize)]
+        struct Membership {
+            entity: String,
+            available: i32,
+            sector: String,
+            active: bool,
+            holdout: bool,
+        }
+        #[derive(Deserialize)]
+        struct Dynamics {
+            names: Vec<String>,
+            orders: Vec<crate::ArdlOrder>,
+            seasonal: bool,
+        }
+        #[derive(Deserialize)]
+        struct Target {
+            name: String,
+            dynamics: Dynamics,
+            interactions: Vec<String>,
+        }
+        #[derive(Deserialize)]
+        struct Bridge {
+            monthly: Vec<crate::MonthlyRelease>,
+            rules: Vec<crate::BridgeRule>,
+            min_history: usize,
+            min_errors: usize,
+        }
+        #[derive(Deserialize)]
+        struct Fixture {
+            calendar: Vec<crate::FiscalPeriod>,
+            decisions: Vec<Decision>,
+            releases: Vec<crate::Release>,
+            membership: Vec<Membership>,
+            targets: Vec<Target>,
+            nowcast: Bridge,
+            scenarios: Vec<crate::Scenario>,
+            max_lags: usize,
+        }
+
+        let mut fixture: Fixture =
             serde_json::from_str(include_str!("../examples/quarterly_borrower.json")).unwrap();
-        spec.decisions.retain(|d| d.decision == 20361);
-        spec.decisions[0].horizons = vec![1];
-        spec.targets.retain(|t| t.name == "fcf");
-        spec.models = vec![
-            "mixed".into(),
-            "nardl".into(),
-            "pooled".into(),
-            "within".into(),
-        ];
-        spec.combinations.clear();
-        spec.simulation = None;
-        spec.issuers.push("Spruce".into());
-        let run = crate::forecast(&spec)?;
-        let fit = run.decisions[0]
-            .fits
+        let day = fixture
+            .decisions
             .iter()
-            .find(|f| f.model == "mixed")
+            .find(|d| d.decision == 20361)
             .unwrap();
-        let crate::ForecastEvidence::Panel {
-            random: Some(mixed),
-            coefficients,
-            ..
-        } = &fit.evidence
-        else {
-            panic!("expected mixed panel")
+        let target = fixture.targets.iter().find(|t| t.name == "fcf").unwrap();
+
+        let replay = |releases: &[crate::Release]| -> Result<(
+            MixedEffectsFit,
+            PredictMixedFit,
+            PredictMixedFit,
+            crate::NardlFit,
+        )> {
+            let mut selected = BTreeMap::<(&str, &str, i32), &crate::Release>::new();
+            for r in releases
+                .iter()
+                .filter(|r| r.available <= day.cutoff && r.period <= day.origin)
+            {
+                let key = (r.entity.as_str(), r.name.as_str(), r.period);
+                if selected
+                    .get(&key)
+                    .is_none_or(|prev| r.available > prev.available)
+                {
+                    selected.insert(key, r);
+                }
+            }
+            let mut members = BTreeMap::<&str, &Membership>::new();
+            for m in fixture
+                .membership
+                .iter()
+                .filter(|m| m.available <= day.cutoff)
+            {
+                if members
+                    .get(m.entity.as_str())
+                    .is_none_or(|prev| m.available > prev.available)
+                {
+                    members.insert(m.entity.as_str(), m);
+                }
+            }
+            members.retain(|_, m| m.active);
+            let mut macro_rows = BTreeMap::<i32, Vec<f64>>::new();
+            let first = selected
+                .values()
+                .map(|r| r.period)
+                .min()
+                .unwrap_or(day.origin);
+            for p in first..=day.origin {
+                if let Some(row) = target
+                    .dynamics
+                    .names
+                    .iter()
+                    .map(|name| selected.get(&("macro", name.as_str(), p)).map(|r| r.value))
+                    .collect::<Option<Vec<_>>>()
+                {
+                    macro_rows.insert(p, row);
+                }
+            }
+            let last_macro = *macro_rows.last_key_value().unwrap().0;
+            let bridge = crate::nowcast(&crate::NowcastSpec {
+                entity: "macro".into(),
+                targets: target.dynamics.names.clone(),
+                releases: releases.to_vec(),
+                factor: None,
+                monthly: fixture.nowcast.monthly.clone(),
+                rules: fixture.nowcast.rules.clone(),
+                calendar: fixture.calendar.clone(),
+                first: last_macro + 1,
+                last: day.origin,
+                period_end: day.period_end,
+                cutoff: day.cutoff,
+                previous_cutoff: None,
+                window: None,
+                min_history: fixture.nowcast.min_history,
+                min_errors: fixture.nowcast.min_errors,
+            })?;
+            let paths = crate::conditional_var(&crate::ConditionalVarSpec {
+                names: target.dynamics.names.clone(),
+                history: macro_rows.iter().map(|(&p, v)| (p, v.clone())).collect(),
+                initial: Some(crate::InitialMoments {
+                    mean: bridge.means.iter().map(|v| v.unwrap()).collect(),
+                    covariance: bridge.covariance.unwrap(),
+                }),
+                current: day.origin,
+                end: day.origin + 1,
+                max_lags: fixture.max_lags,
+                scenarios: fixture.scenarios.clone(),
+            })?;
+
+            let mut rows = Vec::new();
+            for (&entity, member) in members.iter().filter(|(_, m)| !m.holdout) {
+                for ((_, _, p), record) in selected.range(
+                    (entity, target.name.as_str(), first)
+                        ..(entity, target.name.as_str(), day.origin),
+                ) {
+                    if let Some(x) = macro_rows.get(p) {
+                        rows.push(MixedObservation {
+                            issuer: entity.into(),
+                            sector: member.sector.clone(),
+                            x: x.clone(),
+                            y: record.value,
+                        });
+                    }
+                }
+            }
+            let fit = mixed_effects(&MixedEffectsSpec {
+                names: target.dynamics.names.clone(),
+                interactions: target.interactions.clone(),
+                rows,
+            })?;
+            let base = &paths.paths[0];
+            let i = (8103 - base.first) as usize * base.names.len();
+            let pred = predict_mixed(&PredictMixedSpec {
+                fit: fit.clone(),
+                names: target.dynamics.names.clone(),
+                issuer: "Juniper Packaging".into(),
+                sector: "Packaging".into(),
+                x: base.mean[i..i + 3].to_vec(),
+            })?;
+            let spruce = predict_mixed(&PredictMixedSpec {
+                fit: fit.clone(),
+                names: target.dynamics.names.clone(),
+                issuer: "Spruce".into(),
+                sector: "Packaging".into(),
+                x: base.mean[i..i + 3].to_vec(),
+            })?;
+
+            let (periods, macro_x): (Vec<_>, Vec<_>) =
+                macro_rows.iter().map(|(&p, v)| (p, v.clone())).unzip();
+            let fcf_y: Vec<_> = periods
+                .iter()
+                .map(|p| {
+                    selected
+                        .get(&("Juniper Packaging", "fcf", *p))
+                        .map(|r| r.value)
+                })
+                .collect();
+            let nardl_fit = crate::nardl(&crate::NardlSpec {
+                periods,
+                y: fcf_y,
+                x: macro_x,
+                dynamics: crate::ArdlSpec {
+                    names: target.dynamics.names.clone(),
+                    orders: target.dynamics.orders.clone(),
+                    seasonal: target.dynamics.seasonal,
+                    start: None,
+                },
+                horizon: 1,
+            })?;
+            Ok((fit, pred, spruce, nardl_fit))
         };
-        assert!(!mixed.effects.iter().any(|r| r.issuer == "Spruce"));
-        let juniper = mixed
+
+        let (fit, pred, spruce, nardl_fit) = replay(&fixture.releases)?;
+        assert!(!fit.random.effects.iter().any(|r| r.issuer == "Spruce"));
+        assert!(spruce.offset.is_none());
+        let juniper = fit
+            .random
             .effects
             .iter()
             .find(|r| r.issuer == "Juniper Packaging")
             .unwrap();
-        let base = run.decisions[0]
-            .paths
-            .iter()
-            .find(|p| p.name == "base")
-            .unwrap();
-        let row = run
-            .rows
-            .iter()
-            .find(|r| {
-                r.issuer == juniper.issuer && r.point.model == "mixed" && r.scenario == "base"
-            })
-            .unwrap();
-        let i = (row.period - base.first) as usize * base.names.len();
-        let [output, cost, rate] = base.mean[i..i + 3] else {
-            panic!("expected three drivers")
-        };
-        // Packaging is the third sector and has a separate output slope.
-        let x = [1., output, cost, rate, 0., 0., 1., output];
-        assert_eq!(x.len(), coefficients.len());
-        let population = neumaier_sum(x.iter().zip(coefficients).map(|(x, b)| x * b))?;
-        assert!((row.point.value.unwrap() - population - juniper.offset).abs() < 1e-7);
-        for row in &run.rows {
-            if row.point.model == "mixed" {
-                assert!(row.point.value.is_some(), "{:?}", row.point.reason);
-                assert!(row.comparison.is_some());
-            }
-            if row.point.model == "nardl" && row.issuer == "Juniper Packaging" {
-                assert!(row.point.value.is_some(), "{:?}", row.point.reason);
-                assert!(row.projection.is_some());
-            }
-        }
-        for row in &mut spec.releases {
-            if row.available > spec.decisions[0].cutoff {
+        assert!((pred.mean - pred.population - juniper.offset).abs() < 1e-7);
+        assert!(
+            nardl_fit
+                .responses
+                .iter()
+                .flat_map(|r| r.increase.iter().chain(&r.decrease))
+                .all(|v| v.is_finite())
+        );
+
+        for row in &mut fixture.releases {
+            if row.available > day.cutoff {
                 row.value *= -3.;
             }
         }
-        let changed = crate::forecast(&spec)?;
-        assert_eq!(run.rows, changed.rows);
+        assert_eq!((fit, pred, spruce, nardl_fit), replay(&fixture.releases)?);
         Ok(())
     }
 }

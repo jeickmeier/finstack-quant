@@ -7,12 +7,12 @@
 use crate::{
     ForecastBootstrap, PanelIndex,
     causal::iv,
-    check_workspace, hac, normal_critical, panel,
+    check_workspace, normal_critical, panel,
     regression::{
         covariance,
         linear::{negligible_residual, residual_tolerance},
     },
-    series::metric,
+    series::{correlogram::bartlett_hac, metric},
 };
 use finstack_quant_core::{
     Error, Result,
@@ -734,7 +734,7 @@ fn date_scores(
         .map(|(t, (sum, _))| Ok((t, sum.get_total()?)))
         .collect::<Result<Scores>>()?;
     let values: Vec<_> = scores.values().copied().collect();
-    let covariance = hac::bartlett_hac(&times, bandwidth + 1, &values, None, false)?;
+    let covariance = bartlett_hac(&times, bandwidth + 1, &values, None, false)?;
     let variance = covariance[0][0] * times.len() as f64;
     let se = variance.sqrt();
     if negligible_residual(residuals, outcome, intercept)

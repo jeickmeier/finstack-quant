@@ -1,8 +1,10 @@
 //! Small empirical examples using the public estimators.
 
+use std::sync::OnceLock;
+
 use crate::{
-    ArTest, Covariance, DidFit, DidSpec, FeFit, FeSpec, GmmFit, GmmSpec, GmmWeighting, IvFit,
-    IvSpec, PanelIndex, RdFit, RdSpec, anderson_rubin, did, fixed_effects, gmm, iv, rd,
+    Covariance, DidFit, DidSpec, FeFit, FeSpec, GmmFit, GmmSpec, GmmWeighting, InstrumentTest,
+    IvFit, IvSpec, PanelIndex, RdFit, RdSpec, anderson_rubin, did, fixed_effects, gmm, iv, rd,
 };
 use finstack_quant_core::Result;
 
@@ -24,7 +26,9 @@ pub(super) fn fe_spec() -> FeSpec {
 }
 
 pub(super) fn fe_fit() -> Result<FeFit> {
-    fixed_effects(&DOSE, &OUTCOME, &fe_spec())
+    static FIT: OnceLock<Result<FeFit>> = OnceLock::new();
+    FIT.get_or_init(|| fixed_effects(&DOSE, &OUTCOME, &fe_spec()))
+        .clone()
 }
 
 pub(super) fn iv_spec() -> IvSpec {
@@ -43,7 +47,7 @@ pub(super) fn iv_fit() -> Result<IvFit> {
     iv(&[], &OUTCOME, &DOSE, &OFFER, &iv_spec())
 }
 
-pub(super) fn ar_test() -> Result<ArTest> {
+pub(super) fn instrument_test() -> Result<InstrumentTest> {
     anderson_rubin(&[], &OUTCOME, &DOSE, &OFFER, &iv_spec(), 3.)
 }
 

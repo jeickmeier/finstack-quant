@@ -85,7 +85,7 @@
       "type": "number"
     },
     "std_errors": {
-      "description": "Model-based standard errors from inverse Fisher information, absent for positive ridge.",
+      "description": "Model-based standard errors from inverse Fisher information, absent for positive ridge with slopes.",
       "items": {
         "format": "double",
         "type": "number"

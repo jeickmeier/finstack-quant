@@ -4,13 +4,13 @@
       "additionalProperties": false,
       "description": "Losses from extraction, measured against the original table.",
       "properties": {
-        "gdp_share": {
-          "description": "Gross loss divided by baseline value added, as a fraction.",
+        "output_share": {
+          "description": "Gross loss divided by baseline aggregate gross output, as a fraction.",
           "format": "double",
           "type": "number"
         },
-        "output_share": {
-          "description": "Gross loss divided by baseline aggregate gross output, as a fraction.",
+        "output_to_value_added": {
+          "description": "Gross output loss divided by baseline total value added, as a fraction.",
           "format": "double",
           "type": "number"
         },
@@ -32,7 +32,7 @@
         "sector_loss",
         "total_loss",
         "output_share",
-        "gdp_share"
+        "output_to_value_added"
       ],
       "type": "object"
     },
@@ -292,9 +292,9 @@
           1.0
         ]
       ],
-      "ghosh_price_change": [
-        0.125,
-        0.0
+      "ghosh_value_change": [
+        4.0,
+        0.5
       ],
       "leontief_inverse": [
         [
@@ -450,8 +450,8 @@
       },
       "type": "array"
     },
-    "ghosh_price_change": {
-      "description": "Descriptive Ghosh pass-through, expressed as changes from unit prices.",
+    "ghosh_value_change": {
+      "description": "Ghosh value-added cost pass-through in output-value units `G^T (x ⊙ c)`,\nequal by Dietzenbacher duality to `x ⊙ (L^T c)`.",
       "items": {
         "format": "double",
         "type": "number"
@@ -560,7 +560,7 @@
     "demand_change",
     "value_added_change",
     "leontief_price_change",
-    "ghosh_price_change",
+    "ghosh_value_change",
     "network"
   ],
   "title": "IoFit",

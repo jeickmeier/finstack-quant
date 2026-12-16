@@ -1,7 +1,7 @@
 """Replay Juniper Packaging's synthetic quarterly forecast decisions.
 
 Run `uv run --no-sync python finstack-quant-py/examples/scripts/quarterly_borrower.py`
-from the checkout. Add `--full` to include every measure, origin and simulation draw.
+from the checkout. Add `--full` to include every origin and full simulation replications.
 Input and output amounts are USD. Display amounts are USD millions.
 """
 
@@ -18,65 +18,187 @@ ISSUER = "Juniper Packaging"
 Q4 = 4 * 2025 + 3
 SEPTEMBER = 20361  # 30 September 2025 in days since 1970-01-01
 OCTOBER = 20364  # 3 October 2025
+MACRO_NAMES = ["output", "cost", "rate"]
 MODELS = ["management", "seasonal", "supplied"]
 
 
-def _forecast(full):
-    spec = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    if not full:
-        # Preserve the full histories used for estimation and the peer panel.
-        spec["decisions"] = [d for d in spec["decisions"] if d["id"] >= "2023-01-01"]
-        spec["targets"] = [t for t in spec["targets"] if t["name"] in {"fcf", "ebitda_margin"}]
-        spec["simulation"]["replications"] = 49
-    return spec, econ.forecast(spec)
+def _visible_macro_rows(releases, max_period, cutoff):
+    latest = {}
+    for r in releases:
+        if r["entity"] != "macro" or r["period"] > max_period or r["available"] > cutoff or r["name"] not in MACRO_NAMES:
+            continue
+        col = MACRO_NAMES.index(r["name"])
+        key = (r["period"], col)
+        cand = (r["available"], r["id"], r["value"])
+        if key not in latest or cand[:2] > latest[key][:2]:
+            latest[key] = cand
+    by_period = {}
+    for (period, col), (_, _, value) in latest.items():
+        row = by_period.setdefault(period, [None, None, None])
+        row[col] = value
+    return [(p, row) for p, row in sorted(by_period.items()) if all(v is not None for v in row)]
 
 
-def _scores(run, policy):
-    (review,) = [
-        s
-        for s in run["schedule"]
-        if s["issuer"] == ISSUER
-        and s["target"] == "fcf"
-        and s["period"] == Q4
-        and s["decision"] == SEPTEMBER
-        and s["scenario"] == "base"
+def _visible_entity_series(releases, entity, name, max_period, cutoff):
+    latest = {}
+    for r in releases:
+        if r["entity"] == entity and r["name"] == name and r["period"] <= max_period and r["available"] <= cutoff:
+            cand = (r["available"], r["id"], r["value"])
+            if r["period"] not in latest or cand[:2] > latest[r["period"]][:2]:
+                latest[r["period"]] = cand
+    return dict(sorted(latest.items()))
+
+
+def _visible_guidance(guidance, name, period, cutoff, model):
+    matches = [
+        g
+        for g in guidance
+        if g["entity"] == ISSUER and g["name"] == name and g["period"] == period and g["model"] == model and g["available"] <= cutoff
     ]
-    points = (row["point"] for row in run["rows"])
+    return max(matches, key=lambda g: (g["available"], g["id"]))
+
+
+def _path_drivers(macro_history, path, end):
+    k = len(path["names"])
+    rows = {p: list(vals) for p, vals in macro_history if p < path["first"]}
+    for step in range(end - path["first"] + 1):
+        rows[path["first"] + step] = list(path["mean"][step * k : (step + 1) * k])
+    return sorted(rows.items())
+
+
+def _macro_fit(fx, dec, end):
+    macro_history = _visible_macro_rows(fx["releases"], dec["origin"] - 1, dec["cutoff"])
+    last_macro = macro_history[-1][0]
+    pending_first = last_macro + 1 if last_macro + 1 <= dec["origin"] else dec["origin"]
+    end_map = {c["period"]: c["period_end"] for c in fx["calendar"]}
+    bridge = econ.nowcast({
+        "entity": "macro",
+        "targets": MACRO_NAMES,
+        "releases": fx["releases"],
+        "monthly": fx["nowcast"]["monthly"],
+        "rules": fx["nowcast"]["rules"],
+        "calendar": fx["calendar"],
+        "first": pending_first,
+        "last": dec["origin"],
+        "period_end": end_map.get(dec["origin"], dec["period_end"]),
+        "cutoff": dec["cutoff"],
+        "previous_cutoff": dec.get("previous_cutoff"),
+        "min_history": fx["nowcast"]["min_history"],
+        "min_errors": fx["nowcast"]["min_errors"],
+    })
+    history = [(p, row) for p, row in macro_history if p < pending_first]
+    initial = (
+        {"mean": bridge["means"], "covariance": bridge["covariance"]}
+        if pending_first <= dec["origin"] and bridge["covariance"] is not None and all(v is not None for v in bridge["means"])
+        else None
+    )
+    var_fit = econ.conditional_var({
+        "names": MACRO_NAMES,
+        "history": history,
+        "initial": initial,
+        "current": dec["origin"],
+        "end": end,
+        "max_lags": fx["max_lags"],
+        "scenarios": fx["scenarios"],
+    })
+    return bridge, history, var_fit
+
+
+def _fit_ardl(releases, macro_history, cutoff, dynamics):
+    last_macro = macro_history[-1][0]
+    series = _visible_entity_series(releases, ISSUER, "fcf", last_macro, cutoff)
+    periods = [p for p, _ in macro_history]
+    x = [row for _, row in macro_history]
+    y = [series[p][2] if p in series else None for p in periods]
+    fit = econ.ardl(x, y, periods, {
+        "names": dynamics["names"],
+        "orders": dynamics["orders"],
+        "seasonal": dynamics["seasonal"],
+    })
+    history = [(p, series[p][2]) for p in periods if p in series]
+    return fit, history
+
+
+def _build_actuals(releases, end_map):
+    return [
+        {
+            "id": r["id"],
+            "issuer": ISSUER,
+            "target": "fcf",
+            "period": r["period"],
+            "available": max(r["available"], end_map.get(r["period"], r["period_end"])),
+            "value": r["value"],
+        }
+        for r in releases
+        if r["entity"] == ISSUER and r["name"] == "fcf"
+    ]
+
+
+def _scores(sep, fcf_series, guidance, actuals, policy):
+    schedule = [{
+        "id": f"q4-{sep['id']}",
+        "issuer": ISSUER,
+        "cohort": ISSUER,
+        "target": "fcf",
+        "unit": "USD",
+        "origin": sep["origin"],
+        "origin_end": sep["period_end"],
+        "period": Q4,
+        "period_end": 20453,
+        "decision": SEPTEMBER,
+        "cutoff": sep["cutoff"],
+        "scenario": "base",
+        "slot": sep["slot"],
+    }]
+    base_av, base_id, base_val = fcf_series[Q4 - 4]
+    mgmt = _visible_guidance(guidance, "fcf", Q4, sep["cutoff"], "management")
+    supp = _visible_guidance(guidance, "fcf", Q4, sep["cutoff"], "supplied")
+    points = [
+        {"schedule_id": schedule[0]["id"], "model": "management", "issued": mgmt["available"], "value": mgmt["value"]},
+        {
+            "schedule_id": schedule[0]["id"],
+            "model": "seasonal",
+            "issued": sep["cutoff"],
+            "value": base_val,
+            "base_id": base_id,
+            "base_period": Q4 - 4,
+            "steps": 4,
+        },
+        {"schedule_id": schedule[0]["id"], "model": "supplied", "issued": supp["available"], "value": supp["value"]},
+    ]
     result = econ.evaluate_forecasts({
-        "as_of": 20518,  # 6 March 2026, after both publications
+        "as_of": 20518,
         "policy": policy,
         "models": MODELS,
-        "schedule": [review],
-        "forecasts": [f for f in points if f["schedule_id"] == review["id"] and f["model"] in MODELS],
-        "actuals": run["actuals"],
+        "schedule": schedule,
+        "forecasts": points,
+        "actuals": actuals,
     })
     assert_equal(result["matched"], 1)
-    return [result["summaries"][0]["scores"][model]["bias"] / 1e6 for model in MODELS]
-
-
-def _explain(spec, run, review):
-    q4 = {
-        (r["decision"], r["point"]["model"]): r["point"]["value"]
-        for r in run["rows"]
-        if r["issuer"] == ISSUER and r["target"] == "fcf" and r["period"] == Q4 and r["scenario"] == "base"
+    return [result["summaries"][0]["scores"][model]["bias"] / 1e6 for model in MODELS], {
+        p["model"]: p["value"] for p in points
     }
-    releases = [a for a in run["actuals"] if a["issuer"] == ISSUER and a["target"] == "fcf" and a["period"] == Q4]
-    first, latest = sorted(releases, key=lambda a: a["available"])
-    original, revised = q4[SEPTEMBER, "management"], q4[OCTOBER, "management"]
+
+
+def _explain(spec, sep, sep_fit, sep_history, base_drivers, base_dynamic_q4, sep_points, actuals):
+    q4_actuals = sorted((a for a in actuals if a["period"] == Q4), key=lambda a: a["available"])
+    first, latest = q4_actuals
+    oct_dec = next(d for d in spec["decisions"] if d["decision"] == OCTOBER)
+    revised_mgmt = _visible_guidance(spec["guidance"], "fcf", Q4, oct_dec["cutoff"], "management")["value"]
     frozen = {"target": "Juniper Packaging FCF (USD)", "period": Q4, "decision": SEPTEMBER}
+
     update = econ.explain_forecast({
         **frozen,
-        "components": [{"model": "management", "weight": 1, "forecast": original}],
+        "components": [{"model": "management", "weight": 1, "forecast": sep_points["management"]}],
         "update": {
             "decision": OCTOBER,
-            "components": [{"model": "management", "weight": 1, "forecast": revised, "assumptions": revised}],
+            "components": [{"model": "management", "weight": 1, "forecast": revised_mgmt, "assumptions": revised_mgmt}],
         },
     })
-    assert_allclose(update["assumptions"], -2e6)
-    print(f"Management guidance changed by ${update['change'] / 1e6:+.2f}m on 3 October.")
+    assert update["update"] is not None
+    assert_allclose(update["update"]["assumptions"], -2e6)
+    print(f"Management guidance changed by ${update['update']['change'] / 1e6:+.2f}m on 3 October.")
 
-    # These two prescribed weights illustrate attribution separately from
-    # the inverse-MSE combination estimated from past matched decisions.
     outcome = {
         "first": first["value"],
         "first_day": first["available"],
@@ -86,173 +208,129 @@ def _explain(spec, run, review):
     miss = econ.explain_forecast({
         **frozen,
         "components": [
-            {"model": "management", "weight": 0.8, "forecast": original},
-            {"model": "supplied", "weight": 0.2, "forecast": q4[SEPTEMBER, "supplied"]},
+            {"model": "management", "weight": 0.8, "forecast": sep_points["management"]},
+            {"model": "supplied", "weight": 0.2, "forecast": sep_points["supplied"]},
         ],
         "actual": outcome,
     })
-    assert_allclose([miss["forecast"], miss["first_error"], miss["latest_error"]], [9.2e6, 5.2e6, 6.2e6])
+    assert miss["error"] is not None
+    assert_allclose(
+        [miss["forecast"], miss["error"]["first_error"], miss["error"]["latest_error"]],
+        [9.2e6, 5.2e6, 6.2e6],
+    )
     print(
         f"Prescribed 80/20 forecast ${miss['forecast'] / 1e6:.2f}m, "
-        f"first error {miss['first_error'] / 1e6:+.2f}m, revised error {miss['latest_error'] / 1e6:+.2f}m."
+        f"first error {miss['error']['first_error'] / 1e6:+.2f}m, "
+        f"revised error {miss['error']['latest_error'] / 1e6:+.2f}m."
     )
 
-    # Rerun the frozen equation using first macro releases only. Do this after
-    # scoring so the new observations never enter the original decision.
-    fit = next(
-        f["evidence"]["equation"]
-        for f in review["fits"]
-        if f["evidence"]["kind"] == "dynamic"
-        and f["issuer"] == ISSUER
-        and f["model"] == "ardl"
-        and f["target"] == "fcf"
-    )
-    initial = next(
-        r["projection"]
-        for r in run["rows"]
-        if r["decision"] == SEPTEMBER
-        and r["issuer"] == ISSUER
-        and r["period"] == Q4
-        and r["target"] == "fcf"
-        and r["point"]["model"] == "dynamic"
-        and r["scenario"] == "base"
-    )
-    prints = {}
-    for release in sorted(spec["releases"], key=lambda r: r["available"]):
-        if release["entity"] == "macro":
-            prints.setdefault((release["period"], release["name"]), release["value"])
-    realized = [[prints[t, name] for name in fit["spec"]["names"]] for t in range(initial["last_period"] + 1, Q4 + 1)]
+    realized = [row for p, row in _visible_macro_rows(spec["releases"], Q4, 20500) if sep_history[-1][0] < p <= Q4]
     dynamic = econ.explain_forecast({
         **frozen,
-        "components": [
-            {
-                "model": "dynamic",
-                "weight": 1,
-                "forecast": q4[SEPTEMBER, "dynamic"],
-                "projection": {"fit": fit, "initial": initial, "realized": realized},
-            }
-        ],
+        "components": [{
+            "model": "dynamic",
+            "weight": 1,
+            "forecast": base_dynamic_q4,
+            "projection": {
+                "fit": sep_fit,
+                "initial": {
+                    "last_period": sep_history[-1][0],
+                    "history": [v for _, v in sep_history],
+                    "drivers": [row for p, row in base_drivers if p <= Q4],
+                },
+                "realized": realized,
+            },
+        }],
         "actual": outcome,
     })
-    parts = {k: dynamic[k] / 1e6 for k in ("driver_error", "borrower_error", "revision")}
-    assert_allclose(sum(parts.values()), dynamic["latest_error"] / 1e6)
+    assert dynamic["error"] is not None
+    parts = {k: dynamic["error"][k] / 1e6 for k in ("driver_error", "residual_error", "revision")}
+    assert_allclose(sum(parts.values()), dynamic["error"]["latest_error"] / 1e6)
     print("Dynamic forecast miss ($m)", {k: round(v, 2) for k, v in parts.items()})
 
 
-def _rolling_scores(run):
-    # Compare a common sample of regular one-quarter forecasts. The downside
-    # case is a sensitivity and must stay out of the baseline comparison.
-    models = ["management", "seasonal", "dynamic"]
-    schedule = [
-        s
-        for s in run["schedule"]
-        if s["issuer"] == ISSUER
-        and s["target"] == "fcf"
-        and s["scenario"] == "base"
-        and s["slot"] == "close"
-        and s["period"] == s["origin"] + 1
-        and s["decision"] >= 19358
-    ]  # 1 January 2023
-    ids = {s["id"] for s in schedule}
-    points = (row["point"] for row in run["rows"])
-    scores = econ.evaluate_forecasts({
-        "as_of": 20908,
-        "policy": "first",
-        "models": models,
-        "schedule": schedule,
-        "forecasts": [f for f in points if f["schedule_id"] in ids and f["model"] in models],
-        "actuals": run["actuals"],
-    })
-    print(f"One-quarter FCF across {scores['matched']} matched decisions, {scores['excluded']} excluded.")
-    for group in scores["summaries"]:
-        print(group["inference_unavailable"] or f"Verified forecast depth {group['tested_depth']} quarters")
-        for model, score in group["scores"].items():
-            print(f"  {model} MAE ${score['mae'] / 1e6:.2f}m")
-            if score["interval"]:
-                interval = score["interval"]
-                print(f"  Central 80% coverage {interval['coverage']:.1%} on {interval['count']} observations")
-
-
-def _amount(value):
-    return "–" if value is None else f"{value / 1e6:,.2f}"
-
-
 def main():
-    """Display frozen outlooks, changing guidance and signed forecast errors."""
+    """Compose promoted econ kernels for Juniper Packaging's Q4 2025 outlook."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--full", action="store_true", help="run the complete panel study")
-    spec, run = _forecast(parser.parse_args().full)
-    review = next(d for d in run["decisions"] if d["id"] == "2025-09-30")
-    print(f"{ISSUER}, 30 September 2025. {len(run['decisions'])} scheduled decisions.")
-    for path in review["paths"]:
+    parser.add_argument("--full", action="store_true", help="run the complete decision schedule and 199 draws")
+    full = parser.parse_args().full
+
+    spec = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    decisions = spec["decisions"] if full else [d for d in spec["decisions"] if d["id"] >= "2023-01-01"]
+    fcf_dynamics = next(t for t in spec["targets"] if t["name"] == "fcf")["dynamics"]
+    replications = spec["simulation"]["replications"] if full else 49
+    end_map = {c["period"]: c["period_end"] for c in spec["calendar"]}
+    actuals = _build_actuals(spec["releases"], end_map)
+
+    sep = next(d for d in spec["decisions"] if d["id"] == "2025-09-30")
+    sep_end = sep["origin"] + max(sep["horizons"])
+    _bridge, sep_macro, sep_var = _macro_fit(spec, sep, sep_end)
+    sep_fit, sep_history = _fit_ardl(spec["releases"], sep_macro, sep["cutoff"], fcf_dynamics)
+    print(f"{ISSUER}, 30 September 2025. {len(decisions)} scheduled decisions.")
+    for path in sep_var["paths"]:
         names = path["names"]
         print(f"{path['name']} macro path in decimal units, columns {names}")
         for i in range(0, len(path["mean"]), len(names)):
             print(path["first"] + i // len(names), [round(v, 4) for v in path["mean"][i : i + len(names)]])
-    print("Dynamic borrower outlook, current and forward quarters")
-    units = {t["name"]: t["unit"] for t in spec["targets"]}
-    for r in run["rows"]:
-        if (
-            r["issuer"] != ISSUER
-            or r["decision"] != SEPTEMBER
-            or r["point"]["model"] != "dynamic"
-            or r["target"] == "fcf"
-        ):
-            continue
-        target, v = r["target"], r["point"]["value"]
-        value = r["point"]["reason"] if v is None else f"${v / 1e6:.2f}m" if units[target] == "USD" else f"{v:.2%}"
-        level = "" if r["level"] is None else f", revenue ${r['level'] / 1e6:.2f}m"
-        print(f"+{r['horizon']} {r['scenario']:9} {target:24} {value}{level}")
-    print("Free cash flow ($m), gap to guidance and change from base, P10 / P50 / P90")
-    for row in run["rows"]:
-        if row["issuer"] != ISSUER or row["decision"] != SEPTEMBER:
-            continue
-        point = row["point"]
-        if (
-            row["target"] == "ebitda_margin"
-            and row["scenario"] == "base"
-            and row["period"] == Q4
-            and point["model"] == "pooled"
-        ):
-            peers = row["comparison"]
-            if peers and peers["difference"] is not None:
-                print(f"Q4 EBITDA margin vs {peers['count']} peers {peers['difference'] * 100:+.2f} pp")
-        if row["target"] != "fcf":
-            continue
-        label = f"+{row['horizon']} {row['scenario']:9} {point['model']:12}"
-        if point["value"] is None:
-            print(label, point["reason"])
-            continue
-        dist = row["distribution"] or {}
-        print(
-            label,
-            _amount(point["value"]),
-            _amount(row["guidance_gap"]),
-            _amount(row["base_delta"]),
-            " / ".join(_amount(point.get(key)) for key in ("p10", "p50", "p90")),
-        )
-        if dist.get("negative_frequency") is not None:
-            print(f"  Negative cash flow in {dist['negative_frequency']:.1%} of simulated paths")
-        if weights := row["combination"]:
-            print("  Weights", dict(zip(weights["models"], weights["weights"], strict=True)))
-    print("Q4 2025 dynamic FCF as information arrived, USD millions")
-    dates = {d["decision"]: d["id"] for d in spec["decisions"]}
-    for r in run["rows"]:
-        if (
-            r["issuer"] == ISSUER
-            and r["decision"] >= SEPTEMBER
-            and r["period"] == Q4
-            and r["target"] == "fcf"
-            and r["point"]["model"] == "dynamic"
-            and r["scenario"] == "base"
-        ):
-            print(dates[r["decision"]], r["point"]["reason"] or _amount(r["point"]["value"]))
-    first, latest = _scores(run, "first"), _scores(run, "latest")
+
+    base_drivers = _path_drivers(sep_macro, sep_var["paths"][0], sep_end)
+    down_drivers = _path_drivers(sep_macro, sep_var["paths"][1], sep_end)
+    pred_base = econ.predict_ardl(sep_fit, {"history": sep_history, "drivers": base_drivers, "end": sep_end})
+    pred_down = econ.predict_ardl(sep_fit, {"history": sep_history, "drivers": down_drivers, "end": sep_end})
+
+    pre_drivers = [(p, row) for p, row in sep_macro if p < sep_var["paths"][0]["first"]]
+    k = len(MACRO_NAMES)
+    var_n = sep_var["paths"][0]["n_obs"]
+    first_innov = pre_drivers[-1][0] - var_n + 1
+    macro_innov = [(first_innov + i, sep_var["paths"][0]["innovations"][i * k : (i + 1) * k]) for i in range(var_n)]
+    sim_base = econ.simulate_ardl({
+        "fit": sep_fit,
+        "history": sep_history,
+        "drivers": pre_drivers,
+        "path": sep_var["paths"][0],
+        "end": sep_end,
+        "macro_innovations": macro_innov,
+        "simulation": {**spec["simulation"], "replications": replications, "retain_draws": True},
+    })
+    sim_down = econ.simulate_ardl({
+        "fit": sep_fit,
+        "history": sep_history,
+        "drivers": pre_drivers,
+        "path": sep_var["paths"][1],
+        "end": sep_end,
+        "macro_innovations": None,
+        "simulation": {**spec["simulation"], "replications": replications, "retain_draws": True},
+    })
+
+    q4_idx = pred_base["periods"].index(Q4)
+    base_dynamic_q4 = pred_base["mean"][q4_idx]
+    down_dynamic_q4 = pred_down["mean"][q4_idx]
+    blend = econ.combine_forecasts({
+        "combination": {"models": ["dynamic", "downside"], "method": "equal", "window": 2, "distribution": True},
+        "history": [],
+        "current": [base_dynamic_q4, down_dynamic_q4],
+        "draws": [sim_base["steps"][q4_idx]["distribution"]["draws"], sim_down["steps"][q4_idx]["distribution"]["draws"]],
+        "probabilities": [0.1, 0.5, 0.9],
+    })
+    print(f"Q4 FCF dynamic base ${base_dynamic_q4 / 1e6:,.2f}m vs downside ${down_dynamic_q4 / 1e6:,.2f}m (50/50 blend ${blend['point'] / 1e6:,.2f}m)")
+
+    fcf_series = _visible_entity_series(spec["releases"], ISSUER, "fcf", sep["origin"], sep["cutoff"])
+    first, sep_points = _scores(sep, fcf_series, spec["guidance"], actuals, "first")
+    latest, _ = _scores(sep, fcf_series, spec["guidance"], actuals, "latest")
     assert_allclose(first, [6, 8, 2])
     assert_allclose(latest, [7, 9, 3])
     print(f"Q4 errors (forecast minus actual, $m) for {MODELS}\nFirst {first}, revised {latest}")
-    _rolling_scores(run)
-    _explain(spec, run, review)
+
+    print("Q4 2025 dynamic FCF as information arrived, USD millions")
+    for dec in decisions:
+        if dec["decision"] < SEPTEMBER:
+            continue
+        _b, macro_h, var_f = _macro_fit(spec, dec, Q4)
+        fit_d, hist_d = _fit_ardl(spec["releases"], macro_h, dec["cutoff"], fcf_dynamics)
+        pred_d = econ.predict_ardl(fit_d, {"history": hist_d, "drivers": _path_drivers(macro_h, var_f["paths"][0], Q4), "end": Q4})
+        print(dec["id"], f"{pred_d['mean'][pred_d['periods'].index(Q4)] / 1e6:,.2f}")
+
+    _explain(spec, sep, sep_fit, sep_history, base_drivers, base_dynamic_q4, sep_points, actuals)
 
 
 if __name__ == "__main__":

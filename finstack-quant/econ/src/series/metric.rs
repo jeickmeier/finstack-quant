@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Null hypothesis and circular block resampling choices for a metric test.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MetricSpec {
     /// Reproducible seed for the row-index stream shared by the input series.
@@ -29,7 +29,7 @@ pub struct MetricSpec {
 }
 
 /// Point estimate and two-sided circular block bootstrap inference in metric units.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MetricTest {
     /// Number of consecutive periods per series.
@@ -73,11 +73,7 @@ pub(crate) fn check_blocks(n: usize, length: usize, draws: usize, level: f64) ->
             "Metric test needs at least two replications and level <= B/(B+1)".into(),
         ));
     }
-    if n.saturating_mul(draws) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Metric bootstrap exceeds the observation work limit".into(),
-        ));
-    }
+    crate::check_work(n.saturating_mul(draws), "Metric bootstrap")?;
     Ok(())
 }
 

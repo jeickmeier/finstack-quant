@@ -22,6 +22,11 @@ pub(crate) fn design(x: &[f64], n: usize, width: usize, intercept: bool) -> Resu
 }
 
 pub(crate) fn fitted(rows: &[f64], beta: &[f64]) -> Result<Vec<f64>> {
+    if beta.is_empty() || !rows.len().is_multiple_of(beta.len()) {
+        return Err(Error::Validation(
+            "linear design requires nonempty aligned coefficient rows".into(),
+        ));
+    }
     rows.chunks_exact(beta.len())
         .map(|row| neumaier_sum(row.iter().zip(beta).map(|(x, b)| x * b)))
         .collect()
@@ -92,11 +97,13 @@ mod tests {
         let raw = PredictionDesign::new(&x, &names, &names, false, 3)?;
         assert!(matches!(raw.rows, Cow::Borrowed(_)));
         assert!(PredictionDesign::new(&x, &names, &names, false, usize::MAX).is_err());
-        let fitted = ["intercept".into(), "x".into()];
-        let augmented = PredictionDesign::new(&x, &names, &fitted, true, 3)?;
+        let fitted_names = ["intercept".into(), "x".into()];
+        let augmented = PredictionDesign::new(&x, &names, &fitted_names, true, 3)?;
         assert_eq!(augmented.rows.as_ref(), &[1., 1., 1., 2.]);
         assert_eq!(augmented.predict(&[1., 2.])?, vec![3., 5.]);
         assert_eq!(augmented.predict(&[2., 1.])?, vec![3., 4.]);
+        assert!(fitted(&[], &[]).is_err());
+        assert!(fitted(&[1.0, 2.0, 3.0], &[1.0, 2.0]).is_err());
         Ok(())
     }
 }

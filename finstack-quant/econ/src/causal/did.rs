@@ -87,11 +87,11 @@ pub struct DidFit {
     pub events: Vec<DidEvent>,
     /// Average effect across all treated observations, weighted by cohort size.
     pub simple: DidEstimate,
-    /// Raw influence covariance in squared outcome units, indexed by `labels` on both axes.
+    /// Raw influence covariance in squared outcome units, indexed by `names` on both axes.
     /// Retained for diagnostics even when singleton groups preclude inference.
     pub covariance: Vec<Vec<f64>>,
     /// Ordered axis names for all cells, followed by events and the simple effect.
-    pub labels: Vec<String>,
+    pub names: Vec<String>,
     /// Number of input rows. All observations are retained.
     pub observations: usize,
     /// Number of distinct entities, including controls.
@@ -168,13 +168,13 @@ pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
             unavailable: None,
         })
     };
-    let mut labels = Vec::with_capacity(dim);
+    let mut names = Vec::with_capacity(dim);
     let mut results = Vec::with_capacity(count);
     let simple_units = aggregates[by_event.len()].units;
     for (i, cell) in cells.iter().enumerate() {
         let cohort = panel.periods[cell.group];
         let period = panel.periods[cell.date];
-        labels.push(format!("cell({cohort},{period})"));
+        names.push(format!("cell({cohort},{period})"));
         results.push(DidCell {
             cohort,
             period,
@@ -196,7 +196,7 @@ pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
         for &j in members {
             results[j].event_weight = cells[j].units as f64 / aggregate.units as f64;
         }
-        labels.push(format!("event({event_time})"));
+        names.push(format!("event({event_time})"));
         events.push(DidEvent {
             event_time,
             units: aggregate.units,
@@ -204,13 +204,13 @@ pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
             effect: interval(count + i, aggregate.effect, members)?,
         });
     }
-    labels.push("simple".into());
+    names.push("simple".into());
     Ok(DidFit {
         cells: results,
         events,
         simple: interval(dim - 1, aggregates[by_event.len()].effect, &post)?,
         covariance,
-        labels,
+        names,
         observations: y.len(),
         units: panel.adoption.len(),
         controls: panel.controls.len(),
@@ -241,7 +241,7 @@ fn check_budget(rows: usize, dim: usize, units: usize) -> Result<()> {
     let d = dim as u128;
     let bytes = 128 * rows as u128 + 640 * d + 8 * d * d;
     let products = units as u128 * d * (d + 1) / 2;
-    if bytes > MAX_WORKSPACE_BYTES as u128 || products > 1_000_000_000 {
+    if bytes > MAX_WORKSPACE_BYTES as u128 || products > crate::MAX_WORK as u128 {
         return Err(Error::Internal(format!(
             "DiD workspace or covariance work limit exceeded ({rows} rows, {dim} estimates, {units} units)"
         )));
@@ -423,6 +423,7 @@ impl<'a> Panel<'a> {
         let mut score = vec![0.0; dim];
         // Each entry is the entity influence divided by the panel's entity
         // count. Summing outer products gives the covariance of the estimates.
+        let mut saw_nonzero = vec![false; dim];
         for (unit, &adoption) in self.adoption.iter().enumerate() {
             for (j, cell) in cells.iter().enumerate() {
                 score[j] = match adoption {
@@ -458,11 +459,7 @@ impl<'a> Panel<'a> {
                 if a == 0.0 {
                     continue;
                 }
-                if a * a == 0.0 {
-                    return Err(Error::Internal(
-                        "DiD variance contribution underflowed".into(),
-                    ));
-                }
+                saw_nonzero[i] = true;
                 for (entry, &b) in cov[i][..=i].iter_mut().zip(&score) {
                     *entry = a.mul_add(b, *entry);
                 }
@@ -471,6 +468,11 @@ impl<'a> Panel<'a> {
         for i in 0..dim {
             let (previous, rest) = cov.split_at_mut(i);
             let row = &rest[0];
+            if row[i] == 0.0 && saw_nonzero[i] {
+                return Err(Error::Internal(
+                    "DiD variance contribution underflowed".into(),
+                ));
+            }
             finite(row[i])?;
             for (earlier, &value) in previous.iter_mut().zip(row) {
                 earlier[i] = finite(value)?;

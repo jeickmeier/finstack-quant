@@ -245,3 +245,29 @@ fn rejects_malformed_designs_and_saved_fits() {
     spec.ridge = f64::NAN;
     assert!(logit(&x, &y, &spec).is_err());
 }
+
+#[test]
+fn intercept_only_ridge_reports_std_errors_and_large_margins_stay_finite() {
+    let intercept_only = LogitSpec {
+        names: vec![],
+        intercept: true,
+        ridge: 2.5,
+    };
+    let fit = logit(&[], &[0., 0., 1., 1., 1., 0.], &intercept_only).unwrap();
+    assert!(fit.std_errors.is_some());
+    compare(&predict_logit(&fit, &[], &[]).unwrap(), &[0.5]);
+
+    // First-step scale reaches large negative margins on an overlapping ridge problem without overflow.
+    let ridge_spec = LogitSpec {
+        names: vec!["x".into()],
+        intercept: true,
+        ridge: 0.01,
+    };
+    let extreme = logit(
+        &[-1000., -10., 0., 10., 1000., 0.1],
+        &[1., 0., 0., 1., 1., 0.],
+        &ridge_spec,
+    )
+    .unwrap();
+    assert!(extreme.coefficients.iter().all(|v| v.is_finite()));
+}

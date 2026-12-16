@@ -12840,15 +12840,15 @@ class CreditIndexState(TypedDict):
     """
     ID of the index hazard curve (must exist in context curves)
     """
-    issuer_credit_curve_ids: NotRequired[dict[str, Any] | None]
+    issuer_credit_curve_ids: NotRequired[dict[str, str] | None]
     """
     Optional map of issuer ID → hazard curve ID
     """
-    issuer_recovery_rates: NotRequired[dict[str, Any] | None]
+    issuer_recovery_rates: NotRequired[dict[str, float] | None]
     """
     Optional map of issuer ID → recovery rate
     """
-    issuer_weights: NotRequired[dict[str, Any] | None]
+    issuer_weights: NotRequired[dict[str, float] | None]
     """
     Optional map of issuer ID → weight
     """
@@ -17716,7 +17716,7 @@ class CreditCalibrationDiagnostics(TypedDict):
 
     Keys are `"issuer_beta"` and `"bucket_only"`.
     """
-    r_squared_histogram: NotRequired[dict[str, Any] | None]
+    r_squared_histogram: NotRequired[dict[str, int] | None]
     """
     Optional histogram of per-issuer R² values (bucketed as string ranges).
     """
@@ -17733,7 +17733,7 @@ class CreditCarryByLevel(TypedDict):
     Per-factor breakdown of credit carry.
     """
 
-    adder_by_issuer: NotRequired[dict[str, Any] | None]
+    adder_by_issuer: NotRequired[dict[str, Money] | None]
     """
     Optional per-issuer adder breakdown (gated by
     `CreditFactorDetailOptions.include_per_issuer_adder`).
@@ -17833,7 +17833,7 @@ class CreditFactorAttribution(TypedDict):
     adder magnitude exceeds `credit_cascade::ADDER_MAGNITUDE_WARN_RATIO`
     of total credit P&L.
     """
-    adder_pnl_by_issuer: NotRequired[dict[str, Any] | None]
+    adder_pnl_by_issuer: NotRequired[dict[str, Money] | None]
     """
     Optional per-issuer adder breakdown (gated by
     `CreditFactorDetailOptions.include_per_issuer_adder`, default off).

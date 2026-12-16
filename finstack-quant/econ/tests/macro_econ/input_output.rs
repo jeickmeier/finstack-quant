@@ -57,7 +57,7 @@ struct IndustryReference {
     ghosh_inverse: Vec<Vec<f64>>,
     output_change: Vec<f64>,
     leontief_price_change: Vec<f64>,
-    ghosh_price_change: Vec<f64>,
+    ghosh_value_change: Vec<f64>,
     open: IoMultipliers,
     closed: IoMultipliers,
 }
@@ -105,7 +105,14 @@ fn matches_r_direct_demand_price_and_household_solves() {
     close_rows(&fit.ghosh_inverse, &expected.ghosh_inverse);
     close(&fit.output_change, &expected.output_change);
     close(&fit.leontief_price_change, &expected.leontief_price_change);
-    close(&fit.ghosh_price_change, &expected.ghosh_price_change);
+    close(&fit.ghosh_value_change, &expected.ghosh_value_change);
+    let dual: Vec<_> = fit
+        .output
+        .iter()
+        .zip(&fit.leontief_price_change)
+        .map(|(x, p)| x * p)
+        .collect();
+    close(&fit.ghosh_value_change, &dual);
     for (actual, target) in [
         (fit.open, expected.open),
         (fit.closed.unwrap(), expected.closed),
@@ -155,7 +162,7 @@ fn asymmetric_network_shocks_and_linkages() {
     close(&result.output_change, &[10., 2.]);
     close(&result.value_added_change, &[6., 1.8]);
     close(&result.leontief_price_change, &[0.10, 0.01]);
-    close(&result.ghosh_price_change, &[0.10, 0.04]);
+    close(&result.ghosh_value_change, &[10.0, 0.5]);
     close(&result.leontief_inverse[1], &[0.2 / 0.78, 0.8 / 0.78]);
     close(&result.ghosh_inverse[1], &[0.4 / 0.78, 0.8 / 0.78]);
     close(&result.open.output, &[1.2 / 0.78, 0.9 / 0.78]);
@@ -193,7 +200,7 @@ fn reordered_labels_and_split_tax_agree() {
     let result = leontief(&spec).unwrap();
     close(&result.output_change, &[2., 10.]);
     close(&result.leontief_price_change, &[0.01, 0.1]);
-    close(&result.ghosh_price_change, &[0.04, 0.1]);
+    close(&result.ghosh_value_change, &[0.5, 10.0]);
 }
 
 #[test]
@@ -249,7 +256,11 @@ fn extraction_scales_self_input_once() {
         let expected = 100. - remaining;
         close(&loss.sector_loss, &[expected]);
         close(
-            &[loss.total_loss, loss.gdp_share, loss.output_share],
+            &[
+                loss.total_loss,
+                loss.output_to_value_added,
+                loss.output_share,
+            ],
             &[expected, expected / 80., expected / 100.],
         );
     }
@@ -328,7 +339,7 @@ fn independent_industries_with_extreme_unit_scales_keep_identity() {
     };
     let fit = leontief(&spec).unwrap();
     close(&fit.open.output, &[1., 1.]);
-    close(&fit.ghosh_price_change, &[0.5, -0.3]);
+    close(&fit.ghosh_value_change, &[0.5e200, -0.3e-200]);
     close(&fit.leontief_price_change, &[0.5, -0.3]);
 }
 

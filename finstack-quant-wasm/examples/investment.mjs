@@ -56,17 +56,11 @@ function validate(calls) {
 function report(key, result) {
   if (key === 'news/macro/output') {
     line(`Output nowcast in log growth ${number(result.current)}, news ${number(result.news)}`);
-  } else if (key === 'forecast/credit/peers') {
-    for (const { issuer, horizon, scenario, target, point } of result.rows) {
-      if (
-        issuer !== 'Juniper Packaging' ||
-        horizon !== 1 ||
-        scenario !== 'base' ||
-        target !== 'fcf'
-      )
-        continue;
-      const amount = point.value === null ? point.reason : `USD ${(point.value / 1e6).toFixed(2)}m`;
-      line(`${issuer} next-quarter FCF (${point.model}) ${amount}`);
+  } else if (key === 'conditional_var/credit/macro') {
+    for (const path of result.paths) {
+      if (path.name === 'base' || path.name === 'downside') {
+        line(`Macro Q4 output (${path.name}) ${number(path.mean[path.names.length])}`);
+      }
     }
   } else if (
     key.startsWith('facility_path/Juniper Packaging/') ||

@@ -2,7 +2,7 @@
 //! Coordinate updates follow Friedman, Hastie and Tibshirani (2010),
 //! <https://doi.org/10.18637/jss.v033.i01>. We leave y in original units.
 
-use crate::{check_names, check_workspace, fit::Standardized};
+use crate::{check_names, check_workspace, scale::Standardized};
 use finstack_quant_core::{
     Error, Result,
     math::{

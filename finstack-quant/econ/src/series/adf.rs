@@ -22,7 +22,7 @@ pub enum AdfRegression {
 }
 
 /// Fixed specification of the augmented Dickey–Fuller regression.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdfSpec {
     /// Number of lagged first differences. Zero gives ordinary Dickey–Fuller.
@@ -32,7 +32,7 @@ pub struct AdfSpec {
 }
 
 /// Left-tailed test of a unit root in one observed series.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdfTest {
     /// Regression observations after losing one level and the requested lags.
@@ -103,14 +103,10 @@ pub(crate) fn tau_statistic(y: &[f64], spec: &AdfSpec) -> Result<(usize, f64)> {
                 .into(),
         ));
     }
-    if n.saturating_mul(k).saturating_mul(k) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "ADF lag order exceeds the work limit".into(),
-        ));
-    }
+    crate::check_work(n.saturating_mul(k).saturating_mul(k), "ADF lag order")?;
     crate::check_workspace(n.saturating_mul(k.saturating_mul(12).saturating_add(24)))?;
 
-    let (levels, _) = super::scaled_levels(y)?;
+    let (levels, _) = crate::scaled_levels(y)?;
     let changes: Vec<_> = levels.windows(2).map(|w| w[1] - w[0]).collect();
     let mut design = Vec::with_capacity(n * width);
     for (row, window) in changes.windows(spec.lags + 1).enumerate() {

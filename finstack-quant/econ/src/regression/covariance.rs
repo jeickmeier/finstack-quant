@@ -55,16 +55,24 @@ pub(crate) fn hac_bound(scores: &[f64], bounds: &[f64], bandwidth: usize) -> f64
     (2.0 * bandwidth as f64 + 1.0) * delta * (2.0 * norm(scores) + delta)
 }
 
+pub(super) enum Scaling {
+    Classical { sigma: f64, root_weights: Vec<f64> },
+    RowMultipliers(Vec<(f64, f64)>),
+}
+
 // The coefficient-major Jacobian B = d(beta)/dy already contains the full
 // analytic weights. Each multiplier and its resolution share the same
 // leverage correction. Reuse the scores and bounds across partitions.
 pub(super) fn estimate(
     mut scores: Vec<f64>,
-    multipliers: &[(f64, f64)],
+    scaling: &Scaling,
     spec: &LinearSpec,
     residual_df: usize,
 ) -> Result<Estimate> {
-    let n = multipliers.len();
+    let n = match scaling {
+        Scaling::Classical { root_weights, .. } => root_weights.len(),
+        Scaling::RowMultipliers(rows) => rows.len(),
+    };
     let k = scores.len() / n;
     if let Some(dates) = &spec.periods
         && (!matches!(spec.covariance, Covariance::Hac { .. })
@@ -93,11 +101,35 @@ pub(super) fn estimate(
         ));
     }
     let relative = 8.0 * f64::EPSILON * n as f64;
-    let bounds = score_bounds(
-        &mut scores,
-        multipliers,
-        spec.covariance == Covariance::Classical,
-    );
+    let bounds = match scaling {
+        Scaling::Classical {
+            sigma,
+            root_weights,
+        } => {
+            for column in scores.chunks_exact_mut(n) {
+                for (b, &rw) in column.iter_mut().zip(root_weights) {
+                    // Divide tiny normalized influence rows by rw (<= 1.0) before
+                    // scaling by sigma so extreme sigma and tiny weights do not overflow.
+                    let divided = *b / rw;
+                    let scaled = if divided.is_finite() {
+                        divided * *sigma
+                    } else {
+                        (*b * *sigma) / rw
+                    };
+                    if !scaled.is_finite() {
+                        return Err(calculation_error());
+                    }
+                    *b = scaled;
+                }
+            }
+            vec![0.0; scores.len()]
+        }
+        Scaling::RowMultipliers(multipliers) => score_bounds(
+            &mut scores,
+            multipliers,
+            spec.covariance == Covariance::Classical,
+        ),
+    };
 
     if let Covariance::Hac { bandwidth, kernel } = spec.covariance
         && bandwidth != 0
@@ -112,16 +144,16 @@ pub(super) fn estimate(
             .collect::<Vec<_>>();
         let columns = scores.chunks_exact(n).collect::<Vec<_>>();
         // The Jacobian in the influence scores already includes the design
-        // normalization. Undo the HAC estimator's common divisor N.
-        let mut matrix = crate::hac::long_run(&dates, &columns, bandwidth, kernel, false)?;
-        for (i, row) in matrix.iter_mut().enumerate() {
-            for (j, value) in row.iter_mut().enumerate() {
-                *value *= n as f64;
-                if !value.is_finite() || (i == j && *value < 0.) {
-                    return Err(calculation_error());
-                }
+        // normalization. Evaluate the unscaled sum directly to avoid dividing and multiplying by N.
+        let matrix =
+            crate::series::correlogram::long_run_sum(&dates, &columns, bandwidth, kernel, false)?;
+        let flat = matrix.iter().flatten().copied().collect::<Vec<_>>();
+        validate_covariance_matrix(&flat, k).map_err(|error| match error {
+            Error::Validation(message) => {
+                Error::Validation(format!("invalid HAC covariance: {message}"))
             }
-        }
+            other => other,
+        })?;
         let variance_bound = columns
             .iter()
             .zip(bounds.chunks_exact(n))

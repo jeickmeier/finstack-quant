@@ -2,7 +2,7 @@
 
 **Decision status** — Draft, acceptance pending.
 
-**Implementation status** — Observed in [`iv`, `panel_iv` and `anderson_rubin`](../../../../finstack-quant/econ/src/causal/iv.rs).
+**Implementation status** — Observed in [`iv` and `anderson_rubin`](../../../../finstack-quant/econ/src/causal/iv.rs).
 
 **Validation status** — Evidence located in [IV tests](../../../../finstack-quant/econ/tests/causal/iv.rs)
 and [Core tail tests](../../../../finstack-quant/core/src/math/special_functions/survival.rs).
@@ -20,10 +20,11 @@ coefficient intervals unreliable.
 
 ## Fit and selection
 
-1. `iv` permits an optional intercept and classical or HC1 covariance.
-   `panel_iv` applies the [same fixed effects and retained rows](02-panel.md)
-   to all variables, excludes a separate intercept and requires CR0 or CR1
-   by entity. Both fits are unweighted.
+1. Cross-sectional `iv` permits an optional intercept and classical or HC1
+   covariance. When `spec.panel` is supplied, `iv` applies the
+   [same fixed effects and retained rows](02-panel.md) to all variables,
+   excludes a separate intercept and requires CR0 or CR1 by entity. Both fits
+   are unweighted.
 2. Project d on `[X, Z]` to obtain fitted treatment and residual v. Let u
    be the residuals from projecting d on X alone on those same rows.
    With `M_X` the residual operator for X, `(M_X Z)′u = Z′u`. Check these

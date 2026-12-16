@@ -1,0 +1,86 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_prediction_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Outcome history, projected driver rows and terminal fiscal quarter for ARDL recursion.",
+  "examples": [
+    {
+      "drivers": [
+        [
+          11,
+          [
+            3.0
+          ]
+        ],
+        [
+          12,
+          [
+            4.0
+          ]
+        ]
+      ],
+      "end": 12,
+      "history": [
+        [
+          11,
+          5.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "drivers": {
+      "description": "Historical and projected driver rows paired as `(period, values)` in fitted `spec.names` order.",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "format": "int32",
+            "type": "integer"
+          },
+          {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "end": {
+      "description": "Inclusive final fiscal quarter ordinal strictly after the last released outcome.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "history": {
+      "description": "Released outcomes paired as `(period, value)` in target units. The last quarter anchors the recursion.",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "format": "int32",
+            "type": "integer"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "history",
+    "drivers",
+    "end"
+  ],
+  "title": "ArdlPredictionSpec",
+  "type": "object"
+}

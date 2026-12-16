@@ -7,10 +7,10 @@ mod factor;
 
 use bridge::{Archive, Slot};
 
-pub(crate) use bridge::{NowcastRequest, nowcast, validate};
+pub use bridge::nowcast;
 
 pub use bridge::{
-    Aggregation, BridgeEquation, BridgeEstimate, BridgeRule, BridgeUpdate, MonthlyRelease,
-    NowcastAttempt, NowcastFit, NowcastSpec, NowcastStatus,
+    Aggregation, BridgeEquation, BridgeEstimate, BridgeRule, BridgeUpdate, FiscalPeriod,
+    MonthlyRelease, NowcastAttempt, NowcastFit, NowcastSpec, NowcastStatus, Release,
 };
 pub use factor::NowcastFactors;

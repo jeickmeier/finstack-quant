@@ -5,13 +5,15 @@
 //! and [Nelson (1991)](https://doi.org/10.2307/2938260). We center absolute
 //! shocks at their expectation under the selected distribution.
 
-use crate::{check_workspace, optimize::minimize, regression::bootstrap::default_replications};
+use crate::{
+    check_workspace, optimize::minimize, regression::bootstrap::default_replications,
+    scale::center_scaled, scaled_levels,
+};
 use finstack_quant_core::{
     Error, Result,
     math::{
         random::Pcg64Rng,
         special_functions::{ln_gamma, student_t_inv_cdf},
-        stats::mean,
         summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
@@ -183,15 +185,32 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
             "GARCH likelihood work limit exceeded".into(),
         ));
     }
-    let location = match spec.mean {
-        VolatilityMean::Zero => 0.0,
-        VolatilityMean::Constant => mean(y)?.ok_or_else(numeric)?,
+    let (scaled, location, unit) = match spec.mean {
+        VolatilityMean::Zero => {
+            let (s, u) = scaled_levels(y)?;
+            (s, 0.0, u)
+        }
+        VolatilityMean::Constant => center_scaled(y)?,
     };
-    let scale = neumaier_sum(y.iter().map(|&v| (v - location).powi(2)))? / n as f64;
-    if !positive(scale) {
+    if spec.model == GarchModel::Garch && spec.mean == VolatilityMean::Constant {
+        let first_abs = scaled[0].abs();
+        if scaled
+            .iter()
+            .all(|v| (v.abs() - first_abs).abs() <= 8.0 * f64::EPSILON * first_abs)
+        {
+            return Err(Error::Validation(
+                "Constant squared centered shocks cannot identify GARCH dynamics".into(),
+            ));
+        }
+    }
+    let scaled_variance = neumaier_sum(scaled.iter().map(|&v| v * v))? / n as f64;
+    let scaled_std = scaled_variance.sqrt();
+    let scale_root = scaled_std * unit;
+    let scale = scale_root * scale_root;
+    if !positive(scaled_variance) || !positive(scale_root) || !positive(scale) {
         return Err(numeric());
     }
-    let x: Vec<_> = y.iter().map(|&v| (v - location) / scale.sqrt()).collect();
+    let x: Vec<_> = scaled.iter().map(|&v| v / scaled_std).collect();
     let objective = |point: &[f64], face| {
         Parameters::on_face(point, spec, face)
             .and_then(|p| p.loss(&x))
@@ -235,9 +254,9 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
             standardized_residuals.push(z);
         })
         .ok_or_else(numeric)?;
-    let log_likelihood = -loss - 0.5 * n as f64 * log(scale);
+    let log_likelihood = -loss - n as f64 * log(scale_root);
     let next_variance = next * scale;
-    let fitted_mean = p.mean * scale.sqrt() + location;
+    let fitted_mean = p.mean * scale_root + location;
     let omega = p.intercept(scale);
     if variance.iter().any(|&v| !positive(v))
         || !positive(next_variance)
@@ -699,11 +718,14 @@ pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<Vola
         }
     } else {
         let mut rng = Pcg64Rng::new(u64::from(spec.seed), 0);
+        let mut accumulators = vec![NeumaierAccumulator::new(); spec.horizon - 1];
+        let lo = f64::EPSILON * 0.5;
+        let hi = 1.0 - lo;
         for _ in 0..paths {
             let mut h = fit.next_variance;
-            for v in &mut variance[1..] {
+            for acc in &mut accumulators {
                 let z = if let Some(nu) = p.nu {
-                    let u = rng.uniform().max(f64::EPSILON / 2.);
+                    let u = rng.uniform().clamp(lo, hi);
                     student_t_inv_cdf(u, nu)? * ((nu - 2.) / nu).sqrt()
                 } else {
                     rng.normal(0., 1.)?
@@ -712,8 +734,11 @@ pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<Vola
                 if !positive(h) {
                     return Err(numeric());
                 }
-                *v += h / paths as f64;
+                acc.add(h)?;
             }
+        }
+        for (v, acc) in variance[1..].iter_mut().zip(accumulators) {
+            *v = acc.get_total()? / paths as f64;
         }
     }
     if variance.iter().any(|&v| !positive(v)) {

@@ -4,7 +4,7 @@
 
 ## Choice and scope
 
-Use a [scheduled quarterly replay](../../../../finstack-quant/econ/src/forecast/engine.rs)
+Use a scheduled quarterly replay
 to compare an issuer forecast to guidance and a prior-year seasonal
 benchmark. A schedule preserves decisions with no usable forecast.
 Publication dates prevent a late filing or revised budget from silently
@@ -18,18 +18,18 @@ The example uses fiscal ordinals `4 × year + quarter − 1`. The forecast horiz
 releases, information cutoffs, decisions and scoring. A current estimate
 has horizon zero. For an estimate after close but before first publication,
 keep the target's ordinal as the origin and retain the later decision day.
-The [schedule checks](../../../../finstack-quant/econ/src/forecast/validation.rs)
+Schedule checks
 allow distinct horizons from 0 to 40 quarters and require an explicit
 calendar end for each forward horizon. A post-close decision allows only
 horizon zero.
 
 At each decision freeze observations with `available ≤ cutoff < decision`.
 Use one series identifier per reporting basis and unit. The
-[snapshot](../../../../finstack-quant/econ/src/forecast/projection.rs) uses the latest
+point-in-time snapshot uses the latest
 eligible scalar release per entity, series and quarter. Preserve original
 release IDs and positions. Keep guidance separate from observations since
 a budget can cover a future target. Use the latest visible guidance from
-the named provider. The [replay](../../../../finstack-quant/econ/src/forecast/replay.rs)
+the named provider. The replay
 processes decisions in chronological order. The quarterly seasonal
 benchmark looks up exactly `period − 4`. If that year-ago value is still
 unpublished, the forecast is unavailable. This can happen at horizon four.
@@ -51,7 +51,7 @@ unrestricted path and other successful scenarios and report the failure.
 
 ## Direct quantile evidence
 
-For a [direct fit](../../../../finstack-quant/econ/src/forecast/direct.rs), fix the
+For a direct quantile fit, fix the
 predictor lags visible at today's cutoff. When this cutoff equals the first
 filing day of the preceding target quarter, anchor each historical cutoff
 to the corresponding filing. Otherwise keep the same signed offset from

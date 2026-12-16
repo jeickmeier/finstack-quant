@@ -144,39 +144,106 @@ function quarterly(replay) {
     import.meta.url
   );
   const spec = JSON.parse(readFileSync(url, 'utf8'));
-  if (!replay) {
-    spec.decisions = spec.decisions.filter((d) => d.id === '2025-09-30');
-    spec.targets = spec.targets.filter((t) => ['fcf', 'ebitda_margin'].includes(t.name));
-    spec.simulation.replications = 49;
+  const names = ['output', 'cost', 'rate'];
+  const cutoff = 20360;
+  const bridgeSpec = {
+    entity: 'macro',
+    targets: names,
+    releases: spec.releases,
+    monthly: spec.nowcast.monthly,
+    rules: spec.nowcast.rules,
+    calendar: spec.calendar,
+    first: 8102,
+    last: 8102,
+    period_end: 20361,
+    cutoff,
+    window: null,
+    min_history: spec.nowcast.min_history,
+    min_errors: spec.nowcast.min_errors,
+  };
+  const bridge = econ.nowcast(bridgeSpec);
+
+  const macroByPeriod = new Map();
+  for (const r of spec.releases) {
+    if (r.entity !== 'macro' || r.period > 8101 || r.available > cutoff) continue;
+    const col = names.indexOf(r.name);
+    if (col < 0) continue;
+    const row = macroByPeriod.get(r.period) ?? [null, null, null];
+    row[col] = r.value;
+    macroByPeriod.set(r.period, row);
   }
+  const macroHistory = [...macroByPeriod.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .filter(([, row]) => row.every((v) => v !== null));
+  const varSpec = {
+    names,
+    history: macroHistory,
+    initial: { mean: bridge.means, covariance: bridge.covariance },
+    current: 8102,
+    end: 8106,
+    max_lags: spec.max_lags,
+    scenarios: spec.scenarios,
+  };
+  const varFit = econ.conditionalVar(varSpec);
+
+  const fcfByPeriod = new Map();
+  for (const r of spec.releases) {
+    if (r.entity === 'Juniper Packaging' && r.name === 'fcf' && r.available <= cutoff) {
+      fcfByPeriod.set(r.period, r.value);
+    }
+  }
+  const periods = macroHistory.map(([p]) => p);
+  const x = macroHistory.map(([, row]) => row);
+  const y = periods.map((p) => fcfByPeriod.get(p) ?? null);
+  const ardlSpec = {
+    names,
+    orders: [
+      { p: 1, q: 0 },
+      { p: 1, q: 1 },
+    ],
+    seasonal: true,
+  };
+  const ardlFit = econ.ardl(x, y, periods, ardlSpec);
+  const simSpec = {
+    fit: ardlFit,
+    history: [...fcfByPeriod.entries()].sort((a, b) => a[0] - b[0]),
+    drivers: macroHistory.filter(([p]) => p < varFit.paths[0].first),
+    path: varFit.paths[1],
+    end: 8106,
+    simulation: {
+      seed: spec.simulation.seed,
+      replications: replay ? spec.simulation.replications : 49,
+      retain_draws: false,
+    },
+  };
   return {
     inputBytes: Buffer.byteLength(JSON.stringify(spec)),
-    jsonInput: true,
-    operation: () => econ.forecast(spec),
-    validate({ rows, schedule, decisions }) {
-      assert.equal(decisions.length, replay ? 35 : 1);
-      assert.equal(rows.length, schedule.length * (spec.models.length + spec.combinations.length));
-      const downside = rows.find(
-        (r) =>
-          r.decision === 20361 &&
-          r.period === 8103 &&
-          r.target === 'fcf' &&
-          r.scenario === 'downside' &&
-          r.point.model === 'dynamic'
-      );
-      assert.ok(Number.isFinite(downside.point.value));
-      assert.equal(downside.distribution.successful, spec.simulation.replications);
+    operation() {
+      const nowcast = econ.nowcast(bridgeSpec);
+      const scenarios = econ.conditionalVar({
+        ...varSpec,
+        initial: { mean: nowcast.means, covariance: nowcast.covariance },
+      });
+      const fit = econ.ardl(x, y, periods, ardlSpec);
+      const sim = econ.simulateArdl({ ...simSpec, fit, path: scenarios.paths[1] });
+      return { nowcast, scenarios, fit, sim };
     },
-    snapshot(run) {
+    validate({ scenarios, sim }) {
+      assert.equal(scenarios.paths.length, 2);
+      assert.equal(sim.steps.length, 5);
+      const q4 = sim.steps[1];
+      assert.ok(Number.isFinite(q4.p50));
+      assert.equal(q4.distribution.successful, simSpec.simulation.replications);
+    },
+    snapshot(out) {
       return {
-        decisions: run.decisions.length,
-        rows: run.rows.length,
-        schedules: run.schedule.length,
-        failed: run.rows.filter((r) => r.point.value === null).length,
+        paths: out.scenarios.paths.length,
+        steps: out.sim.steps.length,
+        successful: out.sim.steps[1].distribution.successful,
         field_bytes: Object.fromEntries(
-          Object.entries(run).map(([k, v]) => [k, Buffer.byteLength(JSON.stringify(v))])
+          Object.entries(out).map(([k, v]) => [k, Buffer.byteLength(JSON.stringify(v))])
         ),
-        output_bytes: Buffer.byteLength(JSON.stringify(run)),
+        output_bytes: Buffer.byteLength(JSON.stringify(out)),
       };
     },
   };

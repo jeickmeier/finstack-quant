@@ -19,15 +19,88 @@ pub(super) fn sample<'py>(
     serde_to_py(py, &sample)
 }
 
-#[doc = pydoc!("finstack_quant.econ._evaluation", "forecast")]
+#[doc = pydoc!("finstack_quant.econ._evaluation", "ardl")]
 #[pyfunction]
-pub(super) fn forecast<'py>(
+pub(super) fn ardl<'py>(
+    py: Python<'py>,
+    x: &Bound<'py, PyAny>,
+    y: &Bound<'py, PyAny>,
+    periods: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let spec: econ::ArdlSpec = py_to_serde(py, spec, "ArdlSpec")?;
+    let x = super::input::model_rows(x, "x", spec.names.len())?;
+    let y = super::input::opt_vector(y, "y")?;
+    let periods = super::input::i32_vector(periods, "periods")?;
+    let fit = py
+        .detach(|| econ::ardl(&x, &y, &periods, &spec))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &fit)
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "predict_ardl")]
+#[pyfunction]
+pub(super) fn predict_ardl<'py>(
+    py: Python<'py>,
+    fit: &Bound<'py, PyDict>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let fit: econ::ArdlFit = py_to_serde(py, fit, "ArdlFit")?;
+    let spec: econ::ArdlPredictionSpec = py_to_serde(py, spec, "ArdlPredictionSpec")?;
+    let prediction = py
+        .detach(|| econ::predict_ardl(&fit, &spec))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &prediction)
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "nowcast")]
+#[pyfunction]
+pub(super) fn nowcast<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::QuarterlyForecastSpec = py_to_serde(py, spec, "QuarterlyForecastSpec")?;
-    let run = py.detach(|| econ::forecast(&spec)).map_err(core_to_py)?;
-    serde_to_py(py, &run)
+    let spec: econ::NowcastSpec = py_to_serde(py, spec, "NowcastSpec")?;
+    let fit = py.detach(|| econ::nowcast(&spec)).map_err(core_to_py)?;
+    serde_to_py(py, &fit)
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "conditional_var")]
+#[pyfunction]
+pub(super) fn conditional_var<'py>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let spec: econ::ConditionalVarSpec = py_to_serde(py, spec, "ConditionalVarSpec")?;
+    let fit = py
+        .detach(|| econ::conditional_var(&spec))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &fit)
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "combine_forecasts")]
+#[pyfunction]
+pub(super) fn combine_forecasts<'py>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let spec: econ::CombinationSpec = py_to_serde(py, spec, "CombinationSpec")?;
+    let result = py
+        .detach(|| econ::combine_forecasts(&spec))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &result)
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "simulate_ardl")]
+#[pyfunction]
+pub(super) fn simulate_ardl<'py>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let spec: econ::ArdlSimulationSpec = py_to_serde(py, spec, "ArdlSimulationSpec")?;
+    let sim = py
+        .detach(|| econ::simulate_ardl(&spec))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &sim)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "explain_forecast")]

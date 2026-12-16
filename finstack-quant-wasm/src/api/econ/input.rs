@@ -1,9 +1,9 @@
 //! Shared input validation for typed econometric specifications and numeric buffers.
 
-use crate::utils::input::{from_js_json, invalid_type, js_f64_seq, js_string_seq};
+use crate::utils::input::{from_js_json, invalid_type, js_f64, js_f64_seq, js_int, js_string_seq};
 use crate::utils::to_js_err;
 use finstack_quant_core::Error;
-use js_sys::{Array, ArrayBuffer};
+use js_sys::{Array, ArrayBuffer, Int32Array};
 use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
 
@@ -48,6 +48,43 @@ pub(super) fn numbers(value: &JsValue, label: &str) -> Result<Vec<f64>, JsValue>
     js_f64_seq(value, label)
 }
 
+pub(super) fn nullable_numbers(value: &JsValue, label: &str) -> Result<Vec<Option<f64>>, JsValue> {
+    // Missing data must be explicit. A hole or undefined entry is a caller error.
+    check_size::<Option<f64>>(numeric_length(value, label)?, label)?;
+    if let Some(cells) = value.dyn_ref::<Array>() {
+        cells
+            .iter()
+            .enumerate()
+            .map(|(i, cell)| {
+                (!cell.is_null())
+                    .then(|| js_f64(&cell, &format!("{label}[{i}]")))
+                    .transpose()
+            })
+            .collect()
+    } else {
+        Ok(js_f64_seq(value, label)?.into_iter().map(Some).collect())
+    }
+}
+
+pub(super) fn integers(value: &JsValue, label: &str) -> Result<Vec<i32>, JsValue> {
+    if let Some(array) = value.dyn_ref::<Array>() {
+        check_size::<i32>(array.length() as usize, label)?;
+        array
+            .iter()
+            .enumerate()
+            .map(|(i, item)| js_int(&item, &format!("{label}[{i}]")))
+            .collect()
+    } else if let Some(array) = value.dyn_ref::<Int32Array>() {
+        check_size::<i32>(array.length() as usize, label)?;
+        Ok(array.to_vec())
+    } else {
+        Err(invalid_type(
+            label,
+            "expected an integer array or Int32Array",
+        ))
+    }
+}
+
 /// Require exactly one row when a model has only an intercept.
 pub(super) fn prediction_inputs(
     x: &JsValue,
@@ -73,6 +110,7 @@ pub(super) fn matrix(
     if let Some(rows) = value.dyn_ref::<Array>() {
         let first = rows.get(0);
         if Array::is_array(&first) || ArrayBuffer::is_view(&first) {
+            check_size::<f64>(rows.length() as usize, label)?;
             if let Some(n) = height
                 && n != rows.length() as usize
             {

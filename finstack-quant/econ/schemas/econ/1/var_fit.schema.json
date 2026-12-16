@@ -298,7 +298,7 @@
         0.821280133888,
         -0.523051081744
       ],
-      "nobs": 10,
+      "n_obs": 10,
       "shocks": [
         -0.109191984309,
         -0.654452967178,
@@ -344,7 +344,7 @@
       "type": "array"
     },
     "covariance": {
-      "description": "k × k innovation cross-products divided by nobs, in squared or\ncross-series units. No residual degrees-of-freedom correction is applied.",
+      "description": "k × k innovation cross-products divided by n_obs, in squared or\ncross-series units. No residual degrees-of-freedom correction is applied.",
       "items": {
         "format": "double",
         "type": "number"
@@ -352,7 +352,7 @@
       "type": "array"
     },
     "deterministic": {
-      "description": "Contributions of the equation constants, nobs × k. Zero without intercepts.",
+      "description": "Contributions of the equation constants, n_obs × k. Zero without intercepts.",
       "items": {
         "format": "double",
         "type": "number"
@@ -368,7 +368,7 @@
       "type": "array"
     },
     "fitted": {
-      "description": "In-sample one-step predictions, nobs × k, starting at input row p.",
+      "description": "In-sample one-step predictions, n_obs × k, starting at input row p.",
       "items": {
         "format": "double",
         "type": "number"
@@ -399,7 +399,7 @@
       "type": "array"
     },
     "history": {
-      "description": "Contributions of past and current shocks, nobs × k × k in date, response,\nshock order. Sum over shocks and add initial and deterministic terms\nto recover each observation beginning at row p.",
+      "description": "Contributions of past and current shocks, n_obs × k × k in date, response,\nshock order. Sum over shocks and add initial and deterministic terms\nto recover each observation beginning at row p.",
       "items": {
         "format": "double",
         "type": "number"
@@ -407,7 +407,7 @@
       "type": "array"
     },
     "initial": {
-      "description": "Contributions of the first p observations to each response, nobs × k.",
+      "description": "Contributions of the first p observations to each response, n_obs × k.",
       "items": {
         "format": "double",
         "type": "number"
@@ -415,7 +415,7 @@
       "type": "array"
     },
     "innovations": {
-      "description": "Observed minus fitted in original series units, nobs × k.",
+      "description": "Observed minus fitted in original series units, n_obs × k.",
       "items": {
         "format": "double",
         "type": "number"
@@ -430,14 +430,14 @@
       },
       "type": "array"
     },
-    "nobs": {
+    "n_obs": {
       "description": "Estimation sample size after excluding the first p observations.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "shocks": {
-      "description": "Standardized shocks in Cholesky order, nobs × k beginning at row p.",
+      "description": "Standardized shocks in Cholesky order, n_obs × k beginning at row p.",
       "items": {
         "format": "double",
         "type": "number"
@@ -460,7 +460,7 @@
   },
   "required": [
     "spec",
-    "nobs",
+    "n_obs",
     "coefficients",
     "fitted",
     "innovations",

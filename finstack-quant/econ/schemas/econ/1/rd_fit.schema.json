@@ -8,13 +8,12 @@
       "bandwidth": 6.0,
       "bias_bandwidth": 6.0,
       "bias_corrected": 1.01666666667,
-      "ci_lower": 1.60819657953,
-      "ci_upper": 2.79180342047,
       "cutoff": 0.0,
       "distinct_left": 5,
       "distinct_right": 5,
       "estimate": 2.2,
       "level": 0.95,
+      "lower": 1.60819657953,
       "n_left": 5,
       "n_right": 5,
       "outcome_jump": 2.2,
@@ -34,9 +33,9 @@
         8,
         9
       ],
-      "robust_ci_lower": 0.478701257783,
-      "robust_ci_upper": 1.55463207555,
+      "robust_lower": 0.478701257783,
       "robust_std_error": 0.274477190973,
+      "robust_upper": 1.55463207555,
       "rows": [
         0,
         1,
@@ -52,6 +51,7 @@
       "std_error": 0.301946068978,
       "treatment_jump": null,
       "treatment_std_error": null,
+      "upper": 2.79180342047,
       "weak_treatment": false
     }
   ],
@@ -68,16 +68,6 @@
     },
     "bias_corrected": {
       "description": "Estimate with the leading local-linear bias removed.",
-      "format": "double",
-      "type": "number"
-    },
-    "ci_lower": {
-      "description": "Lower endpoint of the conventional interval.",
-      "format": "double",
-      "type": "number"
-    },
-    "ci_upper": {
-      "description": "Upper endpoint of the conventional interval.",
       "format": "double",
       "type": "number"
     },
@@ -105,6 +95,11 @@
     },
     "level": {
       "description": "Two-sided coverage probability for both intervals.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Lower endpoint of the conventional interval.",
       "format": "double",
       "type": "number"
     },
@@ -158,18 +153,18 @@
       },
       "type": "array"
     },
-    "robust_ci_lower": {
+    "robust_lower": {
       "description": "Lower endpoint of the robust bias-corrected interval.",
-      "format": "double",
-      "type": "number"
-    },
-    "robust_ci_upper": {
-      "description": "Upper endpoint of the robust bias-corrected interval.",
       "format": "double",
       "type": "number"
     },
     "robust_std_error": {
       "description": "HC0 standard error accounting for estimation of the bias.",
+      "format": "double",
+      "type": "number"
+    },
+    "robust_upper": {
+      "description": "Upper endpoint of the robust bias-corrected interval.",
       "format": "double",
       "type": "number"
     },
@@ -203,6 +198,11 @@
         "null"
       ]
     },
+    "upper": {
+      "description": "Upper endpoint of the conventional interval.",
+      "format": "double",
+      "type": "number"
+    },
     "weak_treatment": {
       "description": "True when the fuzzy first-stage normal interval includes zero.",
       "type": "boolean"
@@ -211,12 +211,12 @@
   "required": [
     "estimate",
     "std_error",
-    "ci_lower",
-    "ci_upper",
+    "lower",
+    "upper",
     "bias_corrected",
     "robust_std_error",
-    "robust_ci_lower",
-    "robust_ci_upper",
+    "robust_lower",
+    "robust_upper",
     "outcome_jump",
     "weak_treatment",
     "cutoff",

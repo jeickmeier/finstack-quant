@@ -205,7 +205,7 @@ def var(
     >>> from finstack_quant import econ
     >>> spec = {"names": ["x"], "lags": 1, "intercept": True, "horizon": 2}
     >>> fit = econ.var([[0], [1], [0], [2], [1], [2], [3]], spec)
-    >>> fit["nobs"], len(fit["irf"]), len(fit["forecasts"])
+    >>> fit["n_obs"], len(fit["irf"]), len(fit["forecasts"])
     (6, 3, 2)
     """
     ...

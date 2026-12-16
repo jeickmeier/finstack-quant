@@ -2791,7 +2791,7 @@ class NodeSpecDict(TypedDict):
     """
     Value type (monetary with currency or scalar)
     """
-    values: NotRequired[dict[str, Any] | None]
+    values: NotRequired[dict[str, AmountOrScalar] | None]
     """
     Explicit values per period (for Value and Mixed nodes)
     """

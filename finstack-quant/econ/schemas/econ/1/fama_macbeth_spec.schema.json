@@ -1,5 +1,5 @@
 {
-  "$id": "https://finstack_quant.dev/schemas/econ/1/fama_mac_beth_spec.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/econ/1/fama_macbeth_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Bandwidth and confidence level for two-pass cross-sectional inference.",

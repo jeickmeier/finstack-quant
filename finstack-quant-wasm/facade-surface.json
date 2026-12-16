@@ -1949,6 +1949,7 @@
       "adjustPValues",
       "andersonRubin",
       "archLm",
+      "ardl",
       "arima",
       "balance",
       "bellman",
@@ -1956,7 +1957,9 @@
       "bvar",
       "chowTest",
       "coefficientTable",
+      "combineForecasts",
       "competingRisks",
+      "conditionalVar",
       "correlogram",
       "cusumTest",
       "dcc",
@@ -1983,7 +1986,6 @@
       "famaMacbeth",
       "fixedEffects",
       "folds",
-      "forecast",
       "forwardReturns",
       "garch",
       "gmm",
@@ -2007,13 +2009,14 @@
       "modelConfidenceSet",
       "nardl",
       "news",
+      "nowcast",
       "ouFit",
       "panelDependence",
-      "panelIv",
       "panelProjection",
       "pca",
       "penalized",
       "predict",
+      "predictArdl",
       "predictLogit",
       "predictMigration",
       "predictMixed",
@@ -2039,6 +2042,7 @@
       "selectLags",
       "sharpeTest",
       "signalStudy",
+      "simulateArdl",
       "spaTest",
       "spreadStudy",
       "survival",
@@ -2169,7 +2173,22 @@
   "econ.sample": {
     "kind": "function"
   },
-  "econ.forecast": {
+  "econ.ardl": {
+    "kind": "function"
+  },
+  "econ.predictArdl": {
+    "kind": "function"
+  },
+  "econ.nowcast": {
+    "kind": "function"
+  },
+  "econ.conditionalVar": {
+    "kind": "function"
+  },
+  "econ.combineForecasts": {
+    "kind": "function"
+  },
+  "econ.simulateArdl": {
     "kind": "function"
   },
   "econ.explainForecast": {
@@ -2227,9 +2246,6 @@
     "kind": "function"
   },
   "econ.iv": {
-    "kind": "function"
-  },
-  "econ.panelIv": {
     "kind": "function"
   },
   "econ.andersonRubin": {

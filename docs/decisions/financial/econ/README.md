@@ -37,7 +37,7 @@ and [method references](../../../REFERENCES.md#econometrics).
 | `pca`, `project_pca`, `reconstruct_pca` | Static factors and training-scale projection | [ECON-022](22-pca.md) | [R prcomp](../../../../finstack-quant/econ/tests/golden/pca.R) |
 | `predict`, `coefficient_table` | Conditional means with pointwise intervals for ordinary or weighted fits, coefficient tables for any supported linear fit | [ECON-001](01-linear.md) | [R prediction, HC0 quadratic form and nullable exports](../../../../finstack-quant/econ/tests/regression/linear.rs) |
 | `fixed_effects` | Entity or entity and date effects, recursive singleton removal, classical, entity-clustered or two-way errors | [ECON-002](02-panel.md) | [Explicit indicators and R comparison](../../../../finstack-quant/econ/tests/panel/panel.rs) |
-| `iv`, `panel_iv` | One endogenous treatment, projected regressors, structural residuals, first-stage relevance | [ECON-003](03-instruments.md) | [Orthogonal contrasts and panel examples](../../../../finstack-quant/econ/tests/causal/iv.rs) |
+| `iv` | Cross-sectional or `spec.panel` two-stage least squares with one endogenous treatment, projected regressors, structural residuals and first-stage relevance | [ECON-003](03-instruments.md) | [Orthogonal contrasts and panel examples](../../../../finstack-quant/econ/tests/causal/iv.rs) |
 | `anderson_rubin` | One imposed effect, classical F or robust Wald chi-square | [ECON-003](03-instruments.md) | [Weak and unidentified first stage](../../../../finstack-quant/econ/tests/causal/iv.rs) |
 | `gmm` | Linear moments, identity, two-stage or two-step weighting, robust covariance | [ECON-011](11-gmm.md) | [Exact identification and R overidentification example](../../../../finstack-quant/econ/tests/causal/gmm.rs) |
 | `did` | Never-treated comparison, cohort-time and event-time contrasts, joint entity covariance | [ECON-004](04-adoption.md) | [Hand paths and R case-weight derivatives](../../../../finstack-quant/econ/tests/causal/did.rs) |
@@ -66,20 +66,20 @@ the identifying assumptions for a research dataset.
 ## Quarterly borrower forecasts
 
 The [quarterly case](../../../../finstack-quant/econ/README.md#quarterly-borrower-forecasts)
-uses a single fiscal calendar. The table maps model keys and options to
-the Rust methods behind the [three public calls](../../../CONTRACTS.md#dated-forecasts).
+uses a single fiscal calendar. The table maps the promoted forecasting kernels and
+related methods to the Rust modules behind the [eight public calls](../../../CONTRACTS.md#dated-forecasts).
 Each record is a draft. The evidence column locates comparisons, without
 implying that a gate passed or a business acceptance threshold was met.
 
 | Entry point or selection | Choice and scope | Decision | Evidence located |
 | --- | --- | --- | --- |
-| `forecast` | Dated release snapshots, named guidance and seasonal benchmark | [ECON-023](23-forecast-replay.md) | [Juniper decisions and revisions](../../../../finstack-quant/econ/tests/forecast/quarterly_borrower.rs) |
-| `dynamic`, `arima` | Distributed lags and common-sample BIC, joint or separate driver paths | [ECON-024](24-dynamic-regression.md) | [R lagged regressions](../../../../finstack-quant/econ/tests/golden/ardl.R) |
+| Vintage workflow | Dated release snapshots, named guidance and seasonal benchmark | [ECON-023](23-forecast-replay.md) | [Juniper kernel tests](../../../../finstack-quant/econ/tests/forecast/kernels.rs) and [synthetic fixture](../../../../finstack-quant/econ/examples/quarterly_borrower.json) |
+| `ardl`, `predict_ardl` | Distributed lags, common-sample BIC and recursive predictions | [ECON-024](24-dynamic-regression.md) | [ARDL regression](../../../../finstack-quant/econ/src/forecast/ardl.rs) and [R lagged regressions](../../../../finstack-quant/econ/tests/golden/ardl.R) |
 | `nowcast` | Quarterly bridges with monthly release masks and aligned errors | [ECON-025](25-bridge-nowcasts.md) | [Monthly aggregation, news and covariance](../../../../finstack-quant/econ/src/forecast/nowcast/bridge.rs) |
-| `scenarios` | Joint quarterly path and hard or noisy driver restrictions | [ECON-026](26-conditional-paths.md) | [Dense R conditioning](../../../../finstack-quant/econ/tests/golden/conditional.R) |
-| `pooled`, `within` | Sector interactions, retained issuer intercepts and peer comparisons | [ECON-027](27-panel-forecasts.md) | [Explicit indicators, entry and exit](../../../../finstack-quant/econ/src/forecast/peers.rs) |
-| `quantile`, `simulation`, `evaluate_forecasts` | Direct percentiles, shared innovations, pinball and interval scores, cohort comparisons | [ECON-028](28-forecast-distributions.md) | [Gaussian variance and narrow-interval control](../../../../finstack-quant/econ/src/forecast/simulation.rs) |
-| `combinations`, `explain_forecast` | Equal and inverse-MSE combinations, empirical mixtures and frozen reruns | [ECON-029](29-forecast-attribution.md) | [Matched losses](../../../../finstack-quant/econ/src/forecast/combination.rs) and [signed changes](../../../../finstack-quant/econ/src/forecast/attribution.rs) |
+| `conditional_var` | Joint quarterly path and hard or noisy driver restrictions | [ECON-026](26-conditional-paths.md) | [Scenario conditioning](../../../../finstack-quant/econ/src/forecast/scenarios.rs) and [dense R conditioning](../../../../finstack-quant/econ/tests/golden/conditional.R) |
+| Historical `pooled`, `within` | Sector interactions, retained issuer intercepts and peer comparisons | [ECON-027](27-panel-forecasts.md) | Historical explicit indicators, entry and exit |
+| `simulate_ardl`, `evaluate_forecasts` | Shared-innovation predictive paths, pinball and interval scores, cohort comparisons | [ECON-028](28-forecast-distributions.md) | [Gaussian variance and narrow-interval control](../../../../finstack-quant/econ/src/forecast/simulation.rs) and [kernel tests](../../../../finstack-quant/econ/tests/forecast/kernels.rs) |
+| `combine_forecasts`, `explain_forecast` | Equal and inverse-MSE combinations, empirical mixtures and frozen reruns | [ECON-029](29-forecast-attribution.md) | [Matched losses](../../../../finstack-quant/econ/src/forecast/combination.rs) and [signed changes](../../../../finstack-quant/econ/src/forecast/attribution.rs) |
 
 ## Investment research expansion
 

@@ -32,7 +32,7 @@ io <- list(spec = spec, output = x, value_added = x - colSums(Z),
            leontief_inverse = L, ghosh_inverse = G,
            output_change = solve(diag(3) - A, rowSums(Y) + spec$demand_shock) - x,
            leontief_price_change = solve(diag(3) - t(A), price),
-           ghosh_price_change = solve(diag(3) - B, price),
+           ghosh_value_change = solve(diag(3) - t(B), x * price),
            open = multipliers(L), closed = multipliers(C))
 
 # Independent simultaneous Newton solve for the signed entropy optimum.

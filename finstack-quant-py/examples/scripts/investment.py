@@ -90,18 +90,11 @@ def _validate(calls):
 def _report(case, result):
     if case == "news/macro/output":
         print(f"Output nowcast in log growth {_number(result['current'])}, news {_number(result['news'])}")
-    elif case == "forecast/credit/peers":
-        for row in result["rows"]:
-            if (
-                row["issuer"] == "Juniper Packaging"
-                and row["horizon"] == 1
-                and row["scenario"] == "base"
-                and row["target"] == "fcf"
-            ):
-                point = row["point"]
-                value = point["value"]
-                amount = point["reason"] if value is None else f"USD {value / 1e6:.2f}m"
-                print(f"{row['issuer']} next-quarter FCF ({point['model']}) {amount}")
+    elif case == "conditional_var/credit/macro":
+        for path in result["paths"]:
+            if path["name"] in ("base", "downside"):
+                q4_output = path["mean"][len(path["names"])]
+                print(f"Macro Q4 output ({path['name']}) {_number(q4_output)}")
     elif case.startswith("facility_path/Juniper Packaging/") or (
         case.startswith("predict_survival/Juniper Packaging/") and case.endswith("/borrower")
     ):

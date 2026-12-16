@@ -33,7 +33,7 @@ pub struct VarSpec {
 }
 
 /// Gaussian system information criteria on a fixed estimation window.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LagScore {
     /// Number of lags in each equation.
@@ -51,7 +51,7 @@ pub struct LagScore {
 #[serde(deny_unknown_fields)]
 pub struct LagSelection {
     /// Number of observations used by every candidate after maximum lag trimming.
-    pub nobs: usize,
+    pub n_obs: usize,
     /// Order with minimum Akaike criterion.
     pub aic: usize,
     /// Order with minimum Hannan–Quinn criterion.
@@ -64,7 +64,7 @@ pub struct LagSelection {
 
 /// Classical conditional Granger exclusion test in a single equation.
 /// The null excludes all lags of the named cause given the other regressors.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrangerTest {
     /// Zero-based series index whose lags are jointly tested.
@@ -90,15 +90,15 @@ pub struct VarFit {
     /// Series order, lag count, deterministic term and forecast horizon.
     pub spec: VarSpec,
     /// Estimation sample size after excluding the first p observations.
-    pub nobs: usize,
+    pub n_obs: usize,
     /// One row per response. Each row contains the optional intercept first,
     /// then k slopes for lag one, k for lag two, and so on through lag p.
     pub coefficients: Vec<f64>,
-    /// In-sample one-step predictions, nobs × k, starting at input row p.
+    /// In-sample one-step predictions, n_obs × k, starting at input row p.
     pub fitted: Vec<f64>,
-    /// Observed minus fitted in original series units, nobs × k.
+    /// Observed minus fitted in original series units, n_obs × k.
     pub innovations: Vec<f64>,
-    /// k × k innovation cross-products divided by nobs, in squared or
+    /// k × k innovation cross-products divided by n_obs, in squared or
     /// cross-series units. No residual degrees-of-freedom correction is applied.
     pub covariance: Vec<f64>,
     /// Largest absolute eigenvalue of the fitted companion matrix.
@@ -116,13 +116,13 @@ pub struct VarFit {
     /// Forecast error variance shares, H × k × k in step, response, shock
     /// order. Step h uses squared responses from impact through h − 1.
     pub fevd: Vec<f64>,
-    /// Standardized shocks in Cholesky order, nobs × k beginning at row p.
+    /// Standardized shocks in Cholesky order, n_obs × k beginning at row p.
     pub shocks: Vec<f64>,
-    /// Contributions of the first p observations to each response, nobs × k.
+    /// Contributions of the first p observations to each response, n_obs × k.
     pub initial: Vec<f64>,
-    /// Contributions of the equation constants, nobs × k. Zero without intercepts.
+    /// Contributions of the equation constants, n_obs × k. Zero without intercepts.
     pub deterministic: Vec<f64>,
-    /// Contributions of past and current shocks, nobs × k × k in date, response,
+    /// Contributions of past and current shocks, n_obs × k × k in date, response,
     /// shock order. Sum over shocks and add initial and deterministic terms
     /// to recover each observation beginning at row p.
     pub history: Vec<f64>,
@@ -176,7 +176,7 @@ pub fn select_lags(x: &[f64], spec: &VarSpec) -> Result<LagSelection> {
             .lags
     };
     Ok(LagSelection {
-        nobs,
+        n_obs: nobs,
         aic: best(|s| s.aic),
         hq: best(|s| s.hq),
         bic: best(|s| s.bic),
@@ -250,7 +250,7 @@ pub fn var(x: &[f64], spec: &VarSpec) -> Result<VarFit> {
     let history = historical_shocks(&coefficients, &impact, &shocks, spec)?;
     Ok(VarFit {
         spec: spec.clone(),
-        nobs,
+        n_obs: nobs,
         coefficients,
         fitted,
         innovations,

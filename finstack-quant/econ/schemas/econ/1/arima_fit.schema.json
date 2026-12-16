@@ -81,7 +81,7 @@
       ],
       "iterations": 0,
       "ma_radius": 0.0,
-      "nobs": 7,
+      "n_obs": 7,
       "p": 1,
       "spec": {
         "d": 1,
@@ -161,7 +161,7 @@
       "format": "double",
       "type": "number"
     },
-    "nobs": {
+    "n_obs": {
       "description": "Number of innovations scored, equal to input length minus d and requested p.",
       "format": "uint",
       "minimum": 0,
@@ -178,7 +178,7 @@
       "description": "Requested orders, deterministic term, selection policy and horizon."
     },
     "variance": {
-      "description": "Conditional innovation sum of squares divided by nobs, in squared units.",
+      "description": "Conditional innovation sum of squares divided by n_obs, in squared units.",
       "format": "double",
       "type": "number"
     }
@@ -186,7 +186,7 @@
   "required": [
     "spec",
     "p",
-    "nobs",
+    "n_obs",
     "coefficients",
     "innovations",
     "variance",

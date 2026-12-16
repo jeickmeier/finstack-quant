@@ -5,7 +5,7 @@
 //! assumptions described beside each study.
 use finstack_quant_econ::{
     Covariance, DidSpec, FeSpec, IvSpec, PanelIndex, RdSpec, anderson_rubin, did, fixed_effects,
-    panel_iv, rd,
+    iv, rd,
 };
 
 fn close(actual: f64, expected: f64) {
@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         level: 0.95,
         panel: Some(panel),
     };
-    let iv_fit = panel_iv(&[], &y, &d, &z, &iv_spec)?;
+    let iv_fit = iv(&[], &y, &d, &z, &iv_spec)?;
     let ar = anderson_rubin(&[], &y, &d, &z, &iv_spec, 3.0)?;
     close(ols.fit.coefficients[0], 4.0);
     close(iv_fit.fit.coefficients[0], 3.0);

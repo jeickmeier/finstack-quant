@@ -162,6 +162,15 @@
           "default": false,
           "description": "Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.",
           "type": "boolean"
+        },
+        "start": {
+          "default": null,
+          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
@@ -281,7 +290,7 @@
       "properties": {
         "fit": {
           "$ref": "#/$defs/ArdlFit",
-          "description": "Original equation from [`crate::ForecastEvidence::Dynamic`]. Hindsight calculations never re-estimate it."
+          "description": "Original equation from [`crate::ardl`]. Hindsight calculations never re-estimate it."
         },
         "initial": {
           "$ref": "#/$defs/ProjectionPath",

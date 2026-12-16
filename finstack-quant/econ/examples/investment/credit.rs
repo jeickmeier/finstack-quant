@@ -60,7 +60,7 @@ fn opening(issuer: &Issuer, cutoff: i32) -> Result<Opening<'_>> {
 
 // Only first releases known at each historical opening enter credit training.
 // Each predictor for interval q is the first print for q-2 in USD 10 million.
-fn cash_flows(spec: &econ::QuarterlyForecastSpec, cutoff: i32) -> BTreeMap<(&str, i32), f64> {
+fn cash_flows(spec: &super::forecast::StudyArchive, cutoff: i32) -> BTreeMap<(&str, i32), f64> {
     let ends: BTreeMap<_, _> = spec
         .calendar
         .iter()
@@ -329,8 +329,8 @@ fn project(
 
 pub(super) fn run(
     data: &Study,
-    spec: &econ::QuarterlyForecastSpec,
-    run: &econ::ForecastRun,
+    spec: &super::forecast::StudyArchive,
+    run: &super::forecast::ForecastRun,
     trace: &mut Trace,
 ) -> Result<()> {
     let cutoff = spec.decisions[0].cutoff;
@@ -343,18 +343,23 @@ pub(super) fn run(
             Err(reason) => eprintln!("Excluded {} at {ORIGIN}: {reason}", issuer.name),
         }
     }
-    let mut expanded = spec.clone();
-    expanded.issuers = cohort
+    let expanded_issuers: Vec<String> = cohort
         .iter()
         .filter(|o| !spec.issuers.contains(&o.issuer.name))
         .map(|o| o.issuer.name.clone())
         .collect();
-    expanded.decisions[0].horizons = vec![0, 1];
-    expanded.models = vec!["dynamic".into()];
-    let additional = if expanded.issuers.is_empty() {
+    let additional = if expanded_issuers.is_empty() {
         None
     } else {
-        Some(study!(trace, forecast, "credit/expanded", expanded))
+        Some(super::forecast::run(
+            spec,
+            &expanded_issuers,
+            &[0, 1],
+            true,
+            &["dynamic"],
+            trace,
+            None,
+        )?)
     };
     let paths: BTreeMap<_, _> = run
         .rows

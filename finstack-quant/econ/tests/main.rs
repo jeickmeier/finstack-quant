@@ -8,10 +8,6 @@ mod arima;
 mod balance;
 #[path = "macro_econ/bellman.rs"]
 mod bellman;
-#[path = "forecast/blend.rs"]
-mod blend;
-#[path = "forecast/borrower_inputs.rs"]
-mod borrower_inputs;
 mod cointegration;
 #[path = "series/correlogram.rs"]
 mod correlogram;
@@ -32,6 +28,8 @@ mod io;
 #[path = "causal/iv.rs"]
 mod iv;
 mod joint;
+#[path = "forecast/kernels.rs"]
+mod kernels;
 #[path = "regression/linear.rs"]
 mod linear;
 #[path = "regression/logit.rs"]
@@ -46,8 +44,6 @@ mod persistence;
 mod qualification;
 #[path = "regression/quantile.rs"]
 mod quantile;
-#[path = "forecast/quarterly_borrower.rs"]
-mod quarterly_borrower;
 #[path = "causal/rd.rs"]
 mod rd;
 #[path = "series/reversion.rs"]
@@ -55,8 +51,6 @@ mod reversion;
 mod risk;
 #[path = "regression/robust.rs"]
 mod robust;
-#[path = "forecast/scenario_draws.rs"]
-mod scenario_draws;
 mod selection;
 #[path = "series/sharpe.rs"]
 mod sharpe;

@@ -201,10 +201,7 @@ impl BellmanSpec {
         Ok((residual, changed))
     }
 
-    // At a tolerance boundary the remaining rounding of the compensated
-    // sum and products can decide acceptance. Check those rare cases with
-    // the exact binary inputs, including all competing actions.
-    fn certify(&self, values: &[f64], residual: f64) -> Result<f64> {
+    fn resolution(&self, values: &[f64], residual: f64) -> f64 {
         let scale = values
             .iter()
             .chain(&self.rewards)
@@ -214,10 +211,16 @@ impl BellmanSpec {
         // First-order product and summation errors are compensated. Allow
         // second-order growth, final rounding and subnormal terms.
         let terms = (3 * values.len() + 2) as f64;
-        let resolution = 8. * (terms * f64::EPSILON).powi(2) * scale
+        8. * (terms * f64::EPSILON).powi(2) * scale
             + residual * f64::EPSILON
-            + terms * f64::from_bits(1);
-        if self.tolerance - residual > resolution {
+            + terms * f64::from_bits(1)
+    }
+
+    // At a tolerance boundary the remaining rounding of the compensated
+    // sum and products can decide acceptance. Check those rare cases with
+    // the exact binary inputs, including all competing actions.
+    fn certify(&self, values: &[f64], residual: f64) -> Result<f64> {
+        if self.tolerance - residual > self.resolution(values, residual) {
             return Ok(residual);
         }
         let zero = rational(0.)?;
@@ -337,22 +340,27 @@ pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
         }
         let (residual, changed) = spec.improve(&values, &mut next, &mut policy)?;
         let fixed = spec.method == BellmanMethod::ValueIteration || !changed;
-        if fixed && residual <= spec.tolerance {
-            let residual = spec.certify(&values, residual)?;
-            let mut transition = Vec::with_capacity(n * n);
-            for (s, &a) in policy.iter().enumerate() {
-                transition.extend_from_slice(spec.row(s * spec.actions.len() + a));
+        if fixed && residual <= spec.tolerance + spec.resolution(&values, residual) {
+            match spec.certify(&values, residual) {
+                Ok(residual) => {
+                    let mut transition = Vec::with_capacity(n * n);
+                    for (s, &a) in policy.iter().enumerate() {
+                        transition.extend_from_slice(spec.row(s * spec.actions.len() + a));
+                    }
+                    return Ok(BellmanFit {
+                        states: spec.states.clone(),
+                        actions: spec.actions.clone(),
+                        values,
+                        policy,
+                        transition,
+                        method: spec.method,
+                        iterations,
+                        residual,
+                    });
+                }
+                Err(error) if residual <= spec.tolerance => return Err(error),
+                Err(_) => {}
             }
-            return Ok(BellmanFit {
-                states: spec.states.clone(),
-                actions: spec.actions.clone(),
-                values,
-                policy,
-                transition,
-                method: spec.method,
-                iterations,
-                residual,
-            });
         }
         let stalled = match spec.method {
             BellmanMethod::ValueIteration => values == next,

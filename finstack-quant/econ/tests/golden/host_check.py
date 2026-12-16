@@ -19,6 +19,7 @@ def _reshape(name: str, args: list[Any]) -> None:
     """Restore observation rows for flat JS buffers passed to Python matrix inputs."""
     columns = {}
     if name in {
+        "ardl",
         "linear",
         "logit",
         "fixed_effects",
@@ -43,7 +44,7 @@ def _reshape(name: str, args: list[Any]) -> None:
         columns[1] = args[0]["components"]
     if name == "gmm":
         columns[2] = len(args[3]["instruments"])
-    if name in {"iv", "panel_iv", "anderson_rubin"}:
+    if name in {"iv", "anderson_rubin"}:
         columns[0] = len(args[4]["controls"])
         columns[3] = len(args[4]["instruments"])
     for position, width in columns.items():
@@ -98,7 +99,15 @@ def main() -> None:
         if name == "joint_metric_test":
             args[1] = {"joint_mean": _joint_mean, "joint_scalar": lambda rows: _joint_mean(rows)["xy"]}[args[1]]
         result = operations[name](*args)
-        peak = max(peak, _compare(result, call["result"], f"{name} call {index}"))
+        if name == "coefficient_table":
+            actual_table = {"columns": result.to_dict(), "row_count": result.num_rows}
+            expected_table = {
+                "columns": {col["name"]: col["data"]["values"] for col in call["result"]["columns"]},
+                "row_count": call["result"]["row_count"],
+            }
+            peak = max(peak, _compare(actual_table, expected_table, f"{name} call {index}"))
+        else:
+            peak = max(peak, _compare(result, call["result"], f"{name} call {index}"))
         seen.add(name)
     if missing := operations.keys() - seen:
         raise ValueError(f"No comparison for {sorted(missing)}")

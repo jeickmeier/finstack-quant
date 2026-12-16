@@ -42,7 +42,7 @@ const ivSpec: IvSpec = {
   level: 0.95,
   panel,
 };
-const ivFit = econ.panelIv([], y, d, z, ivSpec);
+const ivFit = econ.iv([], y, d, z, ivSpec);
 const ar = econ.andersonRubin([], y, d, z, ivSpec, 3);
 close(ivFit.fit.coefficients[0], 3);
 close(ivFit.partial_r_squared, 0.5);

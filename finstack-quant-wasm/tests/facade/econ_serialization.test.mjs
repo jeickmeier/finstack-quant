@@ -31,38 +31,33 @@ test('Econ plain fit schemas contain only closed records, including nested defin
   }
 });
 
-test('Econ keeps numeric and inherited issuer keys on ordinary forecast objects', () => {
-  const names = new Map([
-    ['Alder', '__proto__'],
-    ['BoxCo', 'constructor'],
-    ['Axis', 'prototype'],
-    ['Lathe', '42'],
-    ['Mill', '0042'],
-  ]);
-  const path = new URL(
-    '../../../finstack-quant/econ/examples/quarterly_borrower.json',
-    import.meta.url
-  );
-  const spec = JSON.parse(readFileSync(path, 'utf8'));
-  spec.models = ['within'];
-  spec.scenarios = [];
-  spec.combinations = [];
-  spec.guidance = [];
-  spec.simulation = null;
-  spec.targets = spec.targets.filter(({ name }) => name === 'fcf');
-  spec.decisions = spec.decisions.filter(({ id }) => id === '2025-09-30');
-  spec.decisions[0].horizons = [1];
-  for (const row of [...spec.membership, ...spec.releases]) {
-    if (names.has(row.entity)) row.entity = names.get(row.entity);
+test('Econ keeps numeric and inherited labels on ordinary event group objects', () => {
+  const labels = ['__proto__', 'constructor', 'prototype', '42', '0042'];
+  const { segments, vintages, grades } = econ.evaluateEvents({
+    as_of: '2025-01-31',
+    capacity: 1,
+    outcome: 'deterioration',
+    rows: labels.map((label, index) => ({
+      entity: label,
+      decision: '2025-01-01',
+      maturity: '2025-01-31',
+      segment: label,
+      vintage: label,
+      grade: label,
+      probability: (index + 1) / (labels.length + 1),
+      policy_flag: false,
+      event_date: '2025-01-11',
+    })),
+  });
+  for (const map of [segments, vintages, grades]) {
+    assert.equal(Object.getPrototypeOf(map), Object.prototype);
+    for (const key of labels) {
+      assert.ok(Object.hasOwn(map, key), key);
+      assert.ok(Object.prototype.propertyIsEnumerable.call(map, key), key);
+      assert.equal(map[key].observed, 1);
+    }
+    assert.deepEqual(JSON.parse(JSON.stringify(map)), map);
   }
-  const { intercepts } = econ.forecast(spec).decisions[0].fits[0].evidence;
-  assert.equal(Object.getPrototypeOf(intercepts), Object.prototype);
-  for (const key of names.values()) {
-    assert.ok(Object.hasOwn(intercepts, key), key);
-    assert.ok(Object.prototype.propertyIsEnumerable.call(intercepts, key), key);
-    assert.ok(Number.isFinite(intercepts[key]), key);
-  }
-  assert.deepEqual(JSON.parse(JSON.stringify(intercepts)), intercepts);
 });
 
 test('Econ distinguishes explicit missing data from malformed numeric inputs', () => {

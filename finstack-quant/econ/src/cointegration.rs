@@ -8,10 +8,8 @@
 use crate::{
     AdfRegression, AdfSpec, check_names, check_workspace,
     regression::linear::negligible_residual,
-    series::{
-        adf::{tau_critical_values, tau_probability, tau_statistic},
-        scaled_levels,
-    },
+    scaled_levels,
+    series::adf::{tau_critical_values, tau_probability, tau_statistic},
 };
 use finstack_quant_core::{Error, Result, math::stats::LeastSquares};
 use nalgebra::{DMatrix, Dyn, linalg::SVD};
@@ -19,7 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Ordered two-security cointegrating regression and residual test.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EngleGrangerSpec {
     /// Fixed number of lagged residual changes in the second step.
@@ -181,7 +179,7 @@ pub struct JohansenSpec {
 }
 
 /// Rank tests using the upper tails of the asymptotic null distributions.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JohansenRank {
     /// Null rank r, from zero through the number of series minus one.
@@ -190,10 +188,18 @@ pub struct JohansenRank {
     pub trace: f64,
     /// Largest remaining eigenvalue statistic comparing r with r + 1.
     pub max_eigen: f64,
-    /// Trace critical values at significance levels 10%, 5% and 1%, in that order.
-    pub trace_critical: [f64; 3],
-    /// Maximum eigenvalue critical values at 10%, 5% and 1%, in that order.
-    pub max_eigen_critical: [f64; 3],
+    /// Trace 10% critical value.
+    pub trace_critical_10pct: f64,
+    /// Trace 5% critical value.
+    pub trace_critical_5pct: f64,
+    /// Trace 1% critical value.
+    pub trace_critical_1pct: f64,
+    /// Maximum eigenvalue 10% critical value.
+    pub max_eigen_critical_10pct: f64,
+    /// Maximum eigenvalue 5% critical value.
+    pub max_eigen_critical_5pct: f64,
+    /// Maximum eigenvalue 1% critical value.
+    pub max_eigen_critical_1pct: f64,
 }
 
 /// Estimated hedge directions and sequential Johansen rank tests.
@@ -307,12 +313,11 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
             "Too few rows for the Johansen rank test".into(),
         ));
     }
-    if n.saturating_mul(width + 2 * k)
-        .saturating_mul(width + 2 * k)
-        > 1_000_000_000
-    {
-        return Err(Error::Validation("Johansen lag work limit exceeded".into()));
-    }
+    crate::check_work(
+        n.saturating_mul(width + 2 * k)
+            .saturating_mul(width + 2 * k),
+        "Johansen lag",
+    )?;
     check_workspace(n.saturating_mul((width + 2 * k).saturating_mul(16)))?;
 
     let mut levels = DMatrix::from_row_slice(n + spec.lags, k, x);
@@ -350,6 +355,8 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
         for block in [&mut d, &mut l] {
             let scores = u.tr_mul(block);
             *block -= &u * scores;
+            let correction = u.tr_mul(block);
+            *block -= &u * correction;
             if block
                 .column_iter()
                 .any(|c| c.norm() <= 8.0 * f64::EPSILON * n as f64)
@@ -373,12 +380,17 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
         col /= *s;
     }
     let weights = axes * lagged.v_t.ok_or_else(decomposition_error)?;
+    let (min_exp, max_exp) = scales.iter().fold((i32::MAX, i32::MIN), |(lo, hi), &s| {
+        let exp = s.log2().round() as i32;
+        (lo.min(exp), hi.max(exp))
+    });
+    let ref_scale = 2.0_f64.powi(min_exp + (max_exp - min_exp) / 2);
     let mut vectors = Vec::with_capacity(k);
     for row in weights.row_iter() {
         let mut vector: Vec<_> = row
             .iter()
             .enumerate()
-            .map(|(j, &v)| v / l_norms[j] / scales[j])
+            .map(|(j, &v)| v / l_norms[j] / (scales[j] / ref_scale))
             .collect();
         let pivot = vector
             .iter()
@@ -396,7 +408,18 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
     }
     let tests: Vec<_> = (0..k)
         .map(|rank| {
-            let (trace_critical, max_eigen_critical) = critical_values(spec.regression, k - rank);
+            let (
+                [
+                    trace_critical_10pct,
+                    trace_critical_5pct,
+                    trace_critical_1pct,
+                ],
+                [
+                    max_eigen_critical_10pct,
+                    max_eigen_critical_5pct,
+                    max_eigen_critical_1pct,
+                ],
+            ) = critical_values(spec.regression, k - rank);
             let max_eigen = -(n as f64) * (-eigenvalues[rank]).ln_1p();
             let trace = -(n as f64)
                 * eigenvalues[rank..]
@@ -407,8 +430,12 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
                 rank,
                 trace,
                 max_eigen,
-                trace_critical,
-                max_eigen_critical,
+                trace_critical_10pct,
+                trace_critical_5pct,
+                trace_critical_1pct,
+                max_eigen_critical_10pct,
+                max_eigen_critical_5pct,
+                max_eigen_critical_1pct,
             }
         })
         .collect();
@@ -419,11 +446,11 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
         vectors,
         trace_rank: tests
             .iter()
-            .take_while(|r| r.trace > r.trace_critical[1])
+            .take_while(|r| r.trace > r.trace_critical_5pct)
             .count(),
         max_eigen_rank: tests
             .iter()
-            .take_while(|r| r.max_eigen > r.max_eigen_critical[1])
+            .take_while(|r| r.max_eigen > r.max_eigen_critical_5pct)
             .count(),
         tests,
     })

@@ -1,7 +1,7 @@
 //! Analytic IV examples with orthogonal contrasts and known structural errors.
 
 use finstack_quant_core::ErrorKind;
-use finstack_quant_econ::{Covariance, IvSpec, PanelIndex, TestLaw, anderson_rubin, iv, panel_iv};
+use finstack_quant_econ::{Covariance, IvSpec, PanelIndex, TestLaw, anderson_rubin, iv};
 
 fn close(actual: f64, expected: f64) {
     assert!(
@@ -135,7 +135,7 @@ fn panel_iv_absorbs_the_same_effects_in_both_stages_and_clusters_retained_rows()
         periods,
         time_effects: true,
     });
-    let result = panel_iv(&[], &y, &d, &z, &design).unwrap();
+    let result = iv(&[], &y, &d, &z, &design).unwrap();
     let sample = result.panel.unwrap();
     assert_eq!(sample.singleton_rows, [0]);
     assert_eq!(sample.rows, (1..=12).collect::<Vec<_>>());
@@ -152,7 +152,7 @@ fn panel_iv_absorbs_the_same_effects_in_both_stages_and_clusters_retained_rows()
     close(ar.statistic.unwrap(), 4.0 / 9.0);
 
     design.covariance = Covariance::Cr1;
-    let corrected = panel_iv(&[], &y, &d, &z, &design).unwrap();
+    let corrected = iv(&[], &y, &d, &z, &design).unwrap();
     close(corrected.fit.covariance[0][0], (4.0 / 3.0) * (11.0 / 5.0));
     let absorbed: Vec<_> = design
         .panel
@@ -162,9 +162,9 @@ fn panel_iv_absorbs_the_same_effects_in_both_stages_and_clusters_retained_rows()
         .iter()
         .map(|&id| f64::from(id))
         .collect();
-    assert!(panel_iv(&[], &y, &d, &absorbed, &design).is_err());
+    assert!(iv(&[], &y, &d, &absorbed, &design).is_err());
     design.intercept = true;
-    assert!(panel_iv(&[], &y, &d, &z, &design).is_err());
+    assert!(iv(&[], &y, &d, &z, &design).is_err());
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn projected_rank_is_invariant_to_controls_in_the_excluded_instrument() {
     for panel in [false, true] {
         let mut design = spec(Covariance::Hc1);
         design.controls.push("x".into());
-        let estimator = if panel { panel_iv } else { iv };
+        let estimator = iv;
         let x = if panel {
             design.panel = Some(PanelIndex {
                 entities: vec![0, 0, 0, 0, 1, 1, 1, 1],
@@ -274,7 +274,6 @@ fn iv_rejects_invalid_inputs_before_projection() {
     assert!(iv(&[], &y, &d, &z[1..], &design).is_err());
     assert!(iv(&[1.0], &y, &d, &z, &design).is_err());
     assert!(iv(&[], &y, &d, &[0.0, 1.0, f64::NAN, 3.0], &design).is_err());
-    assert!(panel_iv(&[], &y, &d, &z, &design).is_err());
     assert!(anderson_rubin(&[], &y, &d, &z, &design, f64::INFINITY).is_err());
     design.controls.push("assignment".into());
     assert!(iv(&d, &y, &d, &z, &design).is_err());
@@ -313,8 +312,7 @@ fn external_iv_and_explicit_dummy_panel_match_linearmodels() {
     let rel = suite.meta.extra["rel_tolerance"].as_f64().unwrap();
     let check = |a: f64, b: f64| assert!((a - b).abs() <= abs + rel * b.abs(), "{a} != {b}");
     for c in suite.cases {
-        let estimator = if c.spec.panel.is_some() { panel_iv } else { iv };
-        let result = estimator(&c.controls, &c.y, &c.treatment, &c.instruments, &c.spec).unwrap();
+        let result = iv(&c.controls, &c.y, &c.treatment, &c.instruments, &c.spec).unwrap();
         let ar = anderson_rubin(
             &c.controls,
             &c.y,
@@ -348,4 +346,29 @@ fn external_iv_and_explicit_dummy_panel_match_linearmodels() {
             }
         }
     }
+}
+
+#[test]
+fn anderson_rubin_cancellation_floor_rejects_zero_signal_at_large_offset() {
+    let instruments = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
+    let d = [1.1, 2.3, 3.7, 4.1, 5.9, 6.2, 7.8, 8.4];
+    let shift = 1e14;
+    let null = 2.5;
+    let cancelled: Vec<_> = d.iter().map(|&v| shift + null * v).collect();
+    let design = spec(Covariance::Classical);
+    let cancelled_ar = anderson_rubin(&[], &cancelled, &d, &instruments, &design, null).unwrap();
+    assert!(cancelled_ar.statistic.is_none());
+    assert!(cancelled_ar.p_value.is_none());
+    assert!(cancelled_ar.unavailable.is_some());
+
+    let signal = [0.5, -0.5, 0.25, -0.25, 0.5, -0.5, -0.25, 0.25];
+    let shifted: Vec<_> = d
+        .iter()
+        .zip(signal)
+        .map(|(&v, s)| shift + null * v + s)
+        .collect();
+    let base: Vec<_> = d.iter().zip(signal).map(|(&v, s)| null * v + s).collect();
+    let ar_shifted = anderson_rubin(&[], &shifted, &d, &instruments, &design, null).unwrap();
+    let ar_base = anderson_rubin(&[], &base, &d, &instruments, &design, null).unwrap();
+    close(ar_shifted.statistic.unwrap(), ar_base.statistic.unwrap());
 }

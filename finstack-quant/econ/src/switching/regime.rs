@@ -1,8 +1,6 @@
 use crate::{
-    check_names, check_workspace,
-    fit::{Chain, Standardized},
-    markov_switching,
-    optimize::minimize,
+    check_names, check_workspace, fit::Chain, markov_switching, optimize::minimize,
+    scale::Standardized,
 };
 use finstack_quant_core::{
     Error, Result,

@@ -1,0 +1,609 @@
+{
+  "$defs": {
+    "Aggregation": {
+      "description": "Conversion of monthly levels into the bridge predictor.",
+      "oneOf": [
+        {
+          "const": "sum",
+          "description": "Sum the visible flow months. A partial subtotal predicts the full quarter.",
+          "type": "string"
+        },
+        {
+          "const": "last",
+          "description": "Use the last visible month for a stock or end-of-period rate.",
+          "type": "string"
+        },
+        {
+          "const": "average",
+          "description": "Normalize positive weights over the months in the slot.",
+          "type": "string"
+        }
+      ]
+    },
+    "BridgeRule": {
+      "additionalProperties": false,
+      "description": "A quarterly equation using one indicator and a released lag of its target.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/Aggregation",
+          "description": "Level aggregation over the visible months in each vintage."
+        },
+        "growth": {
+          "description": "Compute decimal growth after aggregating the same months of both quarters.\nRequires a positive prior aggregate. Leave false for an indicator in rates.",
+          "type": "boolean"
+        },
+        "indicator": {
+          "description": "Monthly level series supplying the additional predictor.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Quarterly macro series in the release archive, in its original units.",
+          "type": "string"
+        },
+        "weights": {
+          "description": "Three positive relative monthly weights for an average, equal when absent.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "target",
+        "indicator",
+        "aggregation",
+        "growth"
+      ],
+      "type": "object"
+    },
+    "FactorAggregation": {
+      "description": "How a series measures the monthly common factors, newest month first.",
+      "oneOf": [
+        {
+          "const": "monthly",
+          "description": "One observation per month when released.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "Quarter-end stock, loading on the closing month only.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Quarterly flow, summing three months.",
+          "type": "string"
+        },
+        {
+          "const": "average",
+          "description": "Quarterly level, averaging three months.",
+          "type": "string"
+        },
+        {
+          "const": "growth",
+          "description": "Quarter-on-quarter log growth from monthly log changes with weights\n(1, 2, 3, 2, 1) / 3. Supply decimal log changes without annualizing.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorSeries": {
+      "additionalProperties": false,
+      "description": "One measured series, with fixed units across releases.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/FactorAggregation",
+          "description": "Frequency and aggregation of the monthly latent process."
+        },
+        "name": {
+          "description": "Unique, nonblank identifier matching the release archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "aggregation"
+      ],
+      "type": "object"
+    },
+    "FiscalPeriod": {
+      "additionalProperties": false,
+      "description": "Fiscal period with an explicit closing day. Consecutive quarters differ by one.",
+      "properties": {
+        "period": {
+          "description": "Fiscal quarter ordinal, with Q1 divisible by four.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Final day of this quarter in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "period_end"
+      ],
+      "type": "object"
+    },
+    "MonthlyRelease": {
+      "additionalProperties": false,
+      "description": "One vintage of an indicator already mapped to a fiscal quarter by date.",
+      "properties": {
+        "available": {
+          "description": "First observable day in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Unique release ID, including the revision identity.",
+          "type": "string"
+        },
+        "month": {
+          "description": "One-based month within the mapped fiscal quarter, from 1 to 3.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Indicator name, with one consistent level unit across all vintages.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Fiscal quarter ordinal, increasing by one between adjacent quarters.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "value": {
+          "description": "Finite level in indicator units, or a decimal rate for a rate series.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "period",
+        "month",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "NowcastFactors": {
+      "additionalProperties": false,
+      "description": "Factor estimation settings for the quarterly replay's own release archive.",
+      "properties": {
+        "factors": {
+          "description": "Positive number of factors below the monthly indicator count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_iterations": {
+          "description": "Maximum EM iterations per vintage, including historical refits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "series": {
+          "description": "Monthly indicator names plus each quarterly driver and its measurement rule.",
+          "items": {
+            "$ref": "#/$defs/FactorSeries"
+          },
+          "type": "array"
+        },
+        "tolerance": {
+          "description": "Relative likelihood tolerance strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "series",
+        "factors",
+        "max_iterations",
+        "tolerance"
+      ],
+      "type": "object"
+    },
+    "Release": {
+      "additionalProperties": false,
+      "description": "One observed scalar, possibly revising an earlier release of the same series.",
+      "properties": {
+        "available": {
+          "description": "First publication day of this version, in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Issuer key, or `macro` for a common economic series.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique source ID, stable under input reordering.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Series name. Keep one unit and accounting basis per name.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Fiscal quarter being measured.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Final day covered, in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "value": {
+          "description": "Observation in the declared series units, with genuine zeros retained.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "entity",
+        "name",
+        "period",
+        "period_end",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/nowcast_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Vintage-aligned quarterly and monthly releases, bridge rules and estimation cutoff.",
+  "examples": [
+    {
+      "calendar": [
+        {
+          "period": 0,
+          "period_end": 0
+        },
+        {
+          "period": 1,
+          "period_end": 90
+        },
+        {
+          "period": 2,
+          "period_end": 180
+        },
+        {
+          "period": 3,
+          "period_end": 270
+        },
+        {
+          "period": 4,
+          "period_end": 360
+        },
+        {
+          "period": 5,
+          "period_end": 450
+        },
+        {
+          "period": 6,
+          "period_end": 540
+        },
+        {
+          "period": 7,
+          "period_end": 630
+        },
+        {
+          "period": 8,
+          "period_end": 720
+        }
+      ],
+      "cutoff": 710,
+      "entity": "macro",
+      "factor": null,
+      "first": 8,
+      "last": 8,
+      "min_errors": 2,
+      "min_history": 4,
+      "monthly": [
+        {
+          "available": -40,
+          "id": "ord-0-1",
+          "month": 1,
+          "name": "orders",
+          "period": 0,
+          "value": 3.0
+        },
+        {
+          "available": 50,
+          "id": "ord-1-1",
+          "month": 1,
+          "name": "orders",
+          "period": 1,
+          "value": 6.0
+        },
+        {
+          "available": 140,
+          "id": "ord-2-1",
+          "month": 1,
+          "name": "orders",
+          "period": 2,
+          "value": 2.0
+        },
+        {
+          "available": 230,
+          "id": "ord-3-1",
+          "month": 1,
+          "name": "orders",
+          "period": 3,
+          "value": 5.0
+        },
+        {
+          "available": 320,
+          "id": "ord-4-1",
+          "month": 1,
+          "name": "orders",
+          "period": 4,
+          "value": 1.0
+        },
+        {
+          "available": 410,
+          "id": "ord-5-1",
+          "month": 1,
+          "name": "orders",
+          "period": 5,
+          "value": 4.0
+        },
+        {
+          "available": 500,
+          "id": "ord-6-1",
+          "month": 1,
+          "name": "orders",
+          "period": 6,
+          "value": 7.0
+        },
+        {
+          "available": 590,
+          "id": "ord-7-1",
+          "month": 1,
+          "name": "orders",
+          "period": 7,
+          "value": 3.0
+        },
+        {
+          "available": 680,
+          "id": "ord-8-1",
+          "month": 1,
+          "name": "orders",
+          "period": 8,
+          "value": 6.0
+        }
+      ],
+      "period_end": 720,
+      "previous_cutoff": null,
+      "releases": [
+        {
+          "available": 10,
+          "entity": "macro",
+          "id": "q-0",
+          "name": "output",
+          "period": 0,
+          "period_end": 0,
+          "value": 2.4
+        },
+        {
+          "available": 100,
+          "entity": "macro",
+          "id": "q-1",
+          "name": "output",
+          "period": 1,
+          "period_end": 90,
+          "value": 3.5
+        },
+        {
+          "available": 190,
+          "entity": "macro",
+          "id": "q-2",
+          "name": "output",
+          "period": 2,
+          "period_end": 180,
+          "value": 2.5
+        },
+        {
+          "available": 280,
+          "entity": "macro",
+          "id": "q-3",
+          "name": "output",
+          "period": 3,
+          "period_end": 270,
+          "value": 3.6
+        },
+        {
+          "available": 370,
+          "entity": "macro",
+          "id": "q-4",
+          "name": "output",
+          "period": 4,
+          "period_end": 360,
+          "value": 1.8
+        },
+        {
+          "available": 460,
+          "entity": "macro",
+          "id": "q-5",
+          "name": "output",
+          "period": 5,
+          "period_end": 450,
+          "value": 2.9
+        },
+        {
+          "available": 550,
+          "entity": "macro",
+          "id": "q-6",
+          "name": "output",
+          "period": 6,
+          "period_end": 540,
+          "value": 4.0
+        },
+        {
+          "available": 640,
+          "entity": "macro",
+          "id": "q-7",
+          "name": "output",
+          "period": 7,
+          "period_end": 630,
+          "value": 3.0
+        },
+        {
+          "available": 730,
+          "entity": "macro",
+          "id": "q-8",
+          "name": "output",
+          "period": 8,
+          "period_end": 720,
+          "value": 3.3
+        }
+      ],
+      "rules": [
+        {
+          "aggregation": "sum",
+          "growth": false,
+          "indicator": "orders",
+          "target": "output",
+          "weights": null
+        }
+      ],
+      "targets": [
+        "output"
+      ],
+      "window": null
+    }
+  ],
+  "properties": {
+    "calendar": {
+      "default": [],
+      "description": "Optional fiscal calendar mapping quarter ordinals to closing days.",
+      "items": {
+        "$ref": "#/$defs/FiscalPeriod"
+      },
+      "type": "array"
+    },
+    "cutoff": {
+      "description": "Inclusive information cutoff in whole days since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "entity": {
+      "description": "Entity key matching the target quarterly `releases` (for example `\"macro\"`).",
+      "type": "string"
+    },
+    "factor": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NowcastFactors"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Use jointly estimated monthly factors with an empty rules list. Omit for bridges."
+    },
+    "first": {
+      "description": "First requested fiscal quarter ordinal (`last` or `last - 1`).",
+      "format": "int32",
+      "type": "integer"
+    },
+    "last": {
+      "description": "Last requested fiscal quarter ordinal.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "min_errors": {
+      "description": "Minimum aligned prior forecast errors for sample covariance, at least two.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "min_history": {
+      "description": "Minimum eligible quarterly outcomes per equation, at least four.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "monthly": {
+      "description": "Unsorted monthly releases. A later availability day denotes a revision.",
+      "items": {
+        "$ref": "#/$defs/MonthlyRelease"
+      },
+      "type": "array"
+    },
+    "period_end": {
+      "description": "Closing day of `last` in whole days since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "previous_cutoff": {
+      "default": null,
+      "description": "Optional earlier cutoff strictly before `cutoff` for revision attribution.",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "releases": {
+      "description": "Quarterly outcome releases including historical vintages and revisions.",
+      "items": {
+        "$ref": "#/$defs/Release"
+      },
+      "type": "array"
+    },
+    "rules": {
+      "description": "Distinct target and indicator pairs. Each eligible equation gets one vote.",
+      "items": {
+        "$ref": "#/$defs/BridgeRule"
+      },
+      "type": "array"
+    },
+    "targets": {
+      "description": "Distinct nonblank target series names in output row order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "window": {
+      "default": null,
+      "description": "Optional fixed training window in fiscal quarters. Omit for an expanding sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "entity",
+    "targets",
+    "releases",
+    "monthly",
+    "rules",
+    "first",
+    "last",
+    "period_end",
+    "cutoff",
+    "min_history",
+    "min_errors"
+  ],
+  "title": "NowcastSpec",
+  "type": "object"
+}

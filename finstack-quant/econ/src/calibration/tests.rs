@@ -1,6 +1,6 @@
 //! References in tests/golden/calibration.R and tests/golden/calibration.py.
 use super::*;
-use crate::{ForecastActual, ForecastPoint, QuarterlyForecastSpec};
+use crate::{ForecastActual, ForecastPoint, Release};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::stats::LeastSquares;
 
@@ -260,7 +260,11 @@ fn quantile_corrections_are_asymmetric_and_never_reorder_crossings() -> Result<(
 // retain their original training history, always predicting with the same lag.
 #[test]
 fn juniper_lag_only_recalibration_matches_independent_qr_replay() -> Result<()> {
-    let source: QuarterlyForecastSpec =
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        releases: Vec<Release>,
+    }
+    let source: Fixture =
         serde_json::from_str(include_str!("../../examples/quarterly_borrower.json")).unwrap();
     let mut releases = source
         .releases

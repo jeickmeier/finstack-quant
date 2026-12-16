@@ -60,14 +60,36 @@ pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Resu
     if !initial.is_finite() {
         return Err(failure("invalid initial objective"));
     }
-    let scale = initial.abs().max(1.0);
+    let scale = if initial.abs() >= f64::MIN_POSITIVE {
+        initial.abs()
+    } else {
+        let raw_max = gradient(&x, &objective)?.amax();
+        if raw_max == 0.0 {
+            return Ok(Optimum {
+                value: initial,
+                point: x.as_slice().to_vec(),
+                iterations: 0,
+            });
+        }
+        raw_max
+    };
     let f = |p: &[f64]| objective(p) / scale;
     let mut cost = initial / scale;
     let mut grad = gradient(&x, &f)?;
+    let initial_norm = grad.amax();
+    if initial_norm == 0.0 {
+        return Ok(Optimum {
+            value: initial,
+            point: x.as_slice().to_vec(),
+            iterations: 0,
+        });
+    }
+    let stop_tol = 1e-8 * initial_norm.min(1.0);
     let mut inverse = DMatrix::<f64>::identity(n, n);
+    let mut bfgs_active = false;
     for iterations in 0..300 {
         let norm = grad.amax();
-        if norm <= 1e-8 {
+        if norm <= stop_tol {
             return Ok(Optimum {
                 value: objective(x.as_slice()),
                 point: x.as_slice().to_vec(),
@@ -76,24 +98,43 @@ pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Resu
         }
         let mut direction = -(&inverse * &grad);
         let mut descent = grad.dot(&direction);
+        let mut used_bfgs = bfgs_active;
         if !descent.is_finite() || descent >= 0.0 {
             inverse.fill_with_identity();
+            bfgs_active = false;
+            used_bfgs = false;
             direction = -&grad;
             descent = -grad.norm_squared();
         }
-        // Bound the displacement on transformed scales, then backtrack
-        // until an Armijo decrease or the resolution limit is reached.
-        let mut alpha = (8.0 / direction.amax()).min(1.0);
-        let mut accepted = None;
-        for _ in 0..40 {
-            let candidate = &x + alpha * &direction;
-            let value = f(candidate.as_slice());
-            if value.is_finite() && value < cost && value <= cost + 1e-4 * alpha * descent {
-                accepted = Some((candidate, value));
-                break;
+        let backtrack = |dir: &DVector<f64>, dir_descent: f64| -> Option<(DVector<f64>, f64)> {
+            let max_step = dir.amax();
+            let mut alpha = if max_step > 0.0 {
+                (8.0 / max_step).min(1.0)
+            } else {
+                1.0
+            };
+            for _ in 0..40 {
+                let candidate = &x + alpha * dir;
+                let value = f(candidate.as_slice());
+                if value.is_finite() && value < cost && value <= cost + 1e-4 * alpha * dir_descent {
+                    return Some((candidate, value));
+                }
+                alpha *= 0.5;
             }
-            alpha *= 0.5;
-        }
+            None
+        };
+        let accepted = backtrack(&direction, descent).or_else(|| {
+            if used_bfgs {
+                // Recover from an ill-conditioned quasi-Newton metric via one steepest-descent search.
+                inverse.fill_with_identity();
+                bfgs_active = false;
+                let steepest = -&grad;
+                let steepest_descent = -grad.norm_squared();
+                backtrack(&steepest, steepest_descent)
+            } else {
+                None
+            }
+        });
         let Some((next, value)) = accepted else {
             if norm <= 5e-7 {
                 return Ok(Optimum {
@@ -109,6 +150,7 @@ pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Resu
         let change = &next_grad - &grad;
         let curvature = change.dot(&step);
         if curvature > 1e-10 * change.norm() * step.norm() {
+            bfgs_active = true;
             // Inverse BFGS as three rank-one updates, avoiding a cubic product.
             let hy = &inverse * &change;
             let coefficient = (1.0 + change.dot(&hy) / curvature) / curvature;
@@ -137,6 +179,25 @@ mod tests {
         assert!(optimum.iterations > 0);
         assert!(minimize(&[1.], |_| f64::INFINITY).is_err());
         assert!(minimize(&[1.], |x| -x[0]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn handles_extreme_objective_scales_and_nonconvex_reset() -> Result<()> {
+        // Tiny objective magnitude must not trigger unscaled gradient termination.
+        let small = minimize(&[5.0], |x| 1e-12 * (x[0] - 2.0).powi(2))?;
+        assert!((small.point[0] - 2.0).abs() < 1e-4);
+
+        // Large additive offset must not inflate stop tolerance relative to true slope.
+        let shifted = minimize(&[5.0], |x| 1e-3 * (x[0] - 2.0).powi(2) + 1e3)?;
+        assert!((shifted.point[0] - 2.0).abs() < 1e-4);
+
+        // Strong positive scale still converges accurately.
+        let large = minimize(&[-1.0, 2.0], |x| {
+            1e8 * ((x[0] - 3.0).powi(2) + (x[1] + 4.0).powi(2))
+        })?;
+        assert!((large.point[0] - 3.0).abs() < 1e-6);
+        assert!((large.point[1] + 4.0).abs() < 1e-6);
         Ok(())
     }
 }

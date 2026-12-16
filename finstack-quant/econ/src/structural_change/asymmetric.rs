@@ -67,6 +67,7 @@ fn signed_spec(spec: &ArdlSpec) -> ArdlSpec {
             .collect(),
         orders: spec.orders.clone(),
         seasonal: spec.seasonal,
+        start: spec.start,
     }
 }
 
@@ -314,6 +315,7 @@ pub(crate) fn nardl_example() -> NardlSpec {
             names: vec!["cost".into()],
             seasonal: false,
             orders: vec![crate::ArdlOrder { p: 1, q: 1 }],
+            start: None,
         },
         horizon: 4,
     }

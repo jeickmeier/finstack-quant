@@ -1,0 +1,203 @@
+{
+  "$defs": {
+    "Combination": {
+      "additionalProperties": false,
+      "description": "Models combined on the same target, horizon, update slot and outcome convention.",
+      "properties": {
+        "distribution": {
+          "default": false,
+          "description": "Combine full predictive samples by their probability masses. Defaults to false.",
+          "type": "boolean"
+        },
+        "method": {
+          "$ref": "#/$defs/CombinationMethod",
+          "description": "Rule for the point estimate and, when requested, the empirical mixture."
+        },
+        "models": {
+          "description": "At least two distinct component names in the desired reporting order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "window": {
+          "default": 8,
+          "description": "Positive number of latest complete matched decisions. Defaults to eight.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "models",
+        "method"
+      ],
+      "type": "object"
+    },
+    "CombinationHistory": {
+      "additionalProperties": false,
+      "description": "One historical forecast decision paired with its realized outcome and candidate forecasts.",
+      "properties": {
+        "actual": {
+          "description": "Realized outcome in target units, absent when immature or unreported.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "decision": {
+          "description": "Decision day in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "forecasts": {
+          "description": "Candidate component forecasts in `combination.models` order, null where unavailable.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "decision",
+        "forecasts"
+      ],
+      "type": "object"
+    },
+    "CombinationMethod": {
+      "description": "Rule frozen before the decision being forecast.",
+      "oneOf": [
+        {
+          "const": "equal",
+          "description": "Divide equally among all named models, even before any outcomes mature.",
+          "type": "string"
+        },
+        {
+          "const": "inverse_mse",
+          "description": "Normalize inverse MSEs, splitting all weight between exact fits if any.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/combination_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Combination weighting rule, matured history, current point predictions and draws.",
+  "examples": [
+    {
+      "combination": {
+        "distribution": true,
+        "method": "inverse_mse",
+        "models": [
+          "m1",
+          "m2"
+        ],
+        "window": 2
+      },
+      "current": [
+        10.0,
+        6.0
+      ],
+      "draws": [
+        [
+          9.0,
+          11.0
+        ],
+        [
+          5.0,
+          7.0
+        ]
+      ],
+      "history": [
+        {
+          "actual": 3.0,
+          "decision": 10,
+          "forecasts": [
+            4.0,
+            5.0
+          ]
+        },
+        {
+          "actual": 3.0,
+          "decision": 20,
+          "forecasts": [
+            4.0,
+            5.0
+          ]
+        }
+      ],
+      "probabilities": [
+        0.25,
+        0.5,
+        0.75
+      ]
+    }
+  ],
+  "properties": {
+    "combination": {
+      "$ref": "#/$defs/Combination",
+      "description": "Component model names, weighting rule and matched window length."
+    },
+    "current": {
+      "default": null,
+      "description": "Optional current point forecasts in `combination.models` order, in target units.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "draws": {
+      "default": null,
+      "description": "Optional predictive sample draws per component in `combination.models` order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "history": {
+      "default": [],
+      "description": "Unsorted historical decisions with realized outcomes and model predictions.",
+      "items": {
+        "$ref": "#/$defs/CombinationHistory"
+      },
+      "type": "array"
+    },
+    "probabilities": {
+      "default": null,
+      "description": "Optional strictly increasing probabilities in `(0, 1)`. Defaults to `[0.1, 0.5, 0.9]` when `draws` is given.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "combination"
+  ],
+  "title": "CombinationSpec",
+  "type": "object"
+}

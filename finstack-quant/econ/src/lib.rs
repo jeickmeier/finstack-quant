@@ -7,9 +7,10 @@
 //! arithmetic.
 //!
 //! Start with [`linear()`] for a cross section, [`fixed_effects()`] for a
-//! panel, or [`forecast()`] to replay dated borrower decisions. Use
-//! [`evaluate_forecasts()`] to score frozen predictions against released
-//! outcomes and [`explain_forecast()`] to reconcile updates or misses.
+//! panel, or [`ardl()`], [`predict_ardl()`], [`nowcast()`], [`conditional_var()`],
+//! [`combine_forecasts()`] and [`simulate_ardl()`] for vintage forecasting and
+//! scenario simulation. Use [`evaluate_forecasts()`] to score frozen predictions
+//! against released outcomes and [`explain_forecast()`] to reconcile updates or misses.
 //! Test a custom statistic with [`metric_test()`] or evaluate a family of
 //! metrics on aligned observations with [`joint_metric_test()`]. Use
 //! [`reversion_report()`] on a spread in levels or [`spread_study()`] to
@@ -44,6 +45,7 @@ mod regression;
 mod regularization;
 mod returns;
 mod risk;
+mod scale;
 pub mod schema;
 mod selection;
 mod series;
@@ -54,8 +56,11 @@ mod survival;
 mod switching;
 mod volatility;
 
-pub(crate) use checks::{check_level, check_names, check_workspace, normal_critical};
-use series::correlogram as hac;
+pub(crate) use checks::{
+    MAX_WORK, check_finite, check_level, check_names, check_work, check_workspace, max_abs,
+    normal_critical, with_intercept_name,
+};
+pub(crate) use scale::scaled_levels;
 
 pub use bayesian::{BvarDraw, BvarFit, BvarSpec, bvar};
 pub use calibration::{
@@ -66,7 +71,7 @@ pub use calibration::{
 };
 pub use causal::did::{DidCell, DidEstimate, DidEvent, DidFit, DidSpec, did};
 pub use causal::gmm::{GmmFit, GmmSpec, GmmWeighting, gmm};
-pub use causal::iv::{ArTest, IvFit, IvSpec, TestLaw, anderson_rubin, iv, panel_iv};
+pub use causal::iv::{InstrumentTest, IvFit, IvSpec, TestLaw, anderson_rubin, iv};
 pub use causal::rd::{RdFit, RdSpec, rd};
 pub use cointegration::{
     EngleGrangerSpec, EngleGrangerTest, JohansenRank, JohansenSpec, JohansenTest, engle_granger,
@@ -100,25 +105,30 @@ pub use fit::{
     ArchLmSpec, ArchLmTest, DistributionFamily, DistributionFit, DistributionSpec, MarkovFit,
     arch_lm, distribution_fit, markov_switching,
 };
-pub use forecast::ardl::{ArdlFit, ArdlOrder, ArdlScore, ArdlSpec};
+pub use forecast::ardl::{
+    ArdlFit, ArdlOrder, ArdlPrediction, ArdlPredictionSpec, ArdlScore, ArdlSpec, ardl, predict_ardl,
+};
 pub use forecast::attribution::{
-    ExplanationSpec, ForecastComponent, ForecastContribution, ForecastExplanation, ForecastOutcome,
-    ForecastUpdate, FrozenProjection, ProjectionPath, UpdatePaths, UpdatedComponent,
-    explain_forecast,
+    ExplanationSpec, ForecastComponent, ForecastContribution, ForecastErrorBreakdown,
+    ForecastExplanation, ForecastOutcome, ForecastUpdate, ForecastUpdateBreakdown,
+    FrozenProjection, ProjectionPath, UpdatePaths, UpdatedComponent, explain_forecast,
 };
-pub use forecast::combination::{Combination, CombinationFit, CombinationMethod};
-pub use forecast::direct::{DirectEvidence, DirectExclusion};
+pub use forecast::combination::{
+    Combination, CombinationFit, CombinationHistory, CombinationMethod, CombinationResult,
+    CombinationSpec, combine_forecasts,
+};
 pub use forecast::nowcast::{
-    Aggregation, BridgeEquation, BridgeEstimate, BridgeRule, BridgeUpdate, MonthlyRelease,
-    NowcastAttempt, NowcastFactors, NowcastFit, NowcastSpec, NowcastStatus,
+    Aggregation, BridgeEquation, BridgeEstimate, BridgeRule, BridgeUpdate, FiscalPeriod,
+    MonthlyRelease, NowcastAttempt, NowcastFactors, NowcastFit, NowcastSpec, NowcastStatus,
+    Release, nowcast,
 };
-pub use forecast::peers::PeerComparison;
-pub use forecast::scenarios::{MacroPath, Restriction, RestrictionResult, Scenario};
-pub use forecast::simulation::{PredictiveDistribution, ResidualDependence, SimulationSpec};
-pub use forecast::{
-    ArchivedForecast, Blend, Decision, DecisionResult, Driver, FiscalPeriod, ForecastEvidence,
-    ForecastFit, ForecastRow, ForecastRun, Guidance, Membership, QuarterlyForecastSpec, Release,
-    Target, forecast,
+pub use forecast::scenarios::{
+    ConditionalVarFit, ConditionalVarSpec, InitialMoments, MacroPath, Restriction,
+    RestrictionResult, Scenario, conditional_var,
+};
+pub use forecast::simulation::{
+    ArdlSimulation, ArdlSimulationSpec, ArdlSimulationStep, PredictiveDistribution,
+    ResidualDependence, SimulationSpec, simulate_ardl,
 };
 pub use hierarchical::{
     IssuerEffect, MixedAlternative, MixedEffectsFit, MixedEffectsSpec, MixedObservation,

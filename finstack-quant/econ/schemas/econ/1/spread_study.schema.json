@@ -350,15 +350,20 @@
           "format": "double",
           "type": "number"
         },
-        "max_eigen_critical": {
-          "description": "Maximum eigenvalue critical values at 10%, 5% and 1%, in that order.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "maxItems": 3,
-          "minItems": 3,
-          "type": "array"
+        "max_eigen_critical_10pct": {
+          "description": "Maximum eigenvalue 10% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_eigen_critical_1pct": {
+          "description": "Maximum eigenvalue 1% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_eigen_critical_5pct": {
+          "description": "Maximum eigenvalue 5% critical value.",
+          "format": "double",
+          "type": "number"
         },
         "rank": {
           "description": "Null rank r, from zero through the number of series minus one.",
@@ -371,23 +376,32 @@
           "format": "double",
           "type": "number"
         },
-        "trace_critical": {
-          "description": "Trace critical values at significance levels 10%, 5% and 1%, in that order.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "maxItems": 3,
-          "minItems": 3,
-          "type": "array"
+        "trace_critical_10pct": {
+          "description": "Trace 10% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "trace_critical_1pct": {
+          "description": "Trace 1% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "trace_critical_5pct": {
+          "description": "Trace 5% critical value.",
+          "format": "double",
+          "type": "number"
         }
       },
       "required": [
         "rank",
         "trace",
         "max_eigen",
-        "trace_critical",
-        "max_eigen_critical"
+        "trace_critical_10pct",
+        "trace_critical_5pct",
+        "trace_critical_1pct",
+        "max_eigen_critical_10pct",
+        "max_eigen_critical_5pct",
+        "max_eigen_critical_1pct"
       ],
       "type": "object"
     },
