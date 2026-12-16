@@ -9,6 +9,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations::instruments::PricingOptions;
 use finstack_quant_valuations::pricer::{parse_boxed_instrument_from_json, price_instrument};
+use finstack_quant_valuations_core::metrics::MetricId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -33,6 +34,13 @@ fn price_instrument_from_json(
 
 fn metric_base(metric: &str) -> &str {
     metric.split_once("::").map_or(metric, |(base, _)| base)
+}
+
+fn deterministic_spread_metric(metric: &str) -> Option<MetricId> {
+    match metric_base(metric) {
+        "cs01" | "z_spread" => MetricId::parse_strict(metric).ok(),
+        _ => None,
+    }
 }
 
 /// Metrics to request from the pricer, derived from the expected-output keys.
@@ -89,20 +97,77 @@ pub(crate) fn run_pricing_fixture(
     let instrument_json = serde_json::to_string(&pricing.instrument)
         .map_err(|err| format!("serialize instrument: {err}"))?;
     let metrics = requested_metrics(fixture);
+    let stochastic_structured_credit = pricing.model == "structured_credit_stochastic";
+    let deterministic_metric_ids = if stochastic_structured_credit {
+        metrics
+            .iter()
+            .filter_map(|metric| deterministic_spread_metric(metric))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let stochastic_metrics = metrics
+        .iter()
+        .filter(|metric| {
+            !stochastic_structured_credit || deterministic_spread_metric(metric).is_none()
+        })
+        .cloned()
+        .collect::<Vec<_>>();
 
     let result = price_instrument_from_json(
         &instrument_json,
         &market,
         &fixture.metadata.valuation_date,
         &pricing.model,
-        &metrics,
+        &stochastic_metrics,
     )
     .map_err(|err| format!("price instrument JSON: {err}"))?;
+
+    // The structured-credit goldens cover stochastic expected loss and
+    // deterministic cashflow-based spread risk. Keep those calculations on
+    // their supported pricing paths instead of applying deterministic CS01
+    // to the stochastic valuation.
+    let deterministic_result = if deterministic_metric_ids.is_empty() {
+        None
+    } else {
+        let instrument = parse_boxed_instrument_from_json(&instrument_json, None, None)
+            .map_err(|err| format!("parse instrument for deterministic spread metrics: {err}"))?;
+        let format = time::macros::format_description!("[year]-[month]-[day]");
+        let as_of = time::Date::parse(&fixture.metadata.valuation_date, format).map_err(|err| {
+            format!(
+                "parse fixture valuation date '{}' for deterministic spread metrics: {err}",
+                fixture.metadata.valuation_date
+            )
+        })?;
+        Some(
+            instrument
+                .as_instrument()
+                .price_with_metrics(
+                    &market,
+                    as_of,
+                    &deterministic_metric_ids,
+                    PricingOptions::default(),
+                )
+                .map_err(|err| format!("price deterministic spread metrics: {err}"))?,
+        )
+    };
 
     let mut actuals = BTreeMap::new();
     for metric in fixture.expected.keys() {
         let value = if metric == "npv" {
             result.value.amount()
+        } else if let Some(metric_id) = deterministic_spread_metric(metric) {
+            if let Some(deterministic_result) = &deterministic_result {
+                *deterministic_result
+                    .measures
+                    .get(&metric_id)
+                    .ok_or_else(|| format!("result missing metric '{metric}'"))?
+            } else {
+                *result
+                    .measures
+                    .get(metric.as_str())
+                    .ok_or_else(|| format!("result missing metric '{metric}'"))?
+            }
         } else {
             *result
                 .measures
@@ -646,14 +711,14 @@ mod tests {
                     cs01 += quoted_pv * (-0.0001 * t).exp_m1();
                 }
             }
-            let result = price_instrument_from_json(
-                &serde_json::to_string(&pricing.instrument).unwrap(),
-                &market,
-                &fixture.metadata.valuation_date,
-                &pricing.model,
-                &["cs01".to_string(), "z_spread".to_string()],
-            )
-            .unwrap();
+            let result = deal
+                .price_with_metrics(
+                    &market,
+                    as_of,
+                    &[MetricId::Cs01, MetricId::ZSpread],
+                    PricingOptions::default(),
+                )
+                .unwrap();
             assert_close_relative(result.value.amount(), npv, 2e-10);
             assert_close(result.measures["z_spread"], 0.10, 1e-10);
             assert_close_relative(result.measures["cs01"], cs01, 2e-10);
