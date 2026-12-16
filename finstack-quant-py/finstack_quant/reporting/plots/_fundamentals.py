@@ -19,7 +19,19 @@ import json
 from math import nan
 from typing import TYPE_CHECKING
 
-from ._style import _MUTED, _NEG, _POS, _axes, _closing_dates, _legend, _percent, _period_ticks
+from ._style import (
+    _ADVERSE,
+    _COBALT,
+    _INK,
+    _MUTED,
+    _SECONDARY,
+    _axes,
+    _closing_dates,
+    _font,
+    _legend,
+    _percent,
+    _period_ticks,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -77,9 +89,9 @@ def check_summary(report: CheckReport, *, ax: Axes | None = None) -> Axes:
     summary = json.loads(report.to_json())["summary"]
     labels = ["Passed", "Failed", "Incomplete", "Unevaluated"]
     counts = [summary[name.lower()] for name in labels]
-    ax = _axes(ax, title="Statement checks", xlabel="Number of checks", ylabel="")
-    bars = ax.barh(labels, counts, color=[_POS, _NEG, "#B06014", _MUTED], height=0.66)
-    ax.bar_label(bars, padding=4)
+    ax = _axes(ax, title="Statement checks", xlabel="Number of checks", ylabel="", grid="x")
+    bars = ax.barh(labels, counts, color=[_COBALT, _ADVERSE, _SECONDARY, _MUTED], height=0.66)
+    ax.bar_label(bars, padding=4, color=_INK, fontfamily=_font(mono=True))
     ax.yaxis.set_inverted(True)
     ax.margins(x=0.12)
     from matplotlib.ticker import MaxNLocator
@@ -166,10 +178,10 @@ def statement_trend(
     if percent:
         _percent(ax)
     else:
-        ax.axhline(0, color="0.5", linewidth=0.8)
+        ax.axhline(0, color=_MUTED, linewidth=0.8)
     if timeline[0].is_actual and not timeline[-1].is_actual:
         boundary = next(i for i, p in enumerate(timeline) if not p.is_actual)
-        ax.axvline(boundary - 0.5, color="0.4", linestyle="--", linewidth=1, label="Forecast begins")
+        ax.axvline(boundary - 0.5, color=_MUTED, linestyle="--", linewidth=1, label="Forecast begins")
     _period_ticks(ax, labels)
     _legend(ax)
     return ax
@@ -227,11 +239,11 @@ def statement_variance(variance: VarianceReport, metric: str, *, percent: bool =
     title = f"{metric} · {variance.comparison_label} - {variance.baseline_label}"
     ax = _axes(ax, title=title, xlabel="Fiscal period", ylabel="Variance / baseline" if percent else "Variance")
     ax.bar(range(len(labels)), [nan if v is None else v for v in values], width=0.7)
-    ax.axhline(0, color="0.5", linewidth=0.8)
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
     for i, value in enumerate(values):
         if value is None:
             ax.update_datalim([(i, 0)])
-            ax.text(i, 0, "N/A", ha="center", va="bottom", fontsize=8)
+            ax.text(i, 0, "N/A", ha="center", va="bottom", fontsize=8, color=_INK)
     if percent:
         _percent(ax)
     _period_ticks(ax, labels)
@@ -483,7 +495,7 @@ def credit_scores(scores: Sequence[ScoringResult], periods: Sequence[str], *, ax
         raise ValueError("Select scores from a single model to keep the scale consistent.")
     ax = _axes(ax, title=scores[0].model, xlabel="Fiscal period", ylabel="Raw score")
     ax.plot(range(len(scores)), [s.score for s in scores], color=_MUTED)
-    for zone, color, marker in (("safe", _POS, "o"), ("grey", _MUTED, "s"), ("distress", _NEG, "X")):
+    for zone, color, marker in (("safe", _COBALT, "o"), ("grey", _MUTED, "s"), ("distress", _ADVERSE, "X")):
         positions = [i for i, score in enumerate(scores) if score.zone == zone]
         if positions:
             ax.scatter(

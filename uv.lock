@@ -689,15 +689,22 @@ lint = [
 ]
 notebooks = [
     { name = "ipython" },
+    { name = "jinja2" },
     { name = "jupyter" },
     { name = "matplotlib" },
 ]
 plots = [
     { name = "matplotlib" },
 ]
+tables = [
+    { name = "jinja2" },
+    { name = "matplotlib" },
+]
 test = [
     { name = "hypothesis" },
+    { name = "jinja2" },
     { name = "jsonschema" },
+    { name = "matplotlib" },
     { name = "pytest" },
     { name = "pytest-benchmark" },
     { name = "pytest-cov" },
@@ -722,6 +729,7 @@ dev = [
     { name = "datamodel-code-generator" },
     { name = "hypothesis" },
     { name = "ipython" },
+    { name = "jinja2" },
     { name = "jsonschema" },
     { name = "jupyter" },
     { name = "matplotlib" },
@@ -752,12 +760,15 @@ lint = [
 ]
 notebooks = [
     { name = "ipython" },
+    { name = "jinja2" },
     { name = "jupyter" },
     { name = "matplotlib" },
 ]
 test = [
     { name = "hypothesis" },
+    { name = "jinja2" },
     { name = "jsonschema" },
+    { name = "matplotlib" },
     { name = "pytest" },
     { name = "pytest-benchmark" },
     { name = "pytest-cov" },
@@ -771,10 +782,15 @@ requires-dist = [
     { name = "bandit", marker = "extra == 'lint'", specifier = ">=1.8.2" },
     { name = "hypothesis", marker = "extra == 'test'", specifier = ">=6.122.4" },
     { name = "ipython", marker = "extra == 'notebooks'", specifier = ">=9.8.0" },
+    { name = "jinja2", marker = "extra == 'notebooks'", specifier = ">=3.1.5" },
+    { name = "jinja2", marker = "extra == 'tables'", specifier = ">=3.1.5" },
+    { name = "jinja2", marker = "extra == 'test'", specifier = ">=3.1.5" },
     { name = "jsonschema", marker = "extra == 'test'", specifier = ">=4.26.0" },
     { name = "jupyter", marker = "extra == 'notebooks'", specifier = ">=1.1.1" },
     { name = "matplotlib", marker = "extra == 'notebooks'", specifier = ">=3.11.1" },
     { name = "matplotlib", marker = "extra == 'plots'", specifier = ">=3.11.1" },
+    { name = "matplotlib", marker = "extra == 'tables'", specifier = ">=3.11.1" },
+    { name = "matplotlib", marker = "extra == 'test'", specifier = ">=3.11.1" },
     { name = "maturin", marker = "extra == 'build'", specifier = ">=1.10.2,<2.0" },
     { name = "numpy", specifier = ">=2.3.5" },
     { name = "pandas", specifier = ">=2.3.3" },
@@ -792,7 +808,7 @@ requires-dist = [
     { name = "ty", marker = "extra == 'lint'", specifier = ">=0.0.18" },
     { name = "types-python-dateutil", marker = "extra == 'lint'", specifier = ">=2.9.0.20251115" },
 ]
-provides-extras = ["arrow", "build", "goldens", "lint", "notebooks", "plots", "test"]
+provides-extras = ["arrow", "build", "goldens", "lint", "notebooks", "plots", "tables", "test"]
 
 [package.metadata.requires-dev]
 arrow = [
@@ -806,6 +822,7 @@ dev = [
     { name = "datamodel-code-generator", specifier = "==0.104.0" },
     { name = "hypothesis", specifier = ">=6.122.4" },
     { name = "ipython", specifier = ">=9.8.0" },
+    { name = "jinja2", specifier = ">=3.1.5" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "jupyter", specifier = ">=1.1.1" },
     { name = "matplotlib", specifier = ">=3.11.1" },
@@ -834,12 +851,15 @@ lint = [
 ]
 notebooks = [
     { name = "ipython", specifier = ">=9.8.0" },
+    { name = "jinja2", specifier = ">=3.1.5" },
     { name = "jupyter", specifier = ">=1.1.1" },
     { name = "matplotlib", specifier = ">=3.11.1" },
 ]
 test = [
     { name = "hypothesis", specifier = ">=6.122.4" },
+    { name = "jinja2", specifier = ">=3.1.5" },
     { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "matplotlib", specifier = ">=3.11.1" },
     { name = "pytest", specifier = ">=9.0.2" },
     { name = "pytest-benchmark", specifier = ">=5.2.3" },
     { name = "pytest-cov", specifier = ">=7.0.0" },

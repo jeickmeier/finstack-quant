@@ -20,7 +20,7 @@ from math import isfinite, nan
 from typing import TYPE_CHECKING, Literal
 
 from ._metrics import _format_measure, _measure, _same_trade
-from ._style import _axes, _heatmap, _legend
+from ._style import _INK, _axes, _heatmap, _legend
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -266,7 +266,7 @@ def vega_heatmap(result: ValuationResult, *, surface_id: str | None = None, ax: 
         ax = _axes(ax, title="Vega", xlabel="", ylabel="")
         ax.set_xticks([])
         ax.set_yticks([])
-        ax.text(0.5, 0.5, f"No surface nodes\n{note}", transform=ax.transAxes, ha="center", va="center")
+        ax.text(0.5, 0.5, f"No surface nodes\n{note}", transform=ax.transAxes, ha="center", va="center", color=_INK)
         return ax
     if not buckets or any(len(coords) != 3 for coords, _ in buckets):
         raise ValueError("Request bucketed_vega with surface, expiry and strike coordinates.")
@@ -297,6 +297,7 @@ def vega_heatmap(result: ValuationResult, *, surface_id: str | None = None, ax: 
             ha="center",
             va="top",
             fontsize="small",
+            color=_INK,
         )
     return ax
 

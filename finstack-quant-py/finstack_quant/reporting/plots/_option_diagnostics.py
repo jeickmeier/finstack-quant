@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from math import nan
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _MUTED, _NEG, _POS, _SECONDARY, _axes, _integer_ticks, _legend, _percent
+from ._style import _COBALT, _INK, _MUTED, _SECONDARY, _axes, _integer_ticks, _legend, _percent
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,7 +44,7 @@ def _decision_color(decision: str | None) -> str:
         return _INK
     if decision == "hold":
         return _SECONDARY
-    return _NEG if decision in {"exercise", "exercise_cum", "call"} else _POS
+    return _MUTED if decision in {"exercise", "exercise_cum", "call"} else _COBALT
 
 
 def _tree_label(row: dict[str, Any], state: str) -> str:
@@ -163,6 +163,7 @@ def pricing_tree(
         ax.update_datalim(list(locations.values()))
         ax.margins(x=0.12, y=0.12)
         for row in nodes:
+            face = _decision_color(row["decision"])
             ax.text(
                 row["step"],
                 row[state],
@@ -171,8 +172,8 @@ def pricing_tree(
                 ha="center",
                 va="center",
                 linespacing=1.0,
-                color="white",
-                bbox={"boxstyle": "round,pad=0.3", "edgecolor": "none", "facecolor": _decision_color(row["decision"])},
+                color=_INK if face == _MUTED else "white",
+                bbox={"boxstyle": "round,pad=0.3", "edgecolor": "none", "facecolor": face},
             )
     else:
         for decision, points in grouped.items():

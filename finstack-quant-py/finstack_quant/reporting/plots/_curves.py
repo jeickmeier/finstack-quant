@@ -387,7 +387,7 @@ def cohort_support(diagnostics: Diagnostics, *, ax: Axes | None = None) -> Axes:
     if not rows:
         raise ValueError("No declared cohorts to display")
     labels = [f"{row['cohort']} · {row['outcome']['status'].replace('_', ' ')}" for row in rows]
-    ax = _axes(ax, title="Curve fit support", xlabel="Observations", ylabel="")
+    ax = _axes(ax, title="Curve fit support", xlabel="Observations", ylabel="", grid="x")
     for field, label, offset in (("observations", "Rows", -0.18), ("effective_sample_size", "Effective size", 0.18)):
         ax.barh([i + offset for i in range(len(rows))], [r[field] for r in rows], height=0.34, label=label)
     ax.set_yticks(range(len(rows)), labels)

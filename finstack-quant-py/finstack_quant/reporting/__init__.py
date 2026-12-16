@@ -1,4 +1,4 @@
-"""Notebook charts for financial analysis.
+"""Notebook charts and styled pandas tables for financial analysis.
 
 Examples:
 --------
@@ -13,6 +13,6 @@ True
 True
 """
 
-from . import plots
+from . import plots, tables
 
-__all__ = ["plots"]
+__all__ = ["plots", "tables"]

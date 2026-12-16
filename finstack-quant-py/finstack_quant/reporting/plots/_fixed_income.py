@@ -21,7 +21,9 @@ from collections.abc import Mapping
 from math import isfinite
 from typing import TYPE_CHECKING, cast
 
-from ._style import _MUTED, _NEG, _SECONDARY, _axes, _date_ticks, _legend, _percent
+from finstack_quant.reporting._theme import _ADVERSE_TEXT
+
+from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _axes, _date_ticks, _legend, _percent
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -324,7 +326,13 @@ def spread_duration(
         ax.margins(x=0.1, y=0.15)
         for value, x, y in zip(results, years, spreads, strict=True):
             ax.annotate(
-                value.instrument_id, (x, y), xytext=(0, 6), textcoords="offset points", ha="center", fontsize="small"
+                value.instrument_id,
+                (x, y),
+                xytext=(0, 6),
+                textcoords="offset points",
+                ha="center",
+                fontsize="small",
+                color=_INK,
             )
     _legend(ax)
     return ax
@@ -386,6 +394,7 @@ def workout_ladder(ladder: BondWorkoutLadder, *, measure: str = "yield_rate", ax
         title=f"{ladder.instrument_id} · Clean {ladder.clean_price_pct:g} · {ladder.quote_date}",
         xlabel="Yield to exit" if is_yield else "I-spread (bp)",
         ylabel="",
+        grid="x",
     )
     if is_yield:
         from matplotlib.ticker import PercentFormatter
@@ -395,12 +404,12 @@ def workout_ladder(ladder: BondWorkoutLadder, *, measure: str = "yield_rate", ax
     for i, (row, value) in enumerate(zip(rows, values, strict=True)):
         kind = "Make-whole call" if row.make_whole else row.kind.capitalize()
         labels.append(f"{row.date}  {kind} {row.redemption_price_pct:g}" + (" · YTW" if row.is_worst else ""))
-        color = _NEG if row.is_worst else _SECONDARY
+        color = _ADVERSE_TEXT if row.is_worst else _COBALT
         if value is None or not isfinite(value):
             ax.text(0.02, i, "Unavailable", transform=ax.get_yaxis_transform(), va="center", color=color)
             continue
         x = value if is_yield else value * 10_000
-        ax.scatter(x, i, color=color, marker="D" if row.is_worst else "o", zorder=3)
+        ax.scatter(x, i, color=_ADVERSE if row.is_worst else _COBALT, marker="D" if row.is_worst else "o", zorder=3)
         display = f"{value:.3%}" if is_yield else f"{x:.1f}"
         ax.annotate(display, (x, i), xytext=(8, 0), textcoords="offset points", va="center", color=color)
     ax.set_yticks(range(len(rows)), labels, fontsize="small")

@@ -16,7 +16,7 @@ from math import isfinite
 from typing import TYPE_CHECKING
 
 from ._pricing import _WF_FIELD, _attribution_note
-from ._style import _INK, _MUTED, _NEG, _POS, _axes, _legend, _percent, _period_ticks, _waterfall
+from ._style import _INK, _MUTED, _axes, _font, _legend, _percent, _period_ticks, _sign_colors, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -85,13 +85,21 @@ def tornado(
         label = "Change from baseline"
     if not rows:
         raise ValueError("No driver sensitivities to plot.")
-    ax = _axes(ax, title="Driver sensitivity", xlabel=unit or label, ylabel="")
+    ax = _axes(ax, title="Driver sensitivity", xlabel=unit or label, ylabel="", grid="x")
     ax.axvline(0, color=_MUTED, linewidth=0.85)
     for side, offset, name in ((1, -0.19, "Low input"), (2, 0.19, "High input")):
         positions, values = [], []
         for i, row in enumerate(rows):
             if row[side] is None:
-                ax.annotate("N/A", (0, i + offset), xytext=(4, 0), textcoords="offset points", va="center", fontsize=8)
+                ax.annotate(
+                    "N/A",
+                    (0, i + offset),
+                    xytext=(4, 0),
+                    textcoords="offset points",
+                    va="center",
+                    fontsize=8,
+                    color=_INK,
+                )
             else:
                 positions.append(i + offset)
                 values.append(row[side])
@@ -180,8 +188,18 @@ def scenario_comparison(
     if not all(isfinite(value) for value in values):
         raise ValueError("Scenario values must be finite.")
     label = f"P&L ({currency})" if currency is not None else "Value"
-    ax = _axes(ax, title="Scenario comparison", xlabel=unit or label, ylabel="Scenario")
-    ax.barh(range(len(items)), values, height=0.62, color=[_NEG if v < 0 else _POS for v in values])
+    ax = _axes(ax, title="Scenario comparison", xlabel=unit or label, ylabel="Scenario", grid="x")
+    bars = ax.barh(range(len(items)), values, height=0.62, color=_sign_colors(values, losses=True))
+    if len(items) <= 10:
+        ax.bar_label(
+            bars,
+            labels=[f"{v:+,.4g}" if v else "0" for v in values],
+            padding=4,
+            color=_INK,
+            fontfamily=_font(mono=True),
+            fontsize=9,
+        )
+        ax.margins(x=0.18)
     if len(items) == 1:
         ax.margins(y=1)
     ax.set_yticks(range(len(items)), [name for name, _ in items])
@@ -310,7 +328,9 @@ def variance_bridge(bridge: BridgeChart, *, unit: str = "Value", ax: Axes | None
         labels.append("Unexplained")
         values.append(bridge.unexplained)
     ax = _axes(ax, title=f"Variance · {bridge.target_metric} · {bridge.period}", xlabel="", ylabel=unit)
-    return _waterfall(ax, labels, values, bridge.comparison_label, bridge.comparison_value)
+    return _waterfall(
+        ax, labels, values, (bridge.comparison_label, bridge.comparison_value), opening=True, annotate=len(values) <= 6
+    )
 
 
 def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
@@ -370,7 +390,7 @@ def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
     title = "Horizon returns" if result.horizon_days is None else f"Horizon returns · {result.horizon_days} days"
     ax = _axes(ax, title=title, xlabel="", ylabel="Return")
     _attribution_note(ax, attribution)
-    colors = [_NEG if v < 0 else _POS for v in values]
+    colors = _sign_colors(values, losses=True)
     x = range(len(values) + 1)
     ax.bar(x, [*values, result.total_return], color=[*colors, _INK], width=0.62)
     ax.set_xticks(x, [*labels, "Total"], rotation=30, ha="right", rotation_mode="anchor")

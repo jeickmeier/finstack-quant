@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _INK, _MUTED, _NEG, _POS, _SECONDARY, _axes, _legend, _waterfall
+from ._style import _INK, _MUTED, _SECONDARY, _axes, _legend, _sign_colors, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -208,7 +208,7 @@ def xva_breakdown(result: XvaResult, *, unit: str, ax: Axes | None = None) -> Ax
     if result.mva is not None:
         legs["MVA"] = result.mva
     ax = _axes(ax, title="Valuation adjustments", xlabel="", ylabel=f"Cost ({unit})")
-    return _waterfall(ax, list(legs), list(legs.values()), "Total XVA", result.total_xva)
+    return _waterfall(ax, list(legs), list(legs.values()), ("Total XVA", result.total_xva))
 
 
 def xva_buckets(
@@ -277,7 +277,7 @@ def xva_buckets(
         xlabel = "Bucket end (model years)"
     direction = "Benefit" if leg == "dva" else "Cost"
     ax = _axes(ax, title=f"{leg.upper()} contributions", xlabel=xlabel, ylabel=f"{direction} ({unit})")
-    ax.bar(range(len(values)), values, color=[_POS if value >= 0 else _NEG for value in values])
+    ax.bar(range(len(values)), values, color=_sign_colors(values))
     step = max(1, (len(labels) + 8) // 9)
     ax.set_xticks(range(0, len(labels), step), labels[::step], rotation=35, ha="right")
     ax.axhline(0, color=_MUTED, linewidth=0.8)

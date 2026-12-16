@@ -2006,10 +2006,11 @@ public = ["get", "index", "validate"]
 [crates.reporting]
 python_package = "finstack_quant.reporting"
 public = []
-note = "Pure-Python notebook presentation. The plots submodule draws results supplied by the Rust engines."
+note = "Pure-Python notebook presentation of engine results as charts and styled tables."
 
 [crates.reporting.modules]
 plots = { python = "finstack_quant.reporting.plots", status = "exists", note = "Composable Matplotlib views of engine results." }
+tables = { python = "finstack_quant.reporting.tables", status = "exists", note = "Composable pandas Styler views of DataFrames." }
 
 [crates.reporting.module_symbols.plots]
 public = [
@@ -2192,6 +2193,9 @@ public = [
     "xva_buckets",
     "yield_curve",
 ]
+
+[crates.reporting.module_symbols.tables]
+public = ["heatmap", "show", "style"]
 
 # ---------------------------------------------------------------------------
 # finstack-quant-scenarios  →  finstack_quant.scenarios
@@ -2871,6 +2875,11 @@ workout_ladder = "pure-python"
 xva_breakdown = "pure-python"
 xva_buckets = "pure-python"
 yield_curve = "pure-python"
+
+[parity.modules."finstack_quant.reporting.tables".excluded]
+heatmap = "pure-python"
+show = "pure-python"
+style = "pure-python"
 
 [parity.modules."finstack_quant.scenarios"]
 js = "scenarios"

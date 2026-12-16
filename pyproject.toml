@@ -131,6 +131,10 @@ filterwarnings = [
 plots = [
     "matplotlib>=3.11.1",
 ]
+tables = [
+    "jinja2>=3.1.5",
+    "matplotlib>=3.11.1",
+]
 build = [
     "maturin>=1.10.2,<2.0",
 ]
@@ -143,6 +147,8 @@ test = [
     "pytest-xdist>=3.8.0",
     "pytest-timeout>=2.3.1",
     "jsonschema>=4.26.0",
+    "jinja2>=3.1.5",
+    "matplotlib>=3.11.1",
 ]
 lint = [
     "ty>=0.0.18",
@@ -160,6 +166,7 @@ arrow = [
 ]
 notebooks = [
     "ipython>=9.8.0",
+    "jinja2>=3.1.5",
     "jupyter>=1.1.1",
     "matplotlib>=3.11.1",
 ]
@@ -177,6 +184,8 @@ test = [
     "pytest-xdist>=3.8.0",
     "pytest-timeout>=2.3.1",
     "jsonschema>=4.26.0",
+    "jinja2>=3.1.5",
+    "matplotlib>=3.11.1",
 ]
 lint = [
     "ty>=0.0.18",
@@ -194,6 +203,7 @@ arrow = [
 ]
 notebooks = [
     "ipython>=9.8.0",
+    "jinja2>=3.1.5",
     "jupyter>=1.1.1",
     "matplotlib>=3.11.1",
 ]

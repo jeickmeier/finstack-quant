@@ -16,7 +16,7 @@ from __future__ import annotations
 from math import isfinite, isnan
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _MUTED, _NEG, _SECONDARY, _axes, _heatmap, _legend
+from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _axes, _heatmap, _legend
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -33,7 +33,7 @@ def risk_budget(budget: RiskBudgetResult, *, ax: Axes | None = None) -> Axes:
     ----------
     budget : RiskBudgetResult
         Evaluated budget from position_risk_report or evaluate_risk_budget.
-        Red bars and an explicit label flag the engine's breach decisions
+        Gold bars and an explicit label flag the engine's breach decisions
         at the threshold used during evaluation.
     ax : Axes or None
         Existing panel to populate. Omit for a new figure.
@@ -66,12 +66,12 @@ def risk_budget(budget: RiskBudgetResult, *, ax: Axes | None = None) -> Axes:
     rows = budget.positions
     if not rows:
         raise ValueError("No positions in the risk budget.")
-    ax = _axes(ax, title="Risk budget", xlabel="VaR budget utilization", ylabel="Position")
+    ax = _axes(ax, title="Risk budget", xlabel="VaR budget utilization", ylabel="Position", grid="x")
     labels = []
     for i, row in enumerate(rows):
         name = row.position_id
         if isfinite(row.utilization):
-            ax.barh(i, row.utilization, height=0.6, color=_NEG if row.breach else _SECONDARY)
+            ax.barh(i, row.utilization, height=0.6, color=_ADVERSE if row.breach else _COBALT)
         elif isnan(row.utilization):
             name += " (N/A)"
         else:
@@ -144,7 +144,7 @@ def factor_contributions(result: RiskDecomposition, *, unit: str = "Risk", ax: A
     label = f"Portfolio {result.total_risk:,.4g}"
     if result.unmodelled_risk:
         label += " · unmodelled risk"
-    ax = _axes(ax, title=f"Factor contributions · {title}", xlabel=unit, ylabel="Factor")
+    ax = _axes(ax, title=f"Factor contributions · {title}", xlabel=unit, ylabel="Factor", grid="x")
     ax.barh(range(len(labels)), values, label=label)
     ax.set_yticks(range(len(labels)), labels)
     ax.yaxis.set_inverted(True)

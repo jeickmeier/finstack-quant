@@ -20,7 +20,7 @@ from math import isfinite
 from typing import TYPE_CHECKING, Literal
 
 from ._analytics import _rolling_path
-from ._style import _NEG, _POS, _axes, _format_path, _legend
+from ._style import _INK, _MUTED, _axes, _format_path, _legend, _sign_colors
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -102,7 +102,7 @@ def relative_performance(
         label=f"{names[index]} vs {names[benchmark]}",
         marker="o" if len(dates) == 1 or not all(isfinite(v) for v in values) else None,
     )
-    ax.axhline(0, linewidth=0.8, color="0.5")
+    ax.axhline(0, linewidth=0.8, color=_MUTED)
     return _format_path(ax)
 
 
@@ -210,14 +210,14 @@ def capture_ratios(perf: Performance, *, ax: Axes | None = None) -> Axes:
     up, down = perf.up_capture().to_list(), perf.down_capture().to_list()
     if not any(v is not None and isfinite(v) for i in funds for v in (up[i], down[i])):
         raise ValueError("No fund has a finite capture estimate")
-    ax = _axes(ax, title=f"Market capture · {names[benchmark]}", xlabel="Capture ratio", ylabel="Fund")
+    ax = _axes(ax, title=f"Market capture · {names[benchmark]}", xlabel="Capture ratio", ylabel="Fund", grid="x")
     for offset, values, label in [(-0.2, up, "Up"), (0.2, down, "Down")]:
         bars = []
         for j, index in enumerate(funds):
             value = values[index]
             if value is None or not isfinite(value):
                 ax.update_datalim([(0, j + offset)])
-                ax.text(0, j + offset, f"{label} N/A", va="center", fontsize=8)
+                ax.text(0, j + offset, f"{label} N/A", va="center", fontsize=8, color=_INK)
             else:
                 bars.append((j + offset, value))
         if bars:
@@ -225,7 +225,7 @@ def capture_ratios(perf: Performance, *, ax: Axes | None = None) -> Axes:
     ax.set_yticks(range(len(funds)), [names[i] for i in funds])
     ax.yaxis.set_inverted(True)
     ax.margins(y=0.12)
-    ax.axvline(1.0, color="0.4", linestyle="--", linewidth=0.9)
+    ax.axvline(1.0, color=_MUTED, linestyle="--", linewidth=0.9)
     _legend(ax)
     return ax
 
@@ -277,9 +277,9 @@ def factor_betas(
     ):
         raise ValueError("Provide one label per fitted factor")
     names = list(factor_names) if factor_names is not None else [f"Factor {i + 1}" for i in range(len(betas))]
-    ax = _axes(ax, title="Factor exposures", xlabel="Beta", ylabel="Factor")
-    ax.barh(range(len(betas)), betas, color=[_POS if v >= 0 else _NEG for v in betas])
+    ax = _axes(ax, title="Factor exposures", xlabel="Beta", ylabel="Factor", grid="x")
+    ax.barh(range(len(betas)), betas, color=_sign_colors(betas))
     ax.set_yticks(range(len(betas)), names)
     ax.yaxis.set_inverted(True)
-    ax.axvline(0, color="0.5", linewidth=0.8)
+    ax.axvline(0, color=_MUTED, linewidth=0.8)
     return ax

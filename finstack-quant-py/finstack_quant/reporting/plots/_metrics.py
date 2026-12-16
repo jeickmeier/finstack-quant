@@ -20,7 +20,7 @@ from __future__ import annotations
 from math import isfinite, nan
 from typing import TYPE_CHECKING
 
-from ._style import _MUTED, _NEG, _POS, _axes, _date_ticks, _heatmap, _legend, _waterfall
+from ._style import _MUTED, _axes, _date_ticks, _heatmap, _legend, _sign_colors, _waterfall
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -286,9 +286,9 @@ def metric_buckets(result: ValuationResult, metric: str, *, unit: str | None = N
         raise ValueError("Select a metric with a common unit for all coordinates.")
     kind = units.pop()
     xlabel = _unit_label(kind, result.currency, unit)
-    ax = _axes(ax, title=f"{result.instrument_id} · {metric}", xlabel=xlabel, ylabel="Risk coordinate")
+    ax = _axes(ax, title=f"{result.instrument_id} · {metric}", xlabel=xlabel, ylabel="Risk coordinate", grid="x")
     values = [v for _, v in rows]
-    ax.barh(range(len(rows)), values, color=[_NEG if v < 0 else _POS for v in values])
+    ax.barh(range(len(rows)), values, color=_sign_colors(values))
     ax.set_yticks(range(len(rows)), [" / ".join(keys) for keys, _ in rows])
     ax.axvline(0, color=_MUTED, linewidth=0.8)
     _format_measure(ax, kind, horizontal=True)
@@ -345,7 +345,7 @@ def theta_bridge(result: ValuationResult, *, ax: Axes | None = None) -> Axes:
         raise ValueError("Theta needs finite amounts and a nonnegative, finite horizon.")
     unit = f"{result.currency} over {days:g} day{'' if days == 1 else 's'}"
     ax = _axes(ax, title=f"{result.instrument_id} · theta", xlabel="", ylabel=unit)
-    return _waterfall(ax, ["Carry", "Roll-down"], amounts, "Theta", total, annotate=True)
+    return _waterfall(ax, ["Carry", "Roll-down"], amounts, ("Theta", total), losses=True, annotate=True)
 
 
 def carry_bridge(result: ValuationResult, *, ax: Axes | None = None) -> Axes:
@@ -396,7 +396,7 @@ def carry_bridge(result: ValuationResult, *, ax: Axes | None = None) -> Axes:
     days = result.get_metric("theta_period_days")
     horizon = "" if days is None else f" · {days:g} calendar day{'' if days == 1 else 's'}"
     ax = _axes(ax, title=f"{result.instrument_id} · carry{horizon}", xlabel="", ylabel=result.currency)
-    return _waterfall(ax, labels, amounts, "Total carry", total, annotate=True)
+    return _waterfall(ax, labels, amounts, ("Total carry", total), losses=True, annotate=True)
 
 
 def futures_curve(contracts: Mapping[date, ValuationResult], *, label: str, ax: Axes | None = None) -> Axes:

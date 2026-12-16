@@ -16,7 +16,9 @@ from collections.abc import Sequence
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _MUTED, _NEG, _axes, _legend, _percent, _waterfall
+from finstack_quant.reporting._theme import _ADVERSE_TEXT
+
+from ._style import _INK, _MUTED, _axes, _legend, _percent, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -281,7 +283,7 @@ def pnl_waterfall(attribution: PnlAttribution | PortfolioAttribution, *, ax: Axe
     values = [value for _, value in steps if value]
     ax = _axes(ax, title="P&L attribution", xlabel="Factor", ylabel=f"P&L ({currency})")
     _attribution_note(ax, attribution)
-    return _waterfall(ax, labels, values, "Total P&L", total)
+    return _waterfall(ax, labels, values, ("Total P&L", total), losses=True)
 
 
 def _attribution_note(ax: Axes, attribution: PnlAttribution | PortfolioAttribution) -> None:
@@ -302,7 +304,7 @@ def _attribution_note(ax: Axes, attribution: PnlAttribution | PortfolioAttributi
             transform=ax.transAxes,
             ha="center",
             va="top",
-            color=_NEG,
+            color=_ADVERSE_TEXT,
             fontsize=9,
             fontweight="bold",
         )

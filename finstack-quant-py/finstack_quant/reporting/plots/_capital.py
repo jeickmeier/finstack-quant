@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _NEG, _POS, _SECONDARY, _axes, _legend, _waterfall
+from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _SECONDARY, _axes, _legend, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -208,13 +208,14 @@ def recovery_waterfall(report: RecoveryWaterfallReport, case: str, *, ax: Axes |
     for row, missing in zip(rows.itertuples(), rows["recovery_fraction"].isna(), strict=True):
         rate = "n/a" if missing else f"{row.recovery_fraction:.1%}"
         labels.append(f"{row.id} · {rate}" + (" · fulcrum" if row.is_fulcrum else ""))
-    ax = _axes(ax, title=f"Recovery waterfall · {case}", xlabel=f"Claim ({report.currency})", ylabel="Tranche")
+    ax = _axes(
+        ax, title=f"Recovery waterfall · {case}", xlabel=f"Claim ({report.currency})", ylabel="Tranche", grid="x"
+    )
     positions = range(len(labels))
-    ax.barh(positions, rows["recovered"], color=_POS, label="Recovered")
-    ax.barh(positions, rows["shortfall"], left=rows["recovered"], color=_NEG, label="Shortfall")
+    ax.barh(positions, rows["recovered"], color=_COBALT, label="Recovered")
+    ax.barh(positions, rows["shortfall"], left=rows["recovered"], color=_ADVERSE, label="Shortfall")
     ax.set_yticks(positions, labels)
     ax.yaxis.set_inverted(True)
-    ax.grid(visible=False, axis="y")
     ax.margins(x=0.05, y=0.25)
     _legend(ax)
     return ax
@@ -291,8 +292,8 @@ def lbo_exit_bridge(result: LboResult, *, ax: Axes | None = None) -> Axes:
         ax,
         ["Exit EV", "Net debt", "Other claims"],
         [enterprise.amount, -debt.amount, -claims.amount],
-        "Equity residual",
-        residual.amount,
+        ("Equity residual", residual.amount),
+        opening=True,
     )
 
 
@@ -349,15 +350,15 @@ def relative_value(dimension: RelativeValueDimension, *, ax: Axes | None = None)
     )
     peers = [p for p in points if not p.is_subject]
     if peers:
-        ax.scatter([p.x for p in peers], [p.y for p in peers], label="Peers")
+        ax.scatter([p.x for p in peers], [p.y for p in peers], label="Peers", color=_MUTED)
     fitted = sorted((p.x, p.fitted_y) for p in points if p.fitted_y is not None)
     if fitted:
         ax.plot([x for x, _ in fitted], [y for _, y in fitted], color=_INK, linewidth=1.3, label="Peer fit")
     for point in points:
         if point.is_subject:
-            ax.scatter(point.x, point.y, color=_NEG, marker="D", s=52, label=point.company_id, zorder=3)
+            ax.scatter(point.x, point.y, color=_COBALT, marker="D", s=52, label=point.company_id, zorder=3)
             if point.fitted_y is not None:
-                ax.vlines(point.x, point.fitted_y, point.y, color=_NEG, linestyle="--")
+                ax.vlines(point.x, point.fitted_y, point.y, color=_COBALT, linestyle="--")
     _legend(ax)
     return ax
 
@@ -412,7 +413,7 @@ def peer_multiples(report: RelativeValueReport, multiple: str, *, ax: Axes | Non
     basis = report.period_basis
     if basis in {"ltm", "ntm"}:
         basis = basis.upper()
-    ax = _axes(ax, title=f"Trading multiples · {basis}", xlabel=multiple, ylabel="Company")
+    ax = _axes(ax, title=f"Trading multiples · {basis}", xlabel=multiple, ylabel="Company", grid="x")
     stats = report.multiples[index].peer_stats
     if stats is not None:
         ax.axvspan(stats.q1, stats.q3, alpha=0.12, color=_SECONDARY, label="Peer IQR")
@@ -421,7 +422,7 @@ def peer_multiples(report: RelativeValueReport, multiple: str, *, ax: Axes | Non
     for i, (company, value) in enumerate(rows):
         labels.append(company.id if value is not None else f"{company.id} · n/a")
         if value is not None:
-            marker, color = ("D", _NEG) if company.is_subject else ("o", _INK)
+            marker, color = ("D", _COBALT) if company.is_subject else ("o", _MUTED)
             ax.plot(value, i, marker=marker, color=color)
     ax.set_yticks(range(len(labels)), labels)
     ax.yaxis.set_inverted(True)

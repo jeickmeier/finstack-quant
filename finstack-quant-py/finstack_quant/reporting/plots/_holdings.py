@@ -15,7 +15,7 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING, Literal, cast
 
-from ._style import _INK, _MUTED, _NEG, _POS, _axes, _date_ticks, _legend, _percent, _tenor_years, _waterfall
+from ._style import _INK, _MUTED, _axes, _date_ticks, _legend, _percent, _sign_colors, _tenor_years, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -99,8 +99,8 @@ def holdings(
     title = f"Market value by {by}"
     if len(labels) != len(marks):
         title += f" · {len(labels)} of {len(marks)}"
-    ax = _axes(ax, title=title, xlabel=f"Value ({valuation.base_currency})", ylabel=by.title())
-    ax.barh(range(len(labels)), values, color=[_NEG if v < 0 else _POS for v in values])
+    ax = _axes(ax, title=title, xlabel=f"Value ({valuation.base_currency})", ylabel=by.title(), grid="x")
+    ax.barh(range(len(labels)), values, color=_sign_colors(values))
     if by == "position":
         labels = [f"{label} (risk withheld)" if label in degraded else label for label in labels]
     ax.set_yticks(range(len(labels)), labels)
@@ -190,7 +190,7 @@ def portfolio_sensitivity(metrics: PortfolioMetrics, metric: str, *, ax: Axes | 
         title += f" · {len(excluded)} inapplicable"
     ax = _axes(ax, title=title, xlabel=dimension, ylabel=f"Sensitivity ({unit})")
     ax.axhline(0, color=_INK, linewidth=0.8)
-    ax.bar(range(len(values)), values, color=[_NEG if v < 0 else _POS for v in values])
+    ax.bar(range(len(values)), values, color=_sign_colors(values))
     rotate = len(labels) > 5 or any(len(label) > 12 for label in labels)
     ax.set_xticks(range(len(labels)), labels, rotation=40 if rotate else 0, ha="right" if rotate else "center")
     return ax
@@ -514,4 +514,4 @@ def campisi_attribution(result: FiAttributionResult | FiCarinoLinkedResult, *, a
         ]
     ax = _axes(ax, title=title, xlabel="Effect", ylabel="Active return")
     _percent(ax)
-    return _waterfall(ax, labels, values, "Active return", total)
+    return _waterfall(ax, labels, values, ("Active return", total), losses=True)

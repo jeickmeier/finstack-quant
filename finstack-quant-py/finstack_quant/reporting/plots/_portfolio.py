@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _MUTED, _NEG, _axes, _format_path, _heatmap, _legend
+from ._style import _ADVERSE, _INK, _MUTED, _axes, _format_path, _heatmap, _legend
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -93,8 +93,16 @@ def cumulative_returns(
         raise ValueError("Select at least one ticker")
     returns = perf.cumulative_returns()
     ax = _axes(ax, title="Cumulative returns", xlabel="Period end", ylabel="Cumulative return")
-    for index, label, dates in paths:
-        ax.plot(dates, returns[index], label=label, marker="o" if len(dates) == 1 else None)
+    for i, (index, label, dates) in enumerate(paths):
+        comparison = len(paths) == 2 and i == 1
+        ax.plot(
+            dates,
+            returns[index],
+            label=label,
+            marker="o" if len(dates) == 1 else None,
+            linestyle="--" if comparison else "-",
+            linewidth=1.5 if comparison else 1.8,
+        )
     return _format_path(ax)
 
 
@@ -285,10 +293,10 @@ def _tail_histogram(ax: Axes, values: Sequence[float], bins: int, var: float, es
         ax.hist(values, bins=bins, rwidth=0.96, alpha=0.72)
     fmt = ".2%" if percent else ",.2f"
     if var == es:
-        ax.axvline(var, color=_NEG, linestyle="--", label=f"VaR = ES {var:{fmt}}")
+        ax.axvline(var, color=_ADVERSE, linestyle="--", label=f"VaR = ES {var:{fmt}}")
     else:
         ax.axvline(var, color=_INK, linestyle="--", label=f"VaR {var:{fmt}}")
-        ax.axvline(es, color=_NEG, label=f"ES {es:{fmt}}")
+        ax.axvline(es, color=_ADVERSE, label=f"ES {es:{fmt}}")
     if percent:
         ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
@@ -384,6 +392,7 @@ def risk_contributions(decomposition: PositionRiskDecomposition, *, unit: str = 
         title=f"Risk contributions · {decomposition.method} · {decomposition.confidence:.2%}",
         xlabel=f"{unit} (losses negative)",
         ylabel="Position",
+        grid="x",
     )
     labels = [row.position_id for row in rows]
     offset = 0.19 if es else 0.0

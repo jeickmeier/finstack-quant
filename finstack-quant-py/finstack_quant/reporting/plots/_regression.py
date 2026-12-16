@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _axes, _integer_ticks, _intervals, _legend
+from ._style import _INK, _MUTED, _axes, _integer_ticks, _intervals, _legend
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -58,8 +58,8 @@ def coefficients(fit: LinearFit, *, ax: Axes | None = None) -> Axes:
     >>> plots.coefficients(fit, ax=ax) is ax
     True
     """
-    ax = _axes(ax, title="Regression coefficients", xlabel="Estimate", ylabel="")
-    ax.axvline(0, color="0.5", linewidth=0.9)
+    ax = _axes(ax, title="Regression coefficients", xlabel="Estimate", ylabel="", grid="x")
+    ax.axvline(0, color=_MUTED, linewidth=0.9)
     positions = range(len(fit["names"]) - 1, -1, -1)
     ax.set_yticks(positions, labels=fit["names"])
     rows = zip(positions, fit["coefficients"], fit["lower"], fit["upper"], strict=True)
@@ -104,7 +104,7 @@ def residuals(fit: LinearFit, *, ax: Axes | None = None) -> Axes:
     True
     """
     ax = _axes(ax, title="Regression residuals", xlabel="Source row", ylabel="Residual")
-    ax.axhline(0, color="0.5", linewidth=0.9)
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
     ax.scatter(fit["rows"], fit["residuals"], s=24, alpha=0.75)
     _integer_ticks(ax)
     return ax
@@ -159,7 +159,7 @@ def influence(fit: LinearFit, *, ax: Axes | None = None) -> Axes:
         else:
             available.append((x, y, row, distance))
     ax = _axes(ax, title="Observation influence", xlabel="Leverage", ylabel="Residual")
-    ax.axhline(0, color="0.5", linewidth=0.9)
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
     if available:
         x, y, row, largest = max(available, key=lambda point: point[3])
         sizes = [20 + 240 * (point[3] / largest) if largest > 0 else 20 for point in available]
@@ -172,6 +172,7 @@ def influence(fit: LinearFit, *, ax: Axes | None = None) -> Axes:
                 textcoords="offset points",
                 ha="right" if x > sum(ax.get_xlim()) / 2 else "left",
                 fontsize="small",
+                color=_INK,
             )
     if missing:
         ax.scatter([p[0] for p in missing], [p[1] for p in missing], marker="x", label="Distance unavailable")
@@ -224,7 +225,7 @@ def correlogram(fit: CorrelogramFit, *, kind: Literal["acf", "pacf"] = "acf", ax
     ax = _axes(ax, title=f"{kind.upper()} · {test}", xlabel="Lag (periods)", ylabel="Correlation")
     pairs = zip(fit[kind], fit["pair_counts"], strict=True)
     supported = [(lag, value) for lag, (value, count) in enumerate(pairs) if lag and count]
-    ax.axhline(0, color="0.5", linewidth=0.9)
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
     ax.bar([lag for lag, _ in supported], [v for _, v in supported], width=0.6)
     ax.set_xlim(0.5, len(fit[kind]) - 0.5)
     _integer_ticks(ax)
@@ -283,7 +284,7 @@ def rolling_coefficient(fit: RollingFit, name: str, *, ax: Axes | None = None) -
     lower = [row[column] for row in fit["lower"]]
     upper = [row[column] for row in fit["upper"]]
     ax = _axes(ax, title="Rolling coefficients", xlabel="Window end period", ylabel="Coefficient")
-    ax.axhline(0, color="0.5", linewidth=0.9)
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
     _integer_ticks(ax)
     if len(periods) == 1:
         _intervals(ax, zip(periods, estimates, lower, upper, strict=True), fit["level"], prefix=f"{name} · ")
@@ -346,8 +347,8 @@ def event_study(fit: DidFit, *, ax: Axes | None = None) -> Axes:
     'Effect'
     """
     ax = _axes(ax, title="Event study", xlabel="Periods from adoption (-1 reference)", ylabel="Effect")
-    ax.axhline(0, color="0.5", linewidth=0.9)
-    ax.axvline(0, color="0.5", linewidth=0.9, linestyle="--", label="Adoption")
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
+    ax.axvline(0, color=_MUTED, linewidth=0.9, linestyle="--", label="Adoption")
     rows = (
         (event["event_time"], event["effect"]["estimate"], event["effect"].get("lower"), event["effect"].get("upper"))
         for event in fit["events"]

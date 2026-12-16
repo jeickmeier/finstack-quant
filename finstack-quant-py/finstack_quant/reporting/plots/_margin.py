@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _MUTED, _NEG, _POS, _SECONDARY, _axes, _legend
+from ._style import _COBALT, _INK, _MUTED, _SECONDARY, _axes, _font, _legend
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -74,7 +74,7 @@ def vm_calls(calls: ArrowTable, *, ax: Axes | None = None) -> Axes:
         xlabel="Settlement date",
         ylabel=f"Outflow ({currencies.pop()})",
     )
-    ax.bar(range(len(amounts)), amounts, color=[_NEG if v > 0 else _POS for v in amounts])
+    ax.bar(range(len(amounts)), amounts, color=[_MUTED if v > 0 else _COBALT for v in amounts])
     step = max(1, (len(amounts) + 7) // 8)
     ax.set_xticks(range(0, len(amounts), step), data["settlement_date"][::step], rotation=30, ha="right")
     ax.axhline(0, color=_MUTED, linewidth=0.8)
@@ -132,7 +132,7 @@ def _ranked(values: dict[str, float], title: str, unit: str, ax: Axes | None) ->
     if not values:
         raise ValueError("No components were reported")
     labels = sorted(values, key=lambda key: values[key])
-    ax = _axes(ax, title=title, xlabel=unit, ylabel="")
+    ax = _axes(ax, title=title, xlabel=unit, ylabel="", grid="x")
     ax.barh([key.replace("_", " ") for key in labels], [values[key] for key in labels], color=_SECONDARY)
     return ax
 
@@ -182,7 +182,7 @@ def margin_by_netting_set(result: PortfolioMarginResult, *, ax: Axes | None = No
             raise ValueError(f"Netting set {key} is not in {result.base_currency}")
         flags = (" · partial" if row.is_partial else "") + (" · approximate" if row.is_approximate else "")
         labels.append(f"{key}{flags}")
-    ax = _axes(ax, title=f"Margin by netting set · {result.as_of}", xlabel=result.base_currency, ylabel="")
+    ax = _axes(ax, title=f"Margin by netting set · {result.as_of}", xlabel=result.base_currency, ylabel="", grid="x")
     ax.barh(
         [i + 0.2 for i in range(len(sets))], [s.initial_margin.amount for s in sets.values()], height=0.38, label="IM"
     )
@@ -245,7 +245,7 @@ def frtb_scenarios(result: FrtbSbaResult, *, unit: str, ax: Axes | None = None) 
     values = [charges[name] for name in names]
     bars = ax.bar([*labels, "Total"], [*values, result.total], color=[*colors, _INK])
     ax.axvline(len(names) - 0.5, color=_MUTED, linestyle=":", linewidth=0.8)
-    ax.bar_label(bars, fmt="{:z,.2f}", padding=3)
+    ax.bar_label(bars, fmt="{:z,.2f}", padding=3, color=_INK, fontfamily=_font(mono=True))
     ax.margins(y=0.14)
     return ax
 
@@ -293,14 +293,14 @@ def frtb_charges(result: FrtbSbaResult, *, unit: str, ax: Axes | None = None) ->
     series = [(key, data) for key, data in measures.items() if data]
     classes = sorted({name for _, data in series for name in data})
     title = f"FRTB charges · {result.binding_scenario} correlation"
-    ax = _axes(ax, title=title, xlabel=f"{unit} · Total {result.total:z,.2f}", ylabel="")
+    ax = _axes(ax, title=title, xlabel=f"{unit} · Total {result.total:z,.2f}", ylabel="", grid="x")
     width = 0.8 / max(1, len(series))
     for i, (label, data) in enumerate(series):
         offset = (i - (len(series) - 1) / 2) * width
         ax.barh([classes.index(k) + offset for k in data], list(data.values()), height=width, label=label)
     n = len(classes)
     extras = ax.barh([n, n + 1], [result.drc, result.rrao], height=0.64, color=_INK)
-    ax.bar_label(extras, fmt="{:z,.2f}", padding=3)
+    ax.bar_label(extras, fmt="{:z,.2f}", padding=3, color=_INK, fontfamily=_font(mono=True))
     ax.margins(x=0.25)
     labels = [name.replace("_", " ").upper() for name in classes]
     ax.set_yticks(range(n + 2), [*labels, "DRC", "RRAO"])

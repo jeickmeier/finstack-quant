@@ -15,7 +15,7 @@ from datetime import date
 from typing import TYPE_CHECKING, cast
 
 from ._metrics import _measure, _same_trade
-from ._style import _INK, _MUTED, _NEG, _POS, _SECONDARY, _axes, _format_path, _legend
+from ._style import _COBALT, _INK, _MUTED, _SECONDARY, _axes, _format_path, _legend, _sign_colors
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -76,9 +76,9 @@ def fund_cashflows(fund: PrivateMarketsFund, *, ax: Axes | None = None) -> Axes:
         day = date.fromisoformat(str(event["date"]))
         series.setdefault(kind, []).append((day, -amount if kind == "contribution" else amount))
     ax = _axes(ax, title=f"Fund events · {fund.id}", xlabel="Event date", ylabel=f"Gross cash ({fund.currency})")
-    _events(ax, series.get("contribution", []), "Capital calls", _NEG, "v")
+    _events(ax, series.get("contribution", []), "Capital calls", _MUTED, "v")
     _events(ax, series.get("proceeds", []), "Deal proceeds", _SECONDARY, "s")
-    _events(ax, series.get("distribution", []), "Distributions", _POS, "^")
+    _events(ax, series.get("distribution", []), "Distributions", _COBALT, "^")
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     ax.margins(y=0.2)
     return _format_path(ax, percent=False)
@@ -139,7 +139,7 @@ def fund_multiples(results: Sequence[ValuationResult], *, ax: Axes | None = None
         xlabel="Valuation date",
         ylabel="Multiple of paid-in capital (x)",
     )
-    ax.step(dates, dpi, where="post", marker="s", color=_POS, label="DPI")
+    ax.step(dates, dpi, where="post", marker="s", color=_COBALT, label="DPI")
     ax.plot(dates, tvpi, marker="o", color=_INK, label="TVPI")
     ax.axhline(1, color=_MUTED, linestyle="--", linewidth=1)
     ax.margins(y=0.2)
@@ -185,7 +185,7 @@ def property_cashflows(asset: RealEstateAsset, *, ax: Axes | None = None) -> Axe
         raise ValueError("Provide a property with scheduled NOI or CapEx.")
     ax = _axes(ax, title=f"Property operations · {asset.id}", xlabel="Cashflow date", ylabel=f"Cash ({asset.currency})")
     _events(ax, noi, "NOI", _SECONDARY, "o")
-    _events(ax, [(d, -v) for d, v in capex], "CapEx", _NEG, "v")
+    _events(ax, [(d, -v) for d, v in capex], "CapEx", _MUTED, "v")
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     ax.margins(y=0.2)
     return _format_path(ax, percent=False)
@@ -240,7 +240,7 @@ def property_coverage(results: Sequence[ValuationResult], *, ax: Axes | None = N
     interest = [r["real_estate::dscr_min_interest_only"] for r in results]
     ax = _axes(ax, title=f"Minimum coverage · {results[0].as_of}", xlabel="Financing case", ylabel="Minimum DSCR (x)")
     ax.bar([i - 0.2 for i in range(len(labels))], scheduled, width=0.4, label="Scheduled", color=_INK)
-    ax.bar([i + 0.2 for i in range(len(labels))], interest, width=0.4, label="Interest only", color=_POS)
+    ax.bar([i + 0.2 for i in range(len(labels))], interest, width=0.4, label="Interest only", color=_COBALT)
     ax.set_xticks(range(len(labels)), labels, rotation=30 if len(labels) > 4 else 0)
     ax.axhline(1, color=_MUTED, linestyle="--", linewidth=1)
     ax.margins(y=0.2)
@@ -283,7 +283,7 @@ def basket_weights(basket: Basket, *, ax: Axes | None = None) -> Axes:
     rows = basket.constituents
     if not rows or any(row["units"] is not None for row in rows):
         raise ValueError("Provide weight-based basket constituents without explicit units.")
-    ax = _axes(ax, title=f"Contract weights · {basket.id}", xlabel="Weight", ylabel="Constituent")
+    ax = _axes(ax, title=f"Contract weights · {basket.id}", xlabel="Weight", ylabel="Constituent", grid="x")
 
     from matplotlib.ticker import PercentFormatter
 
@@ -291,7 +291,7 @@ def basket_weights(basket: Basket, *, ax: Axes | None = None) -> Axes:
     ordered = sorted(rows, key=lambda row: str(row["id"]))
     labels = [str(row["id"]) for row in ordered]
     values = [cast(float, row["weight"]) for row in ordered]
-    ax.barh(range(len(values)), values, color=[_NEG if v < 0 else _SECONDARY for v in values], height=0.6)
+    ax.barh(range(len(values)), values, color=_sign_colors(values), height=0.6)
     ax.set_yticks(range(len(labels)), labels)
     ax.yaxis.set_inverted(True)
     ax.axvline(0, color=_MUTED, linewidth=0.8)

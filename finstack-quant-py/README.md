@@ -51,7 +51,7 @@ Two more names are exported from the package root and are not domain crates:
   `validate(selector, payload)`, `domains()`. It merges the per-domain registries
   (`domains()` lists the ten that publish schemas) into one domain-labelled
   index, so a caller does not have to hard-code the domain list.
-- `finstack_quant.reporting` — a **pure-Python** presentation layer for notebook charts with no Rust counterpart. It is explicitly
+- `finstack_quant.reporting` — a **pure-Python** presentation layer for notebook charts and styled pandas tables. It is explicitly
   exempt from crate mirroring and has no WASM twin.
 
 `finstack_quant.__version__` mirrors the workspace version. It is also lazy;
@@ -103,8 +103,8 @@ uv sync --group arrow             # pyarrow / polars interchange tests
 ```
 
 Pip extras mirror the same sets: `pip install .[test]`, `.[goldens]`,
-`.[notebooks]`, `.[arrow]`, `.[lint]`, `.[build]`. Use `.[plots]` for Matplotlib
-with an existing notebook kernel.
+`.[notebooks]`, `.[arrow]`, `.[lint]`, `.[build]`. In an existing notebook kernel,
+use `.[plots]` for Matplotlib charts or `.[tables]` for [styled pandas DataFrames](finstack_quant/reporting/README.md#styled-dataframes).
 
 The dev profile compiles fast and runs slowly; use `--release` for large
 portfolios, Monte Carlo work, and batch notebook runs. `mise run wheel-local`
@@ -395,6 +395,7 @@ primary IntelliSense surface; `py.typed` marks the package as typed. Runtime
 | Portfolio | `portfolio` | `Portfolio`, `value_portfolio`, `optimize_portfolio`, `brinson_fachler`, `replay_portfolio`, … |
 | Schemas | `schema` | `index`, `get`, `validate`, `domains` |
 | Notebook charts | `reporting.plots` | [Chart guide and example notebooks](finstack_quant/reporting/README.md) |
+| Styled DataFrames | `reporting.tables` | [Style reports and heatmaps for Jupyter and HTML](finstack_quant/reporting/README.md#styled-dataframes) |
 
 Full surface: `finstack_quant/**/*.pyi`.
 

@@ -19,7 +19,7 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING
 
-from ._style import _axes, _closing_dates, _legend, _percent, _period_ticks
+from ._style import _MUTED, _axes, _closing_dates, _legend, _percent, _period_ticks
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -152,7 +152,7 @@ def covenant_headroom(
         raise ValueError(f"No numeric headroom for {covenant_id!r}.")
     ax = _axes(ax, title="Covenant headroom", xlabel="Test date", ylabel="Cushion (metric units)")
     ax.plot(dates, values, marker="o", label=covenant_id)
-    ax.axhline(0, color="0.4", linewidth=0.9)
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
     _closing_dates(ax, dates)
     _legend(ax)
     return ax

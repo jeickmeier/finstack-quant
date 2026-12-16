@@ -137,6 +137,14 @@ teaching cell tagged `intentional-negative`, recorded in the test's
 
 ## Notebook style rules
 
+Use `tables.show(frame)` from `finstack_quant.reporting` wherever a notebook
+displays a pandas DataFrame. It renders the [house style](../../finstack_quant/reporting/README.md#styled-dataframes)
+in Jupyter and writes a text table when the same lesson runs as a script.
+Use `index=False` for a redundant row counter and `float_format="{:.2%}".format`
+when every floating-point value is a decimal rate. For a custom report or
+matrix, use `tables.style` or `tables.heatmap` and supply a distinct stable
+`table_uuid` to `to_html` so the output is reproducible.
+
 Notebook cells are copied into the curriculum lessons, so they are formatted and
 held to a short style. `mise run python-fmt` formats every code cell and sorts
 its imports under [`ruff.toml`](ruff.toml); `mise run python-lint` checks them.

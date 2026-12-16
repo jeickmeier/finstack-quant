@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, cast
 
-from ._style import _INK, _MUTED, _NEG, _POS, _axes, _integer_ticks, _legend, _percent
+from ._style import _INK, _MUTED, _axes, _font, _integer_ticks, _legend, _percent, _sign_colors
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -356,13 +356,15 @@ def forecast_revision(report: ForecastExplanation, *, ax: Axes | None = None) ->
         range(len(labels)),
         [report["forecast"], *steps, updated],
         bottom=[0, *offsets[:-1], 0],
-        color=[_INK, *[_POS if value > 0 else _NEG for value in steps], _INK],
+        color=[_INK, *_sign_colors(steps), _INK],
     )
     ax.bar_label(
         bars,
         labels=[f"{report['forecast']:.3g}", *[f"{v:+.3g}" for v in steps], f"{updated:.3g}"],
         padding=3,
         fontsize=8,
+        color=_INK,
+        fontfamily=_font(mono=True),
     )
     ax.margins(y=0.15)
     for i, level in enumerate(offsets):

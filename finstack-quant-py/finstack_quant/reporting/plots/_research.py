@@ -17,7 +17,7 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _INK, _NEG, _SECONDARY, _axes, _integer_ticks, _intervals, _legend, _percent
+from ._style import _ADVERSE, _INK, _MUTED, _SECONDARY, _axes, _integer_ticks, _intervals, _legend, _percent
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -74,14 +74,14 @@ def var_backtest(replay: RiskReplay, *, currency: str | None = None, ax: Axes | 
     ax = _axes(ax, title=title, xlabel="Target period", ylabel="Return" if currency is None else f"P&L ({currency})")
     periods = [row["period"] for row in rows]
     actual = [row["actual"] for row in rows]
-    ax.axhline(0, color="0.5", linewidth=0.8)
-    ax.plot(periods, actual, ".-", color="0.55", linewidth=0.85, label="Realized")
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    ax.plot(periods, actual, ".-", color=_MUTED, linewidth=0.85, label="Realized")
     for key, label, style in (("var", "VaR", "-"), ("es", "ES", "--")):
         values = [row.get(key) for row in rows]
         if any(value is not None for value in values):
             ax.plot(periods, [nan if v is None else v for v in values], style, marker=".", markersize=3, label=label)
     for label, selected, marker, color in (
-        ("Breach", [r for r in rows if r.get("breached")], "o", _NEG),
+        ("Breach", [r for r in rows if r.get("breached")], "o", _ADVERSE),
         ("Unscored", [r for r in rows if r.get("failure")], "x", _INK),
     ):
         if selected:
@@ -130,8 +130,8 @@ def _estimates(
     for pos, summary in data:
         if summary.get("mean") is None:
             ax.update_datalim([(pos, 0)])
-            ax.text(pos, 0, "N/A", ha="center", va="bottom", fontsize=8)
-    ax.axhline(0, color="0.5", linewidth=0.9)
+            ax.text(pos, 0, "N/A", ha="center", va="bottom", fontsize=8, color=_INK)
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
     if bars:
         ax.bar([p[0] for p in present], [p[1] for p in present], width=0.65, color=_SECONDARY, alpha=0.35)
     _intervals(ax, present, level)
@@ -294,7 +294,7 @@ def information_coefficient(study: SignalStudy, *, delay: int = 0, ax: Axes | No
         xlabel="Decision period",
         ylabel="Information coefficient",
     )
-    ax.axhline(0, color="0.5", linewidth=0.9)
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
     for key, label, style in (("ic", "Pearson", ".-"), ("rank_ic", "Rank", ".--")):
         values = [d.get(key) for d in dates]
         ax.plot([d["period"] for d in dates], [nan if v is None else v for v in values], style, label=label)
@@ -345,8 +345,8 @@ def spread_history(study: SpreadStudy, *, unit: str = "Spread", ax: Axes | None 
     ax = _axes(ax, title="Hedged spread", xlabel="Period", ylabel=unit)
     ax.plot(periods[:split], study["training_spread"], label="Training")
     ax.plot(periods[split:], study["holdout_spread"], label="Holdout")
-    ax.axvline(spec["train_end"] + 0.5, linestyle=":", linewidth=1, color="0.5")
-    ax.axhline(study["training_mean"], linestyle="--", linewidth=1, color="0.4", label="Training mean")
+    ax.axvline(spec["train_end"] + 0.5, linestyle=":", linewidth=1, color=_MUTED)
+    ax.axhline(study["training_mean"], linestyle="--", linewidth=1, color=_MUTED, label="Training mean")
     _integer_ticks(ax)
     _legend(ax)
     return ax
@@ -388,8 +388,8 @@ def spread_zscore(study: SpreadStudy, *, ax: Axes | None = None) -> Axes:
     periods = study["spec"]["periods"][len(study["training_spread"]) :]
     ax = _axes(ax, title="Holdout spread · frozen training scale", xlabel="Holdout period", ylabel="Z-score")
     ax.plot(periods, study["holdout_z_scores"])
-    ax.axhline(0, color="0.5", linewidth=0.9)
+    ax.axhline(0, color=_MUTED, linewidth=0.9)
     for level in (-2, 2):
-        ax.axhline(level, linestyle="--", color="0.5", linewidth=0.85)
+        ax.axhline(level, linestyle="--", color=_MUTED, linewidth=0.85)
     _integer_ticks(ax)
     return ax

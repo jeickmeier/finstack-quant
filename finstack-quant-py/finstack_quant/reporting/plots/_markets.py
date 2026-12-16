@@ -18,7 +18,18 @@ from math import isfinite
 from typing import TYPE_CHECKING
 
 from ._metrics import _measure
-from ._style import _INK, _MUTED, _NEG, _POS, _axes, _heatmap, _legend, _percent, _tenor_years
+from ._style import (
+    _ADVERSE,
+    _INK,
+    _MUTED,
+    _axes,
+    _font,
+    _heatmap,
+    _legend,
+    _percent,
+    _sign_colors,
+    _tenor_years,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -120,10 +131,6 @@ def discount_factors(curve: DiscountCurve, *, ax: Axes | None = None) -> Axes:
     return ax
 
 
-def _sign_colors(values: Sequence[float]) -> list[str]:
-    return [_NEG if value < 0 else _POS for value in values]
-
-
 def calibration_residuals(report: CalibrationReport, *, max_quotes: int | None = 12, ax: Axes | None = None) -> Axes:
     """Rank calibration errors by magnitude and mark the fit acceptance threshold.
 
@@ -195,15 +202,17 @@ def calibration_residuals(report: CalibrationReport, *, max_quotes: int | None =
     zoom = tolerance is not None and 0 < peak < 0.05 * tolerance * scale
     if zoom and tolerance is not None:
         xlabel += f" · tolerance {tolerance * scale:g} (off scale)"
-    ax = _axes(ax, title=title, xlabel=xlabel, ylabel="")
-    colors = [_NEG if v > 1 else _POS for v in values] if ratio else _sign_colors(values)
+    ax = _axes(ax, title=title, xlabel=xlabel, ylabel="", grid="x")
+    colors = _sign_colors(values)
+    if tolerance is not None:
+        colors = [_ADVERSE if abs(v) > tolerance * scale else c for v, c in zip(values, colors, strict=True)]
     bars = ax.barh(quotes, values, color=colors, height=0.65)
     ax.yaxis.set_inverted(True)
     ax.axvline(0, color=_INK, lw=0.8)
     if tolerance is not None:
         for threshold in [tolerance] if ratio else [-tolerance, tolerance]:
             ax.axvline(threshold * scale, color=_MUTED, ls="--", lw=1.2)
-    ax.bar_label(bars, fmt="%.2g", padding=3, fontsize=8)
+    ax.bar_label(bars, fmt="%.2g", padding=3, fontsize=8, color=_INK, fontfamily=_font(mono=True))
     ax.margins(x=0.17)
     if zoom:
         ax.set_xlim(0 if ratio else -peak * 1.4, peak * 1.4)
@@ -445,15 +454,13 @@ def cs01(result: ValuationResult | Sequence[ValuationResult], *, ax: Axes | None
     for mark in marks:
         sources = [" / ".join(keys) for keys, _ in mark.metric_series("cs01") if keys != [mark.instrument_id]]
         labels.append("\n".join([mark.instrument_id, *sources]))
-    ax = _axes(ax, title=f"Parallel CS01 · {marks[0].as_of}", xlabel=f"CS01 ({currency} / bp)", ylabel="")
-    ax.grid(visible=False, axis="y")
-    ax.grid(visible=True, axis="x", alpha=0.22, linewidth=0.7)
+    ax = _axes(ax, title=f"Parallel CS01 · {marks[0].as_of}", xlabel=f"CS01 ({currency} / bp)", ylabel="", grid="x")
     ax.axvline(0, color=_MUTED, linewidth=0.8)
     bars = ax.barh(range(len(marks)), values, color=_sign_colors(values), height=0.55)
     ax.set_yticks(range(len(marks)), labels)
     ax.yaxis.set_inverted(True)
     amounts = [f"{v:+,.2f}" if abs(v) >= 1 else f"{v:+.3g}" if v else "0" for v in values]
-    ax.bar_label(bars, labels=amounts, padding=4, fontsize=9)
+    ax.bar_label(bars, labels=amounts, padding=4, fontsize=9, color=_INK, fontfamily=_font(mono=True))
     ax.margins(x=0.25, y=0.2)
     return ax
 

@@ -10,6 +10,82 @@ reuse a subplot, or omit it for a new figure. The return value is the Matplotlib
 functions preserve existing artists and custom titles. You control the layout,
 display, and export.
 
+## House theme
+
+Every chart uses the Finstack cobalt theme automatically on a new panel.
+Navy marks totals, cobalt highlights the primary series, and cyan distinguishes
+comparisons. A downward step or negative exposure uses slate. Gold highlights
+losses, shortfalls and breaches. On a signed heatmap, gold and blue indicate
+negative and positive values around zero, regardless of whether a value is
+favourable. Level heatmaps use a single blue scale.
+
+Charts use IBM Plex Sans and IBM Plex Mono when Matplotlib can find them.
+Otherwise they use Matplotlib's bundled DejaVu fonts. The theme is local to
+the axes. Adding a series to a populated panel keeps its existing color cycle,
+and unrelated Matplotlib charts retain their own defaults.
+
+## Styled DataFrames
+
+Install `finstack-quant-py[tables]` in an existing kernel or use the `notebooks`
+extra. For a quick view of any DataFrame, use `tables.show(frame)`. It displays
+a styled table in Jupyter and writes plain text in a script. In HTML, small
+nonzero magnitudes below 0.0001 use scientific notation so calibration
+residuals stay visible. Supply `float_format` for floating-point cells or
+`formatters` for individual columns.
+
+For a view you can customize and export, `tables.style` and `tables.heatmap` return
+a [pandas Styler](https://pandas.pydata.org/docs/user_guide/style.html).
+All three helpers leave data, dtypes and global display settings intact.
+
+```python
+import pandas as pd
+from finstack_quant.reporting import tables
+
+holdings = pd.DataFrame({
+    "Issuer": ["North", "East", "West"],
+    "Weight": [0.50, 0.35, 0.15],
+    "Return": [0.012, -0.006, None],
+})
+tables.show(holdings, index=False, float_format="{:.2%}".format)
+
+report = tables.style(
+    holdings,
+    caption="Portfolio holdings",
+    formats={"Weight": "{:.1%}", "Return": "{:+.2%}"},
+    bars=["Weight"],
+    signed=["Return"],
+).hide(axis="index")
+report
+```
+
+The bars start at zero and scale separately for each column. Use `signed`
+when the sign matters. Positive values appear in cobalt, negative values in
+dark gold and zero in navy. Missing values display as an em dash. The format
+strings above assume decimal weights and returns. For values already in
+percentage points, use a literal percent sign after the number, as in `"{:.1f}%"`.
+
+```python
+assets = ["Bonds", "Equities"]
+corr = pd.DataFrame([[1.0, -0.28], [-0.28, 1.0]], index=assets, columns=assets)
+tables.heatmap(corr, caption="Return correlations", formats="{:.2f}", limit=1)
+```
+
+Use `limit=1` to compare correlations on a fixed scale from −1 to +1, with
+zero in the middle. Omit `limit` for levels such as exposures. All cells then
+use one blue scale across the entire matrix. Cell styles need unique row and
+column labels.
+
+See [portfolio optimization](../../examples/notebooks/05_portfolio/portfolio_optimization.ipynb)
+for signed weight changes and [performance analytics](../../examples/notebooks/03_analytics/performance_analytics.ipynb)
+for a correlation matrix built from `Performance`.
+
+Display the Styler as the last expression in a notebook cell, or export a
+standalone HTML file with `report.to_html("holdings.html", doctype_html=True)`.
+The house CSS targets HTML and Jupyter. Excel export does not carry over the
+table stylesheet or HTML number formats.
+
+## Composing charts
+
 ```python
 import matplotlib.pyplot as plt
 import pandas as pd

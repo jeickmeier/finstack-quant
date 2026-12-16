@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _MUTED, _NEG, _POS, _axes
+from finstack_quant.reporting._theme import _ADVERSE_TEXT
+
+from ._style import _MUTED, _axes, _sign_colors
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -25,7 +27,7 @@ if TYPE_CHECKING:
 
 def _contributions(ax: Axes, rows: list[tuple[str, float]]) -> Axes:
     labels, values = zip(*rows, strict=True)
-    ax.barh(range(len(rows)), values, color=[_POS if v >= 0 else _NEG for v in values], height=0.65)
+    ax.barh(range(len(rows)), values, color=_sign_colors(values, losses=True), height=0.65)
     ax.set_yticks(range(len(rows)), labels)
     ax.yaxis.set_inverted(True)
     ax.axvline(0, color=_MUTED, linewidth=0.9)
@@ -103,9 +105,9 @@ def pnl_detail(
     if not rows:
         raise ValueError(f"No {component} detail for this attribution.")
     title = f"{component.replace('_', ' ').title()} · {attribution.instrument_id}"
-    ax = _axes(ax, title=title, xlabel=f"P&L ({attribution.currency})", ylabel="")
+    ax = _axes(ax, title=title, xlabel=f"P&L ({attribution.currency})", ylabel="", grid="x")
     if attribution.result_invalid:
-        ax.text(0.5, 0.98, "Invalid result", transform=ax.transAxes, ha="center", va="top", color=_NEG)
+        ax.text(0.5, 0.98, "Invalid result", transform=ax.transAxes, ha="center", va="top", color=_ADVERSE_TEXT)
     return _contributions(ax, rows)
 
 
@@ -167,7 +169,7 @@ def return_contributions(result: ReturnContributionResult, *, by: str = "instrum
     if not rows:
         raise ValueError(f"No contributions available for {by!r}.")
     group = "instrument" if by == "active" else by.removeprefix("group:")
-    ax = _axes(ax, title=f"{title} by {group}", xlabel="Contribution", ylabel="")
+    ax = _axes(ax, title=f"{title} by {group}", xlabel="Contribution", ylabel="", grid="x")
     from matplotlib.ticker import PercentFormatter
 
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))

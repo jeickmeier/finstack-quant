@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _MUTED, _axes, _closing_dates, _heatmap, _legend, _percent, _waterfall
+from ._style import _INK, _MUTED, _axes, _closing_dates, _heatmap, _legend, _percent, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -149,7 +149,7 @@ def cashflow_pv_bridge(cashflows: InstrumentCashflowEnvelope, *, ax: Axes | None
         xlabel="",
         ylabel=f"Present value ({cashflows.currency})",
     )
-    _waterfall(ax, labels, amounts, "Total PV", cashflows.total_pv)
+    _waterfall(ax, labels, amounts, ("Total PV", cashflows.total_pv))
     if len(labels) > 6:
         selected = list(range(0, len(labels), (len(labels) + 5) // 6))
         ax.set_xticks([*selected, len(labels)], [*(labels[i] for i in selected), "Total PV"], rotation=40, ha="right")
@@ -158,6 +158,7 @@ def cashflow_pv_bridge(cashflows: InstrumentCashflowEnvelope, *, ax: Axes | None
         0.97,
         f"Total {cashflows.currency} {cashflows.total_pv:,.2f}",
         transform=ax.transAxes,
+        color=_INK,
         ha="center",
         va="top",
         fontsize=9,

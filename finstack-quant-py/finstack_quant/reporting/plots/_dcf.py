@@ -79,7 +79,7 @@ def equity_bridge(valuation: CorporateValuationResult, *, ax: Axes | None = None
             labels.append(label)
             values.append(-step.amount)
     ax = _axes(ax, title="Enterprise to equity value", xlabel="", ylabel=f"Value ({ev.currency})")
-    return _waterfall(ax, labels, values, "Equity value", equity.amount)
+    return _waterfall(ax, labels, values, ("Equity value", equity.amount), opening=True)
 
 
 def dcf_cashflows(valuation: CorporateValuationResult, *, ax: Axes | None = None) -> Axes:
@@ -132,7 +132,7 @@ def dcf_cashflows(valuation: CorporateValuationResult, *, ax: Axes | None = None
     )
     x = range(len(rows))
     ax.bar(x, [r["free_cash_flow"] for r in rows], label="Undiscounted", alpha=0.75)
-    ax.scatter(x, [r["present_value"] for r in rows], label="Present value", marker="D", zorder=3, color="C1")
+    ax.scatter(x, [r["present_value"] for r in rows], label="Present value", marker="D", zorder=3, color=_INK)
     _period_ticks(ax, [row["period_id"] for row in rows])
     ax.margins(y=0.2)
     _legend(ax)

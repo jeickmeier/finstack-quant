@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _MUTED, _axes, _date_ticks, _legend, _percent
+from ._style import _INK, _MUTED, _axes, _date_ticks, _font, _legend, _percent
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -237,7 +237,7 @@ def tranche_losses(pairs: Sequence[tuple[CdsTranche, ValuationResult]], *, ax: A
     if len(labels) > 5:
         ax.tick_params(axis="x", labelrotation=30)
     else:
-        ax.bar_label(bars, fmt="{:,.2f}", padding=3, fontsize=8)
+        ax.bar_label(bars, fmt="{:,.2f}", padding=3, fontsize=8, color=_INK, fontfamily=_font(mono=True))
         ax.margins(y=0.12)
     return ax
 

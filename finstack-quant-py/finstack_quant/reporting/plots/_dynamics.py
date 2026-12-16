@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 from ._simulation import _capture_points, _trajectories
-from ._style import _INK, _SECONDARY, _axes, _legend
+from ._style import _COBALT, _INK, _MUTED, _axes, _legend
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -184,9 +184,11 @@ def state_distribution(
         tick_labels=labels,
         patch_artist=True,
         whis=1.5,
-        boxprops={"facecolor": _SECONDARY, "alpha": 0.4},
+        boxprops={"facecolor": _COBALT, "edgecolor": _COBALT, "alpha": 0.4},
+        whiskerprops={"color": _MUTED},
+        capprops={"color": _MUTED},
         medianprops={"color": _INK, "linewidth": 1.8},
-        flierprops={"markersize": 3, "alpha": 0.45},
+        flierprops={"markersize": 3, "markeredgecolor": _COBALT, "markerfacecolor": "none", "alpha": 0.65},
     )
     return ax
 

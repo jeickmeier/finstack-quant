@@ -19,7 +19,7 @@ from math import isfinite, nan
 from typing import TYPE_CHECKING
 
 from ._portfolio import _active_ticker
-from ._style import _NEG, _POS, _axes, _format_path, _heatmap, _percent
+from ._style import _INK, _MUTED, _axes, _format_path, _heatmap, _percent, _sign_colors
 
 if TYPE_CHECKING:
     from datetime import date
@@ -146,8 +146,8 @@ def period_returns(
         ylabel="Return",
     )
     values = [v for _, v in buckets]
-    ax.bar(range(len(values)), values, color=[_POS if value >= 0 else _NEG for value in values])
-    ax.axhline(0, color="0.5", linewidth=0.8)
+    ax.bar(range(len(values)), values, color=_sign_colors(values, losses=True))
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
     step = max(1, (len(values) + 9) // 10)
     labels = [str(end.year) if annual else end.isoformat() for end, _ in buckets[::step]]
     ax.set_xticks(range(0, len(values), step), labels, rotation=0 if annual else 35, ha="center" if annual else "right")
@@ -324,7 +324,7 @@ def risk_return(perf: Performance, *, ax: Axes | None = None) -> Axes:
 
     ax.scatter([v for _, v, _ in points], [g for _, _, g in points])
     for name, vol, growth in points:
-        ax.annotate(name, (vol, growth), xytext=(5, 5), textcoords="offset points", fontsize=9)
+        ax.annotate(name, (vol, growth), xytext=(5, 5), textcoords="offset points", fontsize=9, color=_INK)
     ax.margins(x=0.25, y=0.18)
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     _percent(ax)

@@ -1,6 +1,8 @@
 """Composable Matplotlib charts for ad hoc analysis of Finstack results.
 
 Each call draws into one axes and returns it. Omit ``ax`` for a new figure.
+Empty panels receive Finstack's cobalt theme. Drawing on an existing series
+keeps the panel's color cycle. No global Matplotlib settings are changed.
 Install the ``plots`` or ``notebooks`` extra to draw charts.
 
 Examples:

@@ -80,7 +80,7 @@ def pool_concentration(
         raise ValueError(f"No {by} exposures in the pool report.")
     selected = rows[:top]
     title = f"Pool concentration by {by} · {len(selected)} of {len(rows)}"
-    ax = _axes(ax, title=title, xlabel="Pool balance", ylabel="")
+    ax = _axes(ax, title=title, xlabel="Pool balance", ylabel="", grid="x")
     from matplotlib.ticker import PercentFormatter
 
     positions = range(len(selected))
@@ -88,8 +88,6 @@ def pool_concentration(
     ax.set_yticks(positions, [row.key if row.key is not None else "Unassigned" for row in selected])
     ax.yaxis.set_inverted(True)
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=100))
-    ax.grid(visible=False, axis="y")
-    ax.grid(visible=True, axis="x", alpha=0.22)
     return ax
 
 
@@ -320,7 +318,7 @@ def payment_waterfall(diagnostics: SimulationDiagnostics, *, period: int = 0, ax
         amounts.append(float(transfer["amount"]))
     title = f"Payment waterfall · {flow['payment_date']}"
     ax = _axes(ax, title=title, xlabel="Payment tier", ylabel=f"Cash ({currency})")
-    return _waterfall(ax, labels, amounts, "Remaining", float(remaining["amount"]))
+    return _waterfall(ax, labels, amounts, ("Remaining", float(remaining["amount"])), opening=True)
 
 
 def tranche_cashflows(flows: TrancheCashflows, *, ax: Axes | None = None) -> Axes:

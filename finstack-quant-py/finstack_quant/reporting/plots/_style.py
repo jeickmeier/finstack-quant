@@ -1,4 +1,4 @@
-"""Shared axes and scale choices for notebook plots.
+"""Finstack's cobalt theme and shared notebook chart helpers.
 
 Examples:
 --------
@@ -13,19 +13,51 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from itertools import accumulate
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from finstack_quant.reporting._theme import (
+    _ADVERSE,
+    _COBALT,
+    _GRID,
+    _INK,
+    _LABEL,
+    _MUTED,
+    _SECONDARY,
+    _colormap,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
+    from matplotlib.typing import ColorType
     import numpy as np
     import numpy.typing as npt
 
 
-_INK = "#10243f"
-_MUTED = "#7a8190"
-_POS = "#1b6b4f"
-_NEG = "#9b2335"
-_SECONDARY = "#3a5a82"
+_SERIES = (_COBALT, _SECONDARY, _INK, "#54A8EF", "#6556B3", _MUTED, "#004DA1", "#42B5BF", "#59457B", "#4775A6")
+
+
+def _font(*, mono: bool = False) -> str:
+    """Use Plex when installed, otherwise the corresponding Matplotlib font."""
+    from matplotlib.font_manager import get_font_names
+
+    family = "IBM Plex Mono" if mono else "IBM Plex Sans"
+    if family in get_font_names():
+        return family
+    return "DejaVu Sans Mono" if mono else "DejaVu Sans"
+
+
+def _sign_colors(values: Iterable[float], *, losses: bool = False) -> list[str]:
+    """Use gold for losses and slate for other negative values."""
+    negative = _ADVERSE if losses else _MUTED
+    return [negative if value < 0 else _COBALT for value in values]
+
+
+def _dark(background: ColorType) -> bool:
+    """Check the brightness of a caller's Matplotlib background."""
+    from matplotlib.colors import to_rgb
+
+    r, g, b = to_rgb(background)
+    return 0.299 * r + 0.587 * g + 0.114 * b < 0.5
 
 
 def _tenor_years(label: str) -> float | None:
@@ -38,7 +70,7 @@ def _tenor_years(label: str) -> float | None:
         return None
 
 
-def _axes(ax: Axes | None, *, title: str, xlabel: str, ylabel: str) -> Axes:
+def _axes(ax: Axes | None, *, title: str, xlabel: str, ylabel: str, grid: Literal["x", "y"] = "y") -> Axes:
     """Create only when needed, keeping user labels and any pre-existing artists."""
     if ax is None:
         try:
@@ -47,17 +79,29 @@ def _axes(ax: Axes | None, *, title: str, xlabel: str, ylabel: str) -> Axes:
             if error.name != "matplotlib":
                 raise
             raise ModuleNotFoundError("Install finstack-quant-py[plots] to draw notebook charts.") from error
-        _, ax = plt.subplots(figsize=(7.5, 3.8), layout="constrained")
+        _, ax = plt.subplots(figsize=(7.5, 3.8), layout="constrained", facecolor="white")
+    from matplotlib.transforms import Affine2D
+
+    font = _font()
+    ink, label = ("white", _GRID) if _dark(ax.figure.get_facecolor()) else (_INK, _LABEL)
     if not ax.has_data():
+        if _dark(ax.get_facecolor()):
+            ax.set_facecolor("white")
+        ax.set_prop_cycle(color=_SERIES)
         ax.set_axisbelow(True)
-        ax.grid(visible=True, axis="y", alpha=0.22, linewidth=0.7)
-        ax.spines[["right", "top"]].set_visible(False)
-    if not ax.get_title():
-        ax.set_title(title, fontsize=11, fontweight="bold", pad=10)
+        ax.grid(visible=False, which="both")
+        ax.grid(visible=True, axis=grid, color=_GRID, alpha=1, linewidth=0.7, linestyle="-")
+        ax.spines[:].set_visible(False)
+        ax.tick_params(which="both", length=0, pad=6, colors=label, labelsize=9, labelfontfamily=font)
+    if not (ax.get_title("left") or ax.get_title("center") or ax.get_title("right")):
+        # Shift the default title visually. set_title resets its transform when a caller replaces it.
+        weight = "semibold" if font == "IBM Plex Sans" else "bold"
+        text = ax.set_title(title, ha="left", fontsize=12, fontfamily=font, fontweight=weight, color=ink, pad=12)
+        text.set_transform(Affine2D().translate(-text.get_position()[0], 0) + text.get_transform())
     if not ax.get_xlabel():
-        ax.set_xlabel(xlabel)
+        ax.set_xlabel(xlabel, color=label, fontfamily=font, fontsize=10, labelpad=7)
     if not ax.get_ylabel():
-        ax.set_ylabel(ylabel)
+        ax.set_ylabel(ylabel, color=label, fontfamily=font, fontsize=10, labelpad=7)
     return ax
 
 
@@ -108,7 +152,14 @@ def _legend(ax: Axes) -> None:
     _, labels = ax.get_legend_handles_labels()
     if labels:
         columns = 1 if any(len(label) > 20 for label in labels) else 2
-        ax.legend(fontsize="small", ncols=columns, facecolor=ax.get_facecolor(), edgecolor="none", framealpha=0.92)
+        ax.legend(
+            prop={"family": _font(), "size": 9},
+            labelcolor="white" if _dark(ax.get_facecolor()) else _INK,
+            ncols=columns,
+            facecolor=ax.get_facecolor(),
+            edgecolor="none",
+            framealpha=0.94,
+        )
 
 
 def _heatmap(
@@ -129,7 +180,7 @@ def _heatmap(
     span = limit or 1.0
     image = ax.imshow(
         data,
-        cmap="viridis" if limit is None else "RdBu",
+        cmap=_colormap(signed=limit is not None),
         vmin=None if limit is None else -span,
         vmax=None if limit is None else span,
         interpolation="nearest",
@@ -139,15 +190,37 @@ def _heatmap(
     ny, nx = data.shape
     # Thin labels, never data. Keep exact coordinates for reading cells with the cursor.
     dx, dy = max(1, (nx + 11) // 12), max(1, (ny + 14) // 15)
-    ax.set_xticks(range(0, nx, dx), list(xlabels[::dx]), rotation=35, ha="right", rotation_mode="anchor")
+    rotate = nx > 6 or any(len(label) > 8 for label in xlabels)
+    ax.set_xticks(
+        range(0, nx, dx),
+        list(xlabels[::dx]),
+        rotation=35 if rotate else 0,
+        ha="right" if rotate else "center",
+        rotation_mode="anchor",
+    )
     ax.set_yticks(range(0, ny, dy), list(ylabels[::dy]))
     if nx <= 12 and ny <= 12:
-        colors = image.to_rgba(data)
+        ax.set_xticks(np.arange(nx - 1) + 0.5, minor=True)
+        ax.set_yticks(np.arange(ny - 1) + 0.5, minor=True)
+        ax.grid(visible=True, which="minor", color="white", linewidth=1, linestyle="-")
+        # Choose the higher-contrast foreground using relative luminance in linear RGB.
+        rgb = image.to_rgba(data)[..., :3]
+        linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+        luminance = linear @ [0.2126, 0.7152, 0.0722]
+        font = _font(mono=True)
         for (i, j), value in np.ndenumerate(data):
             if np.isfinite(value):
-                r, g, b, _ = colors[i, j]
-                color = "black" if 0.299 * r + 0.587 * g + 0.114 * b > 0.56 else "white"
-                ax.text(j, i, format(value, fmt), ha="center", va="center", fontsize=8, color=color)
+                color = "black" if luminance[i, j] > 0.179 else "white"
+                ax.text(
+                    j,
+                    i,
+                    format(value, fmt),
+                    ha="center",
+                    va="center",
+                    fontsize=9 if nx <= 6 else 8,
+                    fontfamily=font,
+                    color=color,
+                )
     return ax
 
 
@@ -193,10 +266,20 @@ def _intervals(
 
 
 def _waterfall(
-    ax: Axes, labels: Sequence[str], values: Sequence[float], total_label: str, total: float, *, annotate: bool = False
+    ax: Axes,
+    labels: Sequence[str],
+    values: Sequence[float],
+    closing: tuple[str, float],
+    *,
+    opening: bool = False,
+    losses: bool = False,
+    annotate: bool = False,
 ) -> Axes:
     """Position each signed bar at the previous endpoint and the engine total at zero."""
-    colors = [_POS if v > 0 else _NEG for v in values]
+    total_label, total = closing
+    colors = _sign_colors(values, losses=losses)
+    if opening:
+        colors[0] = _INK
     # Cumulative offsets locate the floating bars only. Keep the supplied total independent.
     offsets = list(accumulate(values, initial=0.0))
     ax.axhline(0, color=_MUTED, linewidth=0.8)
@@ -204,9 +287,25 @@ def _waterfall(
     for bar in bars:
         bar.sticky_edges.y.clear()
     if annotate:
-        ax.bar_label(bars, labels=[f"{v:z,.2f}" for v in [*values, total]], padding=3, fontsize=8)
+        ax.bar_label(
+            bars,
+            labels=[f"{v:z,.2f}" if opening and i == 0 else f"{v:+z,.2f}" for i, v in enumerate(values)]
+            + [f"{total:z,.2f}"],
+            padding=3,
+            fontsize=8,
+            color=_INK,
+            fontfamily=_font(mono=True),
+        )
         ax.margins(y=0.12)
     for i, offset in enumerate(offsets[1:]):
         ax.plot([i + 0.4, i + 0.6], [offset, offset], color=_MUTED, linewidth=0.8)
-    ax.set_xticks(range(len(values) + 1), [*labels, total_label], rotation=30, ha="right", rotation_mode="anchor")
+    ticks = [*labels, total_label]
+    rotate = len(ticks) > 6 or any(len(label) > 8 for label in ticks)
+    ax.set_xticks(
+        range(len(ticks)),
+        ticks,
+        rotation=30 if rotate else 0,
+        ha="right" if rotate else "center",
+        rotation_mode="anchor",
+    )
     return ax
