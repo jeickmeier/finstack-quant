@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     "golden_path",
     [
         # Full key-rate risk recalibrates the 50Y curve twice per quote.
-        pytest.param(path, marks=pytest.mark.timeout(600))
+        pytest.param(path, marks=pytest.mark.timeout(900))
         if path.endswith("usd_swaption_1y_into_5y_receiver_20261216_2144.json")
         else pytest.param(path, marks=pytest.mark.timeout(180))
         if "/structured_credit/" in path

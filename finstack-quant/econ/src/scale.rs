@@ -26,7 +26,12 @@ pub(crate) fn power_of_two_scale(largest: f64) -> Result<f64> {
         let normalized = largest * 2.0_f64.powi(54);
         ((normalized.to_bits() >> 52) as i32) - 1023 - 54
     };
-    Ok(2.0_f64.powi(exp))
+    let scale = if exp >= -1022 {
+        f64::from_bits(((exp + 1023) as u64) << 52)
+    } else {
+        f64::from_bits(1_u64 << (exp + 1074))
+    };
+    Ok(scale)
 }
 
 /// Divide `y` by a common exact power of two so extreme magnitudes stay representable.

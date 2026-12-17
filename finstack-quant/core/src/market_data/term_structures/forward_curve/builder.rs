@@ -131,6 +131,12 @@ impl ForwardCurveBuilder {
     }
 
     /// Attach the typed calibration recipe used to bootstrap this curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `calibration` - Recipe metadata containing the curve currency, day-count,
+    ///   calibration method, curve role, and market quotes. It cannot be combined
+    ///   with [`Self::short_rate_quotes`].
     pub fn rate_calibration(mut self, calibration: super::super::RateCalibrationRecipe) -> Self {
         self.rate_calibration = Some(calibration);
         self
