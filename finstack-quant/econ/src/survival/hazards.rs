@@ -5,7 +5,7 @@ use super::{
     CompetingRisksFit, CompetingRisksSpec, ExitCause, Exposure, PredictSurvivalFit,
     PredictSurvivalSpec, append, check_causes, invalid,
 };
-use crate::{LogitSpec, check_names, check_workspace, fit::Standardized, logit, optimize};
+use crate::{LogitSpec, check_names, check_workspace, logit, optimize, scale::Standardized};
 use finstack_quant_core::{
     Result,
     math::{stats::LeastSquares, summation::neumaier_sum},

@@ -82,13 +82,13 @@ reference <- function(x, p, intercept, horizon) {
         x = flat(x),
         fit = list(
             spec = list(names = colnames(x), lags = p, intercept = intercept, horizon = horizon),
-            nobs = n, coefficients = flat(B), fitted = flat(fit$fitted.values),
+            n_obs = n, coefficients = flat(B), fitted = flat(fit$fitted.values),
             innovations = flat(U), covariance = flat(sigma), spectral_radius = radius,
             stable = radius < 1, forecasts = stack(forecast), forecast_covariance = stack(covariance),
             irf = stack(responses[seq_len(horizon + 1L)]), fevd = stack(shares),
             shocks = as.numeric(Z), initial = stack(initial), deterministic = stack(deterministic),
             history = stack(history), granger = tests),
-        selection = list(nobs = n, aic = best("aic"), hq = best("hq"), bic = best("bic"),
+        selection = list(n_obs = n, aic = best("aic"), hq = best("hq"), bic = best("bic"),
                          scores = scores))
 }
 

@@ -1,9 +1,7 @@
 //! Joint restrictions and temporal stability of regression coefficients.
 
 use super::report::{check_terms, correlations};
-use crate::{
-    Covariance, HacKernel, LinearDesign, LinearFit, LinearSpec, TestLaw, check_workspace, linear,
-};
+use crate::{Covariance, HacKernel, LinearDesign, LinearFit, LinearSpec, TestLaw, check_workspace};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -123,11 +121,10 @@ pub fn wald_test(fit: &LinearFit, spec: &WaldSpec) -> Result<WaldTest> {
     {
         return Err(Error::Validation("expected finite restrictions with one entry per coefficient and one target per row on a valid fit".into()));
     }
-    if k.saturating_mul(k).saturating_mul(q) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Wald restriction matrix exceeds the work limit".into(),
-        ));
-    }
+    crate::check_work(
+        k.saturating_mul(k).saturating_mul(q),
+        "Wald restriction matrix",
+    )?;
     check_workspace(k.saturating_mul(k).saturating_mul(12))?;
     let corr = correlations(fit)?;
     let mut differences = Vec::with_capacity(q);
@@ -158,7 +155,7 @@ pub fn wald_test(fit: &LinearFit, spec: &WaldSpec) -> Result<WaldTest> {
             .enumerate()
             .map(|(j, (r, v))| r * v[j].sqrt())
             .collect();
-        let scale = weights.iter().map(|v| v.abs()).fold(0.0, f64::max);
+        let scale = crate::max_abs(&weights);
         if scale == 0.0 || !scale.is_finite() || !(difference / scale).is_finite() {
             return Err(Error::Validation(
                 "zero or unresolved restriction scale".into(),
@@ -291,11 +288,7 @@ pub fn rolling_linear(x: &[f64], y: &[f64], spec: &RollingSpec) -> Result<Rollin
         .saturating_mul(k)
         .saturating_mul(k)
         .saturating_mul(spec.bandwidth.saturating_add(1));
-    if visits > 1_000_000_000 {
-        return Err(Error::Validation(
-            "rolling regression exceeds the work limit".into(),
-        ));
-    }
+    crate::check_work(visits, "rolling regression")?;
     check_workspace(
         count
             .saturating_mul(k.saturating_mul(6).saturating_add(14))
@@ -329,7 +322,11 @@ pub fn rolling_linear(x: &[f64], y: &[f64], spec: &RollingSpec) -> Result<Rollin
     for start in 0..count {
         let end = start + spec.window;
         window.periods = spec.periods.as_ref().map(|p| p[start..end].to_vec());
-        let fit = linear(&x[start * width..end * width], &y[start..end], &window)?;
+        let fit = super::linear::fit_without_diagnostics(
+            &x[start * width..end * width],
+            &y[start..end],
+            &window,
+        )?;
         if start == 0 {
             result.names = fit.names;
         }
@@ -347,7 +344,7 @@ pub fn rolling_linear(x: &[f64], y: &[f64], spec: &RollingSpec) -> Result<Rollin
 }
 
 /// Classical equality test for two regression segments.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChowTest {
     /// Number of observations in the pooled fit.
@@ -390,27 +387,56 @@ pub fn chow_test(x: &[f64], y: &[f64], split: usize, spec: &LinearSpec) -> Resul
     {
         return Err(Error::Validation("Chow test requires classical OLS and positive residual degrees of freedom on each side".into()));
     }
-    let pooled = linear(x, y, spec)?;
-    let before = linear(&x[..split * width], &y[..split], spec)?;
-    let after = linear(&x[split * width..], &y[split..], spec)?;
+    let pooled = super::linear::fit_without_diagnostics(x, y, spec)?;
+    let before = super::linear::fit_without_diagnostics(&x[..split * width], &y[..split], spec)?;
+    let after = super::linear::fit_without_diagnostics(&x[split * width..], &y[split..], spec)?;
     if pooled.negligible_residuals || (before.negligible_residuals && after.negligible_residuals) {
         return Err(Error::Validation(
             "Chow test needs variation in the unrestricted residuals".into(),
         ));
     }
-    // The change in RSS equals the squared distance between fitted values.
-    // Use differences of residuals to avoid subtraction of nearly equal RSS.
-    let scale = pooled.residuals.iter().map(|x| x.abs()).fold(0., f64::max);
-    let separate = before.residuals.iter().chain(&after.residuals);
-    let gain = neumaier_sum(
-        separate
-            .clone()
-            .zip(&pooled.residuals)
-            .map(|(u, r)| (u / scale - r / scale).powi(2)),
+    // Scale the break gain and unrestricted residuals independently so large break
+    // differences cannot underflow small unrestricted residuals to zero.
+    let rss_scale = crate::max_abs(&before.residuals).max(crate::max_abs(&after.residuals));
+    if rss_scale == 0.0 || !rss_scale.is_finite() {
+        return Err(Error::Validation(
+            "Chow test needs variation in the unrestricted residuals".into(),
+        ));
+    }
+    let gain_scale = before
+        .residuals
+        .iter()
+        .chain(&after.residuals)
+        .zip(&pooled.residuals)
+        .map(|(u, r)| (u - r).abs())
+        .fold(0.0_f64, f64::max);
+    let gain = if gain_scale == 0.0 {
+        0.0
+    } else {
+        neumaier_sum(
+            before
+                .residuals
+                .iter()
+                .chain(&after.residuals)
+                .zip(&pooled.residuals)
+                .map(|(u, r)| ((u - r) / gain_scale).powi(2)),
+        )?
+    };
+    let rss = neumaier_sum(
+        before
+            .residuals
+            .iter()
+            .chain(&after.residuals)
+            .map(|u| (u / rss_scale).powi(2)),
     )?;
-    let rss = neumaier_sum(separate.map(|u| (u / scale).powi(2)))?;
     let denominator_df = n - 2 * df;
-    let statistic = (gain / df as f64) / (rss / denominator_df as f64);
+    let ratio = gain_scale / rss_scale;
+    let statistic = ((gain / df as f64) * ratio * ratio) / (rss / denominator_df as f64);
+    if !statistic.is_finite() {
+        return Err(Error::Internal(
+            "Chow statistic exceeded finite representable range".into(),
+        ));
+    }
     Ok(ChowTest {
         n_obs: n,
         split,
@@ -422,7 +448,7 @@ pub fn chow_test(x: &[f64], y: &[f64], split: usize, spec: &LinearSpec) -> Resul
 }
 
 /// OLS residual CUSUM test of parameter stability.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CusumTest {
     /// Number of observations in the fitted regression.
@@ -466,7 +492,7 @@ pub fn cusum_test(fit: &LinearFit) -> Result<CusumTest> {
     {
         return Err(Error::Validation("CUSUM requires chronological unweighted OLS residuals with an intercept and positive residual variation".into()));
     }
-    let scale = fit.residuals.iter().map(|u| u.abs()).fold(0., f64::max);
+    let scale = crate::max_abs(&fit.residuals);
     if scale == 0. {
         return Err(Error::Validation(
             "constant residuals do not identify CUSUM".into(),
@@ -501,7 +527,10 @@ pub fn cusum_test(fit: &LinearFit) -> Result<CusumTest> {
 // ranges. At the switch the first omitted term is below 1e−40.
 fn bridge_survival(x: f64) -> f64 {
     use std::f64::consts::PI;
-    if x < 0.82 {
+    if x <= 0.0 {
+        return 1.0;
+    }
+    let value = if x < 0.82 {
         let q = -PI.powi(2) / (8. * x * x);
         let sum = (0..6)
             .map(|j| (q * f64::from(2 * j + 1).powi(2)).exp())
@@ -514,5 +543,6 @@ fn bridge_survival(x: f64) -> f64 {
                 if j % 2 == 0 { -term } else { term }
             })
             .sum::<f64>()
-    }
+    };
+    value.clamp(0.0, 1.0)
 }

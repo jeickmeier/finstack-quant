@@ -1,7 +1,6 @@
 //! Two-state hidden Markov model with stationary initialization.
 
-use super::standardize::Standardized;
-use crate::{check_workspace, optimize::minimize};
+use crate::{check_workspace, optimize::minimize, scale::Standardized};
 use finstack_quant_core::{Error, Result};
 use libm::{exp, log};
 use schemars::JsonSchema;

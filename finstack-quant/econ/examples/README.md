@@ -8,46 +8,96 @@ Start with the quantity you want to estimate. The
 | What is the fitted mean at a new value of x? | `linear` and `predict` | A full-rank design and observations left to estimate noise. New columns must have the original order and units. |
 | What is the probability of a binary event? | [`logit` and `predict_logit`](../README.md#estimate-an-event-probability) | A common outcome horizon and both classes in training. Keep held-out outcomes separate for `evaluate_events`. |
 | How do changes within a unit relate to its outcome? | `fixed_effects` | Within-unit variation after the selected effects have been removed. |
-| What if the treatment responds to the same shocks as the outcome? | `iv` or `panel_iv` and `anderson_rubin` | A relevant excluded instrument with a defensible exclusion restriction. |
+| What if the treatment responds to the same shocks as the outcome? | `iv` (with optional `panel`) and `anderson_rubin` | A relevant excluded instrument with a defensible exclusion restriction. |
 | What changed after groups adopted a policy at different dates? | `did` | Balanced histories, never-treated comparisons, parallel untreated trends and no anticipation. |
 | Is there a jump at an eligibility threshold? | `rd` | Continuity at the cutoff and enough distinct scores in both windows. Supply receipt for a fuzzy design. |
 | What can I forecast from the releases available today? | [Vintage forecast](vintage_forecast.rs) | Use the observations available by the forecast date. Compare ARIMA, VAR and a fixed Kalman system under the same information set. |
-| How does a quarterly borrower forecast compare with management guidance? | [Quarterly borrower](quarterly_borrower.rs) | Supply a fiscal calendar, dated filings, indicators and guidance. Keep each decision frozen when actuals change. |
+| How does a quarterly borrower forecast compare with management guidance? | [Quarterly borrower workflow](../README.md#quarterly-borrower-forecasts) | Supply a fiscal calendar, dated filings, indicators and guidance. Keep each decision frozen when actuals change. |
 
 See the [policy studies](policy_studies.rs) for three causal examples.
 The [comparison notes](../tests/golden/julia/README.md) explain which
 settings to align before comparing to a Julia result.
 
-## Rebuild a borrower quantile sample
+## Compose the forecasting kernels
 
 Run this Python snippet from the checkout root after building the Python
-extension. It reconstructs Juniper's historical predictors, training labels
-and current row from the saved direct fit. A missing release raises a
-`KeyError` naming the ID. Keep the original archive, including superseded
-versions that no longer appear in the current snapshot.
+extension. It composes `nowcast`, `conditional_var`, `ardl`, and
+`predict_ardl` on Juniper Packaging's `2025-09-30` review in
+[quarterly_borrower.json](quarterly_borrower.json), keeping only releases
+available on or before that decision's cutoff.
 
 ```python
 import json
+import math
 from pathlib import Path
 
 from finstack_quant import econ
 
-spec = json.loads(Path("finstack-quant/econ/examples/quarterly_borrower.json").read_text())
-day = next(d for d in spec["decisions"] if d["id"] == "2025-09-30")
-spec.update(decisions=[dict(day, horizons=[1])], models=["quantile"],
-            targets=[t for t in spec["targets"] if t["name"] == "fcf"],
-            scenarios=[], simulation=None, combinations=[])
-fit = econ.forecast(spec)["decisions"][0]["fits"][0]
-evidence = fit["evidence"]
-assert evidence["kind"] == "direct"
-direct = evidence["lineage"]
-archive = {r["id"]: r["value"] for r in spec["releases"]}
-values = [archive[key] for key in direct["release_ids"]]
-x = [[values[i] for i in row] for row in direct["features"]]
-y = [values[i] for i in direct["labels"]]
-current = [values[i] for i in direct["current"]]
-assert len(x) == len(y) == fit["observations"]
-assert len(current) == len(evidence["terms"]) - 1  # The intercept is implicit.
+fx = json.loads(Path("finstack-quant/econ/examples/quarterly_borrower.json").read_text())
+day = next(d for d in fx["decisions"] if d["id"] == "2025-09-30")
+names = ["output", "cost", "rate"]
+end = day["origin"] + 1  # Project pending Q3 and target Q4.
+
+
+def visible(entity, name, max_period):
+    latest = {}
+    for r in fx["releases"]:
+        if r["entity"] == entity and r["name"] == name and r["period"] <= max_period and r["available"] <= day["cutoff"]:
+            cand = (r["available"], r["id"], r["value"])
+            if r["period"] not in latest or cand[:2] > latest[r["period"]][:2]:
+                latest[r["period"]] = cand
+    return {p: v[2] for p, v in sorted(latest.items())}
+
+
+macro = {n: visible("macro", n, day["origin"] - 1) for n in names}
+periods = sorted(set.intersection(*(set(s) for s in macro.values())))
+last_macro = periods[-1]
+first_pending = min(last_macro + 1, day["origin"])
+
+bridge = econ.nowcast({
+    "entity": "macro",
+    "targets": names,
+    "releases": fx["releases"],
+    "monthly": fx["nowcast"]["monthly"],
+    "rules": fx["nowcast"]["rules"],
+    "calendar": fx["calendar"],
+    "first": first_pending,
+    "last": day["origin"],
+    "period_end": day["period_end"],
+    "cutoff": day["cutoff"],
+    "min_history": fx["nowcast"]["min_history"],
+    "min_errors": fx["nowcast"]["min_errors"],
+})
+initial = (
+    {"mean": bridge["means"], "covariance": bridge["covariance"]}
+    if bridge["covariance"] is not None and all(v is not None for v in bridge["means"])
+    else None
+)
+var_fit = econ.conditional_var({
+    "names": names,
+    "history": [(p, [macro[n][p] for n in names]) for p in periods if p < first_pending],
+    "initial": initial,
+    "current": day["origin"],
+    "end": end,
+    "max_lags": fx["max_lags"],
+    "scenarios": fx["scenarios"],
+})
+
+fcf = visible("Juniper Packaging", "fcf", last_macro)
+dyn = next(t for t in fx["targets"] if t["name"] == "fcf")["dynamics"]
+fit = econ.ardl(
+    [[macro[n][p] for n in names] for p in periods],
+    [fcf.get(p) for p in periods],
+    periods,
+    {"names": dyn["names"], "orders": dyn["orders"], "seasonal": dyn["seasonal"]},
+)
+base = var_fit["paths"][0]
+drivers = {p: [macro[n][p] for n in names] for p in periods if p < base["first"]}
+for step in range(end - base["first"] + 1):
+    drivers[base["first"] + step] = base["mean"][step * len(names) : (step + 1) * len(names)]
+pred = econ.predict_ardl(fit, {"history": sorted(fcf.items()), "drivers": sorted(drivers.items()), "end": end})
+assert pred["periods"] == [day["origin"], day["origin"] + 1]
+assert all(math.isfinite(v) for v in pred["mean"])
 ```
 
 ## Move one fit across three languages

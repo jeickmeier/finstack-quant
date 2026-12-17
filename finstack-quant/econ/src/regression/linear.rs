@@ -2,7 +2,10 @@
 //! The same derivative maps structural residuals to IV scores.
 
 use crate::{
-    HacKernel, check_level, check_names, check_workspace, regression::covariance::calculation_error,
+    HacKernel, check_level, check_names, check_workspace, max_abs,
+    regression::covariance::{Scaling, calculation_error},
+    scale::origin_span,
+    with_intercept_name,
 };
 use finstack_quant_core::{
     Error, Result,
@@ -69,14 +72,17 @@ pub struct LinearSpec {
     /// Two-sided coverage probability, strictly between zero and one.
     pub level: f64,
     /// Positive finite inverse-variance weights, one per row. None gives OLS.
+    #[serde(default)]
     pub weights: Option<Vec<f64>>,
     /// Strictly increasing integer ordinals for HAC. Gaps preserve their length.
     /// Omit for consecutive observations or any other covariance estimator.
     #[serde(default)]
     pub periods: Option<Vec<i32>>,
     /// First grouping dimension, one code per observation for all clustered methods.
+    #[serde(default)]
     pub clusters: Option<Vec<i32>>,
     /// Second grouping dimension, one code per observation for two-way clustering only.
+    #[serde(default)]
     pub other_clusters: Option<Vec<i32>>,
 }
 
@@ -178,7 +184,17 @@ pub struct LinearFit {
 pub fn linear(x: &[f64], y: &[f64], spec: &LinearSpec) -> Result<LinearFit> {
     check_workspace(y.len().saturating_mul(8))?;
     let rows: Vec<_> = (0..y.len()).collect();
-    fit(x, y, spec, 0, &rows)
+    fit_with_diagnostics(x, y, spec, 0, &rows, true)
+}
+
+pub(crate) fn fit_without_diagnostics(
+    x: &[f64],
+    y: &[f64],
+    spec: &LinearSpec,
+) -> Result<LinearFit> {
+    check_workspace(y.len().saturating_mul(8))?;
+    let rows: Vec<_> = (0..y.len()).collect();
+    fit_with_diagnostics(x, y, spec, 0, &rows, false)
 }
 
 pub(crate) fn fit(
@@ -187,6 +203,17 @@ pub(crate) fn fit(
     spec: &LinearSpec,
     absorbed_rank: usize,
     rows: &[usize],
+) -> Result<LinearFit> {
+    fit_with_diagnostics(x, y, spec, absorbed_rank, rows, true)
+}
+
+fn fit_with_diagnostics(
+    x: &[f64],
+    y: &[f64],
+    spec: &LinearSpec,
+    absorbed_rank: usize,
+    rows: &[usize],
+    diagnostics: bool,
 ) -> Result<LinearFit> {
     check_level(spec.level)?;
     check_names(&spec.names, spec.intercept)?;
@@ -206,21 +233,23 @@ pub(crate) fn fit(
         spec.intercept,
         spec.weights.as_deref(),
     )?;
-    calculate(
-        &solution,
+    let design = if absorbed_rank != 0 {
+        LinearDesign::Absorbed
+    } else if spec.intercept {
+        LinearDesign::WithIntercept
+    } else {
+        LinearDesign::ThroughOrigin
+    };
+    calculate(FitInput {
+        solution: &solution,
         spec,
         absorbed_rank,
         rows,
-        solution.residuals(),
-        y,
-        if absorbed_rank != 0 {
-            LinearDesign::Absorbed
-        } else if spec.intercept {
-            LinearDesign::WithIntercept
-        } else {
-            LinearDesign::ThroughOrigin
-        },
-    )
+        residuals: solution.residuals(),
+        outcome: y,
+        design,
+        compute_diagnostics: diagnostics,
+    })
 }
 
 pub(crate) fn inference(
@@ -231,15 +260,16 @@ pub(crate) fn inference(
     residuals: &[f64],
     outcome: &[f64],
 ) -> Result<LinearFit> {
-    calculate(
+    calculate(FitInput {
         solution,
         spec,
         absorbed_rank,
         rows,
         residuals,
         outcome,
-        LinearDesign::Instrumented,
-    )
+        design: LinearDesign::Instrumented,
+        compute_diagnostics: false,
+    })
 }
 
 pub(crate) fn negligible_residual(residual: &[f64], y: &[f64], intercept: bool) -> bool {
@@ -248,32 +278,46 @@ pub(crate) fn negligible_residual(residual: &[f64], y: &[f64], intercept: bool) 
 }
 
 pub(crate) fn residual_tolerance(y: &[f64], intercept: bool) -> f64 {
+    if y.is_empty() {
+        return 0.0;
+    }
     // Compare with the spread for a centered solve, so large level shifts
     // do not alter whether the residual is numerically distinguishable.
-    let origin = if intercept {
-        let lo = y.iter().copied().fold(f64::INFINITY, f64::min);
-        let hi = y.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        0.0_f64.clamp(lo, hi)
+    let scale = if intercept {
+        origin_span(y).map_or_else(|_| max_abs(y), |(_, span)| span)
     } else {
-        0.0
+        max_abs(y)
     };
-    let scale = y.iter().map(|&x| (x - origin).abs()).fold(0.0, f64::max);
     8.0 * f64::EPSILON * y.len() as f64 * scale
 }
 
-fn calculate(
-    solution: &LeastSquares,
-    spec: &LinearSpec,
+struct FitInput<'a> {
+    solution: &'a LeastSquares,
+    spec: &'a LinearSpec,
     absorbed_rank: usize,
-    rows: &[usize],
-    residuals: &[f64],
-    outcome: &[f64],
+    rows: &'a [usize],
+    residuals: &'a [f64],
+    outcome: &'a [f64],
     design: LinearDesign,
-) -> Result<LinearFit> {
-    let diagnostics = matches!(
+    compute_diagnostics: bool,
+}
+
+fn calculate(input: FitInput<'_>) -> Result<LinearFit> {
+    let FitInput {
+        solution,
+        spec,
+        absorbed_rank,
+        rows,
+        residuals,
+        outcome,
         design,
-        LinearDesign::WithIntercept | LinearDesign::ThroughOrigin
-    );
+        compute_diagnostics,
+    } = input;
+    let diagnostics = compute_diagnostics
+        && matches!(
+            design,
+            LinearDesign::WithIntercept | LinearDesign::ThroughOrigin
+        );
     let n = residuals.len();
     let k = solution.coefficients().len();
     let rank = k.saturating_add(absorbed_rank);
@@ -324,13 +368,16 @@ fn calculate(
     let exact_fit = residuals.iter().all(|v| v.abs() <= tol);
     // The classical estimator pools all residuals. Robust covariance instead
     // needs a numerical support check on each term's own score contributions.
-    let multipliers: Vec<_> = match spec.covariance {
-        Covariance::Classical => (0..n).map(|i| (sigma / root_weight(i), 0.0)).collect(),
+    let scaling = match spec.covariance {
+        Covariance::Classical => Scaling::Classical {
+            sigma,
+            root_weights: (0..n).map(root_weight).collect(),
+        },
         Covariance::Hc2 | Covariance::Hc3 => {
             let h = leverage.as_ref().ok_or_else(|| {
                 Error::Validation("HC2 and HC3 require full linear model leverage".into())
             })?;
-            residuals
+            let multipliers = residuals
                 .iter()
                 .zip(h)
                 .enumerate()
@@ -348,9 +395,10 @@ fn calculate(
                     };
                     Ok((e / divisor, tol / divisor))
                 })
-                .collect::<Result<Vec<_>>>()?
+                .collect::<Result<Vec<_>>>()?;
+            Scaling::RowMultipliers(multipliers)
         }
-        _ => residuals.iter().map(|&e| (e, tol)).collect(),
+        _ => Scaling::RowMultipliers(residuals.iter().map(|&e| (e, tol)).collect()),
     };
     let crate::regression::covariance::Estimate {
         matrix: covariance,
@@ -360,7 +408,7 @@ fn calculate(
         intersection_count,
     } = crate::regression::covariance::estimate(
         solution.coefficient_weights()?,
-        &multipliers,
+        &scaling,
         spec,
         residual_df,
     )?;
@@ -393,11 +441,7 @@ fn calculate(
     {
         warnings.push("Cook's distance unavailable for zero residual scale, unit leverage or unrepresentable distance.".into());
     }
-    let mut names = Vec::with_capacity(k);
-    if spec.intercept {
-        names.push("intercept".to_string())
-    }
-    names.extend_from_slice(&spec.names);
+    let names = with_intercept_name(&spec.names, spec.intercept);
     let mut statistics = Vec::with_capacity(k);
     let mut p_values = Vec::with_capacity(k);
     let mut std_errors = Vec::with_capacity(k);

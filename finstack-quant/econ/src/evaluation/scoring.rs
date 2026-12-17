@@ -485,11 +485,7 @@ pub(crate) fn groups<'a>(
                     .saturating_mul(rows.len())
                     .saturating_mul(depth.unwrap_or(1)),
             );
-            if work > 1_000_000_000 {
-                return Err(Error::Validation(
-                    "Forecast comparison exceeds the lag work limit".into(),
-                ));
-            }
+            crate::check_work(work, "Forecast comparison")?;
             Ok(ForecastGroup {
                 first,
                 excluded: group.len() - rows.len(),
@@ -517,21 +513,21 @@ pub(super) fn summarize(
             let i = index.ok_or_else(|| Error::Internal("Missing matched forecast".into()))?;
             column.push(&spec.forecasts[i], value)?;
         }
-        dates.push(i64::from(row.origin));
+        dates.push(i64::from(row.schedule.origin));
     }
     let matched = dates.len();
     let suppression = group.depth.err();
     let mut summary = ForecastSummary {
-        issuer: first.issuer.clone(),
-        unit: first.unit.clone(),
-        slot: first.slot.clone(),
-        scenario: first.scenario.clone(),
-        cohort: first.cohort.clone(),
+        issuer: first.schedule.issuer.clone(),
+        unit: first.schedule.unit.clone(),
+        slot: first.schedule.slot.clone(),
+        scenario: first.schedule.scenario.clone(),
+        cohort: first.schedule.cohort.clone(),
         post_close: first.post_close,
         policy: spec.policy,
         inference_unavailable: suppression.map(str::to_owned),
         tested_depth: group.depth.ok(),
-        target: first.target.clone(),
+        target: first.schedule.target.clone(),
         horizon: first.horizon,
         matched,
         excluded: group.excluded,

@@ -80,7 +80,7 @@ pub fn predict(
 }
 
 /// Export the fitted coefficient estimates and inference as a column-oriented table.
-/// @param fit - Result of linear or the nested fit field from fixedEffects, iv or panelIv. Coefficient order and the stored confidence level are preserved.
+/// @param fit - Result of linear or the nested fit field from fixedEffects or iv. Coefficient order and the stored confidence level are preserved.
 /// @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. A term without support for inference has null cells for its statistic, p-value and both endpoints.
 /// @throws Error - Throws for a malformed fit, inconsistent coefficient columns or an invalid output table.
 #[wasm_bindgen(js_name = coefficientTable, unchecked_return_type = "generated.core.TableEnvelope")]
@@ -223,14 +223,14 @@ impl IvInputs {
     }
 }
 
-/// Estimate a cross-sectional two-stage least-squares model with one endogenous regressor.
+/// Estimate a cross-sectional or panel two-stage least-squares model with one endogenous regressor.
 /// @param controls - Exogenous predictor rows or flat row-major values, excluding the intercept. Pass [] for no controls.
 /// @param y - Finite outcomes, one per observation.
 /// @param treatment - Finite values of the endogenous regressor in outcome order.
 /// @param instruments - Excluded instrument rows or a flat row-major buffer aligned with the outcomes.
-/// @param spec - Control, treatment and instrument names, intercept flag, covariance and confidence level. Omit panel keys.
-/// @returns Structural estimates, covariance and first-stage identification diagnostics.
-/// @throws Error - Throws for malformed data, invalid covariance options, insufficient instrument rank or numerical failure.
+/// @param spec - Control, treatment and instrument names, intercept flag, covariance and confidence level. Omit panel keys for cross sections, or set intercept to false, choose cr0 or cr1 covariance and supply panel keys for panel IV.
+/// @returns Structural estimates, optional panel provenance, covariance and first-stage identification diagnostics.
+/// @throws Error - Throws for malformed data, invalid covariance options, insufficient instrument rank, panel identification collapse or numerical failure.
 #[wasm_bindgen(js_name = iv, unchecked_return_type = "generated.econ.IvFit")]
 pub fn iv(
     #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] controls: JsValue,
@@ -252,35 +252,6 @@ pub fn iv(
     )
 }
 
-/// Estimate two-stage least squares using the same fixed effects for every model column.
-/// @param controls - Exogenous predictor rows or flat row-major values without a constant. Pass [] for no controls.
-/// @param y - Finite outcomes in the original panel order.
-/// @param treatment - One finite endogenous regressor value per outcome.
-/// @param instruments - Excluded instrument rows or flat row-major values in panel order.
-/// @param spec - Variable names, panel keys and effects, covariance and confidence level. Set intercept to false.
-/// @returns Structural fit and first-stage diagnostics on the common retained panel sample.
-/// @throws Error - Throws for invalid panel keys, absorbed regressors or instruments, incompatible options or numerical failure.
-#[wasm_bindgen(js_name = panelIv, unchecked_return_type = "generated.econ.IvFit")]
-pub fn panel_iv(
-    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] controls: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] treatment: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] instruments: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.econ.IvSpec")] spec: JsValue,
-) -> Result<JsValue, JsValue> {
-    let data = IvInputs::read(controls, y, treatment, instruments, spec)?;
-    to_js_value(
-        &econ::panel_iv(
-            &data.controls,
-            &data.y,
-            &data.treatment,
-            &data.instruments,
-            &data.spec,
-        )
-        .map_err(to_js_err)?,
-    )
-}
-
 /// Test a specified structural effect using the Anderson–Rubin reduced form.
 /// @param controls - Exogenous predictor rows or flat row-major values, excluding the constant. Pass [] for no controls.
 /// @param y - Finite outcomes in observation order.
@@ -290,7 +261,7 @@ pub fn panel_iv(
 /// @param nullValue - Finite hypothesized coefficient, in outcome units per unit of treatment.
 /// @returns Joint instrument test on the null-adjusted outcome, with its reference law and tail probability.
 /// @throws Error - Throws for invalid inputs, an unidentified reduced form or numerical failure. Singular test covariance marks the test unavailable.
-#[wasm_bindgen(js_name = andersonRubin, unchecked_return_type = "generated.econ.ArTest")]
+#[wasm_bindgen(js_name = andersonRubin, unchecked_return_type = "generated.econ.InstrumentTest")]
 pub fn anderson_rubin(
     #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] controls: JsValue,
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,

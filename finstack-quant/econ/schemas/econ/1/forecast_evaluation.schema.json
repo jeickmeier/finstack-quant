@@ -525,20 +525,6 @@
             "null"
           ]
         },
-        "cohort": {
-          "description": "Comparable group for equal-issuer aggregation.",
-          "type": "string"
-        },
-        "cutoff": {
-          "description": "Inclusive information cutoff in days since 1970-01-01, strictly before the decision.",
-          "format": "int32",
-          "type": "integer"
-        },
-        "decision": {
-          "description": "Decision day since 1970-01-01. Must precede the first release for a proposed forecast.",
-          "format": "int32",
-          "type": "integer"
-        },
         "errors": {
           "description": "Prediction minus realized outcome in target units for each available matched model.",
           "items": {
@@ -606,30 +592,6 @@
           },
           "type": "array"
         },
-        "issuer": {
-          "description": "Entity identifier used to match forecasts with released actuals.",
-          "type": "string"
-        },
-        "origin": {
-          "description": "Fiscal decision ordinal. Use the original target ordinal for a post-close decision.",
-          "format": "int32",
-          "type": "integer"
-        },
-        "origin_end": {
-          "description": "Last day of the origin period, in whole days since 1970-01-01.",
-          "format": "int32",
-          "type": "integer"
-        },
-        "period": {
-          "description": "Target fiscal ordinal on the calendar specified by frequency.",
-          "format": "int32",
-          "type": "integer"
-        },
-        "period_end": {
-          "description": "Last day of the target fiscal period, in whole days since 1970-01-01.",
-          "format": "int32",
-          "type": "integer"
-        },
         "post_close": {
           "description": "Whether the decision was made after the target period closed.",
           "type": "boolean"
@@ -644,48 +606,20 @@
           },
           "type": "array"
         },
-        "scenario": {
-          "description": "Scenario name. Conditional paths are scored separately from baseline forecasts.",
-          "type": "string"
-        },
-        "schedule_id": {
-          "description": "Original schedule identifier.",
-          "type": "string"
+        "schedule": {
+          "$ref": "#/$defs/ForecastSchedule",
+          "description": "Original scheduled comparison item."
         },
         "schedule_row": {
           "description": "Input schedule row before sorting.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
-        },
-        "slot": {
-          "description": "Recurring update label distinguishing successive estimates of a realization.",
-          "type": "string"
-        },
-        "target": {
-          "description": "Nonblank series key including reporting basis.",
-          "type": "string"
-        },
-        "unit": {
-          "description": "Unit of forecasts, actuals and signed errors for this series.",
-          "type": "string"
         }
       },
       "required": [
         "schedule_row",
-        "schedule_id",
-        "issuer",
-        "target",
-        "unit",
-        "slot",
-        "scenario",
-        "cohort",
-        "origin",
-        "origin_end",
-        "period",
-        "period_end",
-        "decision",
-        "cutoff",
+        "schedule",
         "horizon",
         "post_close",
         "forecast_rows",
@@ -740,6 +674,86 @@
         "ties",
         "coverage",
         "pinball"
+      ],
+      "type": "object"
+    },
+    "ForecastSchedule": {
+      "additionalProperties": false,
+      "description": "One expected comparison across all requested models, including missing attempts.",
+      "properties": {
+        "cohort": {
+          "description": "Comparable group for equal-issuer aggregation.",
+          "type": "string"
+        },
+        "cutoff": {
+          "description": "Inclusive information cutoff in days since 1970-01-01, strictly before the decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "decision": {
+          "description": "Decision day since 1970-01-01. Must precede the first release for a proposed forecast.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Stable, unique identifier shared by the forecasts at this information cutoff.",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "Entity identifier used to match forecasts with released actuals.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Fiscal decision ordinal. Use the original target ordinal for a post-close decision.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "origin_end": {
+          "description": "Last day of the origin period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period": {
+          "description": "Target fiscal ordinal on the calendar specified by frequency.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Last day of the target fiscal period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "scenario": {
+          "description": "Scenario name. Conditional paths are scored separately from baseline forecasts.",
+          "type": "string"
+        },
+        "slot": {
+          "description": "Recurring update label distinguishing successive estimates of a realization.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Nonblank series key including reporting basis.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of forecasts, actuals and signed errors for this series.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "issuer",
+        "target",
+        "unit",
+        "slot",
+        "scenario",
+        "cohort",
+        "origin",
+        "origin_end",
+        "period",
+        "period_end",
+        "decision",
+        "cutoff"
       ],
       "type": "object"
     },
@@ -1075,9 +1089,6 @@
           "actual_available": 40,
           "actual_id": "first",
           "actual_row": 0,
-          "cohort": "peers",
-          "cutoff": 19,
-          "decision": 20,
           "errors": [
             1.0,
             10.0,
@@ -1097,23 +1108,28 @@
             19,
             19
           ],
-          "issuer": "issuer",
-          "origin": 2,
-          "origin_end": 20,
-          "period": 3,
-          "period_end": 30,
           "post_close": false,
           "reasons": [
             null,
             null,
             null
           ],
-          "scenario": "base",
-          "schedule_id": "review",
-          "schedule_row": 0,
-          "slot": "quarter_end",
-          "target": "revenue",
-          "unit": "USD"
+          "schedule": {
+            "cohort": "peers",
+            "cutoff": 19,
+            "decision": 20,
+            "id": "review",
+            "issuer": "issuer",
+            "origin": 2,
+            "origin_end": 20,
+            "period": 3,
+            "period_end": 30,
+            "scenario": "base",
+            "slot": "quarter_end",
+            "target": "revenue",
+            "unit": "USD"
+          },
+          "schedule_row": 0
         }
       ],
       "summaries": [

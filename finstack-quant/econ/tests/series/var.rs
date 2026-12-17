@@ -53,7 +53,7 @@ fn matches_r_multivariate_qr_anova_and_companion_powers() {
         let expected = case.fit;
         let fitted = var(&case.x, &expected.spec).expect("full-sample VAR");
         assert_eq!(fitted.spec, expected.spec);
-        assert_eq!(fitted.nobs, expected.nobs);
+        assert_eq!(fitted.n_obs, expected.n_obs);
         assert_eq!(fitted.stable, expected.stable);
         close(fitted.spectral_radius, expected.spectral_radius);
         near(&fitted.coefficients, &expected.coefficients);
@@ -84,7 +84,7 @@ fn matches_r_multivariate_qr_anova_and_companion_powers() {
 
         let actual = select_lags(&case.x, &expected.spec).expect("common-sample lag search");
         let reference = case.selection;
-        assert_eq!(actual.nobs, reference.nobs);
+        assert_eq!(actual.n_obs, reference.n_obs);
         assert_eq!(
             (actual.aic, actual.hq, actual.bic),
             (reference.aic, reference.hq, reference.bic)
@@ -102,7 +102,7 @@ fn matches_r_multivariate_qr_anova_and_companion_powers() {
 #[test]
 fn system_fit_preserves_order_divisor_shocks_and_horizons() {
     let fit = var(&DATA, &spec()).expect("full-rank bivariate system");
-    assert_eq!(fit.nobs, 8);
+    assert_eq!(fit.n_obs, 8);
     assert_eq!(fit.spec, spec());
     near(
         &fit.coefficients,
@@ -163,7 +163,7 @@ fn standardized_shocks_recompose_innovations_and_history_at_every_date() {
         },
     )
     .expect("orthogonal shocks");
-    let n = fit.nobs;
+    let n = fit.n_obs;
     assert_eq!(fit.shocks.len(), 2 * n);
     assert_eq!(fit.history.len(), 4 * n);
     for i in 0..2 {
@@ -326,7 +326,7 @@ fn lag_selection_holds_the_estimation_period_fixed_for_every_candidate() {
     };
     let selection = select_lags(&x, &settings).expect("compare orders");
     assert_eq!((selection.aic, selection.hq, selection.bic), (2, 2, 2));
-    assert_eq!(selection.nobs, 6);
+    assert_eq!(selection.n_obs, 6);
     assert_eq!(selection.scores.len(), 2);
     // The lag columns are orthogonal, have squared length four, and their
     // inner products with y are -1 and -3. The outcome sum of squares is 5.
@@ -354,7 +354,7 @@ fn lag_selection_holds_the_estimation_period_fixed_for_every_candidate() {
 #[test]
 fn system_lag_scores_use_log_determinant_and_count_all_equations() {
     let selected = select_lags(&DATA, &spec()).expect("system fit");
-    assert_eq!(selected.nobs, 8);
+    assert_eq!(selected.n_obs, 8);
     let log_det = (697_f64 / (48. * 48.)).ln();
     close(selected.scores[0].aic, log_det + 2. * 6. / 8.);
     close(selected.scores[0].bic, log_det + 8_f64.ln() * 6. / 8.);

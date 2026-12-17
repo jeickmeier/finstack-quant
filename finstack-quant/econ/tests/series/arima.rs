@@ -31,7 +31,7 @@ fn compare(case: &Case) {
     let nonlinear = case.spec.q > 0;
     let tolerance = if nonlinear { 1e-6 } else { 1e-12 };
     assert_eq!(fit.p, case.p);
-    assert_eq!(fit.nobs, case.innovations.len());
+    assert_eq!(fit.n_obs, case.innovations.len());
     assert_eq!(fit.iterations > 0, nonlinear);
     close(&fit.coefficients, &case.coefficients, tolerance);
     close(&fit.innovations, &case.innovations, tolerance);
@@ -74,7 +74,7 @@ fn autoregression_matches_exact_conditional_least_squares() {
     // Lagged sum of squares 8, cross product 4, errors [1,-1,0,...,0,4].
     let y = [2.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0];
     let fit = arima(&y, &spec(1, 0, 0)).unwrap();
-    assert_eq!((fit.p, fit.nobs, fit.iterations), (1, 9, 0));
+    assert_eq!((fit.p, fit.n_obs, fit.iterations), (1, 9, 0));
     close(&fit.coefficients, &[0.5], 1e-13);
     close(
         &[fit.variance, fit.ar_radius, fit.ma_radius],
@@ -195,7 +195,7 @@ fn unstable_order_stays_in_the_score_table_but_cannot_win() {
     let fit = arima(&[1.0, 2.0, 4.0, 8.0, 16.5], &model).unwrap();
     assert!(fit.bic_by_order[1] < fit.bic_by_order[0]);
     assert_eq!(fit.p, 0);
-    assert_eq!(fit.nobs, 4);
+    assert_eq!(fit.n_obs, 4);
     assert_eq!(fit.innovations, [2.0, 4.0, 8.0, 16.5]);
 }
 

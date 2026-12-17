@@ -63,7 +63,7 @@ fn two_period_contrast_has_analytic_unit_influence_interval() {
     assert_eq!(fit.cells[1].effect, fit.simple);
     assert_eq!(fit.events[1].effect, fit.simple);
     assert_eq!(
-        fit.labels,
+        fit.names,
         ["cell(6,5)", "cell(6,6)", "event(-1)", "event(0)", "simple"]
     );
     close(fit.covariance[1][4], 2.5);
@@ -160,7 +160,7 @@ fn staggered_paths_distinguish_simple_dynamic_and_twfe() {
     assert!(fit.events[2].effect.std_error.is_none());
     assert!(fit.simple.std_error.is_none());
     for (label, expected) in [("event(0)", 8.), ("simple", 2.0 * 1.68_f64.powi(2))] {
-        let i = fit.labels.iter().position(|name| name == label).unwrap();
+        let i = fit.names.iter().position(|name| name == label).unwrap();
         close(fit.covariance[i][i], expected);
     }
 
@@ -245,7 +245,7 @@ fn noisy_study_matches_r_interactions_and_case_weight_inference() {
     assert_eq!(case.treated, treated);
     assert_eq!(case.spec, spec);
     let fit = did(&y, &treated, &spec).expect("noisy panel");
-    assert_eq!(fit.labels, case.labels);
+    assert_eq!(fit.names, case.labels);
     let observed = fit
         .cells
         .iter()
@@ -391,4 +391,30 @@ fn excessive_joint_output_is_rejected_before_covariance_allocation() {
     treated[1..5_000].fill(true);
     let err = did(&vec![0.; 10_000], &treated, &spec).expect_err("joint output exceeds budget");
     assert!(matches!(err, Error::Internal(_)));
+}
+
+#[test]
+fn mixed_scale_score_allows_other_units_and_rejects_total_underflow() {
+    let spec = DidSpec {
+        entities: vec![0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5],
+        periods: vec![1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2],
+        level: 0.95,
+    };
+    let treated = vec![
+        false, true, false, true, false, true, false, true, false, false, false, false,
+    ];
+    let mixed = vec![
+        0.0, 1.0, 0.0, -1.0, 0.0, 1e-165, 0.0, -1e-165, 0.0, 0.0, 0.0, 0.0,
+    ];
+    let fit = did(&mixed, &treated, &spec).unwrap();
+    close(fit.simple.estimate, 0.0);
+    assert!(fit.simple.std_error.unwrap() > 0.0);
+
+    let underflowed = vec![
+        0.0, 1e-165, 0.0, -1e-165, 0.0, 1e-165, 0.0, -1e-165, 0.0, 0.0, 0.0, 0.0,
+    ];
+    assert!(matches!(
+        did(&underflowed, &treated, &spec),
+        Err(Error::Internal(_))
+    ));
 }

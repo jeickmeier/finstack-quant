@@ -241,14 +241,14 @@
           "units": 2
         }
       ],
-      "labels": [
+      "level": 0.95,
+      "names": [
         "cell(1,0)",
         "cell(1,1)",
         "event(-1)",
         "event(0)",
         "simple"
       ],
-      "level": 0.95,
       "observations": 8,
       "simple": {
         "estimate": 2.0,
@@ -275,7 +275,7 @@
       "type": "integer"
     },
     "covariance": {
-      "description": "Raw influence covariance in squared outcome units, indexed by `labels` on both axes.\nRetained for diagnostics even when singleton groups preclude inference.",
+      "description": "Raw influence covariance in squared outcome units, indexed by `names` on both axes.\nRetained for diagnostics even when singleton groups preclude inference.",
       "items": {
         "items": {
           "format": "double",
@@ -292,17 +292,17 @@
       },
       "type": "array"
     },
-    "labels": {
+    "level": {
+      "description": "Two-sided coverage of each pointwise normal interval.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
       "description": "Ordered axis names for all cells, followed by events and the simple effect.",
       "items": {
         "type": "string"
       },
       "type": "array"
-    },
-    "level": {
-      "description": "Two-sided coverage of each pointwise normal interval.",
-      "format": "double",
-      "type": "number"
     },
     "observations": {
       "description": "Number of input rows. All observations are retained.",
@@ -326,7 +326,7 @@
     "events",
     "simple",
     "covariance",
-    "labels",
+    "names",
     "observations",
     "units",
     "controls",

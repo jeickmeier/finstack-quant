@@ -1,7 +1,7 @@
 //! Persistence, stationarity and relative-value study bindings.
 
-use super::input::{check_mask, model_rows, py_to_serde, vector};
-use crate::bindings::dataframe_utils::{integer, observation_iter, real};
+use super::input::{model_rows, py_to_serde, vector};
+use crate::bindings::dataframe_utils::real;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -30,10 +30,7 @@ pub(super) fn variance_ratio<'py>(
     horizons: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let y = vector(y, "y")?;
-    check_mask(horizons, "horizons")?;
-    let horizons = observation_iter(horizons, "horizons must be a sequence of integers")?
-        .map(|item| integer::<usize>(&item?))
-        .collect::<PyResult<Vec<_>>>()?;
+    let horizons = super::input::usize_vector(horizons, "horizons")?;
     let result = py
         .detach(|| econ::variance_ratio(&y, &horizons))
         .map_err(core_to_py)?;

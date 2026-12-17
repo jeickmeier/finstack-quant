@@ -408,10 +408,6 @@ pub(crate) fn absorb(columns: &mut [Vec<f64>], panel: &PanelIndex) -> Result<Pan
     })
 }
 
-fn max_abs(values: &[f64]) -> f64 {
-    values.iter().map(|x| x.abs()).fold(0.0, f64::max)
-}
-
 fn demean(values: &mut [f64], groups: &[Vec<usize>], work: &mut Vec<f64>) -> Result<()> {
     for group in groups {
         // Remove a same-sign group offset before averaging. At a large
@@ -438,39 +434,98 @@ fn demean(values: &mut [f64], groups: &[Vec<usize>], work: &mut Vec<f64>) -> Res
     Ok(())
 }
 
+fn group_error(
+    values: &[f64],
+    groups: &[Vec<usize>],
+    scale: f64,
+    work: &mut Vec<f64>,
+) -> Result<f64> {
+    let mut error = 0.0_f64;
+    for group in groups {
+        work.clear();
+        work.extend(group.iter().map(|&i| values[i]));
+        error = error.max(mean(work)?.unwrap_or_default().abs() / scale);
+    }
+    Ok(error)
+}
+
 fn project(
     values: &mut [f64],
     groups: &[Vec<usize>],
     entities: usize,
     limit: usize,
 ) -> Result<(usize, f64)> {
+    let n = values.len();
     let mut work = Vec::new();
     let mut within_scale = 0.0;
     let mut error = 0.0_f64;
     let (units, dates) = groups.split_at(entities);
+    let mut prev_g: Vec<f64> = Vec::new();
+    let mut prev_r: Vec<f64> = Vec::new();
+    let mut trial = Vec::new();
     for sweep in 1..=limit {
-        demean(values, units, &mut work)?;
+        let mut step = values.to_vec();
+        demean(&mut step, units, &mut work)?;
         if sweep == 1 {
-            within_scale = max_abs(values);
+            within_scale = crate::max_abs(&step);
         }
-        demean(values, dates, &mut work)?;
-        let scale = max_abs(values);
+        demean(&mut step, dates, &mut work)?;
+        let scale = crate::max_abs(&step);
         // A column wholly spanned by both sets of effects can approach zero
         // asymptotically on an unbalanced panel. Do not let downstream column
         // scaling turn numerical noise into an identifiable regressor.
-        if scale <= (8.0 * f64::EPSILON * values.len() as f64) * within_scale {
+        if scale <= (8.0 * f64::EPSILON * n as f64) * within_scale {
             values.fill(0.0);
             return Ok((sweep, 0.0));
         }
-        error = 0.0;
-        for group in groups {
-            work.clear();
-            work.extend(group.iter().map(|&i| values[i]));
-            error = error.max(mean(&work)?.unwrap_or_default().abs() / scale);
-        }
+        error = group_error(&step, units, scale, &mut work)?;
         if error <= TOLERANCE {
+            values.copy_from_slice(&step);
             return Ok((sweep, error));
         }
+        let r: Vec<f64> = step.iter().zip(values.iter()).map(|(g, v)| g - v).collect();
+        let mut accepted = false;
+        if sweep >= 2 {
+            let mut denom = 0.0_f64;
+            let mut numer = 0.0_f64;
+            let mut r_norm = 0.0_f64;
+            for (&ri, &rpi) in r.iter().zip(&prev_r) {
+                let di = ri - rpi;
+                denom = di.mul_add(di, denom);
+                numer = ri.mul_add(di, numer);
+                r_norm = ri.mul_add(ri, r_norm);
+            }
+            if denom.is_finite() && r_norm > 0.0 && denom > 1e-30 * r_norm {
+                let alpha = numer / denom;
+                if alpha.is_finite() && alpha.abs() <= 1e3 {
+                    trial.clear();
+                    trial.extend(
+                        step.iter()
+                            .zip(&prev_g)
+                            .map(|(&si, &pgi)| si - alpha * (si - pgi)),
+                    );
+                    let cand_scale = crate::max_abs(&trial);
+                    if cand_scale.is_finite() && cand_scale > 0.0 {
+                        let cand_err = group_error(&trial, units, cand_scale, &mut work)?
+                            .max(group_error(&trial, dates, cand_scale, &mut work)?);
+                        if cand_err.is_finite() && cand_err < error {
+                            error = cand_err;
+                            accepted = true;
+                        }
+                    }
+                }
+            }
+        }
+        if accepted {
+            values.copy_from_slice(&trial);
+            if error <= TOLERANCE {
+                return Ok((sweep, error));
+            }
+        } else {
+            values.copy_from_slice(&step);
+        }
+        prev_g = step;
+        prev_r = r;
     }
     Err(Error::Internal(format!(
         "Fixed effects did not converge after {limit} sweeps (relative mean {error:e})"

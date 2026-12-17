@@ -1,0 +1,198 @@
+{
+  "$defs": {
+    "ArdlSimulationStep": {
+      "additionalProperties": false,
+      "description": "Simulated quantile summary and draw diagnostics for one forecast quarter.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/PredictiveDistribution",
+          "description": "Sampling failure tallies, negative outcome share, seed and optional retained draws."
+        },
+        "p10": {
+          "description": "Simulated 10th percentile in target units, absent if any replication failed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p50": {
+          "description": "Simulated 50th percentile in target units, absent if any replication failed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p90": {
+          "description": "Simulated 90th percentile in target units, absent if any replication failed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Simulated fiscal quarter ordinal.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "distribution"
+      ],
+      "type": "object"
+    },
+    "PredictiveDistribution": {
+      "additionalProperties": false,
+      "description": "Draw diagnostics. Predictive levels live on the forecast point.",
+      "properties": {
+        "blocks": {
+          "description": "Count of available four-quarter aligned residual blocks before sampling.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "draws": {
+          "description": "Optional simulated target values, unsorted for paired scenario comparisons.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "failures": {
+          "additionalProperties": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Failed draws by cause. Any failure suppresses all simulated summaries.",
+          "type": "object"
+        },
+        "negative_frequency": {
+          "description": "Fraction of simulated outcomes strictly below zero, absent on a failed draw.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "replications": {
+          "description": "Number of attempted simulation paths.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Seed of the joint simulation, absent for a weighted mixture.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "successful": {
+          "description": "Number of paths with finite target values.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "replications",
+        "successful",
+        "blocks",
+        "failures"
+      ],
+      "type": "object"
+    },
+    "ResidualDependence": {
+      "additionalProperties": false,
+      "description": "Sample diagnostic for the assumed independence of future macro and borrower shocks.\nA small historical correlation does not establish independence.",
+      "properties": {
+        "max_absolute_correlation": {
+          "description": "Largest absolute contemporaneous correlation, absent when all pairs are undefined.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_obs": {
+          "description": "Number of common training quarters used for every correlation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pairs": {
+          "description": "Number of borrower and macro column pairs with defined Pearson correlation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n_obs",
+        "pairs"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_simulation.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Simulated ARDL quantile summaries, failure diagnostics and residual dependence.",
+  "examples": [
+    {
+      "residual_dependence": null,
+      "steps": [
+        {
+          "distribution": {
+            "blocks": 8,
+            "draws": null,
+            "failures": {},
+            "negative_frequency": 0.0,
+            "replications": 8,
+            "seed": 42,
+            "successful": 8
+          },
+          "p10": 1.38434680237,
+          "p50": 2.70235181303,
+          "p90": 3.86704375018,
+          "period": 12
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "residual_dependence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResidualDependence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Contemporaneous residual dependence between fitted ARDL residuals and supplied macro innovations."
+    },
+    "steps": {
+      "description": "Simulated summaries for each forecast quarter after the last released outcome through `end`.",
+      "items": {
+        "$ref": "#/$defs/ArdlSimulationStep"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "steps"
+  ],
+  "title": "ArdlSimulation",
+  "type": "object"
+}

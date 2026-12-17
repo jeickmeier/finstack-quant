@@ -4,7 +4,7 @@
 
 ## Choice and scope
 
-The [panel models](../../../../finstack-quant/econ/src/forecast/peers.rs)
+Historical panel models
 use observations from several issuers to estimate shared exposures. A pooled
 equation can project a new borrower in a represented sector. An issuer
 intercept captures persistent differences at the cost of requiring a

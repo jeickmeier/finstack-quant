@@ -1,73 +1,5 @@
 {
   "$defs": {
-    "ArTest": {
-      "additionalProperties": false,
-      "description": "Joint test on the excluded instruments in a reduced-form regression.",
-      "properties": {
-        "denominator_df": {
-          "description": "Reduced-form residual degrees of freedom for a classical F test only.",
-          "format": "uint",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "df": {
-          "description": "Number of excluded instruments, also the F numerator or chi-square degrees of freedom.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "law": {
-          "$ref": "#/$defs/TestLaw",
-          "description": "Reference law for the reported statistic."
-        },
-        "n_obs": {
-          "description": "Retained observations after any singleton pruning.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "null": {
-          "description": "Hypothesized outcome change per treatment unit. Absent for first-stage relevance.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "p_value": {
-          "description": "Upper-tail probability under the stated law, absent when the test is unavailable.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "statistic": {
-          "description": "F or Wald statistic, absent when its covariance cannot support the restrictions.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "unavailable": {
-          "description": "Reason a valid design has no estimable test statistic or p-value.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "law",
-        "df",
-        "n_obs"
-      ],
-      "type": "object"
-    },
     "Covariance": {
       "description": "Sampling covariance of the coefficient vector.",
       "oneOf": [
@@ -162,6 +94,74 @@
           "type": "string"
         }
       ]
+    },
+    "InstrumentTest": {
+      "additionalProperties": false,
+      "description": "Joint test on the excluded instruments in a reduced-form regression.",
+      "properties": {
+        "denominator_df": {
+          "description": "Reduced-form residual degrees of freedom for a classical F test only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "Number of excluded instruments, also the F numerator or chi-square degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "law": {
+          "$ref": "#/$defs/TestLaw",
+          "description": "Reference law for the reported statistic."
+        },
+        "n_obs": {
+          "description": "Retained observations after any singleton pruning.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null": {
+          "description": "Hypothesized outcome change per treatment unit. Absent for first-stage relevance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Upper-tail probability under the stated law, absent when the test is unavailable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "F or Wald statistic, absent when its covariance cannot support the restrictions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason a valid design has no estimable test statistic or p-value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "law",
+        "df",
+        "n_obs"
+      ],
+      "type": "object"
     },
     "LinearDesign": {
       "description": "Design used to estimate a vector of coefficients.",
@@ -618,7 +618,7 @@
   ],
   "properties": {
     "first_stage": {
-      "$ref": "#/$defs/ArTest",
+      "$ref": "#/$defs/InstrumentTest",
       "description": "Joint test that the excluded instrument coefficients in the first stage are zero."
     },
     "fit": {

@@ -11,136 +11,226 @@ const fixture = new URL(
 const binary = new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url);
 await init({ module_or_path: readFileSync(binary) });
 
-function borrowerInputs(day, target, models) {
-  const spec = JSON.parse(readFileSync(fixture, 'utf8'));
-  spec.decisions = spec.decisions.filter((d) => d.id === day);
-  spec.targets = spec.targets.filter((t) => t.name === target);
-  spec.models = models;
-  spec.combinations = [];
-  spec.scenarios = [];
-  spec.simulation = null;
-  return spec;
+const macroNames = ['output', 'cost', 'rate'];
+
+function visibleMacroRows(releases, maxPeriod, cutoff) {
+  const latest = new Map();
+  for (const r of releases) {
+    if (r.entity !== 'macro' || r.period > maxPeriod || r.available > cutoff) continue;
+    const col = macroNames.indexOf(r.name);
+    if (col < 0) continue;
+    const key = `${r.period}:${col}`;
+    const prev = latest.get(key);
+    if (
+      !prev ||
+      r.available > prev.available ||
+      (r.available === prev.available && r.id > prev.id)
+    ) {
+      latest.set(key, r);
+    }
+  }
+  const byPeriod = new Map();
+  for (const r of latest.values()) {
+    const row = byPeriod.get(r.period) ?? [null, null, null];
+    row[macroNames.indexOf(r.name)] = r.value;
+    byPeriod.set(r.period, row);
+  }
+  return [...byPeriod.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .filter(([, row]) => row.every((v) => v !== null));
 }
 
-test('Juniper debt-only forecasts preserve one fit per model without macro releases', () => {
-  const spec = borrowerInputs('2025-12-30', 'fcf', ['mixed', 'nardl']);
-  spec.decisions[0].horizons = [0];
-  spec.targets[0].interactions = [];
-  spec.targets[0].dynamics = { names: ['debt'], orders: [{ p: 1, q: 0 }], seasonal: true };
-  const reference = econ.forecast(spec);
-  spec.releases = spec.releases.filter((r) => r.entity !== 'macro');
-  const run = econ.forecast(spec);
-  assert.deepEqual(run.rows, reference.rows);
-  assert.ok(run.rows.every(({ point }) => Number.isFinite(point.value)));
-  const fits = new Map(run.decisions[0].fits.map((fit) => [fit.model, fit.evidence]));
-  assert.equal(fits.get('nardl').kind, 'dynamic');
-  assert.deepEqual(fits.get('nardl').equation.order, { p: 1, q: 0 });
-  assert.equal(fits.get('mixed').kind, 'panel');
-  assert.ok(fits.get('mixed').random);
-});
-
-test('Juniper cash interest excludes debt before the training window', () => {
-  const spec = borrowerInputs('2025-09-30', 'cash_interest', ['dynamic', 'pooled', 'within']);
-  spec.decisions[0].horizons = [1];
-  spec.window = 16;
-  const run = econ.forecast(spec);
-  assert.equal(run.decisions[0].start, 8086);
-  const base = new Map(run.rows.map(({ point }) => [point.model, point.value]));
-  assert.equal(base.size, 3);
-  for (const model of spec.models) assert.ok(Number.isFinite(base.get(model)));
-  spec.releases.find((r) => r.id === 'r0.45.60').value *= 2;
-  assert.deepEqual(econ.forecast(spec).rows, run.rows);
-  spec.releases.find((r) => r.id === 'r0.46.60').value *= 2;
-  for (const { point } of econ.forecast(spec).rows) {
-    if (point.model === 'pooled' || point.model === 'within') {
-      assert.ok(Number.isFinite(point.value));
-      assert.notEqual(point.value, base.get(point.model));
+function visibleSeries(releases, entity, name, maxPeriod, cutoff) {
+  const latest = new Map();
+  for (const r of releases) {
+    if (r.entity !== entity || r.name !== name || r.period > maxPeriod || r.available > cutoff) {
+      continue;
+    }
+    const prev = latest.get(r.period);
+    if (
+      !prev ||
+      r.available > prev.available ||
+      (r.available === prev.available && r.id > prev.id)
+    ) {
+      latest.set(r.period, r);
     }
   }
-});
+  return new Map([...latest.entries()].sort((a, b) => a[0] - b[0]).map(([p, r]) => [p, r.value]));
+}
 
-test('Juniper ARIMA preserves published output and cost when rates are late', () => {
-  const spec = borrowerInputs('2025-10-03', 'growth', ['arima']);
-  Object.assign(spec.decisions[0], { id: '2025-10-27', decision: 20388, cutoff: 20387 });
-  const [base] = econ.forecast(spec).rows;
-  assert.ok(Math.abs(base.level - 116599063.65760973) < 0.01);
-  const rate = spec.releases.find((r) => r.id === 'q62.2');
-  rate.available = 20390;
-  const [delayed] = econ.forecast(spec).rows;
-  assert.deepEqual(delayed.projection.drivers.at(-2), [0.0239106661, -0.0060465517]);
-  assert.equal(delayed.level, base.level);
-  spec.releases.find((r) => r.id === 'q62.0p').value = 0.1;
-  const [edited] = econ.forecast(spec).rows;
-  assert.ok(Number.isFinite(edited.level));
-  assert.notEqual(edited.level, base.level);
-  rate.available = 20384;
-  assert.equal(econ.forecast(spec).rows[0].level, edited.level);
-});
-
-test('Juniper direct fits trace revised data and exclude late forward reviews', () => {
-  const spec = borrowerInputs('2025-09-30', 'fcf', ['quantile']);
-  const [decision] = spec.decisions;
-  decision.horizons = [1];
-  const old = spec.releases.find((r) => r.id === 'q56.0');
-  spec.releases.push({ ...old, id: 'revision', available: 19911 });
-  const before = econ.forecast(spec);
-  old.value = -0.12;
-  spec.releases.reverse();
-  const after = econ.forecast(spec);
-  assert.notEqual(before.rows[0].point.p10, after.rows[0].point.p10);
-  assert.equal(after.rows[0].distribution, null);
-  const report = after.decisions[0];
-  assert.ok(report.source_ids.includes('revision') && !report.source_ids.includes(old.id));
-  assert.equal(report.fits[0].evidence.kind, 'direct');
-  const { lineage: direct } = report.fits[0].evidence;
-  assert.ok(direct.features.flat().some((i) => direct.release_ids[i] === old.id));
-  const archive = new Map(spec.releases.map((r) => [r.id, r]));
-  direct.features.forEach((row, j) => {
-    for (const i of row) {
-      assert.ok(archive.get(direct.release_ids[i]).available <= direct.cutoffs[j]);
-    }
-    assert.ok(archive.get(direct.release_ids[direct.labels[j]]).available <= decision.cutoff);
+test('nowcast handles sparse monthly outages, error threshold suppression and updates', () => {
+  const spec = JSON.parse(readFileSync(fixture, 'utf8'));
+  const sep = spec.decisions.find((d) => d.id === '2025-09-30');
+  const sparse = econ.nowcast({
+    entity: 'macro',
+    targets: macroNames,
+    releases: spec.releases,
+    monthly: spec.nowcast.monthly.filter((r) => r.period !== 8102),
+    rules: spec.nowcast.rules,
+    calendar: spec.calendar,
+    first: sep.origin,
+    last: sep.origin,
+    period_end: sep.period_end,
+    cutoff: sep.cutoff,
+    min_history: spec.nowcast.min_history,
+    min_errors: spec.nowcast.min_errors,
   });
-  Object.assign(decision, { id: '2025-08-08', slot: 'filing', cutoff: 20307, decision: 20308 });
-  archive.get('r0.56.00').available = 19913;
-  const late = econ.forecast(spec).decisions[0].fits[0].evidence.lineage;
-  assert.equal(late.exclusions[57], 'invalid_slot');
-  assert.ok(!late.calendar_rows.includes(57));
-  assert.equal(late.release_ids[late.current_filing], 'r0.61.00');
+  assert.equal(sparse.errors, 49);
+  assert.ok(Math.abs(sparse.covariance[0] - 2.7729246988785e-4) < 1e-14);
+
+  const suppressed = econ.nowcast({
+    entity: 'macro',
+    targets: macroNames,
+    releases: spec.releases,
+    monthly: spec.nowcast.monthly.filter((r) => r.period !== 8102),
+    rules: spec.nowcast.rules,
+    calendar: spec.calendar,
+    first: sep.origin,
+    last: sep.origin,
+    period_end: sep.period_end,
+    cutoff: sep.cutoff,
+    min_history: spec.nowcast.min_history,
+    min_errors: sparse.errors + 1,
+  });
+  assert.deepEqual(suppressed.means, sparse.means);
+  assert.equal(suppressed.covariance, null);
+  assert.ok(suppressed.reason);
+
+  const dec = spec.decisions.find((d) => d.id === '2025-12-30');
+  const updated = econ.nowcast({
+    entity: 'macro',
+    targets: macroNames,
+    releases: spec.releases,
+    monthly: spec.nowcast.monthly,
+    rules: spec.nowcast.rules,
+    calendar: spec.calendar,
+    first: dec.origin,
+    last: dec.origin,
+    period_end: dec.period_end,
+    cutoff: dec.cutoff,
+    previous_cutoff: dec.previous_cutoff,
+    min_history: spec.nowcast.min_history,
+    min_errors: spec.nowcast.min_errors,
+  });
+  const u = updated.rows.find((r) => r.update !== null).update;
+  assert.ok(Math.abs(u.revision + u.news + u.refit - (u.current - u.prior)) < 1e-10);
 });
 
-test('issuer names survive forecast maps and JSON round trips', () => {
-  const spec = borrowerInputs('2025-09-30', 'fcf', ['within']);
-  spec.decisions[0].horizons = [1];
-  const labels = new Map([
-    ['Alder', '__proto__'],
-    ['BoxCo', 'constructor'],
-    ['Mill', 'toString'],
-    ['Ore', '東京'],
-  ]);
-  // Retain all four training issuers but exclude them from the peer comparison.
-  for (const row of spec.membership) {
-    if (labels.has(row.entity)) row.comparable = 'other';
-  }
-  const original = econ.forecast(spec);
-  for (const row of [...spec.membership, ...spec.releases]) {
-    if (labels.has(row.entity)) row.entity = labels.get(row.entity);
-  }
-  const result = econ.forecast(spec);
-  const { intercepts, issuer_count } = result.decisions[0].fits[0].evidence;
-  const { excluded } = result.rows[0].comparison;
-  assert.equal(issuer_count, 11);
-  assert.equal(Object.keys(intercepts).length, issuer_count);
-  for (const group of [intercepts, excluded]) {
-    assert.equal(Object.getPrototypeOf(group), Object.prototype);
-    assert.deepEqual(JSON.parse(JSON.stringify(group)), group);
-    for (const label of labels.values()) assert.ok(Object.hasOwn(group, label));
-  }
-  for (const [name, label] of labels) {
-    const expected = original.decisions[0].fits[0].evidence.intercepts[name];
-    assert.ok(Math.abs(intercepts[label] - expected) < 1e-6);
-    assert.equal(excluded[label], original.rows[0].comparison.excluded[name]);
-  }
+test('ardl, predictArdl and simulateArdl preserve base draws across distant scenarios', () => {
+  const spec = JSON.parse(readFileSync(fixture, 'utf8'));
+  const sep = spec.decisions.find((d) => d.id === '2025-09-30');
+  const bridge = econ.nowcast({
+    entity: 'macro',
+    targets: macroNames,
+    releases: spec.releases,
+    monthly: spec.nowcast.monthly,
+    rules: spec.nowcast.rules,
+    calendar: spec.calendar,
+    first: sep.origin,
+    last: sep.origin,
+    period_end: sep.period_end,
+    cutoff: sep.cutoff,
+    min_history: spec.nowcast.min_history,
+    min_errors: spec.nowcast.min_errors,
+  });
+  const macroHistory = visibleMacroRows(spec.releases, sep.origin - 1, sep.cutoff);
+  const cvarSpec = {
+    names: macroNames,
+    history: macroHistory,
+    initial: { mean: bridge.means.map(Number), covariance: bridge.covariance },
+    current: sep.origin,
+    end: 8103,
+    max_lags: spec.max_lags,
+    scenarios: spec.scenarios,
+  };
+  const varFit = econ.conditionalVar(cvarSpec);
+  const farFit = econ.conditionalVar({
+    ...cvarSpec,
+    scenarios: [
+      {
+        name: 'far',
+        restrictions: [
+          {
+            driver: 'output',
+            horizon: 12,
+            value: -0.02,
+            unit: 'decimal',
+            relative: true,
+            variance: 0,
+          },
+        ],
+      },
+    ],
+  });
+
+  const periods = macroHistory.map(([p]) => p);
+  const x = macroHistory.map(([, row]) => row);
+  const fcfMap = visibleSeries(
+    spec.releases,
+    'Juniper Packaging',
+    'fcf',
+    periods.at(-1),
+    sep.cutoff
+  );
+  const y = periods.map((p) => fcfMap.get(p) ?? null);
+  const fcfSpec = spec.targets.find((t) => t.name === 'fcf').dynamics;
+  const fit = econ.ardl(x, y, periods, fcfSpec);
+  const fcfHistory = periods.filter((p) => fcfMap.has(p)).map((p) => [p, fcfMap.get(p)]);
+
+  const basePath = varFit.paths[0];
+  const k = macroNames.length;
+  const preDrivers = macroHistory.filter(([p]) => p < basePath.first);
+  const baseDrivers = [
+    ...preDrivers,
+    ...[0, 1].map((s) => [basePath.first + s, basePath.mean.slice(s * k, (s + 1) * k)]),
+  ];
+  const downPath = varFit.paths[1];
+  const downDrivers = [
+    ...preDrivers,
+    ...[0, 1].map((s) => [downPath.first + s, downPath.mean.slice(s * k, (s + 1) * k)]),
+  ];
+
+  const predBase = econ.predictArdl(fit, { history: fcfHistory, drivers: baseDrivers, end: 8103 });
+  const predDown = econ.predictArdl(fit, { history: fcfHistory, drivers: downDrivers, end: 8103 });
+  assert.deepEqual(predBase.periods, [8102, 8103]);
+  assert.ok(predBase.mean[1] > predDown.mean[1]);
+
+  const simSpec = {
+    fit,
+    history: fcfHistory,
+    drivers: preDrivers,
+    path: basePath,
+    end: 8103,
+    macro_innovations: null,
+    simulation: { ...spec.simulation, retain_draws: true },
+  };
+  const simBase = econ.simulateArdl(simSpec);
+  const simFar = econ.simulateArdl({ ...simSpec, path: farFit.paths[0] });
+  const simDown = econ.simulateArdl({ ...simSpec, path: downPath });
+  assert.equal(simBase.steps[1].distribution.draws.length, 199);
+  assert.deepEqual(simFar, simBase);
+  assert.ok(simBase.steps[1].p50 > simDown.steps[1].p50);
+});
+
+test('combineForecasts computes inverse-MSE weights and empirical mixture quantiles', () => {
+  const result = econ.combineForecasts({
+    combination: { models: ['m1', 'm2'], method: 'inverse_mse', window: 2, distribution: true },
+    history: [
+      { decision: 100, actual: 10, forecasts: [11, 13] },
+      { decision: 200, actual: 8, forecasts: [9, 11] },
+    ],
+    current: [10, 5],
+    draws: [
+      [-1, 1],
+      [3, 5],
+    ],
+    probabilities: [0.1, 0.5, 0.9],
+  });
+  assert.ok(Math.abs(result.fit.weights[0] - 0.9) < 1e-12);
+  assert.ok(Math.abs(result.fit.weights[1] - 0.1) < 1e-12);
+  assert.ok(Math.abs(result.point - 9.5) < 1e-12);
+  assert.deepEqual(result.quantiles, [-1, 1, 1]);
+  assert.ok(Math.abs(result.negative_frequency - 0.45) < 1e-12);
 });
 
 test('Juniper borrower forecast keeps scenarios, guidance and published outcomes distinct', () => {
@@ -149,10 +239,8 @@ test('Juniper borrower forecast keeps scenarios, guidance and published outcomes
   assert.deepEqual(report.first_errors_usd, { management: 6e6, seasonal: 8e6, supplied: 2e6 });
   assert.deepEqual(report.revised_errors_usd, { management: 7e6, seasonal: 9e6, supplied: 3e6 });
   assert.equal(report.guidance_change, -2e6);
-  assert.equal(report.prescribed_weights.unattributed, 5.2e6);
-  assert.equal(report.prescribed_weights.revision, 1e6);
-  const { peers } = report.ebitda_margin_peers;
-  assert.ok(peers.length > 0 && !peers.includes(report.issuer));
+  assert.equal(report.prescribed_weights.error.unattributed, 5.2e6);
+  assert.equal(report.prescribed_weights.error.revision, 1e6);
   const dynamic = report.fcf_outlook_usd.filter((r) => r.model === 'dynamic' && r.horizon === 1);
   const base = dynamic.find((r) => r.scenario === 'base');
   const stressed = dynamic.find((r) => r.scenario === 'downside');

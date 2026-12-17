@@ -10,25 +10,32 @@ from finstack_quant import econ
 
 def test_factor_refit_attempts_and_attribution() -> None:
     path = Path(__file__).resolve().parents[2] / "finstack-quant/econ/examples/quarterly_borrower.json"
-    spec = json.loads(path.read_text())
-    day = next(d for d in spec["decisions"] if d["origin"] == 8102 and d["slot"] == "close")
-    spec.update(
-        decisions=[dict(day, horizons=[1], previous_cutoff=20320)],
-        models=["dynamic"],
-        targets=[t for t in spec["targets"] if t["name"] == "fcf"],
-        scenarios=[],
-        combinations=[],
-        simulation=None,
-    )
+    data = json.loads(path.read_text())
+    day = next(d for d in data["decisions"] if d["origin"] == 8102 and d["slot"] == "close")
     settings = {
         "series": [{"name": name, "aggregation": "monthly"} for name in ("orders", "inputs", "fixing")]
-        + [{"name": d["name"], "aggregation": "average"} for d in spec["drivers"]],
+        + [{"name": d["name"], "aggregation": "average"} for d in data["drivers"]],
         "factors": 1,
         "max_iterations": 80,
         "tolerance": 0.001,
     }
-    spec["nowcast"].update(rules=[], factor=settings)
-    full = econ.forecast(spec)["decisions"][0]["nowcast"]
+    spec = {
+        "entity": "macro",
+        "targets": ["output", "cost", "rate"],
+        "releases": data["releases"],
+        "monthly": data["nowcast"]["monthly"],
+        "rules": [],
+        "factor": settings,
+        "calendar": data["calendar"],
+        "first": day["origin"],
+        "last": day["origin"],
+        "period_end": day["period_end"],
+        "cutoff": day["cutoff"],
+        "previous_cutoff": 20320,
+        "min_history": data["nowcast"]["min_history"],
+        "min_errors": data["nowcast"]["min_errors"],
+    }
+    full = econ.nowcast(spec)
     assert full["errors"] == 50
     assert full["covariance"] is not None
     for row in full["rows"]:
@@ -36,8 +43,7 @@ def test_factor_refit_attempts_and_attribution() -> None:
         assert row["update_reason"] is None
         assert sum(update[k] for k in ("prior", "revision", "news", "refit")) == pytest.approx(row["value"], abs=1e-12)
     settings["max_iterations"] = 24
-    decision = econ.forecast(spec)["decisions"][0]
-    limited = decision["nowcast"]
+    limited = econ.nowcast(spec)
     assert limited["means"] == full["means"]
     assert limited["errors"] == 31
     assert len(limited["attempts"]) == 62
@@ -46,5 +52,4 @@ def test_factor_refit_attempts_and_attribution() -> None:
     assert all(a["reason"] and len(a["outcome_ids"]) == 3 for a in failed)
     assert limited["covariance"] is None
     assert limited["reason"]
-    assert not decision["paths"]
     assert any(a["status"] == "insufficient_history" for a in limited["attempts"])

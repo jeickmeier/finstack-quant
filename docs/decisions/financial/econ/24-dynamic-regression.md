@@ -34,7 +34,7 @@ unstable candidates and withhold the forecast if none are stable.
 
 ## Projection and evidence
 
-The [projection](../../../../finstack-quant/econ/src/forecast/projection.rs) uses
+The [recursive prediction](../../../../finstack-quant/econ/src/forecast/ardl.rs) uses
 contemporaneous economic drivers. A driver outside the common macro list
 is an issuer exposure at exactly t−1 in training. Projection holds the
 last disclosed exposure fixed until a newer value is available. This

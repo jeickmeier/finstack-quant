@@ -119,7 +119,7 @@ from finstack_quant._wire._common import (
     VolatilityClock as VolatilityClock,
 )
 
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 class GlobalSolve(TypedDict):
     use_analytical_jacobian: bool
@@ -936,15 +936,15 @@ class MarketDatumCreditIndex(TypedDict):
     """
     ID of the index hazard curve (must exist in context curves)
     """
-    issuer_credit_curve_ids: NotRequired[dict[str, Any] | None]
+    issuer_credit_curve_ids: NotRequired[dict[str, str] | None]
     """
     Optional map of issuer ID → hazard curve ID
     """
-    issuer_recovery_rates: NotRequired[dict[str, Any] | None]
+    issuer_recovery_rates: NotRequired[dict[str, float] | None]
     """
     Optional map of issuer ID → recovery rate
     """
-    issuer_weights: NotRequired[dict[str, Any] | None]
+    issuer_weights: NotRequired[dict[str, float] | None]
     """
     Optional map of issuer ID → weight
     """

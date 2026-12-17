@@ -1,19 +1,46 @@
 //! Re-run the linked decision with hostile changes to future records.
 
-use super::{Result, Study, Value, credit, econ, focus_spec, json, markets, selection_spec};
+use super::{
+    Result, Study, Value, credit, econ, focus_archive, forecast, json, markets, selection_issuers,
+};
 
-fn freeze(data: &Study, spec: &econ::QuarterlyForecastSpec) -> Result<Vec<Value>> {
+fn freeze(data: &Study, spec: &forecast::StudyArchive) -> Result<Vec<Value>> {
     let mut trace = Some((String::from("timing"), Vec::new()));
-    let run = econ::forecast(spec)?;
-    credit::run(data, spec, &run, &mut trace)?;
-    let mut frozen = vec![json!([run.decisions, run.rows])];
-    let selection = selection_spec(spec, data);
-    markets::selection(
-        data,
-        &spec.decisions,
-        &econ::forecast(&selection)?,
+    let horizons: Vec<_> = (0..=10).collect();
+    let run = forecast::run(
+        spec,
+        &spec.issuers,
+        &horizons,
+        true,
+        &["dynamic", "mixed", "seasonal"],
         &mut trace,
+        Some("credit/macro"),
     )?;
+    credit::run(data, spec, &run, &mut trace)?;
+    let mut frozen = vec![json!(
+        run.rows
+            .iter()
+            .map(|r| (&r.issuer, &r.scenario, r.horizon, r.period, &r.point))
+            .collect::<Vec<_>>()
+    )];
+    let listed = selection_issuers(spec, data);
+    let selection = forecast::run(
+        spec,
+        &listed,
+        &[1],
+        false,
+        &["dynamic", "seasonal"],
+        &mut trace,
+        None,
+    )?;
+    frozen.push(json!(
+        selection
+            .rows
+            .iter()
+            .map(|r| (&r.issuer, &r.scenario, r.horizon, r.period, &r.point))
+            .collect::<Vec<_>>()
+    ));
+    markets::selection(data, &spec.decisions, &selection, &mut trace)?;
     markets::rotation(&data.market, &spec.decisions, &mut trace)?;
     // Compare every training and projection call, plus only the pre-outcome
     // portion of the market panels. Scores may legitimately change.
@@ -21,19 +48,15 @@ fn freeze(data: &Study, spec: &econ::QuarterlyForecastSpec) -> Result<Vec<Value>
         match call["method"].as_str() {
             Some("evaluate_survival" | "evaluate_migration") => {}
             Some("evaluate_signals") => frozen.push(call["args"][0]["signals"].take()),
-            Some("forecast") => frozen.push(call["expected"]["rows"].take()),
+            Some("nowcast") => frozen.push(call["expected"].take()),
             _ => frozen.push(call),
         }
     }
     Ok(frozen)
 }
 
-pub(super) fn check(
-    mut data: Study,
-    original: econ::QuarterlyForecastSpec,
-    cutoff: i32,
-) -> Result<()> {
-    let mut spec = focus_spec(&original, &data);
+pub(super) fn check(mut data: Study, original: forecast::StudyArchive, cutoff: i32) -> Result<()> {
+    let mut spec = focus_archive(&original, &data);
     let before = freeze(&data, &spec)?;
     for r in spec.releases.iter_mut().filter(|r| r.available > cutoff) {
         r.value *= 0.5;

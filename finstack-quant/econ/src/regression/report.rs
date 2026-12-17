@@ -125,8 +125,9 @@ pub(super) fn correlations(fit: &LinearFit) -> Result<Vec<f64>> {
     check_workspace(k.saturating_mul(k).saturating_mul(6))?;
     let mut matrix = cov.concat();
     validate_covariance_matrix(&matrix, k)?;
+    let diags: Vec<f64> = (0..k).map(|idx| cov[idx][idx].sqrt()).collect();
     for (i, row) in matrix.chunks_exact_mut(k).enumerate() {
-        let se = row[i].sqrt();
+        let se = diags[i];
         // Core publishes schema examples to 12 significant digits. Rounding
         // the SE and variance independently can contribute relative errors
         // up to 5e-12 and 2.5e-12 respectively after the square root.
@@ -137,12 +138,22 @@ pub(super) fn correlations(fit: &LinearFit) -> Result<Vec<f64>> {
             ));
         }
         for (j, v) in row.iter_mut().enumerate() {
-            if *v != 0. {
-                *v = if i == j {
-                    1.
-                } else {
-                    *v / se / cov[j][j].sqrt()
-                };
+            if i == j {
+                *v = if se == 0.0 { 0.0 } else { 1.0 };
+            } else if se == 0.0 || diags[j] == 0.0 {
+                if *v != 0.0 {
+                    return Err(Error::Validation(
+                        "zero covariance diagonal cannot have nonzero off-diagonal covariance"
+                            .into(),
+                    ));
+                }
+            } else {
+                *v /= se * diags[j];
+                if !v.is_finite() {
+                    return Err(Error::Internal(
+                        "correlation matrix exceeded finite range".into(),
+                    ));
+                }
             }
         }
     }
@@ -158,6 +169,11 @@ fn mean_error(row: &mut [f64], fit: &LinearFit, correlation: &[f64]) -> Result<f
     for (i, v) in row.iter_mut().enumerate() {
         *v *= fit.covariance[i][i].sqrt();
         scale = scale.max(v.abs());
+    }
+    if !scale.is_finite() {
+        return Err(Error::Internal(
+            "prediction standard error exceeded finite range".into(),
+        ));
     }
     if scale == 0. {
         return Ok(0.);
@@ -195,10 +211,16 @@ fn mean_error(row: &mut [f64], fit: &LinearFit, correlation: &[f64]) -> Result<f
 ///
 /// # Errors
 ///
-/// Rejects unsupported models, inconsistent coefficient axes or covariance,
-/// malformed designs and projected variances lost to overflow or cancellation.
+/// Rejects unsupported models, exact fits (`negligible_residuals`), rows loading on
+/// terms with undefined tests, inconsistent coefficient axes or covariance, malformed
+/// designs and projected variances lost to overflow or cancellation.
 pub fn predict(fit: &LinearFit, x: &[f64], names: &[String]) -> Result<Prediction> {
     check_terms(fit)?;
+    if fit.negligible_residuals {
+        return Err(Error::Validation(
+            "prediction intervals are undefined when residuals are negligible".into(),
+        ));
+    }
     let offset =
         match fit.design {
             LinearDesign::WithIntercept if fit.names[0] == "intercept" => 1,
@@ -208,23 +230,11 @@ pub fn predict(fit: &LinearFit, x: &[f64], names: &[String]) -> Result<Predictio
                     .into(),
             )),
         };
-    let p = names.len();
-    if let Some(i) = x.iter().position(|v| !v.is_finite()) {
-        return Err(Error::Validation(format!(
-            "prediction input x[{i}] must be finite"
-        )));
-    }
-    if names != &fit.names[offset..]
-        || (p == 0 && !x.is_empty())
-        || (p != 0 && (x.is_empty() || !x.len().is_multiple_of(p)))
-    {
-        return Err(Error::Validation(
-            "prediction rows must exactly match the fitted slope names and order".into(),
-        ));
-    }
+    let design = super::design::PredictionDesign::new(x, names, &fit.names, offset == 1, 4)?;
+    let means = design.predict(&fit.coefficients)?;
     let correlation = correlations(fit)?;
-    let n = x.len().checked_div(p).unwrap_or(1);
-    check_workspace(n.saturating_mul(4).saturating_add(fit.names.len()))?;
+    let p = names.len();
+    let n = means.len();
     let mut out = Prediction {
         level: fit.level,
         mean: Vec::with_capacity(n),
@@ -234,10 +244,18 @@ pub fn predict(fit: &LinearFit, x: &[f64], names: &[String]) -> Result<Predictio
     };
     let critical = -student_t_inv_cdf((1. - fit.level) * 0.5, fit.reference_df as f64)?;
     let mut row = vec![1.; fit.names.len()];
-    for i in 0..n {
+    for (i, mean) in means.into_iter().enumerate() {
         row[0] = 1.;
         row[offset..].copy_from_slice(&x[i * p..(i + 1) * p]);
-        let mean = neumaier_sum(row.iter().zip(&fit.coefficients).map(|(a, b)| a * b))?;
+        if row
+            .iter()
+            .zip(&fit.statistics)
+            .any(|(&v, stat)| v != 0.0 && stat.is_none())
+        {
+            return Err(Error::Validation(
+                "prediction depends on a coefficient whose inference is undefined".into(),
+            ));
+        }
         let se = mean_error(&mut row, fit, &correlation)?;
         let lo = mean - critical * se;
         let hi = mean + critical * se;

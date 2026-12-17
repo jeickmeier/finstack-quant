@@ -22,7 +22,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Search history used to estimate the Sharpe threshold under the zero-skill null.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeflatedSharpeSpec {
     /// Positive number of independent trials, accounting for similarity across strategies.
@@ -32,7 +32,7 @@ pub struct DeflatedSharpeSpec {
 }
 
 /// Selection-adjusted probability for one strategy using nonannualized returns.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeflatedSharpe {
     /// Number of consecutive excess returns.
@@ -124,7 +124,7 @@ pub fn deflated_sharpe(returns: &[f64], spec: &DeflatedSharpeSpec) -> Result<Def
     }
     Ok(DeflatedSharpe {
         n_obs: returns.len(),
-        spec: spec.clone(),
+        spec: *spec,
         sharpe,
         skewness,
         kurtosis,
@@ -266,24 +266,21 @@ struct Candidate {
 }
 
 fn prepare(column: &mut [f64], restart: f64, spa: bool) -> Result<Candidate> {
-    let lo = column.iter().copied().fold(f64::INFINITY, f64::min);
-    let hi = column.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let origin = 0.0_f64.clamp(lo, hi);
-    let unit = (hi - origin).max(origin - lo);
+    let (origin, unit) = crate::scale::origin_span(column)?;
     if unit == 0.0 {
         return Err(Error::Validation(
             "Selection tests require nonconstant loss differences".into(),
         ));
     }
-    let n = column.len() as f64;
-    let difference = mean(column)?.ok_or_else(|| Error::Validation("Empty losses".into()))?;
     for value in column.iter_mut() {
         *value = (*value - origin) / unit;
     }
     let center = mean(column)?.ok_or_else(|| Error::Validation("Empty losses".into()))?;
+    let difference = center.mul_add(unit, origin);
     for value in column.iter_mut() {
         *value -= center;
     }
+    let n = column.len() as f64;
     let (observed, scale, se) = if spa {
         let relative = stationary_se(column, 1.0 - restart)?;
         let se = unit * relative;
@@ -329,11 +326,7 @@ fn compare_losses(
             "Selection tests need at least three complete rows, named candidates, mean block length in 1..=N and at least two draws".into(),
         ));
     }
-    if losses.len().saturating_mul(draws) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Selection bootstrap exceeds the work limit".into(),
-        ));
-    }
+    crate::check_work(losses.len().saturating_mul(draws), "Selection bootstrap")?;
     check_workspace(
         losses
             .len()

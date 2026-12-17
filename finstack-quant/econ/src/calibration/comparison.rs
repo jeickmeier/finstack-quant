@@ -123,7 +123,7 @@ pub fn encompassing(spec: &EncompassingSpec) -> Result<EncompassingFit> {
                     bandwidth: d - 1,
                     kernel: HacKernel::Bartlett,
                 }),
-                periods: depth.map(|_| sample.rows.iter().map(|r| r.origin).collect()),
+                periods: depth.map(|_| sample.rows.iter().map(|r| r.schedule.origin).collect()),
                 level: 0.95,
                 weights: None,
                 clusters: None,

@@ -163,7 +163,7 @@ The [Juniper generator](quarterly_borrower.py) uses independent Python
 streams starting at seed 20261214. The [fixture](../../examples/quarterly_borrower.json)
 has 68 quarters of FCF for 12 issuers and staggered coverage for other
 measures. It requests 35 decisions for one focal issuer on a training
-panel with one name withheld. The [replay tests](../forecast/quarterly_borrower.rs)
+panel with one name withheld. The [kernel tests](../forecast/kernels.rs)
 also request the withheld name and a larger borrower. The [workspace
 test](../../../tests/umbrella/credit_review.rs) checks shared filings and
 guidance against the credit review. These synthetic examples supply no
@@ -179,7 +179,7 @@ match this two-step calculation to within $0.000001.
 | --- | --- |
 | [Distributed lags](ardl.R) | R stats 4.6.1, jsonlite 2.0.0, seed 418. Build lags before dropping gaps, compare four models on common dates, then predict four quarters recursively. Require the same order and dates, and error below `1e-10 × (1 + abs(reference))`. |
 | [Conditional paths](conditional.R) | R stats 4.6.1, jsonlite 2.0.0, seed 20001214. Dense stacked equations and a simultaneous solve for hard and noisy views, with a known or estimated current quarter. Stack by quarter then driver, matrices row-major. Tolerance `1e-10 + 1e-8 × abs(reference)`. |
-| [Issuer effects](../../src/forecast/peers.rs) | Compare slopes and recovered intercepts 10, 20, 30 with explicit dummies after singleton removal. The two-way variance is 37/30 from issuer, quarter and cell score sums 8, 18 and 10. Same tolerance as conditional paths. |
+| Issuer effects | Compare slopes and recovered intercepts 10, 20, 30 with explicit dummies after singleton removal. The two-way variance is 37/30 from issuer, quarter and cell score sums 8, 18 and 10. Same tolerance as conditional paths. |
 | [Releases and mixtures](../../src/forecast/attribution.rs) | The September FCF estimates of 10, 12 and 6 in USD millions give errors +6, +8 and +2 on first publication and +7, +9 and +3 after revision. Prescribed losses 1 and 4 give a separate 80/20 mix of 9.2. Learned weights must replay exactly from earlier decisions. |
 
 The [Gaussian control](../../src/forecast/simulation.rs) uses 120 seeds starting
@@ -259,8 +259,7 @@ first-stage interval containing zero.
 | --- | --- | --- | --- |
 | S8.1 D001 E077 E107 E117 | [`linear`](../regression/linear.rs) | OLS when weights absent, otherwise analytic WLS. Hand HC0 slope 1.3. R weighted QR in `linear.json` covers classical, HC0–3, CR0–1, leverage and Cook’s distance. Unit leverage rejects HC2/3. | Few-cluster coverage and extreme weights |
 | S8.4 D010 E083 | [`fixed_effects`](../panel/panel.rs) | R indicator QR in `panel.json` checks entity and two-way fits, singleton rows, disconnected rank and entity clustering. | Poorly connected panels |
-| S8.2 D006 E107 | [`iv`](../causal/iv.rs) | One treatment, two excluded instruments, classical or HC1. Python 2SLS in `iv.json` checks structural errors and relevance. | Multiple endogenous variables |
-| S8.4 D011 E083 | [`panel_iv`](../causal/iv.rs) | Same `iv.json` with entity and time indicators, no extra intercept, CR0/CR1 by entity. | Weak instruments after singleton removal |
+| S8.2 D006 E107 | [`iv`](../causal/iv.rs) | Cross-sectional: one treatment, two excluded instruments, classical or HC1. Python 2SLS in `iv.json` checks structural errors and relevance. Panel (`spec.panel`): same `iv.json` with entity and time indicators, no extra intercept, CR0/CR1 by entity. | Multiple endogenous variables; weak instruments after singleton removal |
 | S8.2 D006 E111 | [`anderson_rubin`](../causal/iv.rs) | `iv.json` tests exclusions on y − 1.5d with F or robust chi-square tails. Singular covariance gives an unavailable test. | Confidence-set inversion |
 | S8.3 D008 E040 E081 | [`gmm`](../causal/gmm.rs) | Python IVGMM in `gmm.json` checks identity, two-stage and two-step weights, HC0 and J only for overidentified two-step fits. | Dependent moments |
 | S8.9 D031 E084 | [`did`](../causal/did.rs) | Balanced staggered adoption, never-treated controls, g−1 baseline. R interactions and case-weight derivatives in `did.json` check joint covariance. Reversals fail. | Alternative comparison groups |

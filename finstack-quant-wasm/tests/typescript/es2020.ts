@@ -16,18 +16,29 @@ import {
   type HorizonReport,
   type AdfSpec,
   type AdfTest,
+  type ArdlFit,
+  type ArdlPrediction,
+  type ArdlPredictionSpec,
+  type ArdlSimulation,
+  type ArdlSimulationSpec,
+  type ArdlSpec,
   type BootstrapSpec,
+  type CombinationResult,
+  type CombinationSpec,
+  type ConditionalVarFit,
+  type ConditionalVarSpec,
   type ExplanationSpec,
   type ForecastEvaluation,
   type ForecastExplanation,
-  type ForecastRun,
   type HurstFit,
+  type InstrumentTest,
   type JointMetricSpec,
   type JointMetricTest,
   type GarchFit,
+  type NowcastFit,
+  type NowcastSpec,
   type RiskBacktest,
   type WaldTest,
-  type QuarterlyForecastSpec,
   type LinearFit,
   type LinearSpec,
   type LogitFit,
@@ -75,21 +86,77 @@ econ.predictLogit(logitFit, [[0], [1]], ['x']) satisfies Float64Array;
 econ.predictLogit(linearFit, typedValues, ['x']);
 // @ts-expect-error Ridge strength must be a number.
 econ.logit(typedValues, [0, 1, 0, 1], { ...logitSpec, ridge: '0.25' });
-const forecastSpec: QuarterlyForecastSpec = {
-  issuers: ['A'],
-  targets: [{ name: 'sales', unit: 'USD', higher_better: true }],
-  decisions: [
-    { id: 'q1', origin: 4, period_end: 50, decision: 49, cutoff: 48, slot: 'close', horizons: [0] },
+const ardlX = Array.from({ length: 12 }, (_, t) => [(t * 3 + 1) % 7]);
+const ardlY: Array<number | null> = Array.from(
+  { length: 12 },
+  (_, t) => 1 + 0.4 * (t % 5) + 0.5 * ardlX[t][0]
+);
+const ardlPeriods = Array.from({ length: 12 }, (_, t) => t);
+const ardlSpec: ArdlSpec = { names: ['orders'], orders: [{ p: 1, q: 0 }], seasonal: false };
+const ardlFit: ArdlFit = econ.ardl(ardlX, ardlY, new Int32Array(ardlPeriods), ardlSpec);
+const ardlPredSpec: ArdlPredictionSpec = {
+  history: [[11, 5]],
+  drivers: [
+    [11, [3]],
+    [12, [4]],
   ],
-  releases: [
-    { id: 'r', entity: 'A', name: 'sales', period: 0, period_end: 1, available: 2, value: 12 },
-  ],
-  models: ['seasonal'],
+  end: 12,
 };
-const run: ForecastRun = econ.forecast(forecastSpec);
-run.rows[0].point.schedule_id satisfies string;
-// @ts-expect-error Forecast rows own the only copy of each submitted point.
-run.forecasts satisfies unknown;
+econ.predictArdl(ardlFit, ardlPredSpec) satisfies ArdlPrediction;
+const nowcastSpec: NowcastSpec = {
+  entity: 'macro',
+  targets: ['output'],
+  releases: Array.from({ length: 9 }, (_, p) => ({
+    id: `q-${p}`,
+    entity: 'macro',
+    name: 'output',
+    period: p,
+    period_end: p * 90,
+    available: p * 90 + 10,
+    value: 1.5 + 0.3 * (((3 * p + 2) % 7) + 1) + 0.2 * (p % 4),
+  })),
+  monthly: Array.from({ length: 9 }, (_, p) => ({
+    id: `ord-${p}-1`,
+    name: 'orders',
+    period: p,
+    month: 1,
+    available: p * 90 - 40,
+    value: ((3 * p + 2) % 7) + 1,
+  })),
+  rules: [
+    { target: 'output', indicator: 'orders', aggregation: 'sum', weights: null, growth: false },
+  ],
+  first: 8,
+  last: 8,
+  period_end: 720,
+  cutoff: 710,
+  min_history: 4,
+  min_errors: 2,
+};
+econ.nowcast(nowcastSpec) satisfies NowcastFit;
+const cvarSpec: ConditionalVarSpec = {
+  names: ['orders'],
+  history: ardlPeriods.map((t) => [t, [ardlX[t][0]]]),
+  current: 11,
+  end: 12,
+  max_lags: 1,
+};
+const cvarFit: ConditionalVarFit = econ.conditionalVar(cvarSpec);
+const combSpec: CombinationSpec = {
+  combination: { models: ['m1', 'm2'], method: 'equal', window: 2 },
+  history: [{ decision: 10, actual: 3, forecasts: [4, 5] }],
+  current: [10, 6],
+};
+econ.combineForecasts(combSpec) satisfies CombinationResult;
+const simSpec: ArdlSimulationSpec = {
+  fit: ardlFit,
+  history: [[11, 5]],
+  drivers: [],
+  path: cvarFit.paths[0],
+  end: 12,
+  simulation: { seed: 42, replications: 8, retain_draws: false },
+};
+econ.simulateArdl(simSpec) satisfies ArdlSimulation;
 const explanationSpec: ExplanationSpec = {
   target: 'sales',
   period: 4,
@@ -97,11 +164,28 @@ const explanationSpec: ExplanationSpec = {
   components: [{ model: 'seasonal', forecast: 12, weight: 1 }],
   actual: { first: 11, first_day: 60 },
 };
-econ.explainForecast(explanationSpec) satisfies ForecastExplanation;
-// @ts-expect-error A forecast run needs the original estimation inputs to be rerun.
-econ.forecast(run);
+const explanation: ForecastExplanation = econ.explainForecast(explanationSpec);
+explanation.error?.residual_error satisfies number | null | undefined;
+explanation.update?.change satisfies number | undefined;
+econ.andersonRubin(
+  [],
+  [0, 6, 0, 6, 6, 12, 6, 12],
+  [0, 2, 0, 2, 2, 4, 2, 4],
+  [[0], [0], [0], [0], [1], [1], [1], [1]],
+  {
+    controls: [],
+    instruments: ['z'],
+    treatment: 'd',
+    intercept: true,
+    covariance: 'classical',
+    level: 0.95,
+  },
+  3
+) satisfies InstrumentTest;
+// @ts-expect-error ARDL periods must be numbers or Int32Array.
+econ.ardl(ardlX, ardlY, ['2025Q1'], ardlSpec);
 // @ts-expect-error Forecast explanations require dated model contributions.
-econ.explainForecast(forecastSpec);
+econ.explainForecast(ardlSpec);
 const evaluation: ForecastEvaluation = econ.evaluateForecasts({
   models: ['peer', 'trend'],
   loss: 'squared',
@@ -464,14 +548,14 @@ features.neutralizeAndZscore([1, 0, 0], ['d', 'd', 'd'], [[1, 2, 3]], { fit_inte
 declare const valuation: ValuationResult;
 const roundingMode: import('../../types/generated/index.js').valuations.ValuationResult['meta']['rounding']['mode'] =
   valuation.meta.rounding.mode;
-const explanation:
+const valuationExplanation:
   import('../../types/generated/index.js').valuations.ExplanationTrace | undefined =
   valuation.explanation;
 // @ts-expect-error Native absence is omitted, never null.
 valuation.explanation = null;
 // @ts-expect-error Metadata is a complete canonical structure.
 valuation.meta = {};
-void [roundingMode, explanation];
+void [roundingMode, valuationExplanation];
 
 const scenarioSpec = scenarios.parseScenarioSpec({ id: 'metadata', operations: [] });
 const scenarioName: string | null | undefined = scenarioSpec.name;

@@ -9,11 +9,6 @@
           "format": "double",
           "type": "number"
         },
-        "borrower_error": {
-          "description": "Frozen weight times the realized-driver projection less the first outcome.",
-          "format": "double",
-          "type": "number"
-        },
         "driver_error": {
           "description": "Frozen weight times original forecast less the realized-driver projection.",
           "format": "double",
@@ -51,6 +46,11 @@
         },
         "refit": {
           "description": "Remaining change from applying the new fit.",
+          "format": "double",
+          "type": "number"
+        },
+        "residual_error": {
+          "description": "Frozen weight times the realized-driver projection less the first outcome.",
           "format": "double",
           "type": "number"
         },
@@ -103,8 +103,138 @@
         "reweight",
         "membership",
         "driver_error",
-        "borrower_error",
+        "residual_error",
         "unattributed"
+      ],
+      "type": "object"
+    },
+    "ForecastErrorBreakdown": {
+      "additionalProperties": false,
+      "description": "Forecast-minus-actual error decomposition against first and revised releases.",
+      "properties": {
+        "driver_error": {
+          "description": "Weighted error due to driver assumptions for rerunnable models only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "first_day": {
+          "description": "First release day in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "first_error": {
+          "description": "Original forecast minus first publication.",
+          "format": "double",
+          "type": "number"
+        },
+        "latest_day": {
+          "description": "Revision day in whole days since 1970-01-01, absent without a revision.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "latest_error": {
+          "description": "Original forecast minus revised publication, absent without a revision.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "residual_error": {
+          "description": "Weighted remaining first-release error for rerunnable models only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "revision": {
+          "description": "First minus revised publication, absent without a revision.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unattributed": {
+          "description": "Weighted first-release error without an available rerun.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "first_day",
+        "first_error",
+        "unattributed"
+      ],
+      "type": "object"
+    },
+    "ForecastUpdateBreakdown": {
+      "additionalProperties": false,
+      "description": "Ordered sequential attribution of a forecast update in target units.",
+      "properties": {
+        "assumptions": {
+          "description": "Old-weight effect of changed assumptions or guidance.",
+          "format": "double",
+          "type": "number"
+        },
+        "change": {
+          "description": "Updated less original weighted forecast.",
+          "format": "double",
+          "type": "number"
+        },
+        "decision": {
+          "description": "Later decision day in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "forecast": {
+          "description": "Updated weighted level in target units.",
+          "format": "double",
+          "type": "number"
+        },
+        "membership": {
+          "description": "Net effect of model entry and exit.",
+          "format": "double",
+          "type": "number"
+        },
+        "news": {
+          "description": "Old-weight effect of new observations after revisions.",
+          "format": "double",
+          "type": "number"
+        },
+        "refit": {
+          "description": "Old-weight effect of refitting.",
+          "format": "double",
+          "type": "number"
+        },
+        "revisions": {
+          "description": "Old-weight effect of historical revisions.",
+          "format": "double",
+          "type": "number"
+        },
+        "reweight": {
+          "description": "Weight changes evaluated at updated model levels for continuing members.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "decision",
+        "forecast",
+        "change",
+        "revisions",
+        "news",
+        "assumptions",
+        "refit",
+        "reweight",
+        "membership"
       ],
       "type": "object"
     }
@@ -115,13 +245,9 @@
   "description": "Reconciliation of forecast changes and errors against first and revised outcomes.",
   "examples": [
     {
-      "assumptions": null,
-      "borrower_error": 0.2,
-      "change": null,
       "contributions": [
         {
           "assumptions": 0.0,
-          "borrower_error": 0.2,
           "driver_error": 0.2,
           "forecast": 6.0,
           "membership": 0.0,
@@ -129,6 +255,7 @@
           "news": 0.0,
           "realized": 5.0,
           "refit": 0.0,
+          "residual_error": 0.2,
           "revisions": 0.0,
           "reweight": 0.0,
           "unattributed": 0.0,
@@ -138,7 +265,6 @@
         },
         {
           "assumptions": 0.0,
-          "borrower_error": 0.0,
           "driver_error": 0.0,
           "forecast": 10.0,
           "membership": 0.0,
@@ -146,6 +272,7 @@
           "news": 0.0,
           "realized": null,
           "refit": 0.0,
+          "residual_error": 0.0,
           "revisions": 0.0,
           "reweight": 0.0,
           "unattributed": 4.8,
@@ -155,50 +282,23 @@
         }
       ],
       "decision": 10,
-      "driver_error": 0.2,
-      "first_day": 20,
-      "first_error": 5.2,
+      "error": {
+        "driver_error": 0.2,
+        "first_day": 20,
+        "first_error": 5.2,
+        "latest_day": 30,
+        "latest_error": 6.2,
+        "residual_error": 0.2,
+        "revision": 1.0,
+        "unattributed": 4.8
+      },
       "forecast": 9.2,
-      "latest_day": 30,
-      "latest_error": 6.2,
-      "membership": null,
-      "news": null,
       "period": 4,
-      "refit": null,
-      "revision": 1.0,
-      "revisions": null,
-      "reweight": null,
       "target": "FCF",
-      "unattributed": 4.8,
-      "updated": null,
-      "updated_day": null
+      "update": null
     }
   ],
   "properties": {
-    "assumptions": {
-      "description": "Old-weight effect of changed assumptions, absent without an update.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "borrower_error": {
-      "description": "Weighted remaining first-release error for rerunnable models only.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "change": {
-      "description": "Updated less original forecast, absent without a later decision.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
     "contributions": {
       "description": "One row per model ordered by model name, including entrants and exits.",
       "items": {
@@ -211,131 +311,41 @@
       "format": "int32",
       "type": "integer"
     },
-    "driver_error": {
-      "description": "Weighted error due to driver assumptions for rerunnable models only.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "first_day": {
-      "description": "First release day, absent until an actual is supplied.",
-      "format": "int32",
-      "type": [
-        "integer",
-        "null"
-      ]
-    },
-    "first_error": {
-      "description": "Original forecast minus first publication, absent without an actual.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForecastErrorBreakdown"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Forecast-minus-actual decomposition, absent without a published actual."
     },
     "forecast": {
       "description": "Original weighted forecast in target units.",
       "format": "double",
       "type": "number"
     },
-    "latest_day": {
-      "description": "Revision day, absent without a revision.",
-      "format": "int32",
-      "type": [
-        "integer",
-        "null"
-      ]
-    },
-    "latest_error": {
-      "description": "Original forecast minus revised publication, absent without a revision.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "membership": {
-      "description": "Net effect of entry and exit, absent without an update.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "news": {
-      "description": "Old-weight effect of new information, absent without an update.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
     "period": {
       "description": "Fiscal ordinal of the forecasted outcome.",
       "format": "int32",
       "type": "integer"
     },
-    "refit": {
-      "description": "Old-weight effect of refitting, absent without an update.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "revision": {
-      "description": "First minus revised publication, absent without a revision.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "revisions": {
-      "description": "Old-weight effect of historical revisions, absent without an update.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "reweight": {
-      "description": "Weight changes at final levels, absent without an update.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
     "target": {
       "description": "Original target identifier including reporting basis and units.",
       "type": "string"
     },
-    "unattributed": {
-      "description": "Weighted first-release error without an available rerun.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "updated": {
-      "description": "Updated weighted level, absent without a later decision.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "updated_day": {
-      "description": "Later decision day, absent without an update.",
-      "format": "int32",
-      "type": [
-        "integer",
-        "null"
-      ]
+    "update": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForecastUpdateBreakdown"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Sequential update attribution, absent without a later decision."
     }
   },
   "required": [

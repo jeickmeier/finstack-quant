@@ -4055,21 +4055,55 @@ export interface EconNamespace {
    */
   readonly sample: typeof wasm.sample;
   /**
-   * Generate quarterly borrower forecasts from the information available at each decision.
-   * A decision's source_ids cover its latest snapshot. Each fit's evidence.kind selects
-   * a dynamic equation, panel estimates or a direct quantile fit. For direct quantiles,
-   * evidence.lineage records features, labels and current as zero-based positions in
-   * its release_ids. Look up these IDs in the supplied release archive.
-   * Historical exclusion reasons follow the input calendar order.
-   * @param spec - Issuers, targets with units, model names, quarterly decisions and dated releases. Use fiscal quarter ordinals, nonnegative quarter horizons and signed days since 1970-01-01. Each cutoff precedes its decision. Supply a fiscal calendar for forward horizons. Select seasonal, arima, dynamic, pooled, mixed, nardl, within, quantile or a named external model. The training window expands by default. Use nowcast.factor with named series and empty bridge rules to estimate joint macro factors. Optional driver scenarios, combinations and simulations use the same information cutoff.
-   * @returns Scheduled rows, decisions and actual releases. Each row.point holds the schedule ID, model, issue day, prediction in target units, quantiles and crossing flag. Unavailable points have a null value and an explanatory reason. The row records source_available separately from issue day and reserves distribution for simulation diagnostics. Pass selected points as forecasts to evaluateForecasts and keep base releases in actuals. Inspect nowcast.attempts for historical cutoffs, first-release IDs, statuses and reasons. Comparable refit failures withhold covariance and dependent simulation without changing current nowcasts. With previous_cutoff, each pending row reports revision, news and refit effects or an update_reason. Issuer names are own enumerable keys in intercept and excluded-peer objects.
-   * @throws Error - Throws for malformed inputs, invalid timing, duplicate identifiers, unsupported model settings, nonfinite values or excessive workspace.
+   * Select and fit a stationary quarterly ARDL equation by BIC on one common sample.
+   * @param x - Finite driver matrix rows or flat row-major values matching `spec.names`.
+   * @param y - Outcome values aligned with `x`, using `null` for missing quarters.
+   * @param periods - Strictly increasing integer fiscal quarter ordinals aligned with `x` and `y` (Q1 divisible by 4).
+   * @param spec - Driver names, candidate lag orders `(p, q)`, optional `seasonal` flag and optional `start` quarter ordinal.
+   * @returns Selected stable lag order, terms, regression coefficients, design rank, dated residuals, excluded quarters, autoregressive spectral radius and candidate BIC scores.
+   * @throws Error - Throws for invalid containers, non-numeric outcomes, non-integer periods, masked or misaligned rows, or if no candidate has stationary dynamics.
    */
-  readonly forecast: typeof wasm.forecast;
+  readonly ardl: typeof wasm.ardl;
+  /**
+   * Project deterministic conditional mean forecasts forward from a fitted ARDL equation.
+   * @param fit - Frozen ARDL fit returned by `ardl`.
+   * @param spec - Observed `(period, value)` history anchoring the recursion, `(period, values)` driver rows in fitted driver order and inclusive terminal quarter ordinal `end`.
+   * @returns Chronological projected quarter ordinals and conditional mean forecasts in target units.
+   * @throws Error - Throws for malformed inputs, incomplete history or drivers, nonfinite values, invalid terminal period or recursion overflow.
+   */
+  readonly predictArdl: typeof wasm.predictArdl;
+  /**
+   * Estimate quarterly bridge equations (or mixed-frequency macro factors) on ragged monthly indicators with vintage matching.
+   * @param spec - Target names, quarterly and monthly release archives, bridge aggregation rules (or optional `factor` settings paired with empty `rules`), requested quarter range `first`..`last`, closing day `period_end`, cutoffs in epoch days and minimum history and error counts.
+   * @returns Ordered means, optional joint sample covariance, optional fitted `factor` state, per-row equation diagnostics and updates, historical refit `attempts`, matured error counts and excluded error periods.
+   * @throws Error - Throws for invalid labels, dates, rules, aggregation weights, sample thresholds or numerical failure.
+   */
+  readonly nowcast: typeof wasm.nowcast;
+  /**
+   * Fit a quarterly VAR by BIC and condition baseline paths on optional driver scenarios.
+   * @param spec - Driver names, consecutive released `(period, values)` history, optional Gaussian prior moments, decision ordinal `current`, terminal ordinal `end`, `max_lags` (default 1) and named scenario restrictions.
+   * @returns Baseline `"base"` macro path followed by successfully conditioned scenario paths and warnings for scenarios that could not be conditioned.
+   * @throws Error - Throws for gapped or nonfinite history, invalid prior moments, unstable VAR dynamics, duplicate scenario keys or conditioning failure.
+   */
+  readonly conditionalVar: typeof wasm.conditionalVar;
+  /**
+   * Estimate forecast combination weights and aggregate point or empirical mixture forecasts.
+   * @param spec - Combination rule (`equal` or `inverse_mse`, window length, distribution flag), historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
+   * @returns Estimated weights, model MSEs, retained and excluded decisions, combined point forecast, mixture quantiles and negative-outcome probability when available.
+   * @throws Error - Throws for invalid model labels, window lengths, probabilities, decisions, forecasts or numerical overflow.
+   */
+  readonly combineForecasts: typeof wasm.combineForecasts;
+  /**
+   * Simulate predictive ARDL distributions combining Gaussian macro draws and block-bootstrapped shocks.
+   * @param spec - Frozen `ardl` fit, observed outcome history, pre-scenario historical drivers, joint `MacroPath` covering `path.first` through `end`, optional macro innovations and simulation settings (`seed`, `replications`, `retain_draws`).
+   * @returns Chronological forecast steps with quantiles (`p10`, `p50`, `p90`), negative-outcome frequency, draw diagnostics and optional residual-dependence summary.
+   * @throws Error - Throws for invalid fits, incomplete history or path coverage, invalid covariances, missing four-quarter blocks, bad simulation options or numerical failure.
+   */
+  readonly simulateArdl: typeof wasm.simulateArdl;
   /**
    * Explain a weighted forecast error or change between two borrower decisions.
    * @param spec - Target, fiscal period ordinal, decision day and named contributions with nonnegative weights summing to one. Supply actual releases, a later update or both. Express forecasts, realized-driver reruns and intermediate revised, news and assumption levels in the same target units. Use signed days since 1970-01-01, with each decision before the first release.
-   * @returns Weighted forecast and per-model contributions. Available error decompositions use forecast minus actual and separate driver, borrower, unattributed and revision effects. Updates measure the later forecast minus the original.
+   * @returns Weighted forecast and per-model contributions, plus grouped `update` (later forecast and sequential revisions, news, assumptions, refit, reweight and membership changes) and `error` (`first_error`, optional `latest_error`, `driver_error`, `residual_error`, `unattributed` and release `revision`) breakdowns when requested.
    * @throws Error - Throws for invalid weights, inconsistent model labels, incomplete releases, invalid timing, nonfinite values or arithmetic overflow.
    */
   readonly explainForecast: typeof wasm.explainForecast;
@@ -4195,7 +4229,7 @@ export interface EconNamespace {
   readonly predictRobust: typeof wasm.predictRobust;
   /**
    * Export the fitted coefficient estimates and inference as a column-oriented table.
-   * @param fit - Result of linear or the nested fit field from fixedEffects, iv or panelIv. Coefficient order and the stored confidence level are preserved.
+   * @param fit - Result of linear or the nested fit field from fixedEffects or iv. Coefficient order and the stored confidence level are preserved.
    * @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. A term without support for inference has null cells for its statistic, p-value and both endpoints.
    * @throws Error - Throws for a malformed fit, inconsistent coefficient columns or an invalid output table.
    */
@@ -4217,27 +4251,16 @@ export interface EconNamespace {
    */
   readonly panelDependence: typeof wasm.panelDependence;
   /**
-   * Estimate a cross-sectional two-stage least-squares model with one endogenous regressor.
+   * Estimate a cross-sectional or panel two-stage least-squares model with one endogenous regressor.
    * @param controls - Exogenous predictor rows or flat row-major values, excluding the intercept. Pass [] for no controls.
    * @param y - Finite outcomes, one per observation.
    * @param treatment - Finite values of the endogenous regressor in outcome order.
    * @param instruments - Excluded instrument rows or a flat row-major buffer aligned with the outcomes.
-   * @param spec - Control, treatment and instrument names, intercept flag, covariance and confidence level. Omit panel keys.
-   * @returns Structural estimates, covariance and first-stage identification diagnostics.
-   * @throws Error - Throws for malformed data, invalid covariance options, insufficient instrument rank or numerical failure.
+   * @param spec - Control, treatment and instrument names, intercept flag, covariance and confidence level. Omit panel keys for cross sections, or set intercept to false, choose cr0 or cr1 covariance and supply panel keys for panel IV.
+   * @returns Structural estimates, optional panel provenance, covariance and first-stage identification diagnostics.
+   * @throws Error - Throws for malformed data, invalid covariance options, insufficient instrument rank, panel identification collapse or numerical failure.
    */
   readonly iv: typeof wasm.iv;
-  /**
-   * Estimate two-stage least squares using the same fixed effects for every model column.
-   * @param controls - Exogenous predictor rows or flat row-major values without a constant. Pass [] for no controls.
-   * @param y - Finite outcomes in the original panel order.
-   * @param treatment - One finite endogenous regressor value per outcome.
-   * @param instruments - Excluded instrument rows or flat row-major values in panel order.
-   * @param spec - Variable names, panel keys and effects, covariance and confidence level. Set intercept to false.
-   * @returns Structural fit and first-stage diagnostics on the common retained panel sample.
-   * @throws Error - Throws for invalid panel keys, absorbed regressors or instruments, incompatible options or numerical failure.
-   */
-  readonly panelIv: typeof wasm.panelIv;
   /**
    * Test a specified structural effect using the Anderson–Rubin reduced form.
    * @param controls - Exogenous predictor rows or flat row-major values, excluding the constant. Pass [] for no controls.

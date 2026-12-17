@@ -164,8 +164,8 @@ pub struct ExtractionLoss {
     pub total_loss: f64,
     /// Gross loss divided by baseline aggregate gross output, as a fraction.
     pub output_share: f64,
-    /// Gross loss divided by baseline value added, as a fraction.
-    pub gdp_share: f64,
+    /// Gross output loss divided by baseline total value added, as a fraction.
+    pub output_to_value_added: f64,
 }
 
 /// Balanced accounts, production requirements and independent demand and price results.
@@ -200,8 +200,9 @@ pub struct IoFit {
     pub value_added_change: Vec<f64>,
     /// Leontief cost pass-through, expressed as changes from unit prices.
     pub leontief_price_change: Vec<f64>,
-    /// Descriptive Ghosh pass-through, expressed as changes from unit prices.
-    pub ghosh_price_change: Vec<f64>,
+    /// Ghosh value-added cost pass-through in output-value units `G^T (x ⊙ c)`,
+    /// equal by Dietzenbacher duality to `x ⊙ (L^T c)`.
+    pub ghosh_value_change: Vec<f64>,
     /// Sector linkages and distances based on the open table.
     pub network: IoNetwork,
     /// Counterfactual extraction losses if requested.
@@ -269,7 +270,11 @@ pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
         .map(|(i, dx)| finite(dx * rate(value_added[i], output[i])))
         .collect::<Result<_>>()?;
     let leontief_price_change = checked_values(inverse.tr_mul(&costs))?;
-    let ghosh_price_change = checked_values(&ghosh * costs)?;
+    let value_shock = DVector::from(checked_values(DVector::from_iterator(
+        n,
+        output.iter().zip(costs.iter()).map(|(&x, &c)| x * c),
+    ))?);
+    let ghosh_value_change = checked_values(ghosh.tr_mul(&value_shock))?;
     let open = multipliers(spec, &output, &inverse)?;
     let closed = closure(spec, &output, &technical)?;
     let network = network(&output, &technical, &inverse, &ghosh, &open.output)?;
@@ -294,7 +299,7 @@ pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
         demand_change,
         value_added_change,
         leontief_price_change,
-        ghosh_price_change,
+        ghosh_value_change,
         network,
         extraction,
     })
@@ -796,6 +801,6 @@ fn extract(
         sector_loss,
         total_loss,
         output_share: finite(total_loss / neumaier_sum(output.iter().copied())?)?,
-        gdp_share: finite(total_loss / neumaier_sum(value_added.iter().copied())?)?,
+        output_to_value_added: finite(total_loss / neumaier_sum(value_added.iter().copied())?)?,
     })
 }

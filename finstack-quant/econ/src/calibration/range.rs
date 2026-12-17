@@ -107,7 +107,7 @@ pub fn model_confidence_set(spec: &ModelConfidenceSetSpec) -> Result<ModelConfid
                 || sample
                     .rows
                     .windows(2)
-                    .any(|w| w[0].origin.abs_diff(w[1].origin) != 1)
+                    .any(|w| w[0].schedule.origin.abs_diff(w[1].schedule.origin) != 1)
             {
                 group.unavailable =
                     Some("Need consecutive origins covering at least two blocks".into());

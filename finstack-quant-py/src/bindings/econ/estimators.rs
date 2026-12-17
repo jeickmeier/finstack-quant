@@ -1,6 +1,6 @@
 //! Regression, instrument, policy adoption and cutoff study adapters.
 
-use super::input::{matrix, py_to_serde, vector};
+use super::input::{bool_vector, matrix, py_to_serde, vector};
 use crate::bindings::dataframe_utils::real;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
@@ -170,12 +170,12 @@ pub(super) fn predict_robust<'py>(
 pub(super) fn coefficient_table<'py>(
     py: Python<'py>,
     fit: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     let fit: econ::LinearFit = py_to_serde(py, fit, "LinearFit")?;
     let table = py
         .detach(|| econ::coefficient_table(&fit))
         .map_err(core_to_py)?;
-    serde_to_py(py, &table)
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "fixed_effects")]
@@ -278,31 +278,6 @@ pub(super) fn iv<'py>(
     serde_to_py(py, &fit)
 }
 
-#[doc = pydoc!("finstack_quant.econ._estimators", "panel_iv")]
-#[pyfunction]
-pub(super) fn panel_iv<'py>(
-    py: Python<'py>,
-    controls: &Bound<'py, PyAny>,
-    y: &Bound<'py, PyAny>,
-    treatment: &Bound<'py, PyAny>,
-    instruments: &Bound<'py, PyAny>,
-    spec: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let data = iv_inputs(controls, y, treatment, instruments, spec)?;
-    let fit = py
-        .detach(|| {
-            econ::panel_iv(
-                &data.controls,
-                &data.y,
-                &data.treatment,
-                &data.instruments,
-                &data.spec,
-            )
-        })
-        .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
-}
-
 #[doc = pydoc!("finstack_quant.econ._estimators", "anderson_rubin")]
 #[pyfunction]
 pub(super) fn anderson_rubin<'py>(
@@ -340,7 +315,7 @@ pub(super) fn did<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let spec: econ::DidSpec = py_to_serde(py, spec, "DidSpec")?;
     let y = vector(y, "y")?;
-    let treated: Vec<bool> = py_to_serde(py, treated, "treated")?;
+    let treated = bool_vector(treated, "treated")?;
     let fit = py
         .detach(|| econ::did(&y, &treated, &spec))
         .map_err(core_to_py)?;

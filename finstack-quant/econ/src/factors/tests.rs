@@ -149,15 +149,39 @@ fn multiple_factor_estimation_is_unchanged_by_pure_forecast_dates() {
     close(base.value, extended.value);
 }
 
+#[derive(serde::Deserialize)]
+struct DecisionFixture {
+    origin: i32,
+    period_end: i32,
+    cutoff: i32,
+    slot: String,
+}
+
+#[derive(serde::Deserialize)]
+struct BridgeFixture {
+    monthly: Vec<crate::MonthlyRelease>,
+    rules: Vec<crate::BridgeRule>,
+    min_history: usize,
+    min_errors: usize,
+}
+
+#[derive(serde::Deserialize)]
+struct BorrowerFixture {
+    calendar: Vec<crate::FiscalPeriod>,
+    decisions: Vec<DecisionFixture>,
+    releases: Vec<crate::Release>,
+    nowcast: BridgeFixture,
+}
+
 // Same eleven decisions and first-release labels as tests/golden/bridge.R.
 // Feed monthly quarter-on-quarter changes to the factor system. Keep the
 // arithmetic quarterly output growth in its published units for both fits.
 #[test]
 fn juniper_bridge_and_factor_compare_on_identical_release_vintages() {
-    use crate::forecast::nowcast::{NowcastRequest, nowcast};
-    let case: crate::QuarterlyForecastSpec =
+    use crate::{NowcastSpec, nowcast};
+    let case: BorrowerFixture =
         serde_json::from_str(include_str!("../../examples/quarterly_borrower.json")).unwrap();
-    let bridge = case.nowcast.unwrap();
+    let bridge = case.nowcast;
     let quarterly: Vec<_> = case
         .releases
         .iter()
@@ -219,21 +243,23 @@ fn juniper_bridge_and_factor_compare_on_identical_release_vintages() {
         spec.model.cutoff = d.cutoff;
         let factor = factor_nowcast(&spec).unwrap();
         assert!(factor.observed_id.is_none());
-        let benchmark = nowcast(
-            &bridge,
-            &case.releases,
-            "macro",
-            &["output".into()],
-            &NowcastRequest {
-                calendar: &case.calendar,
-                first: d.origin,
-                last: d.origin,
-                period_end: d.period_end,
-                cutoff: d.cutoff,
-                previous_cutoff: None,
-                window: None,
-            },
-        )
+        let benchmark = nowcast(&NowcastSpec {
+            entity: "macro".into(),
+            targets: vec!["output".into()],
+            releases: case.releases.clone(),
+            factor: None,
+            monthly: bridge.monthly.clone(),
+            rules: bridge.rules.clone(),
+            calendar: case.calendar.clone(),
+            first: d.origin,
+            last: d.origin,
+            period_end: d.period_end,
+            cutoff: d.cutoff,
+            previous_cutoff: None,
+            window: None,
+            min_history: bridge.min_history,
+            min_errors: bridge.min_errors,
+        })
         .unwrap();
         absolute[0] += (benchmark.means[0].unwrap() - actual.value).abs();
         absolute[1] += (factor.value - actual.value).abs();
@@ -277,23 +303,9 @@ fn quarterly_factor_updates_match_dense_revisions_and_joint_news() {
 
 #[test]
 fn juniper_factor_history_accounts_for_every_refit() -> finstack_quant_core::Result<()> {
-    let mut spec: crate::QuarterlyForecastSpec =
+    let case: BorrowerFixture =
         serde_json::from_str(include_str!("../../examples/quarterly_borrower.json")).unwrap();
-    spec.decisions
-        .retain(|d| d.origin == 8102 && d.slot == "close");
-    spec.decisions[0].horizons = vec![1];
-    spec.targets.retain(|t| t.name == "fcf");
-    spec.models = vec!["dynamic".into()];
-    spec.scenarios.clear();
-    spec.combinations.clear();
-    spec.simulation = Some(crate::SimulationSpec {
-        seed: 6,
-        replications: 10,
-        retain_draws: false,
-    });
-    let nc = spec.nowcast.as_mut().unwrap();
-    nc.rules.clear();
-    nc.factor = Some(crate::NowcastFactors {
+    let factor = crate::NowcastFactors {
         series: ["orders", "inputs", "fixing", "output", "cost", "rate"]
             .into_iter()
             .enumerate()
@@ -309,9 +321,25 @@ fn juniper_factor_history_accounts_for_every_refit() -> finstack_quant_core::Res
         factors: 1,
         max_iterations: 80,
         tolerance: 1e-3,
-    });
-    let run = crate::forecast(&spec)?;
-    let full = run.decisions[0].nowcast.as_ref().unwrap();
+    };
+    let mut spec = crate::NowcastSpec {
+        entity: "macro".into(),
+        targets: vec!["output".into(), "cost".into(), "rate".into()],
+        releases: case.releases,
+        factor: Some(factor),
+        monthly: case.nowcast.monthly,
+        rules: Vec::new(),
+        calendar: case.calendar,
+        first: 8102,
+        last: 8102,
+        period_end: 20361,
+        cutoff: 20360,
+        previous_cutoff: None,
+        window: None,
+        min_history: case.nowcast.min_history,
+        min_errors: case.nowcast.min_errors,
+    };
+    let full = crate::nowcast(&spec)?;
     assert_eq!(full.errors, 50);
     assert!(full.covariance.is_some());
     assert!(
@@ -319,17 +347,9 @@ fn juniper_factor_history_accounts_for_every_refit() -> finstack_quant_core::Res
             .iter()
             .all(|r| r.update.is_none() && r.update_reason.is_none())
     );
-    spec.decisions[0].previous_cutoff = Some(20320);
-    spec.nowcast
-        .as_mut()
-        .unwrap()
-        .factor
-        .as_mut()
-        .unwrap()
-        .max_iterations = 100;
-    let updated = crate::forecast(&spec)?;
-    let current = updated.decisions[0].nowcast.as_ref().unwrap();
-    assert_eq!(run.rows, updated.rows);
+    spec.previous_cutoff = Some(20320);
+    spec.factor.as_mut().unwrap().max_iterations = 100;
+    let current = crate::nowcast(&spec)?;
     assert_eq!(current.means, full.means);
     assert_eq!(current.covariance, full.covariance);
     assert_eq!(current.attempts, full.attempts);
@@ -337,15 +357,8 @@ fn juniper_factor_history_accounts_for_every_refit() -> finstack_quant_core::Res
         let u = r.update.as_ref().unwrap();
         close(u.prior + u.revision + u.news + u.refit, r.value.unwrap());
     }
-    spec.nowcast
-        .as_mut()
-        .unwrap()
-        .factor
-        .as_mut()
-        .unwrap()
-        .max_iterations = 24;
-    let limited = crate::forecast(&spec)?;
-    let fit = limited.decisions[0].nowcast.as_ref().unwrap();
+    spec.factor.as_mut().unwrap().max_iterations = 24;
+    let fit = crate::nowcast(&spec)?;
     assert_eq!(fit.means, full.means);
     assert_eq!(fit.errors, 31);
     assert_eq!(
@@ -365,7 +378,5 @@ fn juniper_factor_history_accounts_for_every_refit() -> finstack_quant_core::Res
             .all(|a| (a.status == crate::NowcastStatus::Accepted) == a.reason.is_none())
     );
     assert!(fit.covariance.is_none() && fit.reason.is_some());
-    assert!(limited.decisions[0].paths.is_empty());
-    assert!(limited.rows[0].distribution.is_none() && limited.rows[0].point.p10.is_none());
     Ok(())
 }

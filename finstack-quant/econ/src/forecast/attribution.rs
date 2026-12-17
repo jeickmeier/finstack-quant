@@ -27,7 +27,7 @@ pub struct ProjectionPath {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FrozenProjection {
-    /// Original equation from [`crate::ForecastEvidence::Dynamic`]. Hindsight calculations never re-estimate it.
+    /// Original equation from [`crate::ardl`]. Hindsight calculations never re-estimate it.
     pub fit: ArdlFit,
     /// Original outcome history and full driver path at the decision.
     pub initial: ProjectionPath,
@@ -98,7 +98,7 @@ pub struct ForecastUpdate {
 }
 
 /// Actual observations used solely to explain the original forecast error.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastOutcome {
     /// First reported amount in the forecast's units and reporting basis.
@@ -161,9 +161,55 @@ pub struct ForecastContribution {
     /// Frozen weight times original forecast less the realized-driver projection.
     pub driver_error: f64,
     /// Frozen weight times the realized-driver projection less the first outcome.
-    pub borrower_error: f64,
+    pub residual_error: f64,
     /// Weighted first-release error for a forecast without a driver rerun.
     pub unattributed: f64,
+}
+
+/// Ordered sequential attribution of a forecast update in target units.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForecastUpdateBreakdown {
+    /// Later decision day in whole days since 1970-01-01.
+    pub decision: i32,
+    /// Updated weighted level in target units.
+    pub forecast: f64,
+    /// Updated less original weighted forecast.
+    pub change: f64,
+    /// Old-weight effect of historical revisions.
+    pub revisions: f64,
+    /// Old-weight effect of new observations after revisions.
+    pub news: f64,
+    /// Old-weight effect of changed assumptions or guidance.
+    pub assumptions: f64,
+    /// Old-weight effect of refitting.
+    pub refit: f64,
+    /// Weight changes evaluated at updated model levels for continuing members.
+    pub reweight: f64,
+    /// Net effect of model entry and exit.
+    pub membership: f64,
+}
+
+/// Forecast-minus-actual error decomposition against first and revised releases.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForecastErrorBreakdown {
+    /// First release day in whole days since 1970-01-01.
+    pub first_day: i32,
+    /// Revision day in whole days since 1970-01-01, absent without a revision.
+    pub latest_day: Option<i32>,
+    /// Original forecast minus first publication.
+    pub first_error: f64,
+    /// Original forecast minus revised publication, absent without a revision.
+    pub latest_error: Option<f64>,
+    /// Weighted error due to driver assumptions for rerunnable models only.
+    pub driver_error: Option<f64>,
+    /// Weighted remaining first-release error for rerunnable models only.
+    pub residual_error: Option<f64>,
+    /// Weighted first-release error without an available rerun.
+    pub unattributed: f64,
+    /// First minus revised publication, absent without a revision.
+    pub revision: Option<f64>,
 }
 
 /// Reconciled sequential forecast changes and original forecast-minus-actual errors.
@@ -176,42 +222,12 @@ pub struct ForecastExplanation {
     pub period: i32,
     /// Original decision day since 1970-01-01.
     pub decision: i32,
-    /// Later decision day, absent without an update.
-    pub updated_day: Option<i32>,
-    /// First release day, absent until an actual is supplied.
-    pub first_day: Option<i32>,
-    /// Revision day, absent without a revision.
-    pub latest_day: Option<i32>,
     /// Original weighted forecast in target units.
     pub forecast: f64,
-    /// Updated weighted level, absent without a later decision.
-    pub updated: Option<f64>,
-    /// Updated less original forecast, absent without a later decision.
-    pub change: Option<f64>,
-    /// Old-weight effect of historical revisions, absent without an update.
-    pub revisions: Option<f64>,
-    /// Old-weight effect of new information, absent without an update.
-    pub news: Option<f64>,
-    /// Old-weight effect of changed assumptions, absent without an update.
-    pub assumptions: Option<f64>,
-    /// Old-weight effect of refitting, absent without an update.
-    pub refit: Option<f64>,
-    /// Weight changes at final levels, absent without an update.
-    pub reweight: Option<f64>,
-    /// Net effect of entry and exit, absent without an update.
-    pub membership: Option<f64>,
-    /// Original forecast minus first publication, absent without an actual.
-    pub first_error: Option<f64>,
-    /// Original forecast minus revised publication, absent without a revision.
-    pub latest_error: Option<f64>,
-    /// Weighted error due to driver assumptions for rerunnable models only.
-    pub driver_error: Option<f64>,
-    /// Weighted remaining first-release error for rerunnable models only.
-    pub borrower_error: Option<f64>,
-    /// Weighted first-release error without an available rerun.
-    pub unattributed: Option<f64>,
-    /// First minus revised publication, absent without a revision.
-    pub revision: Option<f64>,
+    /// Sequential update attribution, absent without a later decision.
+    pub update: Option<ForecastUpdateBreakdown>,
+    /// Forecast-minus-actual decomposition, absent without a published actual.
+    pub error: Option<ForecastErrorBreakdown>,
     /// One row per model ordered by model name, including entrants and exits.
     pub contributions: Vec<ForecastContribution>,
 }
@@ -426,6 +442,25 @@ impl UpdatedComponent {
                 ));
             }
             news = next.run(&p.fit, end, None)?;
+            let prev_start = start_period(end, path.drivers.len())?;
+            let next_start = start_period(end, next.drivers.len())?;
+            let overlap_start = prev_start.max(next_start);
+            for t in overlap_start..=end {
+                let prev_row = &path.drivers[(i64::from(t) - i64::from(prev_start)) as usize];
+                let next_row = &next.drivers[(i64::from(t) - i64::from(next_start)) as usize];
+                if prev_row != next_row {
+                    if t <= path.last_period {
+                        return Err(Error::Validation(
+                            "Changes to historical drivers belong in the revision step".into(),
+                        ));
+                    }
+                    if t > next.last_period {
+                        return Err(Error::Validation(
+                            "Changes to future drivers belong in the assumptions step".into(),
+                        ));
+                    }
+                }
+            }
             path = next;
         }
         let replacement = steps.assumptions.as_deref();
@@ -478,7 +513,7 @@ fn contribution(
         match (&spec.actual, c.realized) {
             (Some(a), Some(g)) => {
                 c.driver_error = old.weight * difference(old.forecast, g)?;
-                c.borrower_error = old.weight * difference(g, a.first)?;
+                c.residual_error = old.weight * difference(g, a.first)?;
             }
             (Some(a), None) => c.unattributed = old.weight * difference(old.forecast, a.first)?,
             (None, Some(_)) => {
@@ -514,8 +549,8 @@ fn contribution(
 /// The update applies historical revisions, new information, assumptions,
 /// refitting and weight changes in that order. Contributions depend on this
 /// order. Membership changes enter separately. The miss holds original
-/// weights and borrower history fixed and separates economic drivers from
-/// remaining error and revisions. No forecast from this call enters training.
+/// weights and history fixed and separates economic drivers from
+/// remaining residual error and revisions. No forecast from this call enters training.
 ///
 /// # Arguments
 ///
@@ -568,39 +603,45 @@ pub fn explain_forecast(spec: &ExplanationSpec) -> Result<ForecastExplanation> {
         })
         .collect::<Result<Vec<_>>>()?;
     let forecast = neumaier_sum(original.values().map(|m| m.weight * m.forecast))?;
-    let next = update
-        .map(|_| neumaier_sum(updated.values().map(|m| m.weight * m.forecast)))
-        .transpose()?;
     let sum = |pick: fn(&ForecastContribution) -> f64| neumaier_sum(contributions.iter().map(pick));
-    let delta = |pick: fn(&ForecastContribution) -> f64| update.map(|_| sum(pick)).transpose();
+    let update_breakdown = update
+        .map(|u| {
+            let next = neumaier_sum(updated.values().map(|m| m.weight * m.forecast))?;
+            Ok::<_, Error>(ForecastUpdateBreakdown {
+                decision: u.decision,
+                forecast: next,
+                change: difference(next, forecast)?,
+                revisions: sum(|c| c.revisions)?,
+                news: sum(|c| c.news)?,
+                assumptions: sum(|c| c.assumptions)?,
+                refit: sum(|c| c.refit)?,
+                reweight: sum(|c| c.reweight)?,
+                membership: sum(|c| c.membership)?,
+            })
+        })
+        .transpose()?;
     let rerun = contributions.iter().any(|c| c.realized.is_some());
+    let error_breakdown = actual
+        .map(|a| {
+            Ok::<_, Error>(ForecastErrorBreakdown {
+                first_day: a.first_day,
+                latest_day: a.latest_day,
+                first_error: difference(forecast, a.first)?,
+                latest_error: a.latest.map(|v| difference(forecast, v)).transpose()?,
+                driver_error: rerun.then(|| sum(|c| c.driver_error)).transpose()?,
+                residual_error: rerun.then(|| sum(|c| c.residual_error)).transpose()?,
+                unattributed: sum(|c| c.unattributed)?,
+                revision: a.latest.map(|v| difference(a.first, v)).transpose()?,
+            })
+        })
+        .transpose()?;
     Ok(ForecastExplanation {
         target: spec.target.clone(),
         period: spec.period,
         decision: spec.decision,
-        updated_day: update.map(|u| u.decision),
-        first_day: actual.map(|a| a.first_day),
-        latest_day: actual.and_then(|a| a.latest_day),
         forecast,
-        updated: next,
-        change: next.map(|v| difference(v, forecast)).transpose()?,
-        revisions: delta(|c| c.revisions)?,
-        news: delta(|c| c.news)?,
-        assumptions: delta(|c| c.assumptions)?,
-        refit: delta(|c| c.refit)?,
-        reweight: delta(|c| c.reweight)?,
-        membership: delta(|c| c.membership)?,
-        first_error: actual.map(|a| difference(forecast, a.first)).transpose()?,
-        latest_error: actual
-            .and_then(|a| a.latest)
-            .map(|v| difference(forecast, v))
-            .transpose()?,
-        driver_error: rerun.then(|| sum(|c| c.driver_error)).transpose()?,
-        borrower_error: rerun.then(|| sum(|c| c.borrower_error)).transpose()?,
-        unattributed: actual.map(|_| sum(|c| c.unattributed)).transpose()?,
-        revision: actual
-            .and_then(|a| a.latest.map(|v| difference(a.first, v)))
-            .transpose()?,
+        update: update_breakdown,
+        error: error_breakdown,
         contributions,
     })
 }
@@ -679,17 +720,19 @@ mod tests {
         let mut spec = explanation_example();
         let fit = explain_forecast(&spec)?;
         close(Some(fit.forecast), 9.2);
-        close(fit.first_error, 5.2);
-        close(fit.latest_error, 6.2);
-        close(fit.revision, 1.0);
-        close(fit.driver_error, 0.2);
-        close(fit.borrower_error, 0.2);
-        close(fit.unattributed, 4.8);
-        assert!(fit.change.is_none());
+        let err = fit.error.unwrap();
+        close(Some(err.first_error), 5.2);
+        close(err.latest_error, 6.2);
+        close(err.revision, 1.0);
+        close(err.driver_error, 0.2);
+        close(err.residual_error, 0.2);
+        close(Some(err.unattributed), 4.8);
+        assert!(fit.update.is_none());
         spec.components[1].realized = None;
         let opaque = explain_forecast(&spec)?;
-        close(opaque.unattributed, 5.2);
-        assert!(opaque.driver_error.is_none() && opaque.borrower_error.is_none());
+        let opaque_err = opaque.error.unwrap();
+        close(Some(opaque_err.unattributed), 5.2);
+        assert!(opaque_err.driver_error.is_none() && opaque_err.residual_error.is_none());
         Ok(())
     }
 
@@ -698,12 +741,13 @@ mod tests {
         let mut spec = explanation_example();
         spec.update = Some(update());
         let fit = explain_forecast(&spec)?;
-        close(fit.updated, 5.5);
-        close(fit.change, -3.7);
-        close(fit.assumptions, -1.6);
-        close(fit.reweight, -2.4);
-        close(fit.membership, 0.3);
-        close(fit.first_error, 5.2);
+        let upd = fit.update.unwrap();
+        close(Some(upd.forecast), 5.5);
+        close(Some(upd.change), -3.7);
+        close(Some(upd.assumptions), -1.6);
+        close(Some(upd.reweight), -2.4);
+        close(Some(upd.membership), 0.3);
+        close(Some(fit.error.unwrap().first_error), 5.2);
         assert_eq!(fit.contributions.len(), 3);
         spec.components.reverse();
         assert_eq!(fit, explain_forecast(&spec)?);
@@ -717,6 +761,7 @@ mod tests {
                 names: vec!["orders".into()],
                 orders: vec![order],
                 seasonal: false,
+                start: None,
             },
             order,
             terms: vec![
@@ -762,7 +807,7 @@ mod tests {
             news: Some(ProjectionPath {
                 last_period: 3,
                 history: vec![8.0, 4.0],
-                drivers: vec![vec![1.0]],
+                drivers: vec![vec![2.0], vec![1.0]],
             }),
             assumptions: Some(vec![vec![4.0]]),
             refit: Some(equation(0.25)),
@@ -780,18 +825,68 @@ mod tests {
             }],
         });
         let fit = explain_forecast(&spec)?;
-        close(fit.change, 2.0);
-        close(fit.revisions, 1.0);
-        close(fit.news, -1.0);
-        close(fit.assumptions, 3.0);
-        close(fit.refit, -1.0);
-        close(fit.driver_error, 2.0);
-        close(fit.borrower_error, -3.0);
-        close(fit.first_error, -1.0);
-        close(fit.latest_error, 0.0);
+        let upd = fit.update.unwrap();
+        let err = fit.error.unwrap();
+        close(Some(upd.change), 2.0);
+        close(Some(upd.revisions), 1.0);
+        close(Some(upd.news), -1.0);
+        close(Some(upd.assumptions), 3.0);
+        close(Some(upd.refit), -1.0);
+        close(err.driver_error, 2.0);
+        close(err.residual_error, -3.0);
+        close(Some(err.first_error), -1.0);
+        close(err.latest_error, 0.0);
         spec.components[0].forecast = 100.0;
         assert!(explain_forecast(&spec).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn news_step_rejects_driver_changes_outside_newly_observed_quarters() {
+        let make_spec = |historical_driver: f64, future_driver: f64| {
+            let mut spec = explanation_example();
+            spec.actual = None;
+            spec.components = vec![ForecastComponent {
+                model: "dynamic".into(),
+                forecast: 3.0,
+                weight: 1.0,
+                realized: None,
+                projection: Some(FrozenProjection {
+                    fit: equation(0.5),
+                    initial: ProjectionPath {
+                        last_period: 2,
+                        history: vec![4.0],
+                        drivers: vec![vec![5.0], vec![2.0], vec![1.0]],
+                    },
+                    realized: None,
+                }),
+            }];
+            spec.update = Some(ForecastUpdate {
+                decision: 15,
+                components: vec![UpdatedComponent {
+                    model: "dynamic".into(),
+                    forecast: 0.5 * 4.0 + future_driver,
+                    weight: 1.0,
+                    revised: None,
+                    news: None,
+                    assumptions: None,
+                    paths: Some(UpdatePaths {
+                        revised: None,
+                        news: Some(ProjectionPath {
+                            last_period: 3,
+                            history: vec![4.0, 4.0],
+                            drivers: vec![vec![historical_driver], vec![9.0], vec![future_driver]],
+                        }),
+                        assumptions: None,
+                        refit: None,
+                    }),
+                }],
+            });
+            spec
+        };
+        assert!(explain_forecast(&make_spec(5.0, 1.0)).is_ok());
+        assert!(explain_forecast(&make_spec(6.0, 1.0)).is_err());
+        assert!(explain_forecast(&make_spec(5.0, 2.0)).is_err());
     }
 
     #[test]

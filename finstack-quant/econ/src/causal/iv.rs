@@ -4,7 +4,7 @@
 //! treatment enters the second solve. Its covariance uses structural errors.
 //! See [IV estimation and covariance](https://bashtage.github.io/linearmodels/iv/mathematical-formula.html).
 
-use crate::regression::linear::{self, negligible_residual, residual_tolerance};
+use crate::regression::linear::{self, residual_tolerance};
 use crate::{Covariance, LinearFit, LinearSpec, PanelIndex, PanelSummary, panel};
 use finstack_quant_core::math::{
     special_functions::{chi_squared_survival, f_survival},
@@ -47,7 +47,7 @@ pub enum TestLaw {
 /// Joint test on the excluded instruments in a reduced-form regression.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ArTest {
+pub struct InstrumentTest {
     /// Hypothesized outcome change per treatment unit. Absent for first-stage relevance.
     pub null: Option<f64>,
     /// Reference law for the reported statistic.
@@ -77,10 +77,13 @@ pub struct IvFit {
     /// Fraction of treatment variation after controls explained by the excluded instruments.
     pub partial_r_squared: f64,
     /// Joint test that the excluded instrument coefficients in the first stage are zero.
-    pub first_stage: ArTest,
+    pub first_stage: InstrumentTest,
 }
 
-/// Fit cross-sectional two-stage least squares for a single endogenous treatment.
+/// Fit two-stage least squares for a single endogenous treatment (cross-sectional or fixed effects).
+///
+/// Supply `spec.panel` with `intercept: false` and CR0 or CR1 covariance to absorb entity
+/// (and optional period) fixed effects identically in both stages.
 ///
 /// # Arguments
 ///
@@ -90,8 +93,7 @@ pub struct IvFit {
 /// * `treatment` - One finite endogenous regressor per outcome in original units.
 /// * `instruments` - Finite excluded instruments in observation-major order with one
 ///   column per instrument label. Do not repeat controls.
-/// * `spec` - Labels, intercept, interval coverage and classical or HC1 covariance.
-///   Leave the panel index absent.
+/// * `spec` - Labels, intercept, interval coverage, optional panel absorption and covariance rule.
 ///
 /// # Errors
 ///
@@ -105,41 +107,6 @@ pub fn iv(
     instruments: &[f64],
     spec: &IvSpec,
 ) -> Result<IvFit> {
-    if spec.panel.is_some() {
-        return Err(Error::Validation(
-            "iv requires a cross section. Use panel_iv for fixed effects".into(),
-        ));
-    }
-    Sample::prepare(controls, y, treatment, instruments, spec)?.estimate(spec)
-}
-
-/// Fit fixed-effects two-stage least squares with entity-clustered errors.
-///
-/// # Arguments
-///
-/// * `controls` - Finite exogenous controls in observation-major order, or empty
-///   for no controls. The width must match the control labels.
-/// * `y` - One finite outcome per original unit-period row.
-/// * `treatment` - One finite endogenous regressor per original row.
-/// * `instruments` - Finite excluded instruments in observation-major order with
-///   the same rows as the outcome and one column per instrument label.
-/// * `spec` - Panel keys, effects, labels, interval coverage and CR0 or CR1 covariance.
-///   Disable the intercept because absorption includes the constant.
-///
-/// # Errors
-///
-/// Rejects invalid panels, rank-deficient within designs and unavailable
-/// residual degrees of freedom. Propagates absorption and numerical failures.
-pub fn panel_iv(
-    controls: &[f64],
-    y: &[f64],
-    treatment: &[f64],
-    instruments: &[f64],
-    spec: &IvSpec,
-) -> Result<IvFit> {
-    if spec.panel.is_none() {
-        return Err(Error::Validation("panel_iv requires a panel index".into()));
-    }
     Sample::prepare(controls, y, treatment, instruments, spec)?.estimate(spec)
 }
 
@@ -157,7 +124,7 @@ pub fn panel_iv(
 /// * `treatment` - Finite endogenous treatment values aligned with `y`.
 /// * `instruments` - Excluded finite instruments in observation-major order,
 ///   with one column per instrument label.
-/// * `spec` - Design, covariance and level as for [`iv`] or [`panel_iv`].
+/// * `spec` - Design, covariance and level as for [`iv`].
 ///   A panel index requests identical fixed-effect absorption on all columns.
 /// * `null` - Finite candidate slope in outcome units per treatment unit.
 ///
@@ -172,7 +139,7 @@ pub fn anderson_rubin(
     instruments: &[f64],
     spec: &IvSpec,
     null: f64,
-) -> Result<ArTest> {
+) -> Result<InstrumentTest> {
     if !null.is_finite() {
         return Err(Error::Validation(
             "Anderson–Rubin null must be finite".into(),
@@ -191,7 +158,15 @@ pub fn anderson_rubin(
         ));
     }
     let solution = sample.reduced_form(&adjusted)?;
-    sample.test(&solution, &adjusted, spec.instruments.len(), Some(null))
+    let floor = residual_tolerance(&sample.y, spec.intercept)
+        + null.abs() * residual_tolerance(&sample.d, spec.intercept);
+    sample.test(
+        &solution,
+        &adjusted,
+        spec.instruments.len(),
+        Some(null),
+        floor,
+    )
 }
 
 struct Sample {
@@ -328,7 +303,7 @@ impl Sample {
         let width = self.reduced.names.len();
         let (first, partial_r_squared) =
             first_stage(&self.design, width, p, &self.d, spec.intercept)?;
-        let first_stage = self.test(&first, &self.d, spec.instruments.len(), None)?;
+        let first_stage = self.test(&first, &self.d, spec.instruments.len(), None, 0.0)?;
         let (second, structural) = structural_fit(
             &self.design,
             width,
@@ -362,11 +337,12 @@ impl Sample {
         outcome: &[f64],
         q: usize,
         null: Option<f64>,
-    ) -> Result<ArTest> {
+        tolerance_floor: f64,
+    ) -> Result<InstrumentTest> {
         let classical = matches!(self.reduced.covariance, Covariance::Classical);
         let n = self.rows.len();
         let residual_df = n - self.absorbed() - solution.coefficients().len();
-        let mut test = ArTest {
+        let mut test = InstrumentTest {
             null,
             law: if classical {
                 TestLaw::F
@@ -380,7 +356,8 @@ impl Sample {
             p_value: None,
             unavailable: None,
         };
-        if negligible_residual(solution.residuals(), outcome, self.reduced.intercept) {
+        let tol = residual_tolerance(outcome, self.reduced.intercept).max(tolerance_floor);
+        if solution.residuals().iter().all(|v| v.abs() <= tol) {
             test.unavailable = Some("Reduced form has no residual variation".into());
             return Ok(test);
         }

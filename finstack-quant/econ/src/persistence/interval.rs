@@ -1,9 +1,10 @@
 //! Candidate-specific bootstrap quantiles for the nonexplosive AR(1) model.
 
-use super::statistics::{centered, innovations};
+use super::statistics::centered;
 use crate::{
     check_level, mean_reversion,
     regression::bootstrap::{default_level, default_replications},
+    series::reversion::ar1_residuals,
 };
 use finstack_quant_core::{
     Error, Result,
@@ -13,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Reproducible grid bootstrap settings.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HalfLifeSpec {
     /// PCG seed for the innovation indices shared across candidate coefficients.
@@ -39,7 +40,7 @@ impl HalfLifeSpec {
 }
 
 /// Confidence interval for the magnitude decay time under nonexplosive AR(1).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HalfLifeInterval {
     /// Number of observed one-step transitions.
@@ -79,7 +80,7 @@ pub struct HalfLifeInterval {
 ///
 /// # Arguments
 ///
-/// * `y` - At least four equally spaced finite levels, oldest first, without
+/// * `y` - At least eight equally spaced finite levels, oldest first, without
 ///   missing periods. Half-life is measured in those observation periods.
 /// * `spec` - Seed, replications per coefficient and two-sided coverage.
 ///   Each tail must have resolution of at least one draw out of B + 1.
@@ -87,19 +88,24 @@ pub struct HalfLifeInterval {
 /// # Errors
 ///
 /// Rejects malformed observations or settings, degenerate regressions,
-/// excessive work, unresolved resamples and an empty confidence set.
+/// excessive work, unresolved resamples exceeding 5% of draws and an empty
+/// confidence set.
 pub fn half_life_interval(y: &[f64], spec: &HalfLifeSpec) -> Result<HalfLifeInterval> {
     spec.validate()?;
     let n = y.len().saturating_sub(1);
-    // 33 uniform points, up to 17 near the estimate and two 12-step refinements.
-    if n < 3 || n.saturating_mul(spec.replications).saturating_mul(74) > 1_000_000_000 {
+    if n < 7 {
         return Err(Error::Validation(
-            "Grid bootstrap needs four or more levels and bounded work".into(),
+            "Grid bootstrap needs eight or more levels".into(),
         ));
     }
+    // 33 uniform points, up to 17 near the estimate and two 12-step refinements.
+    crate::check_work(
+        n.saturating_mul(spec.replications).saturating_mul(74),
+        "Grid bootstrap",
+    )?;
     let fit = mean_reversion(y)?;
     let x = centered(y)?;
-    let errors = innovations(&x, fit.phi)?;
+    let errors = ar1_residuals(&x, fit.phi)?;
     let x_bar = neumaier_sum(x[..n].iter().copied())? / n as f64;
     let sxx = neumaier_sum(x[..n].iter().map(|v| (v - x_bar).powi(2)))?;
     let rss = neumaier_sum(errors.iter().map(|e| e * e))?;
@@ -115,17 +121,32 @@ pub fn half_life_interval(y: &[f64], spec: &HalfLifeSpec) -> Result<HalfLifeInte
     grid.sort_unstable_by(f64::total_cmp);
     grid.dedup();
 
+    let max_skipped = spec.replications / 20;
     let accepts = |phi: f64| -> Result<bool> {
         let observed = (fit.phi - phi) / se;
         let mut rng = Pcg64Rng::new(u64::from(spec.seed), 0);
         let mut below = 1;
         let mut above = 1;
+        let mut valid = 0usize;
+        let mut skipped = 0usize;
         for _ in 0..spec.replications {
-            let t = resampled_t(&errors, x[0], phi, &mut rng)?;
-            below += usize::from(t <= observed);
-            above += usize::from(t >= observed);
+            match resampled_t(&errors, x[0], phi, &mut rng)? {
+                Some(t) => {
+                    below += usize::from(t <= observed);
+                    above += usize::from(t >= observed);
+                    valid += 1;
+                }
+                None => {
+                    skipped += 1;
+                    if skipped > max_skipped {
+                        return Err(Error::Validation(
+                            "Degenerate AR(1) innovation resample".into(),
+                        ));
+                    }
+                }
+            }
         }
-        let tail = below.min(above) as f64 / (spec.replications + 1) as f64;
+        let tail = below.min(above) as f64 / (valid + 1) as f64;
         Ok(2.0 * tail > 1.0 - spec.level + 2.0 * f64::EPSILON)
     };
     let mut first = None;
@@ -192,7 +213,7 @@ pub fn half_life_interval(y: &[f64], spec: &HalfLifeSpec) -> Result<HalfLifeInte
 // in e ~ 1 + x. Update centered cross-products during simulation so the
 // full path and a regression matrix are never materialized for each draw.
 // Levels are already scaled, innovations bounded and |phi| <= 1.
-fn resampled_t(errors: &[f64], mut x: f64, phi: f64, rng: &mut Pcg64Rng) -> Result<f64> {
+fn resampled_t(errors: &[f64], mut x: f64, phi: f64, rng: &mut Pcg64Rng) -> Result<Option<f64>> {
     let mut x_bar = 0.;
     let mut e_bar = 0.;
     let mut xx = 0.;
@@ -211,9 +232,9 @@ fn resampled_t(errors: &[f64], mut x: f64, phi: f64, rng: &mut Pcg64Rng) -> Resu
     }
     let determinant = xx * ee - xe * xe;
     if determinant <= 16. * f64::EPSILON * xx * ee {
-        return Err(Error::Validation(
-            "Degenerate AR(1) innovation resample".into(),
-        ));
+        return Ok(None);
     }
-    Ok(xe * (((errors.len() - 2) as f64) / determinant).sqrt())
+    Ok(Some(
+        xe * (((errors.len() - 2) as f64) / determinant).sqrt(),
+    ))
 }

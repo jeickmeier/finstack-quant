@@ -18,10 +18,6 @@ export type Aggregation = "sum" | "last" | "average";
  */
 export type Alternative = "two_sided" | "greater" | "less";
 /**
- * Reference distribution of a joint excluded-instrument test.
- */
-export type TestLaw = "f" | "chi_squared";
-/**
  * Biproportional scaling rule.
  */
 export type BalanceMethod = "ras" | "gras";
@@ -83,83 +79,6 @@ export type VolatilityMean = "zero" | "constant";
  */
 export type GarchModel = "garch" | "gjr_garch" | "egarch";
 /**
- * Estimator-specific evidence with a single authoritative coefficient vector.
- */
-export type ForecastEvidence =
-  | {
-      /**
-       * Coefficients, lag selection, diagnostics and dated residuals.
-       */
-      equation: ArdlFit;
-      kind: "dynamic";
-    }
-  | {
-      /**
-       * Point estimates in term order.
-       */
-      coefficients: number[];
-      /**
-       * Recovered static intercepts for retained issuers only.
-       */
-      intercepts: {
-        [k: string]: number;
-      };
-      /**
-       * Distinct retained issuers.
-       */
-      issuer_count: number;
-      kind: "panel";
-      /**
-       * Distinct retained fiscal quarters.
-       */
-      period_count: number;
-      /**
-       * REML variances and issuer shrinkage estimates for a mixed fit.
-       */
-      random?: RandomIntercepts | null;
-      /**
-       * Standard errors in term order, null for unresolved terms and empty if unavailable.
-       */
-      std_errors: (number | null)[];
-      /**
-       * Coefficient names in fitted order.
-       */
-      terms: string[];
-    }
-  | {
-      /**
-       * Estimates in quantile-major order and then term order.
-       */
-      coefficients: number[];
-      /**
-       * Forecast horizon in quarters.
-       */
-      horizon: number;
-      kind: "direct";
-      /**
-       * Historical feature vintages, origins, exclusions and release positions.
-       */
-      lineage: DirectEvidence;
-      /**
-       * Bootstrap standard errors in coefficient order. Empty when unavailable.
-       */
-      std_errors: number[];
-      /**
-       * Coefficient names in fitted order.
-       */
-      terms: string[];
-    };
-/**
- * Why a historical origin was left out of one direct forecast fit.
- */
-export type DirectExclusion =
-  "out_of_range" | "missing_label" | "missing_filing" | "invalid_slot" | "published" | "missing_predictor";
-/**
- * Outcome of one historical attempt to measure joint forecast errors.
- */
-export type NowcastStatus =
-  "accepted" | "cutoff" | "outcome" | "mask" | "lag" | "insufficient_history" | "convergence" | "numerical";
-/**
  * Determinants switched between the two years in the requested sequence.
  */
 export type OutputFactor = "technology" | "final_demand" | "level" | "mix" | "destination";
@@ -212,6 +131,10 @@ export type ForecastExclusion = "incomplete" | "failed" | "superseded" | "unmatu
  */
 export type GmmWeighting = "identity" | "two_stage" | "two_step";
 /**
+ * Reference distribution of a joint excluded-instrument test.
+ */
+export type TestLaw = "f" | "chi_squared";
+/**
  * Position relative to the mean backward and forward linkage among active sectors.
  */
 export type Linkage = "key" | "backward" | "forward" | "independent" | "inactive";
@@ -227,6 +150,11 @@ export type KpssBound = "below" | "above";
  * Deterministic component permitted by the stationary null.
  */
 export type KpssRegression = "constant" | "trend";
+/**
+ * Outcome of one historical attempt to measure joint forecast errors.
+ */
+export type NowcastStatus =
+  "accepted" | "cutoff" | "outcome" | "mask" | "lag" | "insufficient_history" | "convergence" | "numerical";
 /**
  * Joint interpretation of the ADF unit-root and KPSS stationarity nulls.
  */
@@ -349,43 +277,6 @@ export interface AnnouncementEffect {
   unavailable?: string | null;
 }
 /**
- * Anderson-Rubin test result for a specified structural effect.
- */
-export interface ArTest {
-  /**
-   * Reduced-form residual degrees of freedom for a classical F test only.
-   */
-  denominator_df?: number | null;
-  /**
-   * Number of excluded instruments, also the F numerator or chi-square degrees of freedom.
-   */
-  df: number;
-  /**
-   * Reference law for the reported statistic.
-   */
-  law: TestLaw;
-  /**
-   * Retained observations after any singleton pruning.
-   */
-  n_obs: number;
-  /**
-   * Hypothesized outcome change per treatment unit. Absent for first-stage relevance.
-   */
-  null?: number | null;
-  /**
-   * Upper-tail probability under the stated law, absent when the test is unavailable.
-   */
-  p_value?: number | null;
-  /**
-   * F or Wald statistic, absent when its covariance cannot support the restrictions.
-   */
-  statistic?: number | null;
-  /**
-   * Reason a valid design has no estimable test statistic or p-value.
-   */
-  unavailable?: string | null;
-}
-/**
  * Lag count and fitted degrees of freedom for the ARCH diagnostic.
  */
 export interface ArchLmSpec {
@@ -428,140 +319,7 @@ export interface ArchLmTest {
   statistic: number;
 }
 /**
- * Prior out-of-sample predictions for single-date combination weighting.
- */
-export interface ArchivedForecast {
-  /**
-   * Frozen predictions for these models without later realized outcomes.
-   */
-  forecasts: ForecastPoint[];
-  /**
-   * Fiscal decision that originally produced the forecasts.
-   */
-  schedule: ForecastSchedule;
-}
-/**
- * One frozen point prediction or an explicit failed attempt.
- */
-export interface ForecastPoint {
-  /**
-   * ID of the issuer and target release already available at issue.
-   */
-  base_id?: string | null;
-  /**
-   * Fiscal ordinal of that base. Supply together with `base_id` and `steps`.
-   */
-  base_period?: number | null;
-  /**
-   * True if the submitted quantiles crossed, including when the endpoints were
-   * suppressed. Defaults to false. Raw inverted levels are also counted.
-   */
-  crossed?: boolean;
-  /**
-   * Issue day since 1970-01-01, at or before the common cutoff.
-   */
-  issued: number;
-  /**
-   * Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.
-   */
-  lower?: number | null;
-  /**
-   * Model name from the evaluation specification, unique within each scheduled comparison.
-   */
-  model: string;
-  /**
-   * Optional predictive 10th percentile in target units.
-   */
-  p10?: number | null;
-  /**
-   * Optional predictive median in target units.
-   */
-  p50?: number | null;
-  /**
-   * Optional predictive 90th percentile in target units.
-   */
-  p90?: number | null;
-  /**
-   * Nonblank reason for a failed fit. Must be absent when a forecast was supplied.
-   */
-  reason?: string | null;
-  /**
-   * Stable identifier of the comparison this prediction belongs to.
-   */
-  schedule_id: string;
-  /**
-   * Fiscal steps from the observable reporting base at issue to the target.
-   * A count alone does not establish eligibility for inference.
-   */
-  steps?: number | null;
-  /**
-   * Inclusive finite upper interval endpoint, at least as large as the lower endpoint.
-   */
-  upper?: number | null;
-  /**
-   * Finite point forecast in the target units. Absent only for a failed attempt.
-   */
-  value?: number | null;
-}
-/**
- * One expected comparison across all requested models, including missing attempts.
- */
-export interface ForecastSchedule {
-  /**
-   * Comparable group for equal-issuer aggregation.
-   */
-  cohort: string;
-  /**
-   * Inclusive information cutoff in days since 1970-01-01, strictly before the decision.
-   */
-  cutoff: number;
-  /**
-   * Decision day since 1970-01-01. Must precede the first release for a proposed forecast.
-   */
-  decision: number;
-  /**
-   * Stable, unique identifier shared by the forecasts at this information cutoff.
-   */
-  id: string;
-  /**
-   * Entity identifier used to match forecasts with released actuals.
-   */
-  issuer: string;
-  /**
-   * Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
-   */
-  origin: number;
-  /**
-   * Last day of the origin period, in whole days since 1970-01-01.
-   */
-  origin_end: number;
-  /**
-   * Target fiscal ordinal on the calendar specified by frequency.
-   */
-  period: number;
-  /**
-   * Last day of the target fiscal period, in whole days since 1970-01-01.
-   */
-  period_end: number;
-  /**
-   * Scenario name. Conditional paths are scored separately from baseline forecasts.
-   */
-  scenario: string;
-  /**
-   * Recurring update label distinguishing successive estimates of a realization.
-   */
-  slot: string;
-  /**
-   * Nonblank series key including reporting basis.
-   */
-  target: string;
-  /**
-   * Unit of forecasts, actuals and signed errors for this series.
-   */
-  unit: string;
-}
-/**
- * A frozen quarterly equation selected by BIC on one common sample.
+ * Selected stationary ARDL equation, common-sample scores and residual history.
  */
 export interface ArdlFit {
   /**
@@ -651,6 +409,299 @@ export interface ArdlSpec {
    * Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.
    */
   seasonal?: boolean;
+  /**
+   * Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.
+   */
+  start?: number | null;
+}
+/**
+ * Deterministic conditional mean path from a frozen ARDL equation.
+ */
+export interface ArdlPrediction {
+  /**
+   * Conditional mean forecasts in target units aligned with `periods`.
+   */
+  mean: number[];
+  /**
+   * Chronological projected fiscal quarter ordinals after the last released outcome through `end`.
+   */
+  periods: number[];
+}
+/**
+ * Outcome history, projected driver rows and terminal fiscal quarter for ARDL recursion.
+ */
+export interface ArdlPredictionSpec {
+  /**
+   * Historical and projected driver rows paired as `(period, values)` in fitted `spec.names` order.
+   */
+  drivers: [number, number[]][];
+  /**
+   * Inclusive final fiscal quarter ordinal strictly after the last released outcome.
+   */
+  end: number;
+  /**
+   * Released outcomes paired as `(period, value)` in target units. The last quarter anchors the recursion.
+   */
+  history: [number, number][];
+}
+/**
+ * Simulated ARDL quantile summaries, failure diagnostics and residual dependence.
+ */
+export interface ArdlSimulation {
+  /**
+   * Contemporaneous residual dependence between fitted ARDL residuals and supplied macro innovations.
+   */
+  residual_dependence?: ResidualDependence | null;
+  /**
+   * Simulated summaries for each forecast quarter after the last released outcome through `end`.
+   */
+  steps: ArdlSimulationStep[];
+}
+/**
+ * Sample diagnostic for the assumed independence of future macro and borrower shocks.
+ * A small historical correlation does not establish independence.
+ */
+export interface ResidualDependence {
+  /**
+   * Largest absolute contemporaneous correlation, absent when all pairs are undefined.
+   */
+  max_absolute_correlation?: number | null;
+  /**
+   * Number of common training quarters used for every correlation.
+   */
+  n_obs: number;
+  /**
+   * Number of borrower and macro column pairs with defined Pearson correlation.
+   */
+  pairs: number;
+}
+/**
+ * Simulated quantile summary and draw diagnostics for one forecast quarter.
+ */
+export interface ArdlSimulationStep {
+  /**
+   * Sampling failure tallies, negative outcome share, seed and optional retained draws.
+   */
+  distribution: PredictiveDistribution;
+  /**
+   * Simulated 10th percentile in target units, absent if any replication failed.
+   */
+  p10?: number | null;
+  /**
+   * Simulated 50th percentile in target units, absent if any replication failed.
+   */
+  p50?: number | null;
+  /**
+   * Simulated 90th percentile in target units, absent if any replication failed.
+   */
+  p90?: number | null;
+  /**
+   * Simulated fiscal quarter ordinal.
+   */
+  period: number;
+}
+/**
+ * Draw diagnostics. Predictive levels live on the forecast point.
+ */
+export interface PredictiveDistribution {
+  /**
+   * Count of available four-quarter aligned residual blocks before sampling.
+   */
+  blocks: number;
+  /**
+   * Optional simulated target values, unsorted for paired scenario comparisons.
+   */
+  draws?: number[] | null;
+  /**
+   * Failed draws by cause. Any failure suppresses all simulated summaries.
+   */
+  failures: {
+    [k: string]: number;
+  };
+  /**
+   * Fraction of simulated outcomes strictly below zero, absent on a failed draw.
+   */
+  negative_frequency?: number | null;
+  /**
+   * Number of attempted simulation paths.
+   */
+  replications: number;
+  /**
+   * Seed of the joint simulation, absent for a weighted mixture.
+   */
+  seed?: number | null;
+  /**
+   * Number of paths with finite target values.
+   */
+  successful: number;
+}
+/**
+ * Frozen ARDL equation, joint macro path, historical drivers and Monte Carlo settings.
+ */
+export interface ArdlSimulationSpec {
+  /**
+   * Historical driver rows paired as `(period, values)` in `fit.spec.names` order strictly before `path.first`.
+   */
+  drivers?: [number, number[]][];
+  /**
+   * Inclusive final simulated fiscal quarter ordinal strictly after the last observed outcome.
+   */
+  end: number;
+  /**
+   * Frozen ARDL equation providing outcome/driver lag structure, coefficients and residual history.
+   */
+  fit: ArdlFit;
+  /**
+   * Released outcome history paired as `(period, value)` through the last known quarter.
+   */
+  history: [number, number][];
+  /**
+   * Optional historical VAR macro innovations paired as `(period, values)` for dependence diagnostics.
+   */
+  macro_innovations?: [number, number[]][] | null;
+  /**
+   * Joint Gaussian macro driver path covering pending and future quarters through `end`.
+   */
+  path: MacroPath;
+  /**
+   * RNG seed, replication count and draw retention options.
+   */
+  simulation: SimulationSpec;
+}
+/**
+ * Joint quarterly moments at fixed fitted parameters for a base or scenario path.
+ */
+export interface MacroPath {
+  /**
+   * Equation rows, each with an intercept then driver slopes from lag one onward.
+   */
+  coefficients: number[];
+  /**
+   * Joint row-major covariance on the two stacked mean axes, in products of driver units.
+   */
+  covariance: number[];
+  /**
+   * First fiscal quarter ordinal. Includes all pending quarters through the decision quarter.
+   */
+  first: number;
+  /**
+   * True because forecast uncertainty excludes parameter estimation error.
+   */
+  fixed_parameters: boolean;
+  /**
+   * Row-major covariance of one quarterly innovation, using the ML divisor.
+   */
+  innovation_covariance: number[];
+  /**
+   * Fitted innovations, oldest quarter first then driver, through the last common release.
+   */
+  innovations: number[];
+  /**
+   * Lag order selected by common-window Schwarz BIC.
+   */
+  lags: number;
+  /**
+   * Driver means in original units, by ascending quarter and then driver,
+   * through the last requested forecast quarter. Later restrictions affect
+   * the joint moments but only their diagnostics extend past this axis.
+   */
+  mean: number[];
+  /**
+   * Number of fitted innovation rows after losing the initial lags.
+   */
+  n_obs: number;
+  /**
+   * Scenario key, with "base" identifying the unrestricted moments.
+   */
+  name: string;
+  /**
+   * Driver labels in the same order within each quarter.
+   */
+  names: string[];
+  /**
+   * Jointly applied restrictions in input order. Empty for the base case.
+   */
+  restrictions: RestrictionResult[];
+  /**
+   * Largest absolute companion root, strictly less than one.
+   */
+  spectral_radius: number;
+}
+/**
+ * Realized restriction, including the absolute target and the remaining discrepancy.
+ */
+export interface RestrictionResult {
+  /**
+   * Original unrestricted driver mean.
+   */
+  base: number;
+  /**
+   * Conditional driver mean after applying all restrictions jointly.
+   */
+  conditioned: number;
+  /**
+   * Restricted fiscal quarter ordinal.
+   */
+  period: number;
+  /**
+   * Conditional mean minus the absolute target in driver units.
+   */
+  residual: number;
+  /**
+   * Input assumption with its unit, horizon, interpretation and uncertainty.
+   */
+  restriction: Restriction;
+  /**
+   * Absolute restricted value after resolving any additive change.
+   */
+  target: number;
+}
+/**
+ * Hard or noisy guidance for one driver and fiscal quarter.
+ */
+export interface Restriction {
+  /**
+   * Exact driver label in the quarterly system.
+   */
+  driver: string;
+  /**
+   * Number of fiscal quarters from the decision quarter, zero for the current quarter.
+   */
+  horizon: number;
+  /**
+   * If true, add the value to the unrestricted mean at this coordinate.
+   */
+  relative: boolean;
+  /**
+   * Same unit as the underlying series, such as decimal annual rate.
+   */
+  unit: string;
+  /**
+   * Absolute level or additive change in driver units. For a decimal rate, 200 bp is 0.02.
+   */
+  value: number;
+  /**
+   * Independent guidance noise variance in squared driver units. Zero fixes the coordinate.
+   */
+  variance: number;
+}
+/**
+ * Fixed-parameter forecast simulation with independent macro and borrower streams.
+ */
+export interface SimulationSpec {
+  /**
+   * Requested number of joint paths, at least two. No failed draws are replaced.
+   */
+  replications: number;
+  /**
+   * Include complete simulated values in replication order for each reported target.
+   * Defaults to false. Summaries do not depend on this choice.
+   */
+  retain_draws?: boolean;
+  /**
+   * Unsigned seed shared across paired scenarios with the same axes and training sample.
+   */
+  seed: number;
 }
 /**
  * Conditional estimates, root diagnostics and forecasts in original units.
@@ -702,7 +753,7 @@ export interface ArimaFit {
   /**
    * Number of innovations scored, equal to input length minus d and requested p.
    */
-  nobs: number;
+  n_obs: number;
   /**
    * Selected AR order. Equal to the requested order for a fixed fit.
    */
@@ -712,7 +763,7 @@ export interface ArimaFit {
    */
   spec: ArimaSpec;
   /**
-   * Conditional innovation sum of squares divided by nobs, in squared units.
+   * Conditional innovation sum of squares divided by n_obs, in squared units.
    */
   variance: number;
 }
@@ -942,40 +993,6 @@ export interface BellmanSpec {
    * discounting. Infeasible rows must contain only zeros.
    */
   transitions: number[];
-}
-/**
- * A named combination evaluated after the constituent models.
- */
-export interface Blend {
-  /**
-   * Output model key distinct from every input model.
-   */
-  name: string;
-  /**
-   * Components, weighting scheme and estimation window.
-   */
-  spec: Combination;
-}
-/**
- * Models combined on the same target, horizon, update slot and outcome convention.
- */
-export interface Combination {
-  /**
-   * Combine full predictive samples by their probability masses. Defaults to false.
-   */
-  distribution?: boolean;
-  /**
-   * Rule for the point estimate and, when requested, the empirical mixture.
-   */
-  method: CombinationMethod;
-  /**
-   * At least two distinct component names in the desired reporting order.
-   */
-  models: string[];
-  /**
-   * Positive number of latest complete matched decisions. Defaults to eight.
-   */
-  window?: number;
 }
 /**
  * Bootstrap inference for every coefficient, flattened in quantile then coefficient order.
@@ -1550,6 +1567,27 @@ export interface ChowTest {
   statistic: number;
 }
 /**
+ * Models combined on the same target, horizon, update slot and outcome convention.
+ */
+export interface Combination {
+  /**
+   * Combine full predictive samples by their probability masses. Defaults to false.
+   */
+  distribution?: boolean;
+  /**
+   * Rule for the point estimate and, when requested, the empirical mixture.
+   */
+  method: CombinationMethod;
+  /**
+   * At least two distinct component names in the desired reporting order.
+   */
+  models: string[];
+  /**
+   * Positive number of latest complete matched decisions. Defaults to eight.
+   */
+  window?: number;
+}
+/**
  * Evidence available when the combination weights were frozen.
  */
 export interface CombinationFit {
@@ -1577,6 +1615,73 @@ export interface CombinationFit {
    * Nonnegative weights summing to one, empty for an unavailable fit.
    */
   weights: number[];
+}
+/**
+ * One historical forecast decision paired with its realized outcome and candidate forecasts.
+ */
+export interface CombinationHistory {
+  /**
+   * Realized outcome in target units, absent when immature or unreported.
+   */
+  actual?: number | null;
+  /**
+   * Decision day in whole days since 1970-01-01.
+   */
+  decision: number;
+  /**
+   * Candidate component forecasts in `combination.models` order, null where unavailable.
+   */
+  forecasts: (number | null)[];
+}
+/**
+ * Estimated model weights together with combined point and mixture forecasts.
+ */
+export interface CombinationResult {
+  /**
+   * Weight estimation evidence, MSEs and matched history window.
+   */
+  fit: CombinationFit;
+  /**
+   * Weighted mixture probability strictly below zero when `draws` and weights exist.
+   */
+  negative_frequency?: number | null;
+  /**
+   * Combined point forecast in target units when `current` and fitted weights exist.
+   */
+  point?: number | null;
+  /**
+   * Evaluated probability levels in `(0, 1)`, empty without a mixture calculation.
+   */
+  probabilities: number[];
+  /**
+   * Empirical mixture quantiles aligned with `probabilities`, when `draws` and weights exist.
+   */
+  quantiles?: number[] | null;
+}
+/**
+ * Combination weighting rule, matured history, current point predictions and draws.
+ */
+export interface CombinationSpec {
+  /**
+   * Component model names, weighting rule and matched window length.
+   */
+  combination: Combination;
+  /**
+   * Optional current point forecasts in `combination.models` order, in target units.
+   */
+  current?: (number | null)[] | null;
+  /**
+   * Optional predictive sample draws per component in `combination.models` order.
+   */
+  draws?: number[][] | null;
+  /**
+   * Unsorted historical decisions with realized outcomes and model predictions.
+   */
+  history?: CombinationHistory[];
+  /**
+   * Optional strictly increasing probabilities in `(0, 1)`. Defaults to `[0.1, 0.5, 0.9]` when `draws` is given.
+   */
+  probabilities?: number[] | null;
 }
 /**
  * Matched fiscal sample for one issuer, target, horizon, scenario and update slot.
@@ -1741,6 +1846,78 @@ export interface SurvivalQuarter {
    * Finite predictor levels in model order. Empty for baseline curves.
    */
   x: number[];
+}
+/**
+ * Baseline and scenario-conditioned joint quarterly VAR moment paths.
+ */
+export interface ConditionalVarFit {
+  /**
+   * Baseline `"base"` path followed by successfully conditioned scenario paths.
+   */
+  paths: MacroPath[];
+  /**
+   * Diagnostic messages for scenario restriction sets that could not be conditioned.
+   */
+  warnings: string[];
+}
+/**
+ * Released macro history, optional bridge moments and driver scenario restrictions.
+ */
+export interface ConditionalVarSpec {
+  /**
+   * Decision quarter ordinal anchoring horizon zero of scenario restrictions.
+   */
+  current: number;
+  /**
+   * Inclusive final fiscal quarter ordinal (`end >= current`).
+   */
+  end: number;
+  /**
+   * Consecutive released quarterly driver rows paired as `(period, values)`.
+   */
+  history: [number, number[]][];
+  /**
+   * Optional joint bridge mean and covariance covering pending quarters through `current`.
+   */
+  initial?: InitialMoments | null;
+  /**
+   * Positive upper bound for common-window Schwarz BIC lag selection. Defaults to one.
+   */
+  max_lags?: number;
+  /**
+   * Distinct nonblank driver series labels in row order.
+   */
+  names: string[];
+  /**
+   * Named scenario restriction sets conditioned jointly on the fitted baseline VAR.
+   */
+  scenarios?: Scenario[];
+}
+/**
+ * Joint Gaussian prior moments for pending quarterly driver coordinates.
+ */
+export interface InitialMoments {
+  /**
+   * Row-major joint covariance matrix in squared driver units, matching `mean.len()` per side.
+   */
+  covariance: number[];
+  /**
+   * Joint mean vector in `(quarter, driver)` order from the first pending quarter through `current`.
+   */
+  mean: number[];
+}
+/**
+ * A named set of simultaneous restrictions on quarterly driver coordinates.
+ */
+export interface Scenario {
+  /**
+   * Nonblank unique scenario key. The unrestricted path reserves "base".
+   */
+  name: string;
+  /**
+   * Nonempty restrictions with independent guidance errors.
+   */
+  restrictions: Restriction[];
 }
 /**
  * Surviving candidates at the requested level for one forecast series.
@@ -2217,493 +2394,6 @@ export interface VolatilitySpec {
   simulations?: number;
 }
 /**
- * A decision and the information available to it.
- */
-export interface Decision {
-  /**
-   * Inclusive information cutoff, strictly before the decision day.
-   */
-  cutoff: number;
-  /**
-   * Decision day since 1970-01-01.
-   */
-  decision: number;
-  /**
-   * Unique offsets from the origin. Zero means a nowcast or post-close estimate.
-   */
-  horizons: number[];
-  /**
-   * Unique decision ID.
-   */
-  id: string;
-  /**
-   * Fiscal quarter of the decision, or the closed quarter for pre-release estimates.
-   */
-  origin: number;
-  /**
-   * Closing day of the origin quarter, measured since 1970-01-01.
-   */
-  period_end: number;
-  /**
-   * Earlier snapshot of this origin to attribute nowcast revisions against.
-   */
-  previous_cutoff?: number | null;
-  /**
-   * Recurring decision slot. Compare only matching slots across quarters.
-   */
-  slot: string;
-}
-/**
- * Evidence shared by forecasts made at one decision.
- */
-export interface DecisionResult {
-  /**
-   * Empirical association between aligned macro and borrower innovations.
-   */
-  dependence?: ResidualDependence | null;
-  /**
-   * Estimation evidence for successful models.
-   */
-  fits: ForecastFit[];
-  /**
-   * Original decision ID.
-   */
-  id: string;
-  /**
-   * IDs of the membership records active at this cutoff.
-   */
-  membership_ids: string[];
-  /**
-   * Conditional estimates for incomplete macro quarters.
-   */
-  nowcast?: NowcastFit | null;
-  /**
-   * Baseline and restricted paths used for projection.
-   */
-  paths: MacroPath[];
-  /**
-   * Stable IDs of the latest visible snapshot. Historical versions used by
-   * direct fits are recorded separately in `evidence.lineage.release_ids`.
-   */
-  source_ids: string[];
-  /**
-   * Selected original quarterly release indices in stable series order.
-   */
-  source_rows: number[];
-  /**
-   * Start quarter of the estimation window before lag losses.
-   */
-  start: number;
-  /**
-   * Missing inputs or model failures that limited the forecast.
-   */
-  warnings: string[];
-}
-/**
- * Sample diagnostic for the assumed independence of future macro and borrower shocks.
- * A small historical correlation does not establish independence.
- */
-export interface ResidualDependence {
-  /**
-   * Largest absolute contemporaneous correlation, absent when all pairs are undefined.
-   */
-  max_absolute_correlation?: number | null;
-  /**
-   * Number of common training quarters used for every correlation.
-   */
-  observations: number;
-  /**
-   * Number of borrower and macro column pairs with defined Pearson correlation.
-   */
-  pairs: number;
-}
-/**
- * Reproducible fit evidence shared across forecast horizons and scenarios.
- */
-export interface ForecastFit {
-  /**
-   * Fitted equation, panel estimates or direct quantile evidence, tagged by kind.
-   */
-  evidence: ForecastEvidence;
-  /**
-   * Focal name for individual fits, absent for a panel sample.
-   */
-  issuer?: string | null;
-  /**
-   * Estimator producing the terms.
-   */
-  model: string;
-  /**
-   * Number of retained estimation records.
-   */
-  observations: number;
-  /**
-   * Name of the modeled series.
-   */
-  target: string;
-  /**
-   * Diagnostic messages from the fit.
-   */
-  warnings: string[];
-}
-/**
- * Estimated variance components and conditional issuer effects.
- */
-export interface RandomIntercepts {
-  /**
-   * Other minima within two criterion units that change an issuer offset
-   * by at least a tenth of the selected residual standard deviation.
-   */
-  competitors: MixedAlternative[];
-  /**
-   * Shrunken intercept adjustments in lexical issuer order.
-   */
-  effects: IssuerEffect[];
-  /**
-   * Between-issuer variance in squared outcome units, possibly zero.
-   */
-  issuer_variance: number;
-  /**
-   * Idiosyncratic variance in squared outcome units.
-   */
-  residual_variance: number;
-}
-/**
- * Another nearby REML minimum with a material impact on an issuer forecast.
- */
-export interface MixedAlternative {
-  /**
-   * Increase in minus twice the profiled log likelihood from the selected minimum.
-   */
-  criterion_gap: number;
-  /**
-   * Issuer with the largest absolute offset change.
-   */
-  issuer: string;
-  /**
-   * Alternative issuer adjustment in original outcome units.
-   */
-  offset: number;
-  /**
-   * Alternative between-issuer variance divided by its residual variance.
-   */
-  variance_ratio: number;
-  /**
-   * Alternative weight on this issuer's mean residual.
-   */
-  weight: number;
-}
-/**
- * Partial pooling of one issuer's deviation from the fitted population.
- */
-export interface IssuerEffect {
-  /**
-   * Number of retained issuer observations.
-   */
-  count: number;
-  /**
-   * Training issuer identifier.
-   */
-  issuer: string;
-  /**
-   * Conditional issuer intercept adjustment in outcome units.
-   */
-  offset: number;
-  /**
-   * Sector used when estimating the effect.
-   */
-  sector: string;
-  /**
-   * Weight on the issuer's mean residual. Zero means complete pooling.
-   */
-  weight: number;
-}
-/**
- * Original release evidence for a direct quantile fit.
- *
- * Training columns follow retained origins in chronological order. Source
- * positions are zero-based indices into this fit's `release_ids`, so moving
- * releases in the input archive does not change the evidence.
- */
-export interface DirectEvidence {
-  /**
-   * Original zero-based calendar indices retained for estimation and bootstrap groups.
-   */
-  calendar_rows: number[];
-  /**
-   * Current feature positions in fitted term order, excluding the intercept.
-   */
-  current: number[];
-  /**
-   * Filing setting the current cutoff, absent for calendar-offset alignment.
-   */
-  current_filing?: number | null;
-  /**
-   * Inclusive historical information cutoffs in days since 1970-01-01.
-   */
-  cutoffs: number[];
-  /**
-   * Reconstructed decision days since 1970-01-01.
-   */
-  decisions: number[];
-  /**
-   * Reason by original calendar index, null for retained and current or future origins.
-   */
-  exclusions: (DirectExclusion | null)[];
-  /**
-   * Historical feature positions by row, in term order excluding the intercept.
-   */
-  features: number[][];
-  /**
-   * Historical filing positions setting the cutoffs, absent for calendar-offset alignment.
-   */
-  filings?: number[] | null;
-  /**
-   * Label positions selected at the current fitting cutoff, one per retained origin.
-   */
-  labels: number[];
-  /**
-   * Fiscal ordinals of retained training origins.
-   */
-  origins: number[];
-  /**
-   * Distinct stable quarterly release IDs in first-use order.
-   */
-  release_ids: string[];
-}
-/**
- * Ragged quarterly observations and estimates ordered by quarter then series.
- */
-export interface NowcastFit {
-  /**
-   * All candidate historical blocks in fiscal order, including failures.
-   */
-  attempts: NowcastAttempt[];
-  /**
-   * Row-major joint sample covariance in products of series units, conditional
-   * on each current contributing equation's month positions and target lag.
-   * Known components have zero variance. Absent for inadequate aligned history.
-   */
-  covariance?: number[] | null;
-  /**
-   * Last quarter of each historical forecast block in the error sample.
-   */
-  error_periods: number[];
-  /**
-   * Number of prior complete, matured out-of-sample error vectors.
-   */
-  errors: number;
-  /**
-   * Last quarters excluded from error estimation because at least one pending
-   * component lacked a comparable fit or an eligible matured first release.
-   */
-  excluded_error_periods: number[];
-  /**
-   * Estimated dynamic factors and release provenance, absent for bridge equations.
-   */
-  factor?: DynamicFactorFit | null;
-  /**
-   * Estimates or observations in original series units, null if unavailable.
-   */
-  means: (number | null)[];
-  /**
-   * Explanation when joint uncertainty is unavailable.
-   */
-  reason?: string | null;
-  /**
-   * Source and equation diagnostics in the order of the means.
-   */
-  rows: BridgeEstimate[];
-}
-/**
- * One historical block considered for the joint quarterly error covariance.
- */
-export interface NowcastAttempt {
-  /**
-   * Inclusive historical cutoff in days since 1970-01-01, absent if unrepresentable.
-   */
-  cutoff?: number | null;
-  /**
-   * First-release IDs collected for pending targets in quarterly row order.
-   */
-  outcome_ids: string[];
-  /**
-   * Last fiscal quarter ordinal of the historical block.
-   */
-  period: number;
-  /**
-   * Specific exclusion diagnostic, absent for accepted dates.
-   */
-  reason?: string | null;
-  /**
-   * Accepted or the first reason the joint block was excluded.
-   */
-  status: NowcastStatus;
-}
-/**
- * Fitted loadings, factor dynamics and states using the selected vintage.
- */
-export interface DynamicFactorFit {
-  /**
-   * Month by factor, conditioned on measurements through that month at
-   * this vintage's parameters. Refit by vintage for historical decisions.
-   */
-  filtered: number[][];
-  /**
-   * Number of completed EM updates at convergence.
-   */
-  iterations: number;
-  /**
-   * Series by factor slopes in original units per aggregated factor.
-   */
-  loadings: number[][];
-  /**
-   * Gaussian log likelihood of observed cells in original measurement units.
-   */
-  log_likelihood: number;
-  /**
-   * Training means in original series units.
-   */
-  means: number[];
-  /**
-   * Factor autoregressive coefficients in initialization order.
-   */
-  persistence: number[];
-  /**
-   * White measurement error variances in the squared units of each series.
-   */
-  residual_variance: number[];
-  /**
-   * Training sample standard deviations in original units.
-   */
-  scales: number[];
-  /**
-   * Retrospective month by factor estimates using the full selected vintage.
-   */
-  smoothed: number[][];
-  /**
-   * Release identifiers by month then series, null for missing cells.
-   */
-  source_ids: (string | null)[];
-}
-/**
- * Joint quarterly moments at fixed fitted parameters for a base or scenario path.
- */
-export interface MacroPath {
-  /**
-   * Equation rows, each with an intercept then driver slopes from lag one onward.
-   */
-  coefficients: number[];
-  /**
-   * Joint row-major covariance on the two stacked mean axes, in products of driver units.
-   */
-  covariance: number[];
-  /**
-   * First fiscal quarter ordinal. Includes all pending quarters through the decision quarter.
-   */
-  first: number;
-  /**
-   * True because forecast uncertainty excludes parameter estimation error.
-   */
-  fixed_parameters: boolean;
-  /**
-   * Row-major covariance of one quarterly innovation, using the ML divisor.
-   */
-  innovation_covariance: number[];
-  /**
-   * Fitted innovations, oldest quarter first then driver, through the last common release.
-   */
-  innovations: number[];
-  /**
-   * Lag order selected by common-window Schwarz BIC.
-   */
-  lags: number;
-  /**
-   * Driver means in original units, by ascending quarter and then driver,
-   * through the last requested forecast quarter. Later restrictions affect
-   * the joint moments but only their diagnostics extend past this axis.
-   */
-  mean: number[];
-  /**
-   * Number of fitted innovation rows after losing the initial lags.
-   */
-  n_obs: number;
-  /**
-   * Scenario key, with "base" identifying the unrestricted moments.
-   */
-  name: string;
-  /**
-   * Driver labels in the same order within each quarter.
-   */
-  names: string[];
-  /**
-   * Jointly applied restrictions in input order. Empty for the base case.
-   */
-  restrictions: RestrictionResult[];
-  /**
-   * Largest absolute companion root, strictly less than one.
-   */
-  spectral_radius: number;
-}
-/**
- * Realized restriction, including the absolute target and the remaining discrepancy.
- */
-export interface RestrictionResult {
-  /**
-   * Original unrestricted driver mean.
-   */
-  base: number;
-  /**
-   * Conditional driver mean after applying all restrictions jointly.
-   */
-  conditioned: number;
-  /**
-   * Restricted fiscal quarter ordinal.
-   */
-  period: number;
-  /**
-   * Conditional mean minus the absolute target in driver units.
-   */
-  residual: number;
-  /**
-   * Input assumption with its unit, horizon, interpretation and uncertainty.
-   */
-  restriction: Restriction;
-  /**
-   * Absolute restricted value after resolving any additive change.
-   */
-  target: number;
-}
-/**
- * Hard or noisy guidance for one driver and fiscal quarter.
- */
-export interface Restriction {
-  /**
-   * Exact driver label in the quarterly system.
-   */
-  driver: string;
-  /**
-   * Number of fiscal quarters from the decision quarter, zero for the current quarter.
-   */
-  horizon: number;
-  /**
-   * If true, add the value to the unrestricted mean at this coordinate.
-   */
-  relative: boolean;
-  /**
-   * Same unit as the underlying series, such as decimal annual rate.
-   */
-  unit: string;
-  /**
-   * Absolute level or additive change in driver units. For a decimal rate, 200 bp is 0.02.
-   */
-  value: number;
-  /**
-   * Independent guidance noise variance in squared driver units. Zero fixes the coordinate.
-   */
-  variance: number;
-}
-/**
  * Contribution of technology and demand to the change in output.
  */
 export interface DecompositionFit {
@@ -3074,7 +2764,7 @@ export interface DidFit {
    */
   controls: number;
   /**
-   * Raw influence covariance in squared outcome units, indexed by `labels` on both axes.
+   * Raw influence covariance in squared outcome units, indexed by `names` on both axes.
    * Retained for diagnostics even when singleton groups preclude inference.
    */
   covariance: number[][];
@@ -3084,13 +2774,13 @@ export interface DidFit {
    */
   events: DidEvent[];
   /**
-   * Ordered axis names for all cells, followed by events and the simple effect.
-   */
-  labels: string[];
-  /**
    * Two-sided coverage of each pointwise normal interval.
    */
   level: number;
+  /**
+   * Ordered axis names for all cells, followed by events and the simple effect.
+   */
+  names: string[];
   /**
    * Number of input rows. All observations are retained.
    */
@@ -3196,17 +2886,50 @@ export interface DistributionSpec {
   seed: number;
 }
 /**
- * A common quarterly economic driver, in VAR column order.
+ * Fitted loadings, factor dynamics and states using the selected vintage.
  */
-export interface Driver {
+export interface DynamicFactorFit {
   /**
-   * Series key for releases under the entity `macro`.
+   * Month by factor, conditioned on measurements through that month at
+   * this vintage's parameters. Refit by vintage for historical decisions.
    */
-  name: string;
+  filtered: number[][];
   /**
-   * Original units, for example `decimal` for an annual rate.
+   * Number of completed EM updates at convergence.
    */
-  unit: string;
+  iterations: number;
+  /**
+   * Series by factor slopes in original units per aggregated factor.
+   */
+  loadings: number[][];
+  /**
+   * Gaussian log likelihood of observed cells in original measurement units.
+   */
+  log_likelihood: number;
+  /**
+   * Training means in original series units.
+   */
+  means: number[];
+  /**
+   * Factor autoregressive coefficients in initialization order.
+   */
+  persistence: number[];
+  /**
+   * White measurement error variances in the squared units of each series.
+   */
+  residual_variance: number[];
+  /**
+   * Training sample standard deviations in original units.
+   */
+  scales: number[];
+  /**
+   * Retrospective month by factor estimates using the full selected vintage.
+   */
+  smoothed: number[][];
+  /**
+   * Release identifiers by month then series, null for missing cells.
+   */
+  source_ids: (string | null)[];
 }
 /**
  * Series names, measurement rules, release dates, month ordinals, cutoff, factor count and convergence controls.
@@ -3878,6 +3601,126 @@ export interface ForecastBootstrap {
    * Seed for deterministic resampling of aligned issuer panels.
    */
   seed: number;
+}
+/**
+ * One frozen point prediction or an explicit failed attempt.
+ */
+export interface ForecastPoint {
+  /**
+   * ID of the issuer and target release already available at issue.
+   */
+  base_id?: string | null;
+  /**
+   * Fiscal ordinal of that base. Supply together with `base_id` and `steps`.
+   */
+  base_period?: number | null;
+  /**
+   * True if the submitted quantiles crossed, including when the endpoints were
+   * suppressed. Defaults to false. Raw inverted levels are also counted.
+   */
+  crossed?: boolean;
+  /**
+   * Issue day since 1970-01-01, at or before the common cutoff.
+   */
+  issued: number;
+  /**
+   * Inclusive lower endpoint. Supply both bounds or neither. A valid P10/P90 pair supplies coverage when omitted.
+   */
+  lower?: number | null;
+  /**
+   * Model name from the evaluation specification, unique within each scheduled comparison.
+   */
+  model: string;
+  /**
+   * Optional predictive 10th percentile in target units.
+   */
+  p10?: number | null;
+  /**
+   * Optional predictive median in target units.
+   */
+  p50?: number | null;
+  /**
+   * Optional predictive 90th percentile in target units.
+   */
+  p90?: number | null;
+  /**
+   * Nonblank reason for a failed fit. Must be absent when a forecast was supplied.
+   */
+  reason?: string | null;
+  /**
+   * Stable identifier of the comparison this prediction belongs to.
+   */
+  schedule_id: string;
+  /**
+   * Fiscal steps from the observable reporting base at issue to the target.
+   * A count alone does not establish eligibility for inference.
+   */
+  steps?: number | null;
+  /**
+   * Inclusive finite upper interval endpoint, at least as large as the lower endpoint.
+   */
+  upper?: number | null;
+  /**
+   * Finite point forecast in the target units. Absent only for a failed attempt.
+   */
+  value?: number | null;
+}
+/**
+ * One expected comparison across all requested models, including missing attempts.
+ */
+export interface ForecastSchedule {
+  /**
+   * Comparable group for equal-issuer aggregation.
+   */
+  cohort: string;
+  /**
+   * Inclusive information cutoff in days since 1970-01-01, strictly before the decision.
+   */
+  cutoff: number;
+  /**
+   * Decision day since 1970-01-01. Must precede the first release for a proposed forecast.
+   */
+  decision: number;
+  /**
+   * Stable, unique identifier shared by the forecasts at this information cutoff.
+   */
+  id: string;
+  /**
+   * Entity identifier used to match forecasts with released actuals.
+   */
+  issuer: string;
+  /**
+   * Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
+   */
+  origin: number;
+  /**
+   * Last day of the origin period, in whole days since 1970-01-01.
+   */
+  origin_end: number;
+  /**
+   * Target fiscal ordinal on the calendar specified by frequency.
+   */
+  period: number;
+  /**
+   * Last day of the target fiscal period, in whole days since 1970-01-01.
+   */
+  period_end: number;
+  /**
+   * Scenario name. Conditional paths are scored separately from baseline forecasts.
+   */
+  scenario: string;
+  /**
+   * Recurring update label distinguishing successive estimates of a realization.
+   */
+  slot: string;
+  /**
+   * Nonblank series key including reporting basis.
+   */
+  target: string;
+  /**
+   * Unit of forecasts, actuals and signed errors for this series.
+   */
+  unit: string;
 }
 /**
  * Solved equilibrium values and convergence diagnostics.
@@ -4981,7 +4824,7 @@ export interface ForecastComponent {
  */
 export interface FrozenProjection {
   /**
-   * Original equation from [`crate::ForecastEvidence::Dynamic`]. Hindsight calculations never re-estimate it.
+   * Original equation from [`crate::ardl`]. Hindsight calculations never re-estimate it.
    */
   fit: ArdlFit;
   /**
@@ -5084,13 +4927,13 @@ export interface UpdatePaths {
  */
 export interface ExtractionLoss {
   /**
-   * Gross loss divided by baseline value added, as a fraction.
-   */
-  gdp_share: number;
-  /**
    * Gross loss divided by baseline aggregate gross output, as a fraction.
    */
   output_share: number;
+  /**
+   * Gross output loss divided by baseline total value added, as a fraction.
+   */
+  output_to_value_added: number;
   /**
    * Gross output displaced in each sector, in table units.
    */
@@ -5830,10 +5673,6 @@ export interface ForecastContribution {
    */
   assumptions: number;
   /**
-   * Frozen weight times the realized-driver projection less the first outcome.
-   */
-  borrower_error: number;
-  /**
    * Frozen weight times original forecast less the realized-driver projection.
    */
   driver_error: number;
@@ -5861,6 +5700,10 @@ export interface ForecastContribution {
    * Remaining change from applying the new fit.
    */
   refit: number;
+  /**
+   * Frozen weight times the realized-driver projection less the first outcome.
+   */
+  residual_error: number;
   /**
    * Effect of revised historical data.
    */
@@ -5919,6 +5762,43 @@ export interface ForecastCounts {
    * Expected model attempts on decisions through the scoring day.
    */
   planned: number;
+}
+/**
+ * Forecast-minus-actual error decomposition against first and revised releases.
+ */
+export interface ForecastErrorBreakdown {
+  /**
+   * Weighted error due to driver assumptions for rerunnable models only.
+   */
+  driver_error?: number | null;
+  /**
+   * First release day in whole days since 1970-01-01.
+   */
+  first_day: number;
+  /**
+   * Original forecast minus first publication.
+   */
+  first_error: number;
+  /**
+   * Revision day in whole days since 1970-01-01, absent without a revision.
+   */
+  latest_day?: number | null;
+  /**
+   * Original forecast minus revised publication, absent without a revision.
+   */
+  latest_error?: number | null;
+  /**
+   * Weighted remaining first-release error for rerunnable models only.
+   */
+  residual_error?: number | null;
+  /**
+   * First minus revised publication, absent without a revision.
+   */
+  revision?: number | null;
+  /**
+   * Weighted first-release error without an available rerun.
+   */
+  unattributed: number;
 }
 /**
  * Matched forecasts, exclusions, point and distributional scores and paired accuracy tests.
@@ -5990,18 +5870,6 @@ export interface ForecastMatch {
    */
   actual_row?: number | null;
   /**
-   * Comparable group for equal-issuer aggregation.
-   */
-  cohort: string;
-  /**
-   * Inclusive information cutoff in days since 1970-01-01, strictly before the decision.
-   */
-  cutoff: number;
-  /**
-   * Decision day since 1970-01-01. Must precede the first release for a proposed forecast.
-   */
-  decision: number;
-  /**
    * Prediction minus realized outcome in target units for each available matched model.
    */
   errors: (number | null)[];
@@ -6030,26 +5898,6 @@ export interface ForecastMatch {
    */
   issued: (number | null)[];
   /**
-   * Entity identifier used to match forecasts with released actuals.
-   */
-  issuer: string;
-  /**
-   * Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
-   */
-  origin: number;
-  /**
-   * Last day of the origin period, in whole days since 1970-01-01.
-   */
-  origin_end: number;
-  /**
-   * Target fiscal ordinal on the calendar specified by frequency.
-   */
-  period: number;
-  /**
-   * Last day of the target fiscal period, in whole days since 1970-01-01.
-   */
-  period_end: number;
-  /**
    * Whether the decision was made after the target period closed.
    */
   post_close: boolean;
@@ -6058,29 +5906,13 @@ export interface ForecastMatch {
    */
   reasons: (string | null)[];
   /**
-   * Scenario name. Conditional paths are scored separately from baseline forecasts.
+   * Original scheduled comparison item.
    */
-  scenario: string;
-  /**
-   * Original schedule identifier.
-   */
-  schedule_id: string;
+  schedule: ForecastSchedule;
   /**
    * Input schedule row before sorting.
    */
   schedule_row: number;
-  /**
-   * Recurring update label distinguishing successive estimates of a realization.
-   */
-  slot: string;
-  /**
-   * Nonblank series key including reporting basis.
-   */
-  target: string;
-  /**
-   * Unit of forecasts, actuals and signed errors for this series.
-   */
-  unit: string;
 }
 /**
  * Accuracy and paired losses for a single series at one horizon.
@@ -6199,18 +6031,6 @@ export interface ForecastScore {
  */
 export interface ForecastExplanation {
   /**
-   * Old-weight effect of changed assumptions, absent without an update.
-   */
-  assumptions?: number | null;
-  /**
-   * Weighted remaining first-release error for rerunnable models only.
-   */
-  borrower_error?: number | null;
-  /**
-   * Updated less original forecast, absent without a later decision.
-   */
-  change?: number | null;
-  /**
    * One row per model ordered by model name, including entrants and exits.
    */
   contributions: ForecastContribution[];
@@ -6219,238 +6039,66 @@ export interface ForecastExplanation {
    */
   decision: number;
   /**
-   * Weighted error due to driver assumptions for rerunnable models only.
+   * Forecast-minus-actual decomposition, absent without a published actual.
    */
-  driver_error?: number | null;
-  /**
-   * First release day, absent until an actual is supplied.
-   */
-  first_day?: number | null;
-  /**
-   * Original forecast minus first publication, absent without an actual.
-   */
-  first_error?: number | null;
+  error?: ForecastErrorBreakdown | null;
   /**
    * Original weighted forecast in target units.
    */
   forecast: number;
   /**
-   * Revision day, absent without a revision.
-   */
-  latest_day?: number | null;
-  /**
-   * Original forecast minus revised publication, absent without a revision.
-   */
-  latest_error?: number | null;
-  /**
-   * Net effect of entry and exit, absent without an update.
-   */
-  membership?: number | null;
-  /**
-   * Old-weight effect of new information, absent without an update.
-   */
-  news?: number | null;
-  /**
    * Fiscal ordinal of the forecasted outcome.
    */
   period: number;
-  /**
-   * Old-weight effect of refitting, absent without an update.
-   */
-  refit?: number | null;
-  /**
-   * First minus revised publication, absent without a revision.
-   */
-  revision?: number | null;
-  /**
-   * Old-weight effect of historical revisions, absent without an update.
-   */
-  revisions?: number | null;
-  /**
-   * Weight changes at final levels, absent without an update.
-   */
-  reweight?: number | null;
   /**
    * Original target identifier including reporting basis and units.
    */
   target: string;
   /**
-   * Weighted first-release error without an available rerun.
+   * Sequential update attribution, absent without a later decision.
    */
-  unattributed?: number | null;
-  /**
-   * Updated weighted level, absent without a later decision.
-   */
-  updated?: number | null;
-  /**
-   * Later decision day, absent without an update.
-   */
-  updated_day?: number | null;
+  update?: ForecastUpdateBreakdown | null;
 }
 /**
- * One requested prediction, retaining unavailable cases and their causes.
+ * Ordered sequential attribution of a forecast update in target units.
  */
-export interface ForecastRow {
+export interface ForecastUpdateBreakdown {
   /**
-   * Forecast less the same model's base case, in target units.
+   * Old-weight effect of changed assumptions or guidance.
    */
-  base_delta?: number | null;
+  assumptions: number;
   /**
-   * Weight and history evidence for a combination.
+   * Updated less original weighted forecast.
    */
-  combination?: CombinationFit | null;
+  change: number;
   /**
-   * Relative position in the frozen peer group.
-   */
-  comparison?: PeerComparison | null;
-  /**
-   * Decision day since 1970-01-01.
+   * Later decision day in whole days since 1970-01-01.
    */
   decision: number;
   /**
-   * Draw diagnostics for simulated forecasts. Predictive levels live on the point.
+   * Updated weighted level in target units.
    */
-  distribution?: PredictiveDistribution | null;
+  forecast: number;
   /**
-   * Forecast less latest management guidance, in target units.
+   * Net effect of model entry and exit.
    */
-  guidance_gap?: number | null;
+  membership: number;
   /**
-   * Fiscal steps after the decision quarter.
+   * Old-weight effect of new observations after revisions.
    */
-  horizon: number;
+  news: number;
   /**
-   * Forecasted issuer.
+   * Old-weight effect of refitting.
    */
-  issuer: string;
+  refit: number;
   /**
-   * Most recently reported target period visible to this decision.
+   * Old-weight effect of historical revisions.
    */
-  last_reported?: number | null;
+  revisions: number;
   /**
-   * Compounded forecast in the underlying level units, if requested.
+   * Weight changes evaluated at updated model levels for continuing members.
    */
-  level?: number | null;
-  /**
-   * Target fiscal quarter.
-   */
-  period: number;
-  /**
-   * Canonical scoring and archive submission, including the schedule ID.
-   */
-  point: ForecastPoint;
-  /**
-   * Frozen driver and outcome lags for a subsequent explanation with the saved fit.
-   */
-  projection?: ProjectionPath | null;
-  /**
-   * Economic path name.
-   */
-  scenario: string;
-  /**
-   * Source ID for external or seasonal estimates.
-   */
-  source?: string | null;
-  /**
-   * Source publication day since 1970-01-01. It can precede issuance.
-   */
-  source_available?: number | null;
-  /**
-   * Forecast target name.
-   */
-  target: string;
-}
-/**
- * Leave-one-issuer-out comparison on a common measure and forecast date.
- */
-export interface PeerComparison {
-  /**
-   * Number of eligible peer estimates, excluding the focal borrower.
-   */
-  count: number;
-  /**
-   * Focal estimate minus peer median in target units, absent without peers.
-   */
-  difference?: number | null;
-  /**
-   * Reasons for excluding other candidates in the supplied membership snapshot.
-   */
-  excluded: {
-    [k: string]: string;
-  };
-  /**
-   * True when larger values are preferred, false when smaller values are preferred.
-   */
-  higher_better: boolean;
-  /**
-   * Median peer estimate in target units, absent without comparable peers.
-   */
-  median?: number | null;
-  /**
-   * Included issuer identifiers in lexical order.
-   */
-  peers: string[];
-  /**
-   * One plus the number of strictly better peers. Ties share a rank.
-   */
-  rank?: number | null;
-}
-/**
- * Draw diagnostics. Predictive levels live on the forecast point.
- */
-export interface PredictiveDistribution {
-  /**
-   * Count of available four-quarter aligned residual blocks before sampling.
-   */
-  blocks: number;
-  /**
-   * Optional simulated target values, unsorted for paired scenario comparisons.
-   */
-  draws?: number[] | null;
-  /**
-   * Failed draws by cause. Any failure suppresses all simulated summaries.
-   */
-  failures: {
-    [k: string]: number;
-  };
-  /**
-   * Fraction of simulated outcomes strictly below zero, absent on a failed draw.
-   */
-  negative_frequency?: number | null;
-  /**
-   * Number of attempted simulation paths.
-   */
-  replications: number;
-  /**
-   * Seed of the joint simulation, absent for a weighted mixture.
-   */
-  seed?: number | null;
-  /**
-   * Number of paths with finite target values.
-   */
-  successful: number;
-}
-/**
- * Forecasts by issuer, decision and scenario with fit evidence and a scoring schedule.
- */
-export interface ForecastRun {
-  /**
-   * All target vintages for scoring and the specific historical releases
-   * named by forecast bases, even outside the scheduled target periods.
-   */
-  actuals: ForecastActual[];
-  /**
-   * Ordered decision snapshots.
-   */
-  decisions: DecisionResult[];
-  /**
-   * Forecasts in schedule and model order.
-   */
-  rows: ForecastRow[];
-  /**
-   * Expected cases, including those where every model failed.
-   */
-  schedule: ForecastSchedule[];
+  reweight: number;
 }
 /**
  * Aligned signal observations and realized forward returns by entity, period and delay.
@@ -6644,39 +6292,6 @@ export interface GrangerTest {
   statistic: number;
 }
 /**
- * External guidance as originally issued, including later updates.
- */
-export interface Guidance {
-  /**
-   * Publication day in days since 1970-01-01.
-   */
-  available: number;
-  /**
-   * Borrower identifier.
-   */
-  entity: string;
-  /**
-   * Stable source key.
-   */
-  id: string;
-  /**
-   * External model name, for example `management`.
-   */
-  model: string;
-  /**
-   * Name of the forecast measure.
-   */
-  name: string;
-  /**
-   * Fiscal quarter covered by this forecast.
-   */
-  period: number;
-  /**
-   * Published value in original target units.
-   */
-  value: number;
-}
-/**
  * Persistence confidence set and estimated bounds on shock half-life.
  */
 export interface HalfLifeInterval {
@@ -6766,6 +6381,43 @@ export interface HurstFit {
   n_obs: number;
 }
 /**
+ * Excluded-instrument Wald or F test for first-stage relevance or Anderson–Rubin inference.
+ */
+export interface InstrumentTest {
+  /**
+   * Reduced-form residual degrees of freedom for a classical F test only.
+   */
+  denominator_df?: number | null;
+  /**
+   * Number of excluded instruments, also the F numerator or chi-square degrees of freedom.
+   */
+  df: number;
+  /**
+   * Reference law for the reported statistic.
+   */
+  law: TestLaw;
+  /**
+   * Retained observations after any singleton pruning.
+   */
+  n_obs: number;
+  /**
+   * Hypothesized outcome change per treatment unit. Absent for first-stage relevance.
+   */
+  null?: number | null;
+  /**
+   * Upper-tail probability under the stated law, absent when the test is unavailable.
+   */
+  p_value?: number | null;
+  /**
+   * F or Wald statistic, absent when its covariance cannot support the restrictions.
+   */
+  statistic?: number | null;
+  /**
+   * Reason a valid design has no estimable test statistic or p-value.
+   */
+  unavailable?: string | null;
+}
+/**
  * Input-output quantities, prices and balance diagnostics.
  */
 export interface IoFit {
@@ -6790,9 +6442,10 @@ export interface IoFit {
    */
   ghosh_inverse: number[][];
   /**
-   * Descriptive Ghosh pass-through, expressed as changes from unit prices.
+   * Ghosh value-added cost pass-through in output-value units `G^T (x ⊙ c)`,
+   * equal by Dietzenbacher duality to `x ⊙ (L^T c)`.
    */
-  ghosh_price_change: number[];
+  ghosh_value_change: number[];
   /**
    * Total requirements per unit of exogenous demand, including direct output.
    */
@@ -6906,13 +6559,38 @@ export interface IoNetwork {
   upstreamness: number[];
 }
 /**
+ * Partial pooling of one issuer's deviation from the fitted population.
+ */
+export interface IssuerEffect {
+  /**
+   * Number of retained issuer observations.
+   */
+  count: number;
+  /**
+   * Training issuer identifier.
+   */
+  issuer: string;
+  /**
+   * Conditional issuer intercept adjustment in outcome units.
+   */
+  offset: number;
+  /**
+   * Sector used when estimating the effect.
+   */
+  sector: string;
+  /**
+   * Weight on the issuer's mean residual. Zero means complete pooling.
+   */
+  weight: number;
+}
+/**
  * Instrumental-variable estimates, covariance and first-stage diagnostics.
  */
 export interface IvFit {
   /**
    * Joint test that the excluded instrument coefficients in the first stage are zero.
    */
-  first_stage: ArTest;
+  first_stage: InstrumentTest;
   /**
    * Structural estimates in intercept, controls and treatment order, with structural errors.
    */
@@ -6968,12 +6646,17 @@ export interface JohansenRank {
    */
   max_eigen: number;
   /**
-   * Maximum eigenvalue critical values at 10%, 5% and 1%, in that order.
-   *
-   * @minItems 3
-   * @maxItems 3
+   * Maximum eigenvalue 10% critical value.
    */
-  max_eigen_critical: [number, number, number];
+  max_eigen_critical_10pct: number;
+  /**
+   * Maximum eigenvalue 1% critical value.
+   */
+  max_eigen_critical_1pct: number;
+  /**
+   * Maximum eigenvalue 5% critical value.
+   */
+  max_eigen_critical_5pct: number;
   /**
    * Null rank r, from zero through the number of series minus one.
    */
@@ -6983,12 +6666,17 @@ export interface JohansenRank {
    */
   trace: number;
   /**
-   * Trace critical values at significance levels 10%, 5% and 1%, in that order.
-   *
-   * @minItems 3
-   * @maxItems 3
+   * Trace 10% critical value.
    */
-  trace_critical: [number, number, number];
+  trace_critical_10pct: number;
+  /**
+   * Trace 1% critical value.
+   */
+  trace_critical_1pct: number;
+  /**
+   * Trace 5% critical value.
+   */
+  trace_critical_5pct: number;
 }
 /**
  * Series labels, VAR order and deterministic terms for a cointegration rank test.
@@ -7290,7 +6978,7 @@ export interface LagSelection {
   /**
    * Number of observations used by every candidate after maximum lag trimming.
    */
-  nobs: number;
+  n_obs: number;
   /**
    * Scores in increasing lag order starting at one.
    */
@@ -7447,7 +7135,7 @@ export interface LogitFit {
    */
   ridge: number;
   /**
-   * Model-based standard errors from inverse Fisher information, absent for positive ridge.
+   * Model-based standard errors from inverse Fisher information, absent for positive ridge with slopes.
    */
   std_errors?: number[] | null;
 }
@@ -7547,39 +7235,6 @@ export interface MeanReversion {
    * Dimensionless one-period persistence. Negative values imply oscillation.
    */
   phi: number;
-}
-/**
- * Point-in-time eligibility and classification of a peer.
- */
-export interface Membership {
-  /**
-   * False removes the issuer from this date forward.
-   */
-  active: boolean;
-  /**
-   * First effective publication day in days since 1970-01-01.
-   */
-  available: number;
-  /**
-   * Size and currency bucket for comparable dollar measures.
-   */
-  comparable: string;
-  /**
-   * Issuer identifier.
-   */
-  entity: string;
-  /**
-   * Reserve this name for evaluation and exclude it from panel estimation.
-   */
-  holdout?: boolean;
-  /**
-   * Source key of this membership record.
-   */
-  id: string;
-  /**
-   * Sector used for estimation and comparison.
-   */
-  sector: string;
 }
 /**
  * Hypothesized value and circular block bootstrap settings for a scalar statistic.
@@ -7767,6 +7422,31 @@ export interface MigrationSpec {
   rows: MigrationRow[];
 }
 /**
+ * Another nearby REML minimum with a material impact on an issuer forecast.
+ */
+export interface MixedAlternative {
+  /**
+   * Increase in minus twice the profiled log likelihood from the selected minimum.
+   */
+  criterion_gap: number;
+  /**
+   * Issuer with the largest absolute offset change.
+   */
+  issuer: string;
+  /**
+   * Alternative issuer adjustment in original outcome units.
+   */
+  offset: number;
+  /**
+   * Alternative between-issuer variance divided by its residual variance.
+   */
+  variance_ratio: number;
+  /**
+   * Alternative weight on this issuer's mean residual.
+   */
+  weight: number;
+}
+/**
  * Fixed slopes, estimated variance components and shrunken issuer effects.
  */
 export interface MixedEffectsFit {
@@ -7794,6 +7474,28 @@ export interface MixedEffectsFit {
    * Intercept, slopes and sector contrasts in coefficient order.
    */
   terms: string[];
+}
+/**
+ * Estimated variance components and conditional issuer effects.
+ */
+export interface RandomIntercepts {
+  /**
+   * Other minima within two criterion units that change an issuer offset
+   * by at least a tenth of the selected residual standard deviation.
+   */
+  competitors: MixedAlternative[];
+  /**
+   * Shrunken intercept adjustments in lexical issuer order.
+   */
+  effects: IssuerEffect[];
+  /**
+   * Between-issuer variance in squared outcome units, possibly zero.
+   */
+  issuer_variance: number;
+  /**
+   * Idiosyncratic variance in squared outcome units.
+   */
+  residual_variance: number;
 }
 /**
  * Aligned outcomes, predictor rows, issuer identities and sector labels. Keep each column in consistent units.
@@ -8056,6 +7758,31 @@ export interface NewsSpec {
   previous_cutoff: number;
 }
 /**
+ * One historical block considered for the joint quarterly error covariance.
+ */
+export interface NowcastAttempt {
+  /**
+   * Inclusive historical cutoff in days since 1970-01-01, absent if unrepresentable.
+   */
+  cutoff?: number | null;
+  /**
+   * First-release IDs collected for pending targets in quarterly row order.
+   */
+  outcome_ids: string[];
+  /**
+   * Last fiscal quarter ordinal of the historical block.
+   */
+  period: number;
+  /**
+   * Specific exclusion diagnostic, absent for accepted dates.
+   */
+  reason?: string | null;
+  /**
+   * Accepted or the first reason the joint block was excluded.
+   */
+  status: NowcastStatus;
+}
+/**
  * Factor estimation settings for the quarterly replay's own release archive.
  */
 export interface NowcastFactors {
@@ -8077,13 +7804,77 @@ export interface NowcastFactors {
   tolerance: number;
 }
 /**
- * Point-in-time bridge inputs shared by decisions on one fiscal calendar.
+ * Ragged quarterly estimates, bridge equations, update attribution and error covariance.
+ */
+export interface NowcastFit {
+  /**
+   * All candidate historical blocks in fiscal order, including failures.
+   */
+  attempts: NowcastAttempt[];
+  /**
+   * Row-major joint sample covariance in products of series units, conditional
+   * on each current contributing equation's month positions and target lag.
+   * Known components have zero variance. Absent for inadequate aligned history.
+   */
+  covariance?: number[] | null;
+  /**
+   * Last quarter of each historical forecast block in the error sample.
+   */
+  error_periods: number[];
+  /**
+   * Number of prior complete, matured out-of-sample error vectors.
+   */
+  errors: number;
+  /**
+   * Last quarters excluded from error estimation because at least one pending
+   * component lacked a comparable fit or an eligible matured first release.
+   */
+  excluded_error_periods: number[];
+  /**
+   * Estimated dynamic factors and release provenance, absent for bridge equations.
+   */
+  factor?: DynamicFactorFit | null;
+  /**
+   * Estimates or observations in original series units, null if unavailable.
+   */
+  means: (number | null)[];
+  /**
+   * Explanation when joint uncertainty is unavailable.
+   */
+  reason?: string | null;
+  /**
+   * Source and equation diagnostics in the order of the means.
+   */
+  rows: BridgeEstimate[];
+}
+/**
+ * Vintage-aligned quarterly and monthly releases, bridge rules and estimation cutoff.
  */
 export interface NowcastSpec {
+  /**
+   * Optional fiscal calendar mapping quarter ordinals to closing days.
+   */
+  calendar?: FiscalPeriod[];
+  /**
+   * Inclusive information cutoff in whole days since 1970-01-01.
+   */
+  cutoff: number;
+  /**
+   * Entity key matching the target quarterly `releases` (for example `"macro"`).
+   */
+  entity: string;
   /**
    * Use jointly estimated monthly factors with an empty rules list. Omit for bridges.
    */
   factor?: NowcastFactors | null;
+  /**
+   * First requested fiscal quarter ordinal (`last` or `last - 1`).
+   */
+  first: number;
+  /**
+   * Last requested fiscal quarter ordinal.
+   */
+  last: number;
   /**
    * Minimum aligned prior forecast errors for sample covariance, at least two.
    */
@@ -8097,9 +7888,62 @@ export interface NowcastSpec {
    */
   monthly: MonthlyRelease[];
   /**
+   * Closing day of `last` in whole days since 1970-01-01.
+   */
+  period_end: number;
+  /**
+   * Optional earlier cutoff strictly before `cutoff` for revision attribution.
+   */
+  previous_cutoff?: number | null;
+  /**
+   * Quarterly outcome releases including historical vintages and revisions.
+   */
+  releases: Release[];
+  /**
    * Distinct target and indicator pairs. Each eligible equation gets one vote.
    */
   rules: BridgeRule[];
+  /**
+   * Distinct nonblank target series names in output row order.
+   */
+  targets: string[];
+  /**
+   * Optional fixed training window in fiscal quarters. Omit for an expanding sample.
+   */
+  window?: number | null;
+}
+/**
+ * One observed scalar, possibly revising an earlier release of the same series.
+ */
+export interface Release {
+  /**
+   * First publication day of this version, in days since 1970-01-01.
+   */
+  available: number;
+  /**
+   * Issuer key, or `macro` for a common economic series.
+   */
+  entity: string;
+  /**
+   * Unique source ID, stable under input reordering.
+   */
+  id: string;
+  /**
+   * Series name. Keep one unit and accounting basis per name.
+   */
+  name: string;
+  /**
+   * Fiscal quarter being measured.
+   */
+  period: number;
+  /**
+   * Final day covered, in days since 1970-01-01.
+   */
+  period_end: number;
+  /**
+   * Observation in the declared series units, with genuine zeros retained.
+   */
+  value: number;
 }
 /**
  * Ornstein–Uhlenbeck parameters calibrated from equally spaced observations.
@@ -8132,7 +7976,7 @@ export interface OuFit {
   /**
    * Long-run marginal standard deviation in level units.
    */
-  stationary_volatility: number;
+  stationary_std: number;
   /**
    * Elapsed time per sample, in the caller's chosen unit.
    */
@@ -8888,180 +8732,6 @@ export interface QuantileSpec {
   quantiles: number[];
 }
 /**
- * Quarterly borrower decisions, dated releases, guidance, drivers and forecast models.
- */
-export interface QuarterlyForecastSpec {
-  /**
-   * Earlier forecasts preceding this replay. Outcomes come from dated releases.
-   */
-  archive?: ArchivedForecast[];
-  /**
-   * Optional coefficient bootstrap in the direct quantile models.
-   */
-  bootstrap?: BootstrapSpec | null;
-  /**
-   * Fiscal ends required for forward horizons and historical slot matching.
-   */
-  calendar?: FiscalPeriod[];
-  /**
-   * Additional forecasts with weights frozen at each decision.
-   */
-  combinations?: Blend[];
-  /**
-   * All expected decisions, including those for which inputs may be missing.
-   */
-  decisions: Decision[];
-  /**
-   * Common macroeconomic series in path order.
-   */
-  drivers?: Driver[];
-  /**
-   * External forecasts including budgets and revisions.
-   */
-  guidance?: Guidance[];
-  /**
-   * Issuers to predict. Other supplied issuers can contribute to estimation.
-   */
-  issuers: string[];
-  /**
-   * Maximum VAR lag order in quarterly periods. Defaults to one.
-   */
-  max_lags?: number;
-  /**
-   * Point-in-time panel membership changes.
-   */
-  membership?: Membership[];
-  /**
-   * Named external models or seasonal, arima, dynamic, nardl, pooled, within, mixed and quantile.
-   */
-  models: string[];
-  /**
-   * Monthly releases and bridge equations for the unfinished macro history.
-   */
-  nowcast?: NowcastSpec | null;
-  /**
-   * Actual vintage permitted when estimating combination weights.
-   */
-  policy?: ReleasePolicy;
-  /**
-   * Quarterly releases including earlier versions of revised values.
-   */
-  releases: Release[];
-  /**
-   * Additional driver restrictions relative to the baseline.
-   */
-  scenarios?: Scenario[];
-  /**
-   * Propagate economic and borrower shocks with fixed fitted coefficients.
-   */
-  simulation?: SimulationSpec | null;
-  /**
-   * Named outcomes and driver sets.
-   */
-  targets: Target[];
-  /**
-   * Use issuer and period clustering for panel fits instead of issuer clustering.
-   */
-  two_way?: boolean;
-  /**
-   * Fixed length of the training window in fiscal quarters. Omit to expand.
-   */
-  window?: number | null;
-}
-/**
- * One observed scalar, possibly revising an earlier release of the same series.
- */
-export interface Release {
-  /**
-   * First publication day of this version, in days since 1970-01-01.
-   */
-  available: number;
-  /**
-   * Issuer key, or `macro` for a common economic series.
-   */
-  entity: string;
-  /**
-   * Unique source ID, stable under input reordering.
-   */
-  id: string;
-  /**
-   * Series name. Keep one unit and accounting basis per name.
-   */
-  name: string;
-  /**
-   * Fiscal quarter being measured.
-   */
-  period: number;
-  /**
-   * Final day covered, in days since 1970-01-01.
-   */
-  period_end: number;
-  /**
-   * Observation in the declared series units, with genuine zeros retained.
-   */
-  value: number;
-}
-/**
- * A named set of simultaneous restrictions on quarterly driver coordinates.
- */
-export interface Scenario {
-  /**
-   * Nonblank unique scenario key. The unrestricted path reserves "base".
-   */
-  name: string;
-  /**
-   * Nonempty restrictions with independent guidance errors.
-   */
-  restrictions: Restriction[];
-}
-/**
- * Fixed-parameter forecast simulation with independent macro and borrower streams.
- */
-export interface SimulationSpec {
-  /**
-   * Requested number of joint paths, at least two. No failed draws are replaced.
-   */
-  replications: number;
-  /**
-   * Include complete simulated values in replication order for each reported target.
-   * Defaults to false. Summaries do not depend on this choice.
-   */
-  retain_draws?: boolean;
-  /**
-   * Unsigned seed shared across paired scenarios with the same axes and training sample.
-   */
-  seed: number;
-}
-/**
- * Target and predictor selection for one borrower equation.
- */
-export interface Target {
-  /**
-   * Lag candidates. Names outside the macro list are lagged borrower exposures.
-   */
-  dynamics?: ArdlSpec | null;
-  /**
-   * Positive level series for compounding arithmetic quarterly growth.
-   */
-  growth_of?: string | null;
-  /**
-   * True to rank larger peer values first.
-   */
-  higher_better: boolean;
-  /**
-   * Predictors with separate sector slopes in the pooled model.
-   */
-  interactions?: string[];
-  /**
-   * Series name on actuals and external forecasts.
-   */
-  name: string;
-  /**
-   * Reporting units, e.g. `USD` or `decimal`.
-   */
-  unit: string;
-}
-/**
  * Regression-discontinuity estimates, uncertainty and local sample diagnostics.
  */
 export interface RdFit {
@@ -9077,14 +8747,6 @@ export interface RdFit {
    * Estimate with the leading local-linear bias removed.
    */
   bias_corrected: number;
-  /**
-   * Lower endpoint of the conventional interval.
-   */
-  ci_lower: number;
-  /**
-   * Upper endpoint of the conventional interval.
-   */
-  ci_upper: number;
   /**
    * Score at the discontinuity.
    */
@@ -9105,6 +8767,10 @@ export interface RdFit {
    * Two-sided coverage probability for both intervals.
    */
   level: number;
+  /**
+   * Lower endpoint of the conventional interval.
+   */
+  lower: number;
   /**
    * Local-linear observations strictly below the cutoff.
    */
@@ -9140,15 +8806,15 @@ export interface RdFit {
   /**
    * Lower endpoint of the robust bias-corrected interval.
    */
-  robust_ci_lower: number;
-  /**
-   * Upper endpoint of the robust bias-corrected interval.
-   */
-  robust_ci_upper: number;
+  robust_lower: number;
   /**
    * HC0 standard error accounting for estimation of the bias.
    */
   robust_std_error: number;
+  /**
+   * Upper endpoint of the robust bias-corrected interval.
+   */
+  robust_upper: number;
   /**
    * Zero-based original indices with positive local-linear kernel weights.
    */
@@ -9165,6 +8831,10 @@ export interface RdFit {
    * Conventional HC0 first-stage standard error, absent for sharp designs.
    */
   treatment_std_error?: number | null;
+  /**
+   * Upper endpoint of the conventional interval.
+   */
+  upper: number;
   /**
    * True when the fuzzy first-stage normal interval includes zero.
    */
@@ -10273,12 +9943,12 @@ export interface VarFit {
    */
   coefficients: number[];
   /**
-   * k × k innovation cross-products divided by nobs, in squared or
+   * k × k innovation cross-products divided by n_obs, in squared or
    * cross-series units. No residual degrees-of-freedom correction is applied.
    */
   covariance: number[];
   /**
-   * Contributions of the equation constants, nobs × k. Zero without intercepts.
+   * Contributions of the equation constants, n_obs × k. Zero without intercepts.
    */
   deterministic: number[];
   /**
@@ -10287,7 +9957,7 @@ export interface VarFit {
    */
   fevd: number[];
   /**
-   * In-sample one-step predictions, nobs × k, starting at input row p.
+   * In-sample one-step predictions, n_obs × k, starting at input row p.
    */
   fitted: number[];
   /**
@@ -10305,17 +9975,17 @@ export interface VarFit {
    */
   granger: GrangerTest[];
   /**
-   * Contributions of past and current shocks, nobs × k × k in date, response,
+   * Contributions of past and current shocks, n_obs × k × k in date, response,
    * shock order. Sum over shocks and add initial and deterministic terms
    * to recover each observation beginning at row p.
    */
   history: number[];
   /**
-   * Contributions of the first p observations to each response, nobs × k.
+   * Contributions of the first p observations to each response, n_obs × k.
    */
   initial: number[];
   /**
-   * Observed minus fitted in original series units, nobs × k.
+   * Observed minus fitted in original series units, n_obs × k.
    */
   innovations: number[];
   /**
@@ -10326,9 +9996,9 @@ export interface VarFit {
   /**
    * Estimation sample size after excluding the first p observations.
    */
-  nobs: number;
+  n_obs: number;
   /**
-   * Standardized shocks in Cholesky order, nobs × k beginning at row p.
+   * Standardized shocks in Cholesky order, n_obs × k beginning at row p.
    */
   shocks: number[];
   /**

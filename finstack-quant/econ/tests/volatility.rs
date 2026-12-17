@@ -1,6 +1,7 @@
 use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_econ::{
-    GarchModel, GarchSpec, VolatilityDistribution, VolatilitySpec, garch, volatility_forecast,
+    GarchModel, GarchSpec, VolatilityDistribution, VolatilityMean, VolatilitySpec, garch,
+    volatility_forecast,
 };
 use finstack_quant_test_utils::golden::load_suite_from_str;
 use serde::Deserialize;
@@ -198,4 +199,36 @@ fn zero_mean_model_and_rescaling() {
     assert!(garch(&y[..11], &spec).is_err());
     assert!(garch(&[1.; 12], &spec).is_err());
     assert!(garch(&[f64::NAN; 12], &spec).is_err());
+}
+
+#[test]
+fn extreme_scale_and_constant_mean_rejection() {
+    let y = [
+        0.2, -0.1, 0.1, -0.3, 0.2, -0.2, 2.0, -1.5, 1.7, -1.9, 1.2, -1.0, 0.4, -0.3, 0.3, -0.2,
+        0.3, -0.2, 1.6, -1.3, 1.9, -1.6, 1.3, -1.0, 0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3,
+    ];
+    let spec = GarchSpec {
+        mean: VolatilityMean::Constant,
+        ..GarchSpec::default()
+    };
+    let base = garch(&y, &spec).unwrap();
+    let shifted: Vec<_> = y.iter().map(|&v| v + 10.0).collect();
+    let fit_shifted = garch(&shifted, &spec).unwrap();
+    compare(fit_shifted.alpha, base.alpha);
+    compare(fit_shifted.beta, base.beta);
+    compare(fit_shifted.mean, base.mean + 10.0);
+
+    let tiny = y.map(|v| v * 1e-100);
+    let fit_tiny = garch(&tiny, &spec).unwrap();
+    compare(fit_tiny.alpha, base.alpha);
+    compare(fit_tiny.beta, base.beta);
+    compare(fit_tiny.next_variance * 1e200, base.next_variance);
+
+    let huge = y.map(|v| v * 1e100);
+    let fit_huge = garch(&huge, &spec).unwrap();
+    compare(fit_huge.alpha, base.alpha);
+    compare(fit_huge.beta, base.beta);
+    compare(fit_huge.next_variance * 1e-200, base.next_variance);
+
+    assert!(garch(&[5.0; 12], &spec).is_err());
 }

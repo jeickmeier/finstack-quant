@@ -4,8 +4,8 @@
 
 ## Choice and scope
 
-Supply `nowcast` in [the quarterly specification](../../../../finstack-quant/econ/src/forecast/engine.rs)
-to estimate pending economic observations. Each [bridge equation](../../../../finstack-quant/econ/src/forecast/nowcast/bridge.rs)
+Use [`nowcast`](../../../../finstack-quant/econ/src/forecast/nowcast/bridge.rs)
+to estimate pending economic observations. Each bridge equation
 uses one monthly indicator. This exposes which releases moved an estimate,
 at the cost of fitting separate small regressions. A released quarterly
 value takes precedence. See [bridge equations](../../../REFERENCES.md#econ-forecast).

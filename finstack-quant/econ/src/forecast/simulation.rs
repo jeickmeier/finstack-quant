@@ -1,9 +1,7 @@
 //! Direct conditional quantiles and fixed-parameter predictive path simulation.
 //! The caller freezes the training dates, horizon and slot before fitting.
 
-use crate::{
-    BootstrapSpec, QuantileFit, QuantileSpec, check_workspace, predict_quantile, quantile,
-};
+use crate::{ArdlFit, MacroPath, check_names, check_workspace, forecast::ardl::Recursion};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -20,7 +18,7 @@ use std::collections::BTreeMap;
 const BLOCK: usize = 4;
 
 /// Fixed-parameter forecast simulation with independent macro and borrower streams.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimulationSpec {
     /// Unsigned seed shared across paired scenarios with the same axes and training sample.
@@ -50,7 +48,6 @@ pub(crate) struct Summary {
     pub p10: Option<f64>,
     pub p50: Option<f64>,
     pub p90: Option<f64>,
-    pub crossed: bool,
     pub diagnostics: PredictiveDistribution,
 }
 
@@ -76,11 +73,11 @@ pub struct PredictiveDistribution {
 
 /// Sample diagnostic for the assumed independence of future macro and borrower shocks.
 /// A small historical correlation does not establish independence.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResidualDependence {
     /// Number of common training quarters used for every correlation.
-    pub observations: usize,
+    pub n_obs: usize,
     /// Number of borrower and macro column pairs with defined Pearson correlation.
     pub pairs: usize,
     /// Largest absolute contemporaneous correlation, absent when all pairs are undefined.
@@ -112,7 +109,7 @@ pub(crate) fn residual_dependence(
         .filter_map(|(date, residual)| macro_errors.get(date).map(|shock| (residual, shock)))
         .collect();
     let mut result = ResidualDependence {
-        observations: aligned.len(),
+        n_obs: aligned.len(),
         pairs: 0,
         max_absolute_correlation: None,
     };
@@ -138,6 +135,7 @@ pub(crate) fn residual_dependence(
 pub(crate) struct ForecastDraw {
     pub(crate) macro_path: Vec<f64>,
     pub(crate) innovations: Vec<Vec<f64>>,
+    #[cfg(test)]
     pub(crate) block_starts: Vec<i32>,
 }
 
@@ -149,6 +147,7 @@ pub(crate) struct ForecastPaths {
 
 struct Blocks {
     starts: Vec<usize>,
+    #[cfg(test)]
     dates: Vec<i32>,
     innovations: Vec<Vec<f64>>,
 }
@@ -195,6 +194,7 @@ impl Blocks {
         }
         Ok(Self {
             starts,
+            #[cfg(test)]
             dates,
             innovations: rows,
         })
@@ -292,6 +292,7 @@ pub(crate) fn sample_paths(
         let mut draw = ForecastDraw {
             macro_path: vec![0.; n],
             innovations: Vec::with_capacity(steps),
+            #[cfg(test)]
             block_starts: Vec::with_capacity(steps.div_ceil(BLOCK)),
         };
         factor.mul_to(
@@ -306,6 +307,7 @@ pub(crate) fn sample_paths(
         }
         while draw.innovations.len() < steps {
             let i = blocks.starts[dates.index(blocks.starts.len())];
+            #[cfg(test)]
             draw.block_starts.push(blocks.dates[i]);
             let length = (steps - draw.innovations.len()).min(BLOCK);
             draw.innovations
@@ -367,45 +369,231 @@ pub(crate) fn summarize(
     Ok(result)
 }
 
-// Training inputs are supplied by the point-in-time join, already matched
-// to one fiscal horizon and release slot. No recursive quantile propagation.
-pub(crate) fn direct_quantiles(
-    x: &[f64],
-    y: &[f64],
-    names: &[String],
-    current: &[f64],
-    bootstrap: Option<BootstrapSpec>,
-) -> Result<(QuantileFit, Summary)> {
-    if current.len() != names.len() {
+/// Inputs for fixed-parameter Monte Carlo ARDL path simulation driven by Gaussian macro paths.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlSimulationSpec {
+    /// Frozen ARDL equation providing outcome/driver lag structure, coefficients and residual history.
+    pub fit: ArdlFit,
+    /// Released outcome history paired as `(period, value)` through the last known quarter.
+    pub history: Vec<(i32, f64)>,
+    /// Historical driver rows paired as `(period, values)` in `fit.spec.names` order strictly before `path.first`.
+    #[serde(default)]
+    pub drivers: Vec<(i32, Vec<f64>)>,
+    /// Joint Gaussian macro driver path covering pending and future quarters through `end`.
+    pub path: MacroPath,
+    /// Inclusive final simulated fiscal quarter ordinal strictly after the last observed outcome.
+    pub end: i32,
+    /// Optional historical VAR macro innovations paired as `(period, values)` for dependence diagnostics.
+    #[serde(default)]
+    pub macro_innovations: Option<Vec<(i32, Vec<f64>)>>,
+    /// RNG seed, replication count and draw retention options.
+    pub simulation: SimulationSpec,
+}
+
+/// Simulated quantile summary and draw diagnostics for one forecast quarter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlSimulationStep {
+    /// Simulated fiscal quarter ordinal.
+    pub period: i32,
+    /// Simulated 10th percentile in target units, absent if any replication failed.
+    pub p10: Option<f64>,
+    /// Simulated 50th percentile in target units, absent if any replication failed.
+    pub p50: Option<f64>,
+    /// Simulated 90th percentile in target units, absent if any replication failed.
+    pub p90: Option<f64>,
+    /// Sampling failure tallies, negative outcome share, seed and optional retained draws.
+    pub distribution: PredictiveDistribution,
+}
+
+/// Chronological ARDL predictive distributions and optional innovation correlation summary.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlSimulation {
+    /// Simulated summaries for each forecast quarter after the last released outcome through `end`.
+    pub steps: Vec<ArdlSimulationStep>,
+    /// Contemporaneous residual dependence between fitted ARDL residuals and supplied macro innovations.
+    pub residual_dependence: Option<ResidualDependence>,
+}
+
+/// Simulate predictive ARDL paths combining Gaussian macro scenario draws and block-bootstrapped outcome innovations.
+///
+/// # Arguments
+///
+/// * `spec` - Frozen ARDL fit, outcome history, pre-scenario driver rows, joint
+///   macro path covering pending and forecast quarters through `end`, optional
+///   macro innovations for residual independence diagnostics and simulation settings.
+///
+/// # Errors
+///
+/// Rejects invalid fits, missing or non-covering macro paths, duplicate dates, nonfinite
+/// entries, gapped four-quarter residual blocks, invalid covariances or excessive workspace.
+pub fn simulate_ardl(spec: &ArdlSimulationSpec) -> Result<ArdlSimulation> {
+    spec.fit.spec.validate()?;
+    spec.simulation.validate()?;
+    check_names(&spec.path.names, false)?;
+    let macro_width = spec.path.names.len();
+    let cols: Vec<usize> = spec
+        .fit
+        .spec
+        .names
+        .iter()
+        .map(|name| {
+            spec.path
+                .names
+                .iter()
+                .position(|col| col == name)
+                .ok_or_else(|| {
+                    Error::Validation("Macro path does not cover every fitted ARDL driver".into())
+                })
+        })
+        .collect::<Result<_>>()?;
+    check_workspace(
+        spec.history
+            .len()
+            .saturating_add(
+                spec.drivers
+                    .len()
+                    .saturating_mul(cols.len().saturating_add(2)),
+            )
+            .saturating_add(spec.fit.residuals.len().saturating_mul(2)),
+    )?;
+    let mut y = BTreeMap::new();
+    for &(period, value) in &spec.history {
+        if !value.is_finite() {
+            return Err(Error::Validation(
+                "ARDL simulation history must be finite".into(),
+            ));
+        }
+        if y.insert(period, value).is_some() {
+            return Err(Error::Validation(
+                "Duplicate quarter in ARDL simulation history".into(),
+            ));
+        }
+    }
+    let (&last_y, _) = y
+        .last_key_value()
+        .ok_or_else(|| Error::Validation("Missing outcome history for simulation".into()))?;
+    let steps = usize::try_from(i64::from(spec.end) - i64::from(last_y))
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| {
+            Error::Validation("Simulation end must follow the last observed outcome".into())
+        })?;
+    if !spec.path.mean.len().is_multiple_of(macro_width)
+        || spec.path.mean.is_empty()
+        || spec.path.mean.len().checked_mul(spec.path.mean.len())
+            != Some(spec.path.covariance.len())
+    {
         return Err(Error::Validation(
-            "direct quantile prediction needs exactly one current design row".into(),
+            "Invalid macro path mean or covariance dimensions".into(),
         ));
     }
-    let fit = quantile(
-        x,
-        y,
-        &QuantileSpec {
-            names: names.to_vec(),
-            intercept: true,
-            quantiles: vec![0.1, 0.5, 0.9],
-            bootstrap,
-        },
+    let path_quarters = spec.path.mean.len() / macro_width;
+    let path_last = i64::from(spec.path.first) + path_quarters as i64 - 1;
+    if spec.end < spec.path.first || i64::from(spec.end) > path_last {
+        return Err(Error::Validation(
+            "Macro path must cover from path.first through simulation end".into(),
+        ));
+    }
+    let mut hist_drivers = BTreeMap::new();
+    for (period, row) in &spec.drivers {
+        if row.len() != cols.len() || row.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation(
+                "Historical ARDL driver rows must match fit names and be finite".into(),
+            ));
+        }
+        if hist_drivers.insert(*period, row.clone()).is_some() {
+            return Err(Error::Validation(
+                "Duplicate historical driver period".into(),
+            ));
+        }
+    }
+    if spec.fit.residuals.windows(2).any(|w| w[0].0 >= w[1].0) {
+        return Err(Error::Validation(
+            "ARDL residuals must be strictly increasing by fiscal quarter".into(),
+        ));
+    }
+    let residuals: BTreeMap<i32, Vec<f64>> = spec
+        .fit
+        .residuals
+        .iter()
+        .map(|&(t, r)| (t, vec![r]))
+        .collect();
+    let residual_dependence = spec
+        .macro_innovations
+        .as_ref()
+        .map(|rows| {
+            let mut macro_map = BTreeMap::new();
+            for (period, row) in rows {
+                if macro_map.insert(*period, row.clone()).is_some() {
+                    return Err(Error::Validation(
+                        "Duplicate macro innovation period".into(),
+                    ));
+                }
+            }
+            residual_dependence(&residuals, &macro_map)
+        })
+        .transpose()?;
+    let paths = sample_paths(
+        &spec.path.mean,
+        &spec.path.covariance,
+        &residuals,
+        steps,
+        &spec.simulation,
     )?;
-    let prediction = predict_quantile(&fit, current, names)?;
-    let lo = prediction.predictions[0][0];
-    let mid = prediction.predictions[1][0];
-    let hi = prediction.predictions[2][0];
-    let crossed = prediction.crossings != 0;
-    let distribution = Summary {
-        // When the fitter treats a last-bit inversion as a tie, publish that tie
-        // so a consumer without the fitted scale sees the same ordering.
-        p10: (!crossed).then_some(lo.min(mid)),
-        p50: Some(mid),
-        p90: (!crossed).then_some(hi.max(mid)),
-        crossed,
-        ..Default::default()
-    };
-    Ok((fit, distribution))
+    let mut recursion = Recursion::new(&spec.fit, &y, spec.end)?;
+    let mut outputs: Vec<Vec<Result<f64>>> = (0..steps)
+        .map(|_| Vec::with_capacity(spec.simulation.replications))
+        .collect();
+    for draw in &paths.draws {
+        let macro_path = &draw.macro_path;
+        let path_result = recursion.run(
+            |t, i| {
+                if t < spec.path.first {
+                    hist_drivers.get(&t).map(|row| row[i])
+                } else {
+                    let offset = usize::try_from(t.checked_sub(spec.path.first)?)
+                        .ok()?
+                        .checked_mul(macro_width)?;
+                    macro_path.get(offset + cols[i]).copied()
+                }
+            },
+            |t| {
+                let row = usize::try_from(t.checked_sub(last_y + 1)?).ok()?;
+                draw.innovations.get(row)?.first().copied()
+            },
+        );
+        match path_result {
+            Ok(values) => {
+                for (step_out, &value) in outputs.iter_mut().zip(values) {
+                    step_out.push(Ok(value));
+                }
+            }
+            Err(err) => {
+                let msg = err.to_string();
+                for step_out in &mut outputs {
+                    step_out.push(Err(Error::Validation(msg.clone())));
+                }
+            }
+        }
+    }
+    let mut steps_out = Vec::with_capacity(steps);
+    for (offset, values) in outputs.into_iter().enumerate() {
+        let summary = summarize(&values, paths.blocks, &spec.simulation)?;
+        steps_out.push(ArdlSimulationStep {
+            period: last_y + 1 + offset as i32,
+            p10: summary.p10,
+            p50: summary.p50,
+            p90: summary.p90,
+            distribution: summary.diagnostics,
+        });
+    }
+    Ok(ArdlSimulation {
+        steps: steps_out,
+        residual_dependence,
+    })
 }
 
 #[cfg(test)]
@@ -555,7 +743,7 @@ mod tests {
         let loan: BTreeMap<_, _> = (0..8).map(|t| (t, vec![f64::from(t), 1.])).collect();
         let shocks: BTreeMap<_, _> = (4..12).map(|t| (t, vec![-f64::from(t)])).collect();
         let test = residual_dependence(&loan, &shocks).unwrap();
-        assert_eq!((test.observations, test.pairs), (4, 1));
+        assert_eq!((test.n_obs, test.pairs), (4, 1));
         assert_eq!(test.max_absolute_correlation, Some(1.));
         assert_eq!(
             residual_dependence(&constant(), &shocks)
@@ -563,33 +751,6 @@ mod tests {
                 .max_absolute_correlation,
             None
         );
-    }
-
-    #[test]
-    fn direct_intercept_quantiles_keep_bootstrap_separate_and_withhold_crossed_endpoints() {
-        let bootstrap = BootstrapSpec {
-            seed: 11,
-            replications: 8,
-            level: 0.95,
-            clusters: Some(vec![1, 1, 1, 2, 2, 2, 3, 3, 3]),
-        };
-        let y = [-4., -3., -2., -1., 0., 1., 2., 3., 4.];
-        let (fit, report) = direct_quantiles(&[], &y, &[], &[], Some(bootstrap)).unwrap();
-        assert_eq!(fit.uncertainty.unwrap().cluster_count, Some(3));
-        assert_eq!(
-            (report.p10, report.p50, report.p90),
-            (Some(-4.), Some(0.), Some(4.))
-        );
-        assert!(
-            report.diagnostics.negative_frequency.is_none() && report.diagnostics.seed.is_none()
-        );
-        let x = [0., 0., 0., 0., 0., 1., 1., 1., 1., 1.];
-        let levels = [1., 2., 3., 4., 5., 2., 3., 6., 9., 10.];
-        let (_, crossed) = direct_quantiles(&x, &levels, &["x".into()], &[-2.], None).unwrap();
-        assert!(crossed.crossed);
-        assert!(crossed.p10.is_none() && crossed.p90.is_none());
-        assert!((crossed.p50.unwrap() + 3.).abs() < 1e-8);
-        assert!(direct_quantiles(&x, &levels, &["x".into()], &[1., 2.], None).is_err());
     }
 
     #[test]

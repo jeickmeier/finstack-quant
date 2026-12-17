@@ -110,15 +110,15 @@ fn feeds(spec: &RecalibrateSpec) -> Result<BTreeMap<&str, Feeds<'_>>> {
 
 fn comparable(current: &ForecastSchedule, row: &ForecastMatch) -> bool {
     row.exclusion.is_none()
-        && row.period < current.period
+        && row.schedule.period < current.period
         && row.horizon == current.period.abs_diff(current.origin)
         && row.post_close == (current.decision > current.period_end)
-        && row.issuer == current.issuer
-        && row.target == current.target
-        && row.unit == current.unit
-        && row.scenario == current.scenario
-        && row.slot == current.slot
-        && row.cohort == current.cohort
+        && row.schedule.issuer == current.issuer
+        && row.schedule.target == current.target
+        && row.schedule.unit == current.unit
+        && row.schedule.scenario == current.scenario
+        && row.schedule.slot == current.slot
+        && row.schedule.cohort == current.cohort
 }
 
 fn tails(p: &ForecastPoint) -> Option<[f64; 2]> {
@@ -200,7 +200,7 @@ pub fn recalibrate(spec: &RecalibrateSpec) -> Result<RecalibrateFit> {
         let prior = &archive.forecasts[i];
         if prior.steps != point.steps
             || prior.p10.is_some() != point.p10.is_some()
-            || evidence[row.schedule_id.as_str()] != evidence[current.id.as_str()]
+            || evidence[row.schedule.id.as_str()] != evidence[current.id.as_str()]
         {
             continue;
         }

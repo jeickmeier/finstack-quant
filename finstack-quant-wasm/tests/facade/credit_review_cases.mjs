@@ -56,7 +56,7 @@ export function checkCreditReview({ econ, statements_analytics: financials, port
   const forecast = econ.evaluateForecasts(data.evaluate_forecasts);
   equal('matched forecasts', forecast.matched, 1);
   equal('review cutoff', forecast.as_of, 20499);
-  equal('September forecast', forecast.rows[0].schedule_id, 'juniper-fcf-sep');
+  equal('September forecast', forecast.rows[0].schedule.id, 'juniper-fcf-sep');
   equal('first available actual', forecast.rows[0].actual_available, 20494);
   const { challenger, management } = forecast.summaries[0].scores;
   close('challenger MAE', challenger.mae, 2_000_000);

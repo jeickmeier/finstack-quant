@@ -193,6 +193,14 @@ Document any places where divergence from the dominant pattern is intentional:
   `(f64, HashMap<String, Money>)` without result stamping, for callers that have
   no `as_of` (`im_profile_from_simm`). The other three margin pairs were
   collapsed.
+- **`econ` functions return wire records, not wrapper classes (except
+  Python `coefficient_table`)**: `finstack_quant.econ` (and WASM `econ`)
+  estimators and forecasting kernels take typed spec mappings and return
+  schema-typed wire dictionaries / plain objects (`TypedDict` in Python,
+  plain JS objects in WASM) rather than opaque wrapper types with
+  `to_json`/`from_json`/`to_arrow`. Only `coefficient_table` returns
+  `ArrowTable` in Python (`PyArrowTable::from_envelope(&table)`) while
+  WASM returns `TableEnvelope` (`generated.core.TableEnvelope`).
 
 ### Error & Module Structure
 - `error/mod.rs` in core: Uses subdirectory because error module has `inputs.rs` and `suggestions.rs` submodules (justified by size). Valuations uses flat `error.rs` as a re-export facade.

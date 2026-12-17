@@ -110,11 +110,11 @@ pub(crate) fn cohorts(
     let missing = || Error::Internal("Missing forecast data on a matched cohort row".into());
     for row in rows.iter().filter(|row| row.exclusion.is_none()) {
         let group = Group {
-            target: &row.target,
-            unit: &row.unit,
-            scenario: &row.scenario,
-            cohort: &row.cohort,
-            slot: &row.slot,
+            target: &row.schedule.target,
+            unit: &row.schedule.unit,
+            scenario: &row.schedule.scenario,
+            cohort: &row.schedule.cohort,
+            slot: &row.schedule.slot,
             horizon: row.horizon,
             post_close: row.post_close,
         };
@@ -124,12 +124,12 @@ pub(crate) fn cohorts(
             .map(|i| i.and_then(|j| spec.forecasts.get(j)).ok_or_else(missing))
             .collect::<Result<Vec<_>>>()?;
         let data = Observation {
-            issuer: &row.issuer,
-            origin: row.origin,
+            issuer: &row.schedule.issuer,
+            origin: row.schedule.origin,
             actual: spec.actuals[row.actual_row.ok_or_else(missing)?].value,
-            origin_end: row.origin_end,
-            period: row.period,
-            period_end: row.period_end,
+            origin_end: row.schedule.origin_end,
+            period: row.schedule.period,
+            period_end: row.schedule.period_end,
             points,
         };
         groups.entry(group).or_insert_with(Vec::new).push(data);
@@ -374,11 +374,7 @@ fn block_bounds(
         return Ok(None);
     }
     *work = work.saturating_add(data.len().saturating_mul(options.replications));
-    if *work > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Forecast bootstrap exceeds the date work limit".into(),
-        ));
-    }
+    crate::check_work(*work, "Forecast bootstrap")?;
     let mut rng = Pcg64Rng::new(u64::from(options.seed), 0);
     let mut draws = Vec::with_capacity(options.replications);
     let mut sample = Vec::with_capacity(data.len());

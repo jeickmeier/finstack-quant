@@ -280,3 +280,22 @@ fn nonrepresentable_score_variances_are_rejected() {
         compare(&fit.eigenvalues, &[1.]);
     }
 }
+
+#[test]
+fn tied_eigenspace_remains_orthonormal_and_shifted_columns_match() {
+    let x = [
+        1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, 1.0, -1.0, -1.0, -1.0, 1.0,
+    ];
+    let tied = pca(&x, &spec(&["a", "b", "c"], 3)).unwrap();
+    for (i, u) in tied.loadings.iter().enumerate() {
+        let norm: f64 = u.iter().map(|v| v * v).sum::<f64>().sqrt();
+        assert!((norm - 1.0).abs() < 1e-12);
+        for v in &tied.loadings[i + 1..] {
+            let dot: f64 = u.iter().zip(v).map(|(a, b)| a * b).sum();
+            assert!(dot.abs() < 1e-12, "non-orthogonal tied vectors: {dot}");
+        }
+    }
+    let shifted: Vec<_> = x.iter().map(|&v| v + 1e10).collect();
+    let fit_shifted = pca(&shifted, &spec(&["a", "b", "c"], 3)).unwrap();
+    compare(&fit_shifted.eigenvalues, &tied.eigenvalues);
+}

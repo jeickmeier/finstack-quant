@@ -5,7 +5,7 @@
 //! the same fitted coefficients, innovation covariance and unrestricted path.
 
 use crate::{
-    KalmanSpec, VarSpec, check_workspace, kalman, select_lags,
+    KalmanSpec, VarSpec, check_names, check_workspace, kalman, select_lags,
     series::var::{ROOT_LIMIT, reduced_form},
 };
 use finstack_quant_core::{
@@ -15,6 +15,53 @@ use finstack_quant_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Joint Gaussian prior moments for pending quarterly driver coordinates.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InitialMoments {
+    /// Joint mean vector in `(quarter, driver)` order from the first pending quarter through `current`.
+    pub mean: Vec<f64>,
+    /// Row-major joint covariance matrix in squared driver units, matching `mean.len()` per side.
+    pub covariance: Vec<f64>,
+}
+
+fn default_max_lags() -> usize {
+    1
+}
+
+/// Inputs for unconditional and scenario-conditioned quarterly VAR paths.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalVarSpec {
+    /// Distinct nonblank driver series labels in row order.
+    pub names: Vec<String>,
+    /// Consecutive released quarterly driver rows paired as `(period, values)`.
+    pub history: Vec<(i32, Vec<f64>)>,
+    /// Optional joint bridge mean and covariance covering pending quarters through `current`.
+    #[serde(default)]
+    pub initial: Option<InitialMoments>,
+    /// Decision quarter ordinal anchoring horizon zero of scenario restrictions.
+    pub current: i32,
+    /// Inclusive final fiscal quarter ordinal (`end >= current`).
+    pub end: i32,
+    /// Positive upper bound for common-window Schwarz BIC lag selection. Defaults to one.
+    #[serde(default = "default_max_lags")]
+    pub max_lags: usize,
+    /// Named scenario restriction sets conditioned jointly on the fitted baseline VAR.
+    #[serde(default)]
+    pub scenarios: Vec<Scenario>,
+}
+
+/// Baseline and successfully conditioned quarterly VAR scenario paths.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalVarFit {
+    /// Baseline `"base"` path followed by successfully conditioned scenario paths.
+    pub paths: Vec<MacroPath>,
+    /// Diagnostic messages for scenario restriction sets that could not be conditioned.
+    pub warnings: Vec<String>,
+}
 
 /// A named set of simultaneous restrictions on quarterly driver coordinates.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -94,6 +141,64 @@ pub struct MacroPath {
     pub restrictions: Vec<RestrictionResult>,
     /// True because forecast uncertainty excludes parameter estimation error.
     pub fixed_parameters: bool,
+}
+
+/// Fit a quarterly VAR by BIC and condition the baseline path on optional driver scenarios.
+///
+/// # Arguments
+///
+/// * `spec` - Driver column labels, consecutive released `(period, values)` history,
+///   optional pending-quarter bridge moments, decision quarter `current`, target
+///   `end >= current`, maximum BIC lag order and named scenario restriction sets.
+///
+/// # Errors
+///
+/// Rejects invalid driver labels, duplicate or gapped history periods, nonfinite entries,
+/// mismatched initial bridge moments, an unstable VAR or excessive workspace usage.
+/// Individual scenario conditioning failures are collected in `warnings`.
+pub fn conditional_var(spec: &ConditionalVarSpec) -> Result<ConditionalVarFit> {
+    check_names(&spec.names, false)?;
+    let k = spec.names.len();
+    check_workspace(
+        spec.history
+            .len()
+            .saturating_mul(k.saturating_add(4))
+            .saturating_add(spec.initial.as_ref().map_or(0, |init| {
+                init.covariance.len().saturating_add(init.mean.len())
+            })),
+    )?;
+    let mut history = BTreeMap::new();
+    for (period, row) in &spec.history {
+        if row.len() != k || row.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation(
+                "VAR history rows must match names and contain only finite values".into(),
+            ));
+        }
+        if history.insert(*period, row.clone()).is_some() {
+            return Err(Error::Validation("Duplicate VAR history period".into()));
+        }
+    }
+    if let Some(init) = &spec.initial
+        && (init.mean.iter().any(|v| !v.is_finite())
+            || init.covariance.iter().any(|v| !v.is_finite())
+            || init.covariance.len() != init.mean.len().saturating_mul(init.mean.len()))
+    {
+        return Err(Error::Validation(
+            "Initial bridge moments require finite mean vector and square covariance matrix".into(),
+        ));
+    }
+    let (paths, warnings) = macro_paths(
+        &history,
+        &spec.names,
+        spec.initial
+            .as_ref()
+            .map(|init| (init.mean.as_slice(), init.covariance.as_slice())),
+        spec.current,
+        spec.end,
+        spec.max_lags,
+        &spec.scenarios,
+    )?;
+    Ok(ConditionalVarFit { paths, warnings })
 }
 
 /// Validate scenario definitions independently of model availability.
@@ -631,7 +736,7 @@ mod tests {
                 assert!(fit.stable);
                 assert_eq!(base.lags, fit.spec.lags);
                 assert_eq!(base.spectral_radius, fit.spectral_radius);
-                assert_eq!(base.n_obs, fit.nobs);
+                assert_eq!(base.n_obs, fit.n_obs);
                 assert_eq!(base.coefficients, fit.coefficients);
                 assert_eq!(base.innovations, fit.innovations);
                 assert_eq!(base.innovation_covariance, fit.covariance);

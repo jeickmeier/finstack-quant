@@ -103,11 +103,15 @@ fn empirical(y: &[f64], fit: &mut QuantileFit) -> Result<()> {
     sorted.sort_unstable_by(f64::total_cmp);
     for &tau in &fit.quantiles {
         let index = tau * y.len() as f64;
-        let i = (index as usize).min(y.len() - 1);
-        let estimate = if i > 0 && index == i as f64 {
-            sorted[i - 1].midpoint(sorted[i])
+        let rounded = index.round();
+        let nearest = rounded as usize;
+        let estimate = if nearest > 0
+            && nearest < y.len()
+            && (index - rounded).abs() <= 16.0 * f64::EPSILON * rounded
+        {
+            sorted[nearest - 1].midpoint(sorted[nearest])
         } else {
-            sorted[i]
+            sorted[(index.floor() as usize).min(y.len() - 1)]
         };
         let residuals: Vec<_> = y.iter().map(|v| v - estimate).collect();
         fit.objectives.push(check_loss(&residuals, tau)?);
@@ -119,6 +123,27 @@ fn empirical(y: &[f64], fit: &mut QuantileFit) -> Result<()> {
         fit.feasibility.push(0.0);
     }
     Ok(())
+}
+
+fn empirical_coefficients(y: &[f64], quantiles: &[f64]) -> Vec<f64> {
+    let mut sorted = y.to_vec();
+    sorted.sort_unstable_by(f64::total_cmp);
+    quantiles
+        .iter()
+        .map(|&tau| {
+            let index = tau * y.len() as f64;
+            let rounded = index.round();
+            let nearest = rounded as usize;
+            if nearest > 0
+                && nearest < y.len()
+                && (index - rounded).abs() <= 16.0 * f64::EPSILON * rounded
+            {
+                sorted[nearest - 1].midpoint(sorted[nearest])
+            } else {
+                sorted[(index.floor() as usize).min(y.len() - 1)]
+            }
+        })
+        .collect()
 }
 
 // With an intercept, centring also keeps the solver tolerance independent of
@@ -155,6 +180,7 @@ struct Problem {
     objective: Vec<f64>,
     predictors: Vec<Scale>,
     response: Scale,
+    center: f64,
     typical: f64,
 }
 
@@ -165,7 +191,12 @@ impl Problem {
             .map(|j| Scale::new(rows.chunks_exact(k).map(|row| row[j]), intercept && j != 0))
             .collect();
         let response = Scale::new(y.iter().copied(), intercept);
-        let magnitudes: Vec<_> = y.iter().map(|v| v.abs()).collect();
+        let center = if intercept {
+            median(y)?.unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let magnitudes: Vec<_> = y.iter().map(|v| (v - center).abs()).collect();
         let typical = median(&magnitudes)?
             .filter(|v| *v > 0.0)
             .unwrap_or_else(|| {
@@ -201,6 +232,7 @@ impl Problem {
             objective,
             predictors,
             response,
+            center,
             typical,
         })
     }
@@ -231,7 +263,13 @@ impl Problem {
         Ok(coefficients)
     }
 
-    fn solve(&self, tau: f64, rows: &[f64], y: &[f64], fit: &mut QuantileFit) -> Result<()> {
+    fn solve_coefficients(
+        &self,
+        tau: f64,
+        rows: &[f64],
+        y: &[f64],
+        intercept: bool,
+    ) -> Result<SolvedQuantile> {
         let n = y.len();
         let k = self.predictors.len();
         let mut bounds = vec![0.0; k];
@@ -277,17 +315,18 @@ impl Problem {
             )));
         }
 
-        let beta = self.coefficients(&result.z[..k], fit.intercept)?;
+        let beta = self.coefficients(&result.z[..k], intercept)?;
         let fitted = regression::fitted(rows, &beta)?;
         let mut residuals = Vec::with_capacity(n);
         let mut feasibility = result.r_prim.max(result.r_dual);
         for (i, &prediction) in fitted.iter().enumerate() {
             let residual = y[i] - prediction;
-            // Complementarity in local response units. A single huge response
-            // must not make the global duality tolerance mask a wrong quantile.
+            // Complementarity in local shifted response units so neither a large
+            // shared offset nor a single huge outlier masks a wrong quantile.
             let bound = if residual >= 0.0 { tau } else { tau - 1.0 };
             let slack = (residual * (result.x[i] - bound)).abs();
-            if slack > CHECK_TOLERANCE * y[i].abs().max(self.typical) {
+            let scale = (y[i] - self.center).abs().max(self.typical);
+            if slack > CHECK_TOLERANCE * scale {
                 return Err(Error::Internal(format!(
                     "quantile {tau} has unresolved complementary slackness at row {i}"
                 )));
@@ -315,15 +354,38 @@ impl Problem {
                 "quantile {tau} failed feasibility or duality checks"
             )));
         }
-        fit.coefficients.push(beta);
-        fit.fitted.push(fitted);
-        fit.residuals.push(residuals);
-        fit.iterations.push(result.iterations);
-        fit.objectives.push(loss);
-        fit.duality_gaps.push(gap * self.response.span);
-        fit.feasibility.push(feasibility);
+        Ok(SolvedQuantile {
+            beta,
+            fitted,
+            residuals,
+            iterations: result.iterations,
+            loss,
+            duality_gap: gap * self.response.span,
+            feasibility,
+        })
+    }
+
+    fn solve(&self, tau: f64, rows: &[f64], y: &[f64], fit: &mut QuantileFit) -> Result<()> {
+        let solved = self.solve_coefficients(tau, rows, y, fit.intercept)?;
+        fit.coefficients.push(solved.beta);
+        fit.fitted.push(solved.fitted);
+        fit.residuals.push(solved.residuals);
+        fit.iterations.push(solved.iterations);
+        fit.objectives.push(solved.loss);
+        fit.duality_gaps.push(solved.duality_gap);
+        fit.feasibility.push(solved.feasibility);
         Ok(())
     }
+}
+
+struct SolvedQuantile {
+    beta: Vec<f64>,
+    fitted: Vec<f64>,
+    residuals: Vec<f64>,
+    iterations: u32,
+    loss: f64,
+    duality_gap: f64,
+    feasibility: f64,
 }
 
 // The training residual scale is invariant to translations of the response.
@@ -370,12 +432,8 @@ fn estimate(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit> {
     }
     check_workspace(n.saturating_mul(workspace_per_row(k, spec.quantiles.len())))?;
     let rows = regression::design(x, n, width, spec.intercept)?;
-    let mut names = spec.names.clone();
-    if spec.intercept {
-        names.insert(0, "intercept".into());
-    }
     let mut fit = QuantileFit {
-        names,
+        names: crate::with_intercept_name(&spec.names, spec.intercept),
         intercept: spec.intercept,
         quantiles: spec.quantiles.clone(),
         coefficients: vec![],
@@ -399,6 +457,31 @@ fn estimate(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit> {
     }
     fit.crossings = crossings(&fit.fitted, &fit)?;
     Ok(fit)
+}
+
+fn estimate_coefficients(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<Vec<f64>> {
+    let n = y.len();
+    let width = spec.names.len();
+    let k = width + usize::from(spec.intercept);
+    if k == 0 || n <= k || y.iter().any(|v| !v.is_finite()) {
+        return Err(Error::Validation(
+            "quantile regression needs at least one term and more finite outcomes than coefficients".into(),
+        ));
+    }
+    check_workspace(n.saturating_mul(workspace_per_row(k, spec.quantiles.len())))?;
+    let rows = regression::design(x, n, width, spec.intercept)?;
+    if width == 0 {
+        return Ok(empirical_coefficients(y, &spec.quantiles));
+    }
+    let problem = Problem::new(&rows, y, k, spec.intercept)?;
+    let mut flat = Vec::with_capacity(k * spec.quantiles.len());
+    for &tau in &spec.quantiles {
+        let beta = problem
+            .solve_coefficients(tau, &rows, y, spec.intercept)?
+            .beta;
+        flat.extend(beta);
+    }
+    Ok(flat)
 }
 
 /// Fit conditional quantiles by minimizing summed asymmetric absolute deviations.
@@ -430,13 +513,7 @@ pub fn quantile(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit
             settings,
             fit.names.len() * fit.quantiles.len(),
             workspace_per_row(fit.names.len(), fit.quantiles.len()),
-            |sample, outcomes| {
-                Ok(estimate(sample, outcomes, spec)?
-                    .coefficients
-                    .into_iter()
-                    .flatten()
-                    .collect())
-            },
+            |sample, outcomes| estimate_coefficients(sample, outcomes, spec),
         )?);
     }
     Ok(fit)
@@ -459,9 +536,17 @@ pub fn predict_quantile(
     names: &[String],
 ) -> Result<QuantilePrediction> {
     check_quantiles(&fit.quantiles)?;
-    if fit.coefficients.len() != fit.quantiles.len() {
+    if fit.n_obs == 0
+        || fit.coefficients.len() != fit.quantiles.len()
+        || fit.residuals.len() != fit.quantiles.len()
+        || fit
+            .residuals
+            .iter()
+            .any(|row| row.len() != fit.n_obs || row.iter().any(|v| !v.is_finite()))
+    {
         return Err(Error::Validation(
-            "expected one coefficient row per quantile".into(),
+            "expected one coefficient and residual row per quantile on nonempty training data"
+                .into(),
         ));
     }
     let design = regression::design::PredictionDesign::new(

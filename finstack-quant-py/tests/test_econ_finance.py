@@ -210,7 +210,7 @@ def test_frozen_signal_study_consumes_third_party_and_dated_panels() -> None:
     premia = econ.fama_macbeth(stored, {"bandwidth": 0})
     _check_wire("forward_returns", panel)
     _check_wire("signal_study", results)
-    _check_wire("fama_mac_beth_fit", premia)
+    _check_wire("fama_macbeth_fit", premia)
     assert len(results["delays"][0]["dates"]) == len(premia["delays"][0]["dates"]) == 3
     with pytest.raises(ValueError, match="signal"):
         econ.signal_study(stored, {"signal": "missing", "quantiles": 2, "bandwidth": 0})

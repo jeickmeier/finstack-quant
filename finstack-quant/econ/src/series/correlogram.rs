@@ -130,11 +130,7 @@ pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> 
             "Dates and paired series must have the same length as y".into(),
         ));
     }
-    if n.saturating_mul(last + 1) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Correlogram exceeds the lag work limit".into(),
-        ));
-    }
+    crate::check_work(n.saturating_mul(last + 1), "Correlogram lag")?;
     // Row permutation, dates, aligned series and temporary entity codes.
     // Per lag, allow for five product fields, reports and recursion scratch.
     crate::check_workspace(
@@ -161,7 +157,7 @@ pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> 
     let reported = &lags[..=m];
     let autocovariance = reported
         .iter()
-        .map(|lag| rescale(lag.yy, n, &y, &y))
+        .map(|lag| rescale(lag.yy, n as f64, &y, &y))
         .collect::<Result<_>>()?;
     let acf: Vec<_> = reported.iter().map(|lag| lag.yy / lags[0].yy).collect();
     let pacf = partial_correlations(&acf)?;
@@ -256,8 +252,8 @@ impl Series {
     }
 }
 
-fn rescale(sum: f64, n: usize, a: &Series, b: &Series) -> Result<f64> {
-    let value = sum / n as f64 * a.scale.max(b.scale) * a.scale.min(b.scale);
+fn rescale(sum: f64, divisor: f64, a: &Series, b: &Series) -> Result<f64> {
+    let value = sum / divisor * a.scale.max(b.scale) * a.scale.min(b.scale);
     if !value.is_finite() || (value == 0.0 && sum != 0.0) {
         return Err(Error::Internal(
             "Lag moment outside floating-point range".into(),
@@ -334,7 +330,7 @@ pub(crate) fn bartlett_hac(
     )
 }
 
-// Long-run covariance of k aligned score columns, with one common divisor n.
+// Long-run covariance of k aligned score columns, with optional division by n.
 // Form the upper triangle directly. Exact integer offsets preserve missing
 // periods and all callers share the lag convention used in correlograms.
 pub(crate) fn long_run(
@@ -343,6 +339,27 @@ pub(crate) fn long_run(
     bandwidth: usize,
     kernel: HacKernel,
     demean: bool,
+) -> Result<Vec<Vec<f64>>> {
+    long_run_scaled(dates, columns, bandwidth, kernel, demean, true)
+}
+
+pub(crate) fn long_run_sum(
+    dates: &[i64],
+    columns: &[&[f64]],
+    bandwidth: usize,
+    kernel: HacKernel,
+    demean: bool,
+) -> Result<Vec<Vec<f64>>> {
+    long_run_scaled(dates, columns, bandwidth, kernel, demean, false)
+}
+
+fn long_run_scaled(
+    dates: &[i64],
+    columns: &[&[f64]],
+    bandwidth: usize,
+    kernel: HacKernel,
+    demean: bool,
+    divide_by_n: bool,
 ) -> Result<Vec<Vec<f64>>> {
     let n = dates.len();
     let k = columns.len();
@@ -357,18 +374,18 @@ pub(crate) fn long_run(
         ));
     }
     let cells = k.saturating_mul(k);
-    if n.saturating_mul(cells)
-        .saturating_mul(bandwidth.saturating_add(1))
-        > 1_000_000_000
-    {
-        return Err(Error::Validation("HAC exceeds the lag work limit".into()));
-    }
+    crate::check_work(
+        n.saturating_mul(cells)
+            .saturating_mul(bandwidth.saturating_add(1)),
+        "HAC lag calculation",
+    )?;
     crate::check_workspace(n * (k + 1) + cells + 4 * k)?;
     let order: Vec<_> = (0..n).collect();
     let scaled = columns
         .iter()
         .map(|x| Series::scaled(x, &order, demean))
         .collect::<Result<Vec<_>>>()?;
+    let divisor = if divide_by_n { n as f64 } else { 1.0 };
     let mut cov = vec![vec![0.0; k]; k];
     for (a, left) in scaled.iter().enumerate() {
         for (b, right) in scaled.iter().enumerate().skip(a) {
@@ -384,7 +401,7 @@ pub(crate) fn long_run(
                 }
                 total.add(weight * sum.get_total()?)?;
             }
-            let entry = rescale(total.get_total()?, n, left, right)?;
+            let entry = rescale(total.get_total()?, divisor, left, right)?;
             cov[a][b] = entry;
             cov[b][a] = entry;
         }
@@ -405,10 +422,10 @@ fn hac(lags: &[Lag], y: &Series, x: Option<&Series>, kernel: HacKernel) -> Resul
         }))
     };
     // Add each lag and its transpose, counting the symmetric lag zero once.
-    let yy = rescale(window(|lag| 2.0 * lag.yy)?, n, y, y)?;
+    let yy = rescale(window(|lag| 2.0 * lag.yy)?, n as f64, y, y)?;
     if let Some(x) = x {
-        let yx = rescale(window(|lag| lag.yx + lag.xy)?, n, y, x)?;
-        let xx = rescale(window(|lag| 2.0 * lag.xx)?, n, x, x)?;
+        let yx = rescale(window(|lag| lag.yx + lag.xy)?, n as f64, y, x)?;
+        let xx = rescale(window(|lag| 2.0 * lag.xx)?, n as f64, x, x)?;
         Ok(vec![vec![yy, yx], vec![yx, xx]])
     } else {
         Ok(vec![vec![yy]])

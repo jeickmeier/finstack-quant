@@ -330,3 +330,16 @@ fn serializes_snake_case_solver_choices_and_rejects_unknown_fields() {
     wire["other"] = 1.into();
     assert!(serde_json::from_value::<BellmanFit>(wire).is_err());
 }
+
+#[test]
+fn large_reward_policy_iteration_converges_without_false_stall() {
+    let mut pi = inventory(PolicyIteration);
+    pi.rewards = pi.rewards.into_iter().map(|r| r * 1e12).collect();
+    pi.tolerance = 1e-3;
+    let mut vi = pi.clone();
+    vi.method = ValueIteration;
+    let fit_pi = bellman(&pi).unwrap();
+    let fit_vi = bellman(&vi).unwrap();
+    assert_eq!(fit_pi.policy, fit_vi.policy);
+    assert!(fit_pi.residual <= pi.tolerance);
+}

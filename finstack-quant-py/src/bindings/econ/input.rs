@@ -1,9 +1,11 @@
 //! Mask-aware numeric inputs for econometric estimators.
 
-use crate::bindings::dataframe_utils::{extract_2d_f64, extract_f64_vec, observation_iter};
+use crate::bindings::dataframe_utils::{
+    extract_2d_f64, extract_f64_vec, extract_real_f64, integer, is_bool_scalar, observation_iter,
+};
 use crate::bindings::json_bridge::{json_default, py_to_serde_with_default, serde_to_py};
 use crate::bindings::matrix_input::flatten_rectangular_rows;
-use crate::errors::{core_to_py, value_error};
+use crate::errors::{core_to_py, type_error, value_error};
 use numpy::PyUntypedArray;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -42,7 +44,7 @@ where
 
 // A MaskedArray is an ndarray subclass. Checking after dtype conversion or
 // buffer extraction would let a masked observation's backing value into a fit.
-pub(super) fn check_mask(values: &Bound<'_, PyAny>, label: &str) -> PyResult<()> {
+fn check_mask(values: &Bound<'_, PyAny>, label: &str) -> PyResult<()> {
     if values.is_instance_of::<PyUntypedArray>()
         && let Some(mask) = values.getattr_opt("mask")?
         && mask.call_method0("any")?.is_truthy()?
@@ -80,4 +82,48 @@ pub(super) fn matrix(values: &Bound<'_, PyAny>, label: &str) -> PyResult<(Vec<f6
         .map(|row| vector(&row?, label))
         .collect::<PyResult<_>>()?;
     flatten_rectangular_rows(rows, label)
+}
+
+pub(super) fn opt_vector(values: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<Option<f64>>> {
+    check_mask(values, label)?;
+    observation_iter(
+        values,
+        &format!("{label} must be a sequence of numbers or None"),
+    )?
+    .map(|item| {
+        let item = item?;
+        if item.is_none() {
+            Ok(None)
+        } else {
+            extract_real_f64(&item, label).map(Some)
+        }
+    })
+    .collect()
+}
+
+pub(super) fn bool_vector(values: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<bool>> {
+    check_mask(values, label)?;
+    observation_iter(values, &format!("{label} must be a sequence of booleans"))?
+        .map(|item| {
+            let item = item?;
+            if !is_bool_scalar(&item) {
+                return Err(type_error(format!("{label} must contain booleans")));
+            }
+            item.is_truthy()
+        })
+        .collect()
+}
+
+pub(super) fn i32_vector(values: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<i32>> {
+    check_mask(values, label)?;
+    observation_iter(values, &format!("{label} must be a sequence of integers"))?
+        .map(|item| integer::<i32>(&item?))
+        .collect()
+}
+
+pub(super) fn usize_vector(values: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<usize>> {
+    check_mask(values, label)?;
+    observation_iter(values, &format!("{label} must be a sequence of integers"))?
+        .map(|item| integer::<usize>(&item?))
+        .collect()
 }

@@ -1,6 +1,6 @@
 use crate::{
-    ExitCause, PredictSurvivalFit, RiskPopulation, check_names, check_workspace, fit::Standardized,
-    optimize::minimize,
+    ExitCause, PredictSurvivalFit, RiskPopulation, check_names, check_workspace,
+    optimize::minimize, scale::Standardized,
 };
 use finstack_quant_core::{
     Error, Result,

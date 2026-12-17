@@ -204,7 +204,7 @@ pub fn risk_replay(actual: &[f64], spec: &RiskReplaySpec) -> Result<RiskReplay> 
     let largest = if spec.expanding { n - 1 } else { spec.window };
     let visits = scheduled.saturating_mul(largest);
     match spec.model {
-        RiskModel::Historical if spec.window == 0 || visits > 1_000_000_000 => {
+        RiskModel::Historical if spec.window == 0 || visits > crate::MAX_WORK => {
             return Err(Error::Validation(
                 "Historical risk needs a positive window within the work limit".into(),
             ));

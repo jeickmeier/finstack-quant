@@ -1,9 +1,7 @@
 //! Time-series, input-output and structural model bindings.
 
-use super::input::{
-    check_size, matrix, numbers, numeric_length, object, prediction_inputs, specification,
-};
-use crate::utils::input::{call_sync, invalid_type, js_f64, js_f64_seq, js_uint};
+use super::input::{matrix, numbers, object, prediction_inputs, specification};
+use crate::utils::input::{call_sync, invalid_type, js_f64, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_econ as econ;
 use js_sys::{Float64Array, Function};
@@ -285,21 +283,7 @@ pub fn kalman(
     #[wasm_bindgen(unchecked_param_type = "readonly (number | null)[] | Float64Array")] y: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.econ.KalmanSpec")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
-    // Missing data must be explicit. A hole or undefined entry is a caller error.
-    check_size::<Option<f64>>(numeric_length(&y, "y")?, "y")?;
-    let y = if let Some(cells) = y.dyn_ref::<js_sys::Array>() {
-        cells
-            .iter()
-            .enumerate()
-            .map(|(i, cell)| {
-                (!cell.is_null())
-                    .then(|| js_f64(&cell, &format!("y[{i}]")))
-                    .transpose()
-            })
-            .collect::<Result<Vec<_>, _>>()?
-    } else {
-        js_f64_seq(&y, "y")?.into_iter().map(Some).collect()
-    };
+    let y = super::input::nullable_numbers(&y, "y")?;
     to_js_value(&econ::kalman(&y, &specification(&spec)?).map_err(to_js_err)?)
 }
 

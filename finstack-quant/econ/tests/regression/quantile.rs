@@ -228,3 +228,25 @@ fn invalid_probabilities_ranks_and_malformed_predictions_are_rejected() {
     fit.coefficients.clear();
     assert!(predict_quantile(&fit, &[1.], &spec.names).is_err());
 }
+
+#[test]
+fn shifted_complementarity_non_dyadic_ties_and_residual_validation() {
+    let mid = quantile(&[], &[1., 2., 3., 4., 5.], &constant(&[0.2, 0.8])).unwrap();
+    compare(&mid.coefficients, &[vec![1.5], vec![4.5]]);
+
+    let x = [-2., -1., 0., 1., 2.];
+    let y = [1e10 - 2.0, 1e10 - 1.0, 1e10, 1e10 + 1.0, 1e10 + 2.0];
+    let spec = QuantileSpec {
+        names: vec!["x".into()],
+        intercept: true,
+        quantiles: vec![0.5],
+        bootstrap: None,
+    };
+    let shifted = quantile(&x, &y, &spec).unwrap();
+    assert!((shifted.coefficients[0][0] - 1e10).abs() < 1e-4);
+    assert!((shifted.coefficients[0][1] - 1.0).abs() < 1e-6);
+
+    let mut bad = shifted;
+    bad.residuals.clear();
+    assert!(predict_quantile(&bad, &[0.], &spec.names).is_err());
+}

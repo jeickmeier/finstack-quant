@@ -4,7 +4,7 @@
 //! Weighted least squares in moment space needs only thin singular value
 //! decompositions. No instrument projection matrix or normal inverse is formed.
 
-use crate::{check_names, check_workspace};
+use crate::{check_finite, check_names, check_workspace, with_intercept_name};
 use finstack_quant_core::{
     Error, Result,
     math::{linalg::rows_of, special_functions::chi_squared_survival},
@@ -114,11 +114,7 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
     check_workspace(n.saturating_mul(q.saturating_mul(16).saturating_add(24)))?;
     check_names(&spec.names, spec.intercept)?;
     check_names(&spec.instruments, spec.intercept)?;
-    if x.iter().chain(y).chain(instruments).any(|v| !v.is_finite()) {
-        return Err(Error::Validation(
-            "GMM requires finite regressors, instruments and outcomes".into(),
-        ));
-    }
+    check_finite(x.iter().chain(y).chain(instruments))?;
 
     let matrix = |values: &[f64], width: usize| {
         DMatrix::from_fn(n, width, |i, j| {
@@ -176,7 +172,7 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
         column.scale_mut(error);
     }
     let covariance = &influence * influence.transpose();
-    check_finite(covariance.iter().chain(fit.beta.iter()))?;
+    finite_internal(covariance.iter().chain(fit.beta.iter()))?;
     let mut std_errors = Vec::with_capacity(k);
     for j in 0..k {
         let variance = covariance[(j, j)];
@@ -184,6 +180,16 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
             return Err(Error::Internal("GMM covariance underflowed".into()));
         }
         std_errors.push(variance.sqrt());
+    }
+    let mut cov_rows = rows_of(&covariance);
+    for i in 0..k {
+        let (previous, rest) = cov_rows.split_at_mut(i);
+        let row = &mut rest[0];
+        for (earlier, cell) in previous.iter_mut().zip(row.iter_mut()) {
+            let sym = 0.5 * (*cell + earlier[i]);
+            *cell = sym;
+            earlier[i] = sym;
+        }
     }
     let df = q - k;
     let (hansen_j, p_value, unavailable) = if df == 0 {
@@ -196,22 +202,15 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
         )
     } else {
         let j = n as f64 * fit.objective;
-        check_finite([&j])?;
+        finite_internal([&j])?;
         (Some(j), Some(chi_squared_survival(j, df)?), None)
     };
-    let labels = |names: &[String]| {
-        spec.intercept
-            .then(|| "intercept".to_owned())
-            .into_iter()
-            .chain(names.iter().cloned())
-            .collect()
-    };
     Ok(GmmFit {
-        names: labels(&spec.names),
-        instruments: labels(&spec.instruments),
+        names: with_intercept_name(&spec.names, spec.intercept),
+        instruments: with_intercept_name(&spec.instruments, spec.intercept),
         coefficients: fit.beta.as_slice().to_vec(),
         residuals: fit.errors.as_slice().to_vec(),
-        covariance: rows_of(&covariance),
+        covariance: cov_rows,
         std_errors,
         n_obs: n,
         rank: k,
@@ -224,7 +223,7 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
     })
 }
 
-fn check_finite<'a>(values: impl IntoIterator<Item = &'a f64>) -> Result<()> {
+fn finite_internal<'a>(values: impl IntoIterator<Item = &'a f64>) -> Result<()> {
     if values.into_iter().any(|x| !x.is_finite()) {
         return Err(Error::Internal(
             "Linear GMM arithmetic exceeded finite precision".into(),
@@ -265,7 +264,7 @@ fn moment_map(
         for (mut row, &error) in weighted.row_iter_mut().zip(errors.iter()) {
             row.scale_mut(error / scale);
         }
-        check_finite(weighted.iter())?;
+        finite_internal(weighted.iter())?;
     }
     // Never rescale individual weighted columns here. In particular, an
     // indicator supported entirely on exactly fitted observations can have
@@ -284,11 +283,14 @@ fn moment_map(
     let mut transform = svd
         .v_t
         .ok_or_else(|| Error::Internal("GMM weighting SVD omitted its factors".into()))?;
+    let root_n = (n as f64).sqrt();
     for (i, &sigma) in svd.singular_values.iter().enumerate() {
-        transform.row_mut(i).unscale_mut(sigma * (n as f64).sqrt());
+        let mut row = transform.row_mut(i);
+        row.unscale_mut(sigma);
+        row.unscale_mut(root_n);
     }
     let map = (transform * z.transpose()) / scale;
-    check_finite(map.iter())?;
+    finite_internal(map.iter())?;
     Ok(map)
 }
 
@@ -301,7 +303,7 @@ struct LinearMoments {
 
 fn solve(x: &DMatrix<f64>, y: &DVector<f64>, map: DMatrix<f64>) -> Result<LinearMoments> {
     let jacobian = &map * x;
-    check_finite(jacobian.iter())?;
+    finite_internal(jacobian.iter())?;
     let svd = SVD::try_new(jacobian, true, true, f64::EPSILON, 1000)
         .ok_or_else(|| Error::Internal("GMM moment SVD did not converge".into()))?;
     // Include the scale of Z even when all cross-products vanish together.
@@ -317,7 +319,7 @@ fn solve(x: &DMatrix<f64>, y: &DVector<f64>, map: DMatrix<f64>) -> Result<Linear
     let beta = &derivative * y;
     let errors = y - x * &beta;
     let objective = (map * &errors).norm_squared();
-    check_finite(beta.iter().chain(errors.iter()).chain([&objective]))?;
+    finite_internal(beta.iter().chain(errors.iter()).chain([&objective]))?;
     Ok(LinearMoments {
         beta,
         errors,

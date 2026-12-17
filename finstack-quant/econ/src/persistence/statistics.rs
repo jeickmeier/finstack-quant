@@ -1,7 +1,6 @@
 use crate::{
-    PValueAdjustment, adjust_p_values, check_workspace, mean_reversion,
-    regression::linear::negligible_residual,
-    series::{correlogram::bartlett_hac, scaled_levels},
+    PValueAdjustment, adjust_p_values, check_workspace, regression::linear::negligible_residual,
+    scaled_levels, series::correlogram::bartlett_hac, series::reversion::ar1_fit,
 };
 use finstack_quant_core::{
     Error, Result,
@@ -25,7 +24,7 @@ pub enum KpssRegression {
 }
 
 /// Settings for the KPSS stationary-null test.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KpssSpec {
     /// Largest included Bartlett lag, between zero and N − 1.
@@ -45,7 +44,7 @@ pub enum KpssBound {
 }
 
 /// KPSS right-tailed test. Reject stationarity above the selected critical value.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KpssTest {
     /// Number of levels in the series.
@@ -89,7 +88,7 @@ pub struct KpssTest {
 /// excessive work or workspace, and unrepresentable long-run variance.
 pub fn kpss(y: &[f64], spec: &KpssSpec) -> Result<KpssTest> {
     let n = y.len();
-    if spec.bandwidth >= n || n.saturating_mul(spec.bandwidth + 1) > 1_000_000_000 {
+    if spec.bandwidth >= n || n.saturating_mul(spec.bandwidth + 1) > crate::MAX_WORK {
         return Err(Error::Validation(
             "Invalid or excessive KPSS bandwidth".into(),
         ));
@@ -149,7 +148,7 @@ pub fn kpss(y: &[f64], spec: &KpssSpec) -> Result<KpssTest> {
 }
 
 /// One overlapping variance ratio and its random-walk test.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VarianceRatio {
     /// Number of periods per overlapping difference.
@@ -195,7 +194,7 @@ pub struct VarianceRatioTest {
 pub fn variance_ratio(y: &[f64], horizons: &[usize]) -> Result<VarianceRatioTest> {
     let n = y.len().saturating_sub(1);
     let max = horizons.iter().copied().max().unwrap_or_default();
-    if max < 2 || max >= n || horizons.len() > max || n.saturating_mul(max) > 1_000_000_000 {
+    if max < 2 || max >= n || horizons.len() > max || n.saturating_mul(max) > crate::MAX_WORK {
         return Err(Error::Validation(
             "Invalid or excessive variance-ratio horizons".into(),
         ));
@@ -298,7 +297,7 @@ pub(super) fn centered(y: &[f64]) -> Result<Vec<f64>> {
 }
 
 /// Conditional Gaussian fit of a continuous-time Ornstein–Uhlenbeck process.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OuFit {
     /// Number of one-step transitions.
@@ -314,7 +313,7 @@ pub struct OuFit {
     /// Instantaneous diffusion in level units per square root of time.
     pub diffusion: f64,
     /// Long-run marginal standard deviation in level units.
-    pub stationary_volatility: f64,
+    pub stationary_std: f64,
     /// Time for the conditional mean deviation to halve, in time units.
     pub half_life: f64,
 }
@@ -342,23 +341,22 @@ pub fn ou_fit(y: &[f64], time_step: f64) -> Result<OuFit> {
             "OU needs four or more levels and a positive time step".into(),
         ));
     }
-    let fit = mean_reversion(y)?;
-    let phi = fit.phi;
-    let Some(equilibrium) = fit.equilibrium.filter(|_| phi > 0.0) else {
+    let ar = ar1_fit(y)?;
+    let phi = ar.fit.phi;
+    let Some(equilibrium) = ar.fit.equilibrium.filter(|_| phi > 0.0) else {
         return Err(Error::Validation("An OU fit needs 0 < phi < 1".into()));
     };
-    let (mut x, scale) = scaled_levels(y)?;
-    let origin = x[0];
-    for v in &mut x {
-        *v -= origin;
+    if negligible_residual(&ar.residuals, &ar.shifted[1..], true) {
+        return Err(Error::Validation(
+            "AR(1) innovations have negligible variation".into(),
+        ));
     }
-    let residuals = innovations(&x, phi)?;
-    let sd = (neumaier_sum(residuals.iter().map(|e| e * e))? / fit.n_obs as f64).sqrt();
+    let sd = (neumaier_sum(ar.residuals.iter().map(|e| e * e))? / ar.fit.n_obs as f64).sqrt();
     let speed = -phi.ln() / time_step;
-    let stationary_volatility = sd / ((1. - phi) * (1. + phi)).sqrt() * scale;
-    let diffusion = stationary_volatility * speed.sqrt() * std::f64::consts::SQRT_2;
+    let stationary_std = sd / ((1. - phi) * (1. + phi)).sqrt() * ar.scale;
+    let diffusion = stationary_std * speed.sqrt() * std::f64::consts::SQRT_2;
     let half_life = std::f64::consts::LN_2 / speed;
-    if [speed, stationary_volatility, diffusion, half_life]
+    if [speed, stationary_std, diffusion, half_life]
         .iter()
         .any(|v| !v.is_finite() || *v <= 0.0)
     {
@@ -367,27 +365,13 @@ pub fn ou_fit(y: &[f64], time_step: f64) -> Result<OuFit> {
         ));
     }
     Ok(OuFit {
-        n_obs: fit.n_obs,
+        n_obs: ar.fit.n_obs,
         time_step,
         phi,
         speed,
         equilibrium,
         diffusion,
-        stationary_volatility,
+        stationary_std,
         half_life,
     })
-}
-
-pub(super) fn innovations(y: &[f64], phi: f64) -> Result<Vec<f64>> {
-    let mut residuals: Vec<_> = y.windows(2).map(|w| (-phi).mul_add(w[0], w[1])).collect();
-    let shift = neumaier_sum(residuals.iter().copied())? / residuals.len() as f64;
-    for e in &mut residuals {
-        *e -= shift;
-    }
-    if negligible_residual(&residuals, &y[1..], true) {
-        return Err(Error::Validation(
-            "AR(1) innovations have negligible variation".into(),
-        ));
-    }
-    Ok(residuals)
 }

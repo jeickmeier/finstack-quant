@@ -1,6 +1,6 @@
 //! Point combinations and finite empirical mixtures on a common decision history.
 
-use crate::{check_names, check_workspace};
+use crate::{check_finite, check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
     math::summation::{NeumaierAccumulator, neumaier_sum},
@@ -56,12 +56,52 @@ pub struct CombinationFit {
     pub reason: Option<String>,
 }
 
-// The runner selects the target, slot, horizon, scenario and release policy.
-// Never retrieve an actual here from the final evaluation sample.
-pub(crate) struct History {
+/// One historical forecast decision paired with its realized outcome and candidate forecasts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CombinationHistory {
+    /// Decision day in whole days since 1970-01-01.
     pub decision: i32,
+    /// Realized outcome in target units, absent when immature or unreported.
     pub actual: Option<f64>,
+    /// Candidate component forecasts in `combination.models` order, null where unavailable.
     pub forecasts: Vec<Option<f64>>,
+}
+
+/// Specification for fitting combination weights and evaluating optional point or mixture forecasts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CombinationSpec {
+    /// Component model names, weighting rule and matched window length.
+    pub combination: Combination,
+    /// Unsorted historical decisions with realized outcomes and model predictions.
+    #[serde(default)]
+    pub history: Vec<CombinationHistory>,
+    /// Optional current point forecasts in `combination.models` order, in target units.
+    #[serde(default)]
+    pub current: Option<Vec<Option<f64>>>,
+    /// Optional predictive sample draws per component in `combination.models` order.
+    #[serde(default)]
+    pub draws: Option<Vec<Vec<f64>>>,
+    /// Optional strictly increasing probabilities in `(0, 1)`. Defaults to `[0.1, 0.5, 0.9]` when `draws` is given.
+    #[serde(default)]
+    pub probabilities: Option<Vec<f64>>,
+}
+
+/// Fitted combination weights together with optional point and mixture forecasts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CombinationResult {
+    /// Weight estimation evidence, MSEs and matched history window.
+    pub fit: CombinationFit,
+    /// Combined point forecast in target units when `current` and fitted weights exist.
+    pub point: Option<f64>,
+    /// Evaluated probability levels in `(0, 1)`, empty without a mixture calculation.
+    pub probabilities: Vec<f64>,
+    /// Empirical mixture quantiles aligned with `probabilities`, when `draws` and weights exist.
+    pub quantiles: Option<Vec<f64>>,
+    /// Weighted mixture probability strictly below zero when `draws` and weights exist.
+    pub negative_frequency: Option<f64>,
 }
 
 impl Combination {
@@ -90,7 +130,65 @@ fn mean_square(errors: &[f64]) -> Result<f64> {
     Ok(mse)
 }
 
-pub(crate) fn weights(spec: &Combination, history: &[History]) -> Result<CombinationFit> {
+/// Estimate forecast combination weights and optionally aggregate point or draw predictions.
+///
+/// # Arguments
+///
+/// * `spec` - Combination rule, matured decision history, optional current component
+///   forecasts, optional draw vectors per component in `combination.models` order, and
+///   optional quantile probabilities in `(0, 1)` (defaulting to `[0.1, 0.5, 0.9]` when
+///   `draws` is provided).
+///
+/// # Errors
+///
+/// Rejects invalid model settings, duplicate or nonfinite history entries, probabilities
+/// passed without draws, incomplete current forecasts or draw vectors, or arithmetic overflow.
+pub fn combine_forecasts(spec: &CombinationSpec) -> Result<CombinationResult> {
+    if spec.probabilities.is_some() && spec.draws.is_none() {
+        return Err(Error::Validation(
+            "Combination probabilities require predictive draw samples".into(),
+        ));
+    }
+    let fit = weights(&spec.combination, &spec.history)?;
+    if fit.weights.is_empty() {
+        return Ok(CombinationResult {
+            fit,
+            point: None,
+            probabilities: Vec::new(),
+            quantiles: None,
+            negative_frequency: None,
+        });
+    }
+    let point_value = spec
+        .current
+        .as_deref()
+        .map(|forecasts| point(&fit, forecasts))
+        .transpose()?;
+    let (probabilities, quantiles, negative_frequency) = if let Some(draws) = &spec.draws {
+        let probs = spec
+            .probabilities
+            .clone()
+            .unwrap_or_else(|| vec![0.1, 0.5, 0.9]);
+        check_finite(&probs)?;
+        let refs: Vec<&[f64]> = draws.iter().map(Vec::as_slice).collect();
+        let (q, neg) = mixture(&fit, &refs, &probs)?;
+        (probs, Some(q), Some(neg))
+    } else {
+        (Vec::new(), None, None)
+    };
+    Ok(CombinationResult {
+        fit,
+        point: point_value,
+        probabilities,
+        quantiles,
+        negative_frequency,
+    })
+}
+
+pub(crate) fn weights(
+    spec: &Combination,
+    history: &[CombinationHistory],
+) -> Result<CombinationFit> {
     spec.validate()?;
     let k = spec.models.len();
     check_workspace(
@@ -256,8 +354,8 @@ mod tests {
         }
     }
 
-    fn row(decision: i32) -> History {
-        History {
+    fn row(decision: i32) -> CombinationHistory {
+        CombinationHistory {
             decision,
             actual: Some(3.0),
             forecasts: vec![Some(4.0), Some(5.0)],
@@ -309,6 +407,45 @@ mod tests {
         assert_eq!(p, 0.5);
         assert!(mixture(&fit, &[&[1.0], &[]], &[0.1]).is_err());
         assert!(mixture(&fit, samples, &[0.5, 0.1]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn combine_forecasts_evaluates_point_and_default_mixture() -> Result<()> {
+        let rows: Vec<_> = (1..=8).map(row).collect();
+        let combined = combine_forecasts(&CombinationSpec {
+            combination: spec(CombinationMethod::InverseMse),
+            history: rows,
+            current: Some(vec![Some(10.0), Some(6.0)]),
+            draws: Some(vec![vec![-1.0, 2.0], vec![4.0, 6.0]]),
+            probabilities: None,
+        })?;
+        assert_eq!(combined.fit.weights, [0.8, 0.2]);
+        assert!((combined.point.unwrap() - 9.2).abs() < 1e-12);
+        assert_eq!(combined.probabilities, [0.1, 0.5, 0.9]);
+        assert_eq!(combined.quantiles, Some(vec![-1.0, 2.0, 4.0]));
+        assert!((combined.negative_frequency.unwrap() - 0.4).abs() < 1e-12);
+
+        let no_draws = combine_forecasts(&CombinationSpec {
+            combination: spec(CombinationMethod::InverseMse),
+            history: vec![row(1)],
+            current: Some(vec![Some(1.0), Some(2.0)]),
+            draws: None,
+            probabilities: None,
+        })?;
+        assert!(no_draws.point.is_none());
+        assert!(no_draws.fit.reason.is_some());
+
+        assert!(
+            combine_forecasts(&CombinationSpec {
+                combination: spec(CombinationMethod::Equal),
+                history: vec![],
+                current: None,
+                draws: None,
+                probabilities: Some(vec![0.5]),
+            })
+            .is_err()
+        );
         Ok(())
     }
 }

@@ -111,67 +111,141 @@ export const econCases = {
     rejects('invalid_type', () => econ.sample(JSON.stringify(spec)));
   },
 
-  'quarterly forecasts use only releases known before the borrower decision'(econ) {
-    const decision = {
-      id: 'q1',
-      origin: 4,
-      period_end: 50,
-      decision: 49,
-      cutoff: 48,
-      slot: 'close',
-      horizons: [0],
+  'promoted forecasting kernels compose and validate schemas'(econ) {
+    const x = Array.from({ length: 12 }, (_, t) => [(t * 3 + 1) % 7]);
+    const y = Array.from({ length: 12 }, (_, t) => 1 + 0.4 * (t % 5) + 0.5 * x[t][0]);
+    const periods = Array.from({ length: 12 }, (_, t) => t);
+    const ardlSpec = {
+      names: ['orders'],
+      orders: [{ p: 1, q: 0 }],
+      seasonal: false,
     };
-    const release = {
-      id: 'r',
-      entity: 'A',
-      name: 'fcf',
-      period: 0,
-      period_end: 1,
-      available: 2,
-      value: 12,
-    };
-    const revision = { ...release, id: 'later', available: 49, value: 35 };
-    const spec = {
-      issuers: ['A'],
-      targets: [{ name: 'fcf', unit: 'USD', higher_better: true }],
-      decisions: [decision],
-      releases: [release, revision],
-      models: ['seasonal'],
-    };
-    const run = econ.forecast(spec);
-    equal(run.schedule.length, 1);
-    equal(Object.hasOwn(run, 'forecasts'), false);
-    equal(run.rows.length, 1);
-    equal(run.rows[0].point.schedule_id, run.schedule[0].id);
-    close(run.rows[0].point.value, 12);
-    equal(run.rows[0].point.issued, 48);
-    equal(run.rows[0].point.base_period, 0);
-    equal(run.rows[0].point.base_id, 'r');
-    equal(run.rows[0].point.steps, 4);
-    equal(run.rows[0].source_available, 2);
-    equal(run.schedule[0].origin_end, 50);
-    equal(econ.schema.validate('quarterly_forecast_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('forecast_run.schema.json', run).length, 0);
-    const review = econ.evaluateForecasts({
-      as_of: 55,
-      models: ['seasonal', 'desk'],
-      schedule: run.schedule,
-      forecasts: [
-        run.rows[0].point,
-        { schedule_id: run.schedule[0].id, model: 'desk', issued: 48, value: 9 },
+    const fit = econ.ardl(x, y, periods, ardlSpec);
+    equal(fit.order.p, 1);
+    equal(econ.schema.validate('ardl_spec.schema.json', ardlSpec).length, 0);
+    equal(econ.schema.validate('ardl_fit.schema.json', fit).length, 0);
+    rejects('invalid_type', () => econ.ardl(x, [1, undefined, ...y.slice(2)], periods, ardlSpec));
+    rejects('invalid_type', () => econ.ardl(x, y, ['0', ...periods.slice(1)], ardlSpec));
+
+    const predSpec = {
+      history: [[11, 5]],
+      drivers: [
+        [11, [3]],
+        [12, [4]],
       ],
-      actuals: [...run.actuals, cashRelease(run.schedule[0], 10, 5)],
+      end: 12,
+    };
+    const pred = econ.predictArdl(fit, predSpec);
+    vector(pred.periods, [12]);
+    equal(pred.mean.length, 1);
+    equal(econ.schema.validate('ardl_prediction_spec.schema.json', predSpec).length, 0);
+    equal(econ.schema.validate('ardl_prediction.schema.json', pred).length, 0);
+
+    const releases = Array.from({ length: 9 }, (_, p) => {
+      const m1 = ((3 * p + 2) % 7) + 1;
+      return {
+        id: `q-${p}`,
+        entity: 'macro',
+        name: 'output',
+        period: p,
+        period_end: p * 90,
+        available: p * 90 + 10,
+        value: 1.5 + 0.3 * m1 + 0.2 * (p % 4),
+      };
     });
-    equal(review.matched, 1);
-    vector(review.rows[0].errors, [2, -1]);
-    equal(review.summaries[0].comparisons[0].p_value, null);
-    const missing = econ.forecast({ ...spec, releases: [revision] });
-    equal(missing.rows[0].point.value, null);
-    equal(typeof missing.rows[0].point.reason, 'string');
-    rejects('validation', () =>
-      econ.forecast({ ...spec, decisions: [{ ...decision, cutoff: 49 }] })
-    );
-    rejects('invalid_type', () => econ.forecast([]));
+    const monthly = Array.from({ length: 9 }, (_, p) => ({
+      id: `ord-${p}-1`,
+      name: 'orders',
+      period: p,
+      month: 1,
+      available: p * 90 - 40,
+      value: ((3 * p + 2) % 7) + 1,
+    }));
+    const nowcastSpec = {
+      entity: 'macro',
+      targets: ['output'],
+      releases,
+      monthly,
+      rules: [
+        { target: 'output', indicator: 'orders', aggregation: 'sum', weights: null, growth: false },
+      ],
+      calendar: Array.from({ length: 9 }, (_, p) => ({ period: p, period_end: p * 90 })),
+      first: 8,
+      last: 8,
+      period_end: 720,
+      cutoff: 710,
+      previous_cutoff: null,
+      window: null,
+      min_history: 4,
+      min_errors: 2,
+    };
+    const nowcastFit = econ.nowcast(nowcastSpec);
+    equal(nowcastFit.means.length, 1);
+    equal(nowcastFit.rows[0].period, 8);
+    equal(econ.schema.validate('nowcast_spec.schema.json', nowcastSpec).length, 0);
+    equal(econ.schema.validate('nowcast_fit.schema.json', nowcastFit).length, 0);
+
+    const varSpec = {
+      names: ['orders'],
+      history: periods.map((t) => [t, x[t]]),
+      initial: null,
+      current: 11,
+      end: 12,
+      max_lags: 1,
+      scenarios: [
+        {
+          name: 'stress',
+          restrictions: [
+            {
+              driver: 'orders',
+              horizon: 1,
+              unit: 'index',
+              value: -0.5,
+              relative: true,
+              variance: 0,
+            },
+          ],
+        },
+      ],
+    };
+    const varFit = econ.conditionalVar(varSpec);
+    equal(varFit.paths.length, 2);
+    equal(econ.schema.validate('conditional_var_spec.schema.json', varSpec).length, 0);
+    equal(econ.schema.validate('conditional_var_fit.schema.json', varFit).length, 0);
+
+    const combSpec = {
+      combination: { models: ['m1', 'm2'], method: 'inverse_mse', window: 2, distribution: true },
+      history: [
+        { decision: 10, actual: 3, forecasts: [4, 5] },
+        { decision: 20, actual: 3, forecasts: [4, 5] },
+      ],
+      current: [10, 6],
+      draws: [
+        [9, 11],
+        [5, 7],
+      ],
+      probabilities: [0.25, 0.5, 0.75],
+    };
+    const comb = econ.combineForecasts(combSpec);
+    close(comb.fit.weights[0], 0.8);
+    close(comb.point, 9.2);
+    equal(econ.schema.validate('combination_spec.schema.json', combSpec).length, 0);
+    equal(econ.schema.validate('combination_result.schema.json', comb).length, 0);
+
+    const simSpec = {
+      fit,
+      history: [[11, 5]],
+      drivers: [],
+      path: varFit.paths[0],
+      end: 12,
+      macro_innovations: null,
+      simulation: { seed: 42, replications: 8, retain_draws: false },
+    };
+    const sim = econ.simulateArdl(simSpec);
+    equal(sim.steps.length, 1);
+    equal(sim.steps[0].distribution.successful, 8);
+    equal(econ.schema.validate('ardl_simulation_spec.schema.json', simSpec).length, 0);
+    equal(econ.schema.validate('ardl_simulation.schema.json', sim).length, 0);
   },
 
   'matched forecasts and actual revisions visible at the cutoff'(econ) {
@@ -202,7 +276,7 @@ export const econCases = {
     equal(result.excluded, 0);
     equal(result.rows[0].actual_row, 0);
     equal(result.rows[0].actual_available, slot.period_end);
-    equal(result.rows[0].schedule_id, slot.id);
+    equal(result.rows[0].schedule.id, slot.id);
     vector(result.rows[0].forecast_rows, [2, 0, 1]);
     vector(result.rows[0].errors, [1, 10, -4]);
     equal(result.loss, 'absolute');
@@ -383,15 +457,15 @@ export const econCases = {
     };
     const report = econ.explainForecast(spec);
     close(report.forecast, 9.2);
-    close(report.updated, 7.6);
-    close(report.change, -1.6);
-    close(report.assumptions, -1.6);
-    close(report.driver_error, 0.2);
-    close(report.borrower_error, 0.2);
-    close(report.unattributed, 4.8);
-    close(report.first_error, 5.2);
-    close(report.revision, 1);
-    close(report.latest_error, 6.2);
+    close(report.update.forecast, 7.6);
+    close(report.update.change, -1.6);
+    close(report.update.assumptions, -1.6);
+    close(report.error.driver_error, 0.2);
+    close(report.error.residual_error, 0.2);
+    close(report.error.unattributed, 4.8);
+    close(report.error.first_error, 5.2);
+    close(report.error.revision, 1);
+    close(report.error.latest_error, 6.2);
     equal(econ.schema.validate('explanation_spec.schema.json', spec).length, 0);
     equal(econ.schema.validate('forecast_explanation.schema.json', report).length, 0);
     rejects('validation', () =>
@@ -886,13 +960,13 @@ export const econCases = {
     close(ar.statistic, 0);
     close(ar.p_value, 1);
     const panelSpec = { ...spec, panel, intercept: false, covariance: 'cr1' };
-    const fit = econ.panelIv([], levels, d, new Float64Array(z), panelSpec);
+    const fit = econ.iv([], levels, d, new Float64Array(z), panelSpec);
     close(fit.fit.coefficients[0], 3);
     close(fit.partial_r_squared, 0.5);
     equal(fit.panel.entities, 4);
     rejects('invalid_type', () => econ.andersonRubin([], response, d, z, spec, '3'));
-    rejects('validation', () => econ.panelIv([], levels, d, z, spec));
-    rejects('validation', () => econ.iv([], response, d, z, panelSpec));
+    rejects('validation', () => econ.iv([], levels, d, z, { ...panelSpec, intercept: true }));
+    rejects('validation', () => econ.iv([], response, d, z, { ...panelSpec, covariance: 'hc1' }));
     rejects('validation', () =>
       econ.fixedEffects(d, levels, {
         ...fe,
@@ -923,7 +997,7 @@ export const econCases = {
     equal(reference.std_error, 0);
     equal(reference.unavailable, null);
     equal(fit.controls, 1);
-    equal(fit.labels.length, fit.covariance.length);
+    equal(fit.names.length, fit.covariance.length);
     rejects('invalid_type', () => econ.did(outcomes, treated.map(Number), spec));
     rejects('validation', () =>
       econ.did(
@@ -955,7 +1029,7 @@ export const econCases = {
     rejects('validation', () => econ.rd(scores, outcome, takeup, { ...spec, bandwidth: 1 }));
   },
 
-  'unit root disables conditional projection in the borrower engine'(econ) {
+  'unit root disables conditional projection'(econ) {
     const series = [
       [1, 6],
       [2, 0],
@@ -967,48 +1041,15 @@ export const econCases = {
     ];
     const fit = econ.var(series, { names: ['x', 'z'], lags: 1, intercept: true, horizon: 1 });
     equal(fit.stable, false);
-    const calendar = series.map((_, period) => ({ period, period_end: 90 * period }));
-    const releases = calendar.flatMap(({ period, period_end }) =>
-      ['x', 'z', 'y'].slice(0, period === 6 ? 2 : 3).map((name, index) => ({
-        id: name + period,
-        name,
-        period,
-        period_end,
-        available: period_end + 1,
-        entity: name === 'y' ? 'A' : 'macro',
-        value: index < 2 ? series[period][index] : [2, 3, 7, 11, 9, 11][period],
-      }))
-    );
-    const run = econ.forecast({
-      calendar,
-      releases,
-      issuers: ['A'],
-      models: ['dynamic'],
-      decisions: [
-        {
-          id: 'd',
-          origin: 6,
-          period_end: 540,
-          decision: 542,
-          cutoff: 541,
-          slot: 'post_close',
-          horizons: [0],
-        },
-      ],
-      targets: [
-        {
-          name: 'y',
-          unit: 'USD',
-          higher_better: true,
-          dynamics: { names: ['x'], orders: [{ p: 0, q: 0 }], seasonal: false },
-        },
-      ],
-      drivers: ['x', 'z'].map((name) => ({ name, unit: 'decimal' })),
-    });
-    equal(run.rows[0].point.value, null);
-    equal(
-      run.decisions[0].warnings.some((warning) => warning.includes('Unstable macro VAR')),
-      true
+    rejects('validation', () =>
+      econ.conditionalVar({
+        names: ['x', 'z'],
+        history: series.map((row, period) => [period, row]),
+        current: 6,
+        end: 7,
+        max_lags: 1,
+        scenarios: [],
+      })
     );
   },
 
@@ -1019,7 +1060,7 @@ export const econCases = {
       series.map((v) => [v]),
       spec
     );
-    equal(model.nobs, 6);
+    equal(model.n_obs, 6);
     equal(model.stable, true);
     vector(model.coefficients, [1.25, 0.25]);
     vector(model.forecasts, [2, 1.75]);
@@ -1027,7 +1068,7 @@ export const econCases = {
     equal(model.irf.length, 3);
     close(model.irf[1], 0.25 * model.irf[0]);
     close(model.forecast_covariance[0], model.covariance[0]);
-    for (let i = 0; i < model.nobs; i++) {
+    for (let i = 0; i < model.n_obs; i++) {
       close(model.initial[i] + model.deterministic[i] + model.history[i], series[i + 1]);
     }
     rejects('validation', () => econ.var(series, { ...spec, lags: 0 }));
@@ -1070,7 +1111,7 @@ export const econCases = {
     vector(fit.output, [100, 50]);
     vector(fit.output_change, [10, 2]);
     vector(fit.leontief_price_change, [0.1, 0.01]);
-    vector(fit.ghosh_price_change, [0.1, 0.04]);
+    vector(fit.ghosh_value_change, [10, 0.5]);
     rejects('validation', () => econ.leontief({ ...spec, sectors: ['A', 'A'] }));
   },
 
@@ -1107,7 +1148,7 @@ export const econCases = {
     const series = [1, 0, -1, 1, 1, 0, -1, 1];
     const spec = { names: ['x'], lags: 2, intercept: false, horizon: 2 };
     const selected = econ.selectLags(series, spec);
-    equal(selected.nobs, 6);
+    equal(selected.n_obs, 6);
     vector([selected.aic, selected.hq, selected.bic], [2, 2, 2]);
     vector(
       selected.scores.map((row) => row.lags),

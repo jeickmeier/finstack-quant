@@ -11,7 +11,7 @@
       "n_obs": 31,
       "phi": 0.585668467252,
       "speed": 0.535001405048,
-      "stationary_volatility": 3.22534538353,
+      "stationary_std": 3.22534538353,
       "time_step": 1.0
     }
   ],
@@ -47,7 +47,7 @@
       "format": "double",
       "type": "number"
     },
-    "stationary_volatility": {
+    "stationary_std": {
       "description": "Long-run marginal standard deviation in level units.",
       "format": "double",
       "type": "number"
@@ -65,7 +65,7 @@
     "speed",
     "equilibrium",
     "diffusion",
-    "stationary_volatility",
+    "stationary_std",
     "half_life"
   ],
   "title": "OuFit",

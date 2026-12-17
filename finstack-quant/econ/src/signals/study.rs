@@ -1,7 +1,7 @@
 use super::forward::{ForwardReturns, ForwardRow};
 use crate::{
-    HacKernel, check_workspace, hac::long_run, normal_critical,
-    regression::bootstrap::default_level,
+    HacKernel, check_workspace, normal_critical, regression::bootstrap::default_level,
+    series::correlogram::long_run,
 };
 use finstack_quant_core::{
     Error, Result,
@@ -225,9 +225,15 @@ fn summary(values: &[f64], fit: &Inference, column: usize) -> Result<DateMean> {
         result.unavailable = Some("Fewer than two usable dates".into());
         return Ok(result);
     };
-    let noise = values.iter().map(|x| x.abs()).fold(0.0, f64::max) * 64.0 * f64::EPSILON;
+    let noise = crate::max_abs(values) * 64.0 * f64::EPSILON;
     if sd > noise {
-        result.information_ratio = Some(avg / sd);
+        let ir = avg / sd;
+        if !ir.is_finite() {
+            return Err(Error::Internal(
+                "Date mean information ratio is unrepresentable".into(),
+            ));
+        }
+        result.information_ratio = Some(ir);
     }
     let Some(cov) = &fit.covariance else {
         result.unavailable = Some(if fit.disjoint_windows < 16 {
@@ -239,8 +245,13 @@ fn summary(values: &[f64], fit: &Inference, column: usize) -> Result<DateMean> {
         });
         return Ok(result);
     };
-    let se = cov[column][column].sqrt();
-    if sd <= noise || se <= noise {
+    let v = cov[column][column];
+    if !v.is_finite() || v < 0.0 {
+        return Err(Error::Internal("Date mean variance is invalid".into()));
+    }
+    let se = v.sqrt();
+    let se_noise = noise / (values.len() as f64).sqrt();
+    if !se.is_finite() || sd <= noise || se <= se_noise {
         result.unavailable = Some("Unresolved variation across dates".into());
         return Ok(result);
     }
@@ -430,7 +441,7 @@ pub(crate) fn summarize_signal(
 }
 
 /// Cross-sectional regression inference settings.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FamaMacBethSpec {
     /// Maximum lag in decision periods. Direct studies use Bartlett weights and require at least horizon minus one.
@@ -583,20 +594,17 @@ pub(crate) fn summarize_premia(
 ) -> Result<FamaMacBethFit> {
     normal_critical(spec.level)?;
     let k = panel.names.len();
-    if rows.len().saturating_mul(k).saturating_mul(k) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Fama–MacBeth regression work limit exceeded".into(),
-        ));
-    }
+    crate::check_work(
+        rows.len().saturating_mul(k).saturating_mul(k),
+        "Fama–MacBeth regression",
+    )?;
     let delays = rows
         .chunk_by(|a, b| a.delay == b.delay)
         .map(|s| premia_delay(s, k, spec, panel.horizon, kernel))
         .collect::<Result<Vec<_>>>()?;
     Ok(FamaMacBethFit {
-        spec: spec.clone(),
-        names: std::iter::once("intercept".into())
-            .chain(panel.names.iter().cloned())
-            .collect(),
+        spec: *spec,
+        names: crate::with_intercept_name(&panel.names, true),
         horizon: panel.horizon,
         delays,
     })

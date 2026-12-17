@@ -1,4 +1,7 @@
-use crate::{HacKernel, check_workspace, hac::long_run, regression::inference::quadratic};
+use crate::{
+    HacKernel, check_work, check_workspace, regression::inference::quadratic,
+    series::correlogram::long_run,
+};
 use finstack_quant_core::{
     Error, Result,
     math::{special_functions::chi_squared_survival, stats::mean},
@@ -25,11 +28,7 @@ impl RiskSpec {
                 "Risk confidence must be in (0.5, 1) and bandwidth below the sample size".into(),
             ));
         }
-        if n.saturating_mul(self.bandwidth + 1) > 1_000_000_000 {
-            return Err(Error::Validation(
-                "Risk calibration exceeds the lag work limit".into(),
-            ));
-        }
+        check_work(n.saturating_mul(self.bandwidth + 1), "Risk calibration")?;
         check_workspace(n.saturating_mul(40))
     }
 }

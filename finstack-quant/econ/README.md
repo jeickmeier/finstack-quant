@@ -173,7 +173,7 @@ scoring side of the replay.
 | --- | --- | --- |
 | Does a challenger add information? | [Ordered validation and forecast tests](../../docs/decisions/financial/econ/expansion-1.md) · `folds`, `penalized`, `predict_penalized`, `encompassing`, `model_confidence_set`, `recalibrate` | Use only matured labels for training. Compare forecast errors at a common verified depth. |
 | Does a signal predict subsequent returns? | [Investment signals](../../docs/decisions/financial/econ/expansion-2.md) · `evaluate_signals`, `event_study`, `predictive` | Use dated membership, benchmark total returns and terminal proceeds. Keep persistent-predictor tests separate from live forecasts. |
-| How much can a borrower learn from peers? | [Fundamentals](../../docs/decisions/financial/econ/expansion-3.md) · `mixed_effects`, `predict_mixed`, `breaks`, `nardl`, `dynamic_panel` | In `forecast`, select `mixed` for partial pooling and `nardl` for asymmetric changes. Track detection dates separately from break dates. |
+| How much can a borrower learn from peers? | [Fundamentals](../../docs/decisions/financial/econ/expansion-3.md) · `mixed_effects`, `predict_mixed`, `breaks`, `nardl`, `dynamic_panel` | Use `mixed_effects` and `predict_mixed` for partial pooling and `nardl` for asymmetric changes. Track detection dates separately from break dates. |
 | What happens after refinancing? | [Credit](../../docs/decisions/financial/econ/expansion-4.md) · `survival`, `competing_risks`, `predict_survival`, `facility_path`, `evaluate_survival`, `migration`, `predict_migration`, `evaluate_migration` | Feed the borrower default path to both rating and loan projections. For an open loan, estimate prepayment and refinancing conditional on borrower survival. Follow the borrower after refinancing. |
 | How does a shock propagate? | [Local projections](../../docs/decisions/financial/econ/expansion-5.md) · `local_projection`, `panel_projection` | Define the shock and the pre-shock state. A causal interpretation requires defensible identification. |
 | Which releases changed the outlook? | [Real-time factors](../../docs/decisions/financial/econ/expansion-6.md) · `dynamic_factor`, `factor_nowcast`, `news` | Preserve release and revision dates. Attribute joint news at frozen parameters before refitting. |
@@ -336,26 +336,27 @@ fit on training rows alone. Use the saved fit for projection and reconstruction.
 At the 30 September 2025 review, what could Juniper Packaging expect for Q4
 free cash flow (FCF)? The latest filing covers Q2. A recursive model
 must forecast Q3 to reach Q4, even though the target is only one fiscal
-quarter ahead. Run the [Rust](examples/quarterly_borrower.rs),
+quarter ahead. Inspect the [Rust kernel tests](tests/forecast/kernels.rs)
+or run the
 [Python](../../finstack-quant-py/examples/scripts/quarterly_borrower.py) or
-[JavaScript](../../finstack-quant-wasm/examples/quarterly-borrower.mjs)
+[JavaScript](../../finstack-quant-wasm/examples/quarterly_borrower.mjs)
 example from the workspace root with matching local builds.
 
 ```sh
-cargo run -p finstack-quant-econ --example quarterly_borrower
+mise run rust-test-integration -- finstack-quant-econ econ
 uv run --no-sync python finstack-quant-py/examples/scripts/quarterly_borrower.py
-node finstack-quant-wasm/examples/quarterly-borrower.mjs
+node finstack-quant-wasm/examples/quarterly_borrower.mjs
 ```
 
-The short example selects FCF and EBITDA margin from 2023 onward and uses
-49 simulations. Append `-- --full` to the Rust command or `--full` to either
-host command for the complete [synthetic case](examples/quarterly_borrower.json).
-The [generator](tests/golden/quarterly_borrower.py) supplies 12 issuers,
+The short host examples select FCF from 2023 onward and use 49
+simulations. Append `--full` to either host command for the complete
+[synthetic case](examples/quarterly_borrower.json). The
+[generator](tests/golden/quarterly_borrower.py) supplies 12 issuers,
 monthly indicators, changing peer membership and staggered releases. The
 full schedule starts in 2018 and requests 199 simulations. A shorter
 schedule can change the history available for combination weights.
 
-Follow the release timeline in the
+Follow the workflow in the
 [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/quarterly_borrower.ipynb).
 For the [browser example](../../finstack-quant-wasm/tests/browser/quarterly-borrower.html),
 serve the workspace root over loopback after building the WASM package.
@@ -364,59 +365,73 @@ complete replay.
 
 ### Read the decision
 
-Call `forecast` with a fiscal calendar, dated observations, guidance,
-membership and the expected decisions. Keep one series name per measure,
-unit and accounting basis. The example uses unscaled USD for amounts,
-positive cash interest expense and working-capital use, signed FCF, and
-decimals for margins, quarterly growth and annual rates. A 200 bp rate
-increase adds 0.02. FCF is modeled directly.
+Compose the six forecasting kernels over your fiscal calendar, dated
+releases, monthly indicators and scheduled decisions:
+
+- [`nowcast`](src/forecast/nowcast/bridge.rs) estimates pending quarterly macro
+  series from monthly releases (`means`, joint `covariance`, optional fitted
+  `factor` state, per-row `rows` equations and `update`, historical `attempts`,
+  plus `error_periods`, `excluded_error_periods` and `reason`).
+- [`conditional_var`](src/forecast/scenarios.rs) (`conditionalVar` in
+  JavaScript) fits a quarterly VAR by BIC and conditions `"base"` and named
+  restriction `paths` jointly with optional `initial` bridge moments.
+- [`ardl`](src/forecast/ardl.rs) selects a stationary borrower equation by
+  common-sample BIC, and [`predict_ardl`](src/forecast/ardl.rs)
+  (`predictArdl` in JavaScript) projects conditional mean levels over future
+  fiscal quarters.
+- [`simulate_ardl`](src/forecast/simulation.rs) (`simulateArdl` in
+  JavaScript) simulates joint Gaussian macro paths and block-bootstrapped
+  borrower innovations, returning per-step `p10`, `p50`, `p90` and
+  `distribution` diagnostics.
+- [`combine_forecasts`](src/forecast/combination.rs) (`combineForecasts` in
+  JavaScript) estimates equal or inverse-MSE weights over matched decisions
+  and evaluates combined `point` or empirical mixture quantiles.
+
+Keep one series name per measure, unit and accounting basis. The example
+uses unscaled USD for amounts, positive cash interest expense and
+working-capital use, signed FCF, and decimals for margins, quarterly
+growth and annual rates. A 200 bp rate increase adds 0.02. FCF is modeled
+directly.
 
 For the full case, use `growth` for quarter-on-quarter revenue growth and
-read its projected revenue from `level` when the forecast includes every
-intervening growth rate. A missing point has a reason. Keep zero-valued
-forecasts in the comparison.
+read projected revenue levels only when every intervening growth rate is
+present. Keep zero-valued forecasts in the comparison.
 
 Bridge covariance uses past cutoffs with the same contributing equations,
-available months and target lags. Inspect `nowcast.error_periods`,
-`excluded_error_periods` and `reason`. Insufficient support keeps the
-bridge point visible and withholds paths that require its uncertainty.
-For a factor nowcast, inspect `nowcast.attempts` for each historical
-cutoff. A failed comparable fit prevents covariance estimation even when
-enough other dates succeeded. With a previous cutoff, use each target's
-`update` or `update_reason` to explain changes.
+available months and target lags. Inspect `nowcast` `error_periods`,
+`excluded_error_periods`, `attempts` and `reason`. Insufficient support keeps the
+bridge point visible and withholds `covariance` for paths that require its
+uncertainty. For a factor nowcast (supply `factor` with empty `rules`), inspect
+`attempts` for each historical cutoff: a failed comparable refit prevents
+covariance estimation even when enough other dates succeeded. With `previous_cutoff`,
+use each target row's `update` or `update_reason` to explain changes.
 
-| Question | Where to look in the run |
+| Question | Where to look in the kernel outputs |
 | --- | --- |
-| Which inputs were known? | Inspect `decisions` for sources, fitted terms, bridge estimates for pending quarters and economic paths. Check the cutoff on the corresponding `schedule` entry. |
-| What is the issuer forecast? | Filter `rows` by issuer, target, decision, period, scenario and `point.model`. Read `point.value` or `point.reason`. Compare the forecast to guidance with `guidance_gap` and to its own base with `base_delta`. Both subtract the reference from the forecast. |
-| What changes under weaker demand? | Compare `dynamic` under `base` and `downside`. The downside case lowers output growth by two percentage points in quarters +1 and +2 and raises cost growth by one point and rates by 200 bp in +1. It has no assigned probability. |
-| How does the borrower compare? | Inspect `pooled` and `within` projections, eligible peer counts and the difference from the peer median. A borrower without a retained issuer effect can still qualify for a pooled projection. |
-| How far might FCF fall? | Read `point.p10`, `point.p50` and `point.p90`. When a direct forecast has `point.crossed` set, only its median is retained. For simulated forecasts inspect `distribution` for draw counts and the share strictly below zero. |
+| Which inputs were known? | Filter dated releases with `available <= cutoff < decision` before calling the kernels; inspect `nowcast` `rows` (`observed_id`, `equations` `source_ids`) and `conditional_var` `paths`. |
+| What is the issuer forecast? | Read `predict_ardl` (`periods`, `mean`) or `simulate_ardl` `steps` (`p50`), and compare to management guidance (`guidance_gap` = forecast minus guidance) and base (`base_delta` = scenario minus base). |
+| What changes under weaker demand? | Compare `conditional_var` `paths` and resulting `predict_ardl` or `simulate_ardl` runs under `"base"` and `"downside"`. The downside case lowers output growth by two percentage points in quarters +1 and +2 and raises cost growth by one point and rates by 200 bp in +1. It has no assigned probability. |
+| How are models combined? | Inspect `combine_forecasts` (`fit.models`, `fit.weights`, `fit.mse`, `fit.decisions`, `fit.excluded`, `point`, and optional mixture quantiles). |
+| How far might FCF fall? | Read `simulate_ardl` step `p10`, `p50` and `p90` and `distribution` (`successful`, `failures`, `negative_frequency`, optional retained `draws`), or `combine_forecasts` empirical mixture quantiles. |
 
-The `arima` and `dynamic` models share the fitted borrower equation.
-The first projects economic drivers separately. The second uses a joint
-path initialized from monthly releases for unfinished quarters when the
-equation requires macro drivers. A local-only baseline can use its own
-history. Inspect `fit.evidence.kind` to find the dynamic `equation`,
-panel terms and issuer estimates, or direct quantile evidence. Use
-`quantile` for direct percentile forecasts at a specified horizon. The
-decision's `source_ids` cover the latest visible releases. To
-[rebuild a direct fit](examples/README.md#rebuild-a-borrower-quantile-sample),
-use `fit.evidence.lineage.release_ids` to recover the historical vintages and check
-`fit.evidence.lineage.exclusions` against the original fiscal calendar. The
+Only [`conditional_var`](src/forecast/scenarios.rs) and the downstream
+[`predict_ardl`](src/forecast/ardl.rs) and [`simulate_ardl`](src/forecast/simulation.rs)
+kernels consume conditional driver paths. See
+[compose the forecasting kernels](examples/README.md#compose-the-forecasting-kernels)
+for a runnable Python walkthrough and the
 [method inventory](../../docs/decisions/financial/econ/README.md#quarterly-borrower-forecasts)
-links each choice to its assumptions and checks.
+for assumptions and verification checks.
 
 ### Score and explain the forecast
 
-Use `evaluate_forecasts` (`evaluateForecasts` in JavaScript). Select the
-desired `schedule` rows and each matching `row.point` by `schedule_id` and
-model. Pass these points as `forecasts` with the dated `actuals` archive.
-Supply two model names for a pair. With
-three or more, every pair uses the same matched point sample. Keep
-baseline and scenario comparisons separate.
-Including a model that cannot forecast the requested scenario would
-exclude the whole comparison. Issue dates can differ while sharing one
+Use `evaluate_forecasts` (`evaluateForecasts` in JavaScript). Build
+`schedule` rows (`schedule_id`, `origin`, `period`, `origin_end`,
+`period_end`) and matching candidate points in `forecasts` keyed by
+`schedule_id` and `model`, then pass them with the dated `actuals`
+archive. Supply two model names for a pair. With three or more, every pair
+uses the same matched point sample. Keep baseline and scenario comparisons
+separate. Including a model that cannot forecast the requested scenario
+would exclude the whole comparison. Issue dates can differ while sharing one
 information cutoff. Use `policy` of `first` or `latest` (default) to choose
 the actual visible through `as_of`. Errors are forecast minus actual.
 
@@ -435,7 +450,7 @@ or unverified depths receive descriptive scores and a reason.
 | October management update | 8 | +4 | +5 |
 
 The September review illustrates why the issue day matters. The dynamic
-model starts from Q2 2025, two steps before Q4. Management issued its
+ARDL model starts from Q2 2025, two steps before Q4. Management issued its
 guidance when Q3 2024 was the latest filing, five steps before the same
 target. The rolling comparison therefore reports errors and withholds
 inference across these mixed depths.
@@ -449,10 +464,14 @@ issuer equal weight. Read [inference limits](../../docs/decisions/financial/econ
 before interpreting a test statistic.
 
 Use `explain_forecast` (`explainForecast` in JavaScript) to reconcile
-changes or misses. The example's prescribed 80/20 mix of management and
-the supplied challenger gives $9.2m. Check the separate `combination`
-records for weights estimated from earlier forecasts. Keep realized
-drivers for [attribution](../../docs/decisions/financial/econ/29-forecast-attribution.md)
+changes or misses. Sequential forecast revisions are grouped under
+`update` (`change`, `revisions`, `news`, `assumptions`, `refit`,
+`reweight`, `membership`), and realized outcome decompositions live under
+`error` (`first_error`, `latest_error`, `driver_error`, `residual_error`,
+`unattributed`, `revision`) alongside per-model rows in `contributions`.
+The example's prescribed 80/20 mix of management and the supplied
+challenger gives $9.2m. Keep realized drivers for
+[attribution](../../docs/decisions/financial/econ/29-forecast-attribution.md)
 only. See the [wire contracts](../../docs/CONTRACTS.md#dated-forecasts).
 
 ### Measuring workflow coverage
@@ -482,10 +501,10 @@ records that comparison snapshot, not the current feature list.
 | Regression | `linear` with analytic weights, classical, HC0–HC3, HAC and one-way or two-way CR0/CR1 covariance, leverage and Cook's distance. Binary logit, quantile and Huber regression | Linear fits require full rank and positive residual degrees of freedom |
 | [Investment research](#investment-research) | Forecast selection, credit outcomes, return prediction, shock responses, regimes, spread diagnostics and conditional covariance | Dated signals use one period grid. Risk backtests score one period at a time. |
 | Panels | `sample` with dated revisions and exact lags; `fixed_effects` with entity and optional time effects, singleton pruning, two-way clustering and residual dependence checks | Unweighted fixed-effect fits, no leverage correction after absorption |
-| Instruments and moments | `iv`, `panel_iv`, `anderson_rubin` with structural residuals and first-stage diagnostics; `gmm` for linear moments | IV takes one endogenous regressor; GMM assumes independent observations |
+| Instruments and moments | `iv` (cross-sectional or with `spec.panel`), `anderson_rubin` with structural residuals and first-stage diagnostics; `gmm` for linear moments | IV takes one endogenous regressor; GMM assumes independent observations |
 | Policy and cutoffs | `did` with group-time, event and treated-cell estimates and joint covariance; `rd` with sharp and fuzzy local-linear estimates and bias correction | DiD uses balanced absorbing adoption, never-treated comparisons and a common pre-adoption baseline per cohort. For RD, supply both bandwidths. |
 | Series | `correlogram`, VAR order selection, forecasts, recursive shocks, variance shares and Granger tests; Kalman filtering and smoothing with missing measurements, nonseasonal ARIMA by conditional sums of squares, static PCA and seven series transformations | VAR identification is recursive; Kalman takes a specified system, not an estimated one |
-| Borrower forecasting | `forecast` with vintage-aware quarterly models, scenario paths and predictive distributions; `explain_forecast` for attribution | Supply dated inputs, the fiscal calendar and scheduled decisions |
+| Borrower forecasting | `nowcast`, `conditional_var`, `ardl`, `predict_ardl`, `simulate_ardl`, `combine_forecasts` and `explain_forecast` | Compose over dated releases, fiscal calendars and scheduled decisions |
 | Evaluation | `evaluate_forecasts` on common dated support and `evaluate_events` for binary probabilities and review capacity | Forecast comparison requires at least two named models; event scoring requires known outcomes |
 | Economic systems | `leontief` sector accounts and shocks, `balance` by RAS or GRAS, `decompose` across two periods, `equilibrium` and `bellman` | Stable backward-looking linear systems and finite discounted decisions; no forward-looking equilibrium solve |
 

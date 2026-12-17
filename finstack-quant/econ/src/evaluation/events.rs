@@ -76,7 +76,7 @@ pub struct EventObservation {
 }
 
 /// Review outcomes among scored trials, with no capacity reassignment.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewMetrics {
     /// Reviews with a mature, observed outcome.
@@ -96,7 +96,7 @@ pub struct ReviewMetrics {
 }
 
 /// Calibration, discrimination and review counts on the same mature sample.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EventMetrics {
     /// Number of mature, available and uncensored entity decisions.
