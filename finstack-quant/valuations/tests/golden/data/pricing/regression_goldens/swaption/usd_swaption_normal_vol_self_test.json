@@ -3,14 +3,14 @@
   "metadata": {
     "name": "usd_swaption_normal_vol_self_test",
     "domain": "rates.swaption",
-    "description": "Independent Bachelier reference for a 10MM USD out-of-the-money 1Y-into-5Y receiver swaption on the three-step calibrated rates/normal-SABR market. Contractual strike 3.766225%; projected forward 5.339268554469429%. The original ATM description was incorrect.",
+    "description": "Independent normal SABR reference for a USD 10 million 1Y into 5Y receiver with a 3.766225% strike.",
     "valuation_date": "2026-05-08",
     "source": "formula",
-    "source_detail": "Independent formula recapture 2026-12-04: scripts/golden/normal_swaption_reference.py calibrates the embedded market envelope and takes its forward and normal cube quote as inputs. It independently sums contractual ACT/360 annual fixed accruals times payment-date discount factors, computes receiver Bachelier N*A*((K-F)*Phi(-d)+sigmaN*sqrt(T)*phi(d)) with Python math.erfc, computes vega per 0.01 normal-vol change, and centrally reprices +/-1bp parallel rate-quote shocks (re-bootstrapping USD-OIS and USD-SOFR-3M with the base normal vol held fixed, matching RateDv01(false)) using that same independent formula. Formula reference: https://github.com/lballabio/QuantLib/blob/master/ql/pricingengines/blackformula.cpp (bachelierBlackFormula). Inputs: F=0.0530374237098536, K=0.03766225, sigmaN=0.008174335748773763 decimal rate/sqrt(year), T=0.9917808219178083 ACT/365F, A=4.252691528659467 years, N=10000000 USD. Reference NPV=3940.9373223778134 USD, vega=28391.51154883633 USD per 100bp normal vol, signed quote-shock DV01=-131.83592672066743 USD per 1bp. The check covers option price, normal volatility units and quote-shock risk. Curve calibration and the underlying forward use Finstack market inputs.",
+    "source_detail": "Independent formula recapture 2026-12-16: scripts/golden/normal_swaption_reference.py calibrates the embedded market envelope and takes its forward and normal cube quote as inputs. It independently sums adjusted ACT/360 annual fixed accruals times payment-date discount factors, computes receiver Bachelier N*A*((K-F)*Phi(-d)+sigmaN*sqrt(T)*phi(d)) with Python math.erfc, computes vega per 0.01 normal-vol change, and centrally reprices +/-10bp parallel rate-quote shocks (re-bootstrapping USD-OIS and USD-SOFR-3M with the base normal vol held fixed, matching RateDv01(false)) using that same independent formula. Formula reference: https://github.com/lballabio/QuantLib/blob/master/ql/pricingengines/blackformula.cpp (bachelierBlackFormula). Inputs: F=0.05303373522254834, K=0.03766225, sigmaN=0.0081743447605997 decimal rate/sqrt(year), T=0.9917808219178083 ACT/365F, A=4.252987302635239 years, N=10000000 USD. Reference NPV=3945.861917265086 USD, vega=28417.903126965626 USD per 100bp normal vol, signed quote-shock DV01=-133.5283681043124 USD per 1bp. The check covers option price, normal volatility units and quote-shock risk. Curve calibration and the underlying forward use Finstack market inputs.",
     "captured_by": "Codex independent formula verification",
-    "captured_on": "2026-12-04",
+    "captured_on": "2026-12-16",
     "last_reviewed_by": "Codex",
-    "last_reviewed_on": "2026-12-04",
+    "last_reviewed_on": "2026-12-16",
     "review_interval_months": 12,
     "regen_command": "uv run --no-sync python scripts/golden/normal_swaption_reference.py --write",
     "screenshots": []
@@ -680,9 +680,9 @@
     }
   },
   "expected": {
-    "npv": 3940.9373223778134,
-    "vega": 28391.51154883633,
-    "dv01": -131.83592672066743
+    "npv": 3945.861917265086,
+    "vega": 28417.903126965626,
+    "dv01": -133.5283681043124
   },
   "tolerances": {
     "npv": {

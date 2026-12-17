@@ -354,6 +354,11 @@ fn selective_reprice_eur_position_unchanged_when_usd_bumped() {
         (base_usd.value_base.amount() - sel_usd.value_base.amount()).abs() > 1e-6,
         "USD position should change when USD curve moves"
     );
+    assert!(
+        (base_val.total_base_currency.amount() - selective_val.total_base_currency.amount()).abs()
+            > 1e-6,
+        "bumped total should differ from base"
+    );
 }
 
 #[test]
@@ -390,32 +395,6 @@ fn entity_totals_consistent_after_selective_reprice() {
             sel_money.amount()
         );
     }
-}
-
-#[test]
-fn base_then_selective_reprice_round_trip() {
-    let portfolio = build_two_curve_portfolio();
-    let config = FinstackConfig::default();
-    let options = PortfolioValuationOptions::default();
-
-    let base_market = two_curve_market();
-    let bumped_market = bumped_usd_market();
-
-    let base = value_portfolio(&portfolio, &base_market, &config, &Default::default()).unwrap();
-    let bumped = revalue_affected(
-        &portfolio,
-        &bumped_market,
-        &config,
-        &options,
-        &base,
-        &[usd_discount_key()],
-    )
-    .unwrap();
-
-    assert!(
-        (base.total_base_currency.amount() - bumped.total_base_currency.amount()).abs() > 1e-6,
-        "bumped total should differ from base"
-    );
 }
 
 #[test]

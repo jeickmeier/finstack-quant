@@ -89,6 +89,33 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/cheyette_rough_vol_params.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Cheyette + rough stochastic volatility model parameters.",
+  "examples": [
+    {
+      "eta": 1.2,
+      "hurst": {
+        "h": 0.1
+      },
+      "kappa": 0.1,
+      "phi_times": [
+        0.0,
+        1.0
+      ],
+      "phi_values": [
+        0.03,
+        0.035
+      ],
+      "rho": -0.3,
+      "sigma_base": {
+        "amplitudes": [
+          [
+            0.0,
+            0.005
+          ]
+        ],
+        "interpolation": "linear"
+      }
+    }
+  ],
   "properties": {
     "eta": {
       "description": "Vol-of-vol scaling (η > 0).",

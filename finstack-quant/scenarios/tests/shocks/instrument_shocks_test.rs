@@ -664,98 +664,52 @@ fn test_instrument_shock_without_instruments_provided() {
 
 #[test]
 fn test_instrument_shock_multiple_types() {
-    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 
     let mut instruments: Vec<Box<dyn Instrument>> = vec![
-        Box::new(
-            Bond::builder()
-                .id("BOND1".into())
-                .notional(
-                    finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                        .expect("valid money fixture"),
-                )
-                .issue_date(base_date)
-                .maturity(base_date + time::Duration::days(365))
-                .cashflow_spec(
-                    CashflowSpec::fixed(
-                        0.05,
-                        finstack_quant_core::dates::Tenor::annual(),
-                        finstack_quant_core::dates::DayCount::Thirty360,
-                    )
-                    .expect("finite test coupon"),
-                )
-                .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                    std::num::NonZeroU32::MIN,
-                ))
-                .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-                .credit_curve_id_opt(None)
-                .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-                .attributes(Attributes::new())
-                .build()
-                .unwrap(),
-        ),
-        Box::new(
-            Bond::builder()
-                .id("BOND2".into())
-                .notional(
-                    finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                        .expect("valid money fixture"),
-                )
-                .issue_date(base_date)
-                .maturity(base_date + time::Duration::days(730))
-                .cashflow_spec(
-                    CashflowSpec::fixed(
-                        0.04,
-                        finstack_quant_core::dates::Tenor::annual(),
-                        finstack_quant_core::dates::DayCount::Thirty360,
-                    )
-                    .expect("finite test coupon"),
-                )
-                .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                    std::num::NonZeroU32::MIN,
-                ))
-                .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-                .credit_curve_id_opt(None)
-                .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-                .attributes(Attributes::new())
-                .build()
-                .unwrap(),
-        ),
+        Box::new(Bond::example().expect("bond")),
+        Box::new(Deposit::example().expect("unmatched deposit")),
+        Box::new(TermLoan::example().expect("term loan")),
     ];
-
     let scenario = ScenarioSpec {
         id: "multi_type_shock".into(),
-        name: None,
-        description: None,
         operations: vec![OperationSpec::InstrumentPricePctByType {
             instrument_types: vec![InstrumentType::Bond, InstrumentType::TermLoan],
             pct: -10.0,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
+        ..Default::default()
     };
-
-    let engine = ScenarioEngine::default();
+    let mut market = MarketContext::new();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
-        as_of: base_date,
+        as_of: Date::from_calendar_date(2025, Month::January, 1).unwrap(),
     };
 
-    let report = engine.apply(&scenario, &mut ctx).unwrap();
-    assert_eq!(report.operations_applied, 2, "Both bonds should be shocked");
+    let report = ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .unwrap();
+    assert_eq!(report.operations_applied, 2);
+    assert_eq!(report.changes.changed_instrument_indices, [0, 2]);
+    assert!(report.warnings.is_empty());
+    for (i, instrument) in instruments.iter().enumerate() {
+        let shock = instrument
+            .get_scenario_pricing_overrides()
+            .expect("instrument supports price shocks")
+            .scenario_price_shock_decimal;
+        if i == 1 {
+            assert_eq!(shock, None, "unmatched deposit changed");
+        } else {
+            assert!(
+                (shock.expect("matched price shock") + 0.10).abs() < 1e-12,
+                "expected a 10% price reduction for {}",
+                instrument.id()
+            );
+        }
+    }
 }
 
 #[test]

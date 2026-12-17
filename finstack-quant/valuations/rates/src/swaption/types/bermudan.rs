@@ -408,6 +408,7 @@ impl BermudanSwaption {
             as_of,
             finstack_quant_valuations_core::instruments::SettlementType::Physical,
             crate::swaption::CashSettlementMethod::default(),
+            false,
         )?;
         Ok(flows.horizon())
     }

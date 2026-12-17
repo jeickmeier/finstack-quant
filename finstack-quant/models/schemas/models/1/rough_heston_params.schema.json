@@ -21,6 +21,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Rough Heston model parameters.",
+  "examples": [
+    {
+      "hurst": {
+        "h": 0.1
+      },
+      "kappa": 2.0,
+      "q": 0.01,
+      "r": 0.03,
+      "rho": -0.7,
+      "theta": 0.04,
+      "v0": 0.04,
+      "vol_of_vol": 0.3
+    }
+  ],
   "properties": {
     "hurst": {
       "$ref": "#/$defs/HurstExponent",

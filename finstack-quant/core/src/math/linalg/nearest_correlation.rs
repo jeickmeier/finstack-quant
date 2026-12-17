@@ -362,30 +362,6 @@ mod tests {
     }
 
     #[test]
-    fn non_psd_matrix_is_projected_to_valid_correlation() {
-        // Higham (2002) canonical counter-example: symmetric, unit diagonal,
-        // but not PSD (smallest eigenvalue is negative).
-        let input = vec![
-            1.0, -0.55, -0.55, //
-            -0.55, 1.0, -0.55, //
-            -0.55, -0.55, 1.0,
-        ];
-        assert!(validate_correlation_matrix(&input, 3).is_err());
-
-        let repaired =
-            nearest_correlation(&input, 3, NearestCorrelationOpts::default()).expect("ok");
-        validate_correlation_matrix(&repaired, 3).expect("repaired matrix is valid");
-
-        for i in 0..3 {
-            assert!((repaired[i * 3 + i] - 1.0).abs() < 1e-10);
-            for j in (i + 1)..3 {
-                let diff = (repaired[i * 3 + j] - repaired[j * 3 + i]).abs();
-                assert!(diff < 1e-10);
-            }
-        }
-    }
-
-    #[test]
     fn rejects_wrong_size() {
         let input = vec![1.0, 0.5, 0.5, 1.0];
         let err = nearest_correlation(&input, 3, NearestCorrelationOpts::default())
@@ -457,12 +433,13 @@ mod tests {
     #[test]
     fn converges_to_frobenius_nearest_matrix() {
         // Higham (2002) canonical counter-example: symmetric, unit diagonal,
-        // but not PSD (smallest eigenvalue ≈ −0.165).
+        // but not PSD (smallest eigenvalue is −0.1).
         let input = vec![
             1.0, -0.55, -0.55, //
             -0.55, 1.0, -0.55, //
             -0.55, -0.55, 1.0,
         ];
+        assert!(validate_correlation_matrix(&input, 3).is_err());
         let repaired =
             nearest_correlation(&input, 3, NearestCorrelationOpts::default()).expect("ok");
 
@@ -482,7 +459,12 @@ mod tests {
         // optimum of −0.5 (the PSD boundary for 3×3 equicorrelation).
         let nearest_offdiag = -0.5_f64;
         for i in 0..3 {
+            assert!((repaired[i * 3 + i] - 1.0).abs() < 1e-10, "diagonal {i}");
             for j in 0..3 {
+                assert!(
+                    (repaired[i * 3 + j] - repaired[j * 3 + i]).abs() < 1e-10,
+                    "asymmetry at ({i}, {j})"
+                );
                 let expected = if i == j { 1.0 } else { nearest_offdiag };
                 let diff = (repaired[i * 3 + j] - expected).abs();
                 assert!(

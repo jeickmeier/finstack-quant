@@ -6,6 +6,7 @@
 //! It is intended for settings that users commonly tweak and need to persist for reproducible
 //! pipelines (Tier-3 configuration in the Rust code standards).
 
+use crate::instruments::pricing_overrides::MetricPricingOverrides;
 use crate::metrics::STANDARD_BUCKETS_YEARS;
 use finstack_quant_core::config::FinstackConfig;
 
@@ -45,14 +46,20 @@ pub struct SensitivitiesConfig {
 
 impl Default for SensitivitiesConfig {
     fn default() -> Self {
+        Self::defaults(&STANDARD_BUCKETS_YEARS)
+    }
+}
+
+impl SensitivitiesConfig {
+    fn defaults(buckets: &[f64]) -> Self {
         Self {
             rate_bump_bp: DEFAULT_BUMP_BP,
             credit_spread_bump_bp: DEFAULT_BUMP_BP,
             spot_bump_decimal: DEFAULT_SPOT_BUMP_DECIMAL,
             vol_bump_decimal: DEFAULT_VOL_BUMP_DECIMAL,
             ytm_bump_bp: None,
-            dv01_buckets_years: STANDARD_BUCKETS_YEARS.to_vec(),
-            cs01_buckets_years: STANDARD_BUCKETS_YEARS.to_vec(),
+            dv01_buckets_years: buckets.to_vec(),
+            cs01_buckets_years: buckets.to_vec(),
         }
     }
 }
@@ -68,220 +75,69 @@ impl From<&SensitivitiesConfig> for crate::instruments::GreekBumps {
 }
 
 /// Resolve scalar sensitivity bump sizes for valuation provenance without
-/// allocating DV01/CS01 bucket vectors.
+/// allocating default DV01/CS01 bucket vectors.
 pub(crate) fn resolve_sensitivity_bumps(
     cfg: &FinstackConfig,
-    pricing_overrides: Option<&crate::instruments::pricing_overrides::MetricPricingOverrides>,
+    pricing_overrides: Option<&MetricPricingOverrides>,
+    default_rate_bump_bp: Option<f64>,
 ) -> finstack_quant_core::Result<crate::results::SensitivityBumps> {
-    if cfg.extensions.is_empty()
-        && pricing_overrides
-            .is_none_or(crate::instruments::pricing_overrides::MetricPricingOverrides::is_empty)
-    {
-        return Ok(crate::results::SensitivityBumps {
-            rate_bump_bp: DEFAULT_BUMP_BP,
-            credit_spread_bump_bp: DEFAULT_BUMP_BP,
-            spot_bump_decimal: DEFAULT_SPOT_BUMP_DECIMAL,
-            vol_bump_decimal: DEFAULT_VOL_BUMP_DECIMAL,
-            ytm_bump_bp: None,
-            adaptive_bumps: false,
-        });
-    }
-
-    let mut bumps = crate::results::SensitivityBumps {
-        rate_bump_bp: DEFAULT_BUMP_BP,
-        credit_spread_bump_bp: DEFAULT_BUMP_BP,
-        spot_bump_decimal: DEFAULT_SPOT_BUMP_DECIMAL,
-        vol_bump_decimal: DEFAULT_VOL_BUMP_DECIMAL,
-        ytm_bump_bp: None,
+    let bumps = resolve_config(cfg, pricing_overrides, default_rate_bump_bp, &[])?;
+    Ok(crate::results::SensitivityBumps {
+        rate_bump_bp: bumps.rate_bump_bp,
+        credit_spread_bump_bp: bumps.credit_spread_bump_bp,
+        spot_bump_decimal: bumps.spot_bump_decimal,
+        vol_bump_decimal: bumps.vol_bump_decimal,
+        ytm_bump_bp: bumps.ytm_bump_bp,
         adaptive_bumps: pricing_overrides.is_some_and(|o| o.bump_config.adaptive_bumps),
-    };
-
-    if let Some(raw) = cfg.extensions.get(SENSITIVITIES_CONFIG_KEY_V1) {
-        let overrides: SensitivitiesOverrides =
-            serde_json::from_value(raw.clone()).map_err(|e| {
-                finstack_quant_core::Error::Calibration {
-                    message: format!(
-                        "Failed to parse extension '{}': {}",
-                        SENSITIVITIES_CONFIG_KEY_V1, e
-                    ),
-                    category: "config".to_string(),
-                }
-            })?;
-
-        if let Some(v) = overrides.rate_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(v, "rate_bump_bp")?;
-            bumps.rate_bump_bp = v;
-        }
-        if let Some(v) = overrides.credit_spread_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(v, "credit_spread_bump_bp")?;
-            bumps.credit_spread_bump_bp = v;
-        }
-        if let Some(v) = overrides.spot_bump_decimal {
-            finstack_quant_core::validation::validate_f64_positive(v, "spot_bump_decimal")?;
-            bumps.spot_bump_decimal = v;
-        }
-        if let Some(v) = overrides.vol_bump_decimal {
-            finstack_quant_core::validation::validate_f64_positive(v, "vol_bump_decimal")?;
-            bumps.vol_bump_decimal = v;
-        }
-        if let Some(v) = overrides.dv01_buckets_years {
-            ensure_bucket_grid("dv01_buckets_years", &v)?;
-        }
-        if let Some(v) = overrides.cs01_buckets_years {
-            ensure_bucket_grid("cs01_buckets_years", &v)?;
-        }
-    }
-
-    if let Some(po) = pricing_overrides {
-        let bc = &po.bump_config;
-        if let Some(v) = bc.rate_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.rate_bump_bp",
-            )?;
-            bumps.rate_bump_bp = v;
-        }
-        if let Some(v) = bc.credit_spread_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.credit_spread_bump_bp",
-            )?;
-            bumps.credit_spread_bump_bp = v;
-        }
-        if let Some(v) = bc.spot_bump_decimal {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.spot_bump_decimal",
-            )?;
-            bumps.spot_bump_decimal = v;
-        }
-        if let Some(v) = bc.vol_bump_decimal {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.vol_bump_decimal",
-            )?;
-            bumps.vol_bump_decimal = v;
-        }
-        if let Some(v) = bc.ytm_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.ytm_bump_bp",
-            )?;
-            bumps.ytm_bump_bp = Some(v);
-        }
-    }
-
-    Ok(bumps)
+    })
 }
 
-/// Resolve scalar option Greek bumps (`spot_bump_decimal`, `vol_bump_decimal`,
-/// `rate_bump_bp`) without allocating DV01/CS01 bucket vectors.
+fn instrument_rate_bump(context: &crate::metrics::MetricContext) -> Option<f64> {
+    let model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
+    context.instrument.default_rate_bump_bp(model)
+}
+
+/// Resolve the same shocks as [`resolve`] without allocating default bucket grids.
 ///
 /// # Arguments
 ///
-/// * `context` - Metric context providing the `FinstackConfig` extensions and
-///   optional instrument-level `metric_pricing_overrides`.
+/// * `context` - Metric request supplying the instrument, configuration and
+///   explicit bump overrides for spot, volatility and rate Greeks.
 pub fn resolve_greek_bumps(
     context: &crate::metrics::MetricContext,
 ) -> finstack_quant_core::Result<crate::instruments::GreekBumps> {
-    let mut bumps = crate::instruments::GreekBumps {
-        spot_bump_decimal: DEFAULT_SPOT_BUMP_DECIMAL,
-        vol_bump_decimal: DEFAULT_VOL_BUMP_DECIMAL,
-        rate_bump_bp: DEFAULT_BUMP_BP,
-    };
-
-    if let Some(raw) = context
-        .get_config()
-        .extensions
-        .get(SENSITIVITIES_CONFIG_KEY_V1)
-    {
-        let overrides: SensitivitiesOverrides =
-            serde_json::from_value(raw.clone()).map_err(|e| {
-                finstack_quant_core::Error::Calibration {
-                    message: format!(
-                        "Failed to parse extension '{}': {}",
-                        SENSITIVITIES_CONFIG_KEY_V1, e
-                    ),
-                    category: "config".to_string(),
-                }
-            })?;
-
-        if let Some(v) = overrides.rate_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(v, "rate_bump_bp")?;
-            bumps.rate_bump_bp = v;
-        }
-        if let Some(v) = overrides.credit_spread_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(v, "credit_spread_bump_bp")?;
-        }
-        if let Some(v) = overrides.spot_bump_decimal {
-            finstack_quant_core::validation::validate_f64_positive(v, "spot_bump_decimal")?;
-            bumps.spot_bump_decimal = v;
-        }
-        if let Some(v) = overrides.vol_bump_decimal {
-            finstack_quant_core::validation::validate_f64_positive(v, "vol_bump_decimal")?;
-            bumps.vol_bump_decimal = v;
-        }
-        if let Some(v) = overrides.dv01_buckets_years {
-            ensure_bucket_grid("dv01_buckets_years", &v)?;
-        }
-        if let Some(v) = overrides.cs01_buckets_years {
-            ensure_bucket_grid("cs01_buckets_years", &v)?;
-        }
-    }
-
-    if let Some(po) = context.get_metric_pricing_overrides() {
-        let cfg = &po.bump_config;
-        if let Some(v) = cfg.rate_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.rate_bump_bp",
-            )?;
-            bumps.rate_bump_bp = v;
-        }
-        if let Some(v) = cfg.credit_spread_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.credit_spread_bump_bp",
-            )?;
-        }
-        if let Some(v) = cfg.spot_bump_decimal {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.spot_bump_decimal",
-            )?;
-            bumps.spot_bump_decimal = v;
-        }
-        if let Some(v) = cfg.vol_bump_decimal {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.vol_bump_decimal",
-            )?;
-            bumps.vol_bump_decimal = v;
-        }
-        if let Some(v) = cfg.ytm_bump_bp {
-            finstack_quant_core::validation::validate_f64_positive(
-                v,
-                "metric_pricing_overrides.bump_config.ytm_bump_bp",
-            )?;
-        }
-    }
-
-    Ok(bumps)
+    let bumps = resolve_config(
+        context.get_config(),
+        context.get_metric_pricing_overrides(),
+        instrument_rate_bump(context),
+        &[],
+    )?;
+    Ok((&bumps).into())
 }
 
-/// Resolve the sensitivities config of a metric request: the
-/// `valuations.sensitivities.v1` extension of its `FinstackConfig`, then the
-/// request's `metric_pricing_overrides.bump_config`.
+/// Resolve the sensitivities configuration for a metric request.
+///
+/// # Arguments
+///
+/// * `context` - Supplies the instrument's default rate bump in basis points,
+///   followed in increasing priority by the `valuations.sensitivities.v1`
+///   extension and `metric_pricing_overrides.bump_config`.
 pub fn resolve(
     context: &crate::metrics::MetricContext,
 ) -> finstack_quant_core::Result<SensitivitiesConfig> {
-    from_context_or_default(context.get_config(), context.get_metric_pricing_overrides())
+    resolve_config(
+        context.get_config(),
+        context.get_metric_pricing_overrides(),
+        instrument_rate_bump(context),
+        &STANDARD_BUCKETS_YEARS,
+    )
 }
 
 /// Optional-override form of [`SensitivitiesConfig`], deserialized from the
 /// `valuations.sensitivities.v1` `FinstackConfig` extension. Every field is
-/// optional; present fields override the resolved defaults in
-/// [`from_finstack_config_or_default`].
+/// optional. Present fields override shared and instrument defaults.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SensitivitiesOverrides {
@@ -315,14 +171,32 @@ fn ensure_bucket_grid(name: &str, buckets: &[f64]) -> finstack_quant_core::Resul
     })
 }
 
-/// Resolve sensitivities defaults from a `FinstackConfig`.
+/// Resolve sensitivities without an instrument, using the shared 1 bp rate bump.
 ///
-/// If the extension section `valuations.sensitivities.v1` is present, its fields override
-/// the defaults; otherwise defaults are used.
-pub(crate) fn from_finstack_config_or_default(
+/// # Arguments
+///
+/// * `cfg` - The `valuations.sensitivities.v1` extension overrides shared defaults.
+/// * `pricing_overrides` - Explicit bump settings with priority over the extension.
+pub fn from_context_or_default(
     cfg: &FinstackConfig,
+    pricing_overrides: Option<&MetricPricingOverrides>,
 ) -> finstack_quant_core::Result<SensitivitiesConfig> {
-    let mut base = SensitivitiesConfig::default();
+    resolve_config(cfg, pricing_overrides, None, &STANDARD_BUCKETS_YEARS)
+}
+
+// Scalar requests pass an empty default grid. All requests validate the same
+// extension fields and explicit overrides, including any supplied bucket grids.
+fn resolve_config(
+    cfg: &FinstackConfig,
+    pricing_overrides: Option<&MetricPricingOverrides>,
+    default_rate_bump_bp: Option<f64>,
+    default_buckets: &[f64],
+) -> finstack_quant_core::Result<SensitivitiesConfig> {
+    let mut base = SensitivitiesConfig::defaults(default_buckets);
+    if let Some(bp) = default_rate_bump_bp {
+        finstack_quant_core::validation::validate_f64_positive(bp, "default_rate_bump_bp")?;
+        base.rate_bump_bp = bp;
+    }
 
     if let Some(raw) = cfg.extensions.get(SENSITIVITIES_CONFIG_KEY_V1) {
         let overrides: SensitivitiesOverrides =
@@ -362,22 +236,13 @@ pub(crate) fn from_finstack_config_or_default(
         }
     }
 
-    Ok(base)
-}
-
-/// Resolve sensitivities defaults and then layer instrument-level pricing overrides.
-pub fn from_context_or_default(
-    cfg: &FinstackConfig,
-    pricing_overrides: Option<&crate::instruments::pricing_overrides::MetricPricingOverrides>,
-) -> finstack_quant_core::Result<SensitivitiesConfig> {
-    let base = from_finstack_config_or_default(cfg)?;
     apply_pricing_overrides(base, pricing_overrides)
 }
 
 /// Apply per-instrument pricing overrides to a resolved sensitivities config.
 pub(crate) fn apply_pricing_overrides(
     mut base: SensitivitiesConfig,
-    pricing_overrides: Option<&crate::instruments::pricing_overrides::MetricPricingOverrides>,
+    pricing_overrides: Option<&MetricPricingOverrides>,
 ) -> finstack_quant_core::Result<SensitivitiesConfig> {
     let Some(po) = pricing_overrides else {
         return Ok(base);
@@ -513,15 +378,15 @@ mod tests {
     }
 
     #[test]
-    fn from_finstack_config_or_default_uses_defaults_without_extension() {
+    fn from_context_or_default_uses_defaults_without_extension() {
         let cfg = FinstackConfig::default();
-        let resolved = from_finstack_config_or_default(&cfg).expect("default config should parse");
+        let resolved = from_context_or_default(&cfg, None).expect("default config should parse");
 
         assert_eq!(resolved, SensitivitiesConfig::default());
     }
 
     #[test]
-    fn from_finstack_config_or_default_applies_valid_overrides() {
+    fn from_context_or_default_applies_valid_overrides() {
         let mut cfg = FinstackConfig::default();
         cfg.extensions
             .insert(
@@ -537,7 +402,7 @@ mod tests {
             )
             .expect("valid extension key");
 
-        let resolved = from_finstack_config_or_default(&cfg).expect("overrides should parse");
+        let resolved = from_context_or_default(&cfg, None).expect("overrides should parse");
         assert_eq!(resolved.rate_bump_bp, 2.5);
         assert_eq!(resolved.credit_spread_bump_bp, 3.0);
         assert_eq!(resolved.spot_bump_decimal, 0.02);
@@ -547,14 +412,14 @@ mod tests {
     }
 
     #[test]
-    fn from_finstack_config_or_default_rejects_parse_and_grid_errors() {
+    fn from_context_or_default_rejects_parse_and_grid_errors() {
         let mut bad_shape = FinstackConfig::default();
         bad_shape
             .extensions
             .insert(SENSITIVITIES_CONFIG_KEY_V1, json!({"unexpected": 1}))
             .expect("valid extension key");
         let parse_err =
-            from_finstack_config_or_default(&bad_shape).expect_err("must reject unknown fields");
+            from_context_or_default(&bad_shape, None).expect_err("must reject unknown fields");
         assert!(
             parse_err.to_string().contains("Failed to parse extension"),
             "unexpected error: {parse_err}"
@@ -568,8 +433,8 @@ mod tests {
                 json!({"dv01_buckets_years": []}),
             )
             .expect("valid extension key");
-        let empty_err = from_finstack_config_or_default(&empty_grid)
-            .expect_err("must reject empty bucket grid");
+        let empty_err =
+            from_context_or_default(&empty_grid, None).expect_err("must reject empty bucket grid");
         assert!(
             empty_err.to_string().contains("must be non-empty"),
             "unexpected error: {empty_err}"
@@ -584,7 +449,7 @@ mod tests {
             )
             .expect("valid extension key");
         let unsorted_err =
-            from_finstack_config_or_default(&unsorted_grid).expect_err("must reject unsorted grid");
+            from_context_or_default(&unsorted_grid, None).expect_err("must reject unsorted grid");
         assert!(
             unsorted_err
                 .to_string()
@@ -601,9 +466,32 @@ mod tests {
             cfg.extensions
                 .insert(SENSITIVITIES_CONFIG_KEY_V1, json!({ retired: 0.01 }))
                 .expect("valid extension key");
-            from_finstack_config_or_default(&cfg)
+            from_context_or_default(&cfg, None)
                 .expect_err("retired sensitivities.v1 bump key must be rejected");
         }
+    }
+
+    #[test]
+    fn instrument_rate_bump_and_overrides_match_provenance() {
+        let mut cfg = FinstackConfig::default();
+        let explicit = MetricPricingOverrides::default().with_rate_bump_bp(4.0);
+        let check =
+            |cfg: &FinstackConfig, overrides: Option<&MetricPricingOverrides>, expected: f64| {
+                let resolved = resolve_config(cfg, overrides, Some(10.0), &STANDARD_BUCKETS_YEARS)
+                    .expect("valid metric bumps");
+                let reported = resolve_sensitivity_bumps(cfg, overrides, Some(10.0))
+                    .expect("valid provenance");
+                assert_eq!(resolved.rate_bump_bp, expected);
+                assert_eq!(reported.rate_bump_bp, expected);
+            };
+        check(&cfg, None, 10.0);
+        let shared = from_context_or_default(&cfg, None).expect("valid shared defaults");
+        assert_eq!(shared.rate_bump_bp, 1.0);
+        cfg.extensions
+            .insert(SENSITIVITIES_CONFIG_KEY_V1, json!({"rate_bump_bp": 2.5}))
+            .expect("valid extension key");
+        check(&cfg, None, 2.5);
+        check(&cfg, Some(&explicit), 4.0);
     }
 
     #[test]

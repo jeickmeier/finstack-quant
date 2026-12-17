@@ -644,25 +644,6 @@ fn single_position_portfolio() -> Portfolio {
         .expect("test should succeed")
 }
 
-#[test]
-fn test_apply_scenario_and_revalue() {
-    let portfolio = single_position_portfolio();
-    let market = market_with_usd();
-    let config = FinstackConfig::default();
-
-    let scenario = ScenarioSpec {
-        id: "test_scenario".to_string(),
-        name: None,
-        description: None,
-        operations: vec![],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let result = apply_scenario_and_revalue(&portfolio, &scenario, &market, &config, None);
-    assert!(result.is_ok());
-}
-
 fn scenario_with(operations: Vec<OperationSpec>) -> ScenarioSpec {
     ScenarioSpec {
         id: "pnl_scenario".to_string(),
@@ -675,24 +656,37 @@ fn scenario_with(operations: Vec<OperationSpec>) -> ScenarioSpec {
 }
 
 #[test]
-fn scenario_pnl_no_op_scenario_is_exactly_zero() {
+fn no_op_preserves_pv_and_has_zero_scenario_pnl() {
     let portfolio = single_position_portfolio();
     let market = market_with_usd();
     let config = FinstackConfig::default();
+    let scenario = scenario_with(Vec::new());
 
-    let ScenarioPnlBatchItem {
-        pnl,
-        report: _report,
-        ..
-    } = one_scenario_pnl(&portfolio, &scenario_with(Vec::new()), &market, &config)
-        .expect("test should succeed");
+    let base = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market,
+        &config,
+        &Default::default(),
+    )
+    .expect("base valuation");
+    let direct = apply_scenario_and_revalue(&portfolio, &scenario, &market, &config, None)
+        .expect("no-op revaluation");
+    assert_eq!(direct.report.operations_applied, 0);
+    assert_eq!(
+        direct.valuation.total_base_currency,
+        base.total_base_currency
+    );
+    assert_eq!(direct.valuation.position_values.len(), 1);
+    assert_eq!(
+        direct.valuation.position_values["POS_001"].value_base,
+        base.position_values["POS_001"].value_base
+    );
 
-    assert_eq!(pnl.total.amount(), 0.0);
-    assert_eq!(pnl.by_position.len(), 1);
-    for (position_id, delta) in &pnl.by_position {
-        assert_eq!(delta.amount(), 0.0, "position '{position_id}' must be flat");
-        assert_eq!(delta.currency(), Currency::USD);
-    }
+    let item = one_scenario_pnl(&portfolio, &scenario, &market, &config).expect("no-op P&L");
+    assert_eq!(item.report.operations_applied, 0);
+    assert_eq!(item.pnl.total, Money::zero(Currency::USD));
+    assert_eq!(item.pnl.by_position.len(), 1);
+    assert_eq!(item.pnl.by_position["POS_001"], Money::zero(Currency::USD));
 }
 
 #[test]

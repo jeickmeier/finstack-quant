@@ -51,6 +51,11 @@ fn test_parity_metric() {
         parity,
         expected_parity
     );
+    let direct_parity = bond.parity(&market).unwrap();
+    assert!(
+        (*parity - direct_parity).abs() < TOLERANCE,
+        "metric parity {parity} should match direct parity {direct_parity}"
+    );
 }
 
 #[test]
@@ -104,6 +109,16 @@ fn test_delta_metric() {
     assert!(result.is_ok(), "Delta metric should calculate successfully");
 
     let valuation = result.unwrap();
+    assert_eq!(
+        valuation.instrument_id,
+        bond.id(),
+        "instrument ID should match"
+    );
+    assert_eq!(valuation.as_of, as_of, "as-of date should match");
+    assert!(
+        valuation.value.amount() > 0.0,
+        "base value should be positive"
+    );
     assert!(
         valuation.measures.contains_key("delta"),
         "Should contain delta metric"
@@ -332,32 +347,6 @@ fn test_metrics_with_zero_coupon() {
 }
 
 #[test]
-fn test_valuation_result_structure() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-    let as_of = dates::base_date();
-
-    let result = bond
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    // Check valuation result structure
-    assert_eq!(
-        result.instrument_id,
-        bond.id(),
-        "Instrument ID should match"
-    );
-    assert_eq!(result.as_of, as_of, "As-of date should match");
-    assert!(result.value.amount() > 0.0, "Base value should be positive");
-    assert!(!result.measures.is_empty(), "Should have metrics");
-}
-
-#[test]
 fn test_clean_dirty_price_reconciles_with_canonical_accrual() {
     let bond = create_standard_convertible();
     let market = create_market_context();
@@ -405,36 +394,6 @@ fn test_empty_metrics_request() {
     assert!(
         valuation.value.amount() > 0.0,
         "Should still have base value"
-    );
-}
-
-#[test]
-fn test_metrics_consistency_with_direct_calculation() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-    let as_of = dates::base_date();
-
-    // Calculate via metrics framework
-    let result = bond
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Parity],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let metric_parity = *result.measures.get("parity").unwrap();
-
-    // Calculate directly
-    let direct_parity = bond.parity(&market).unwrap();
-
-    // Should match
-    assert!(
-        (metric_parity - direct_parity).abs() < TOLERANCE,
-        "Metric parity {} should match direct calculation {}",
-        metric_parity,
-        direct_parity
     );
 }
 

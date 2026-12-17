@@ -18,10 +18,6 @@ CONTRACT = tomllib.loads(CONTRACT_PATH.read_text())
 class TestCoreNamespace:
     """Verify the core subpackage and its nested modules."""
 
-    def test_core_submodules(self) -> None:
-        """All core submodules should be importable from finstack_quant.core."""
-        from finstack_quant.core import config, currency, dates, market_data, math, money, types  # noqa: F401
-
     def test_core_currency_exports(self) -> None:
         """Currency module should export Currency class."""
         from finstack_quant.core.currency import Currency
@@ -34,31 +30,12 @@ class TestCoreNamespace:
 
         assert callable(Money)
 
-    def test_core_dates_exports(self) -> None:
-        """Dates module should export day-count and period types."""
-        from finstack_quant.core.dates import (  # noqa: F401
-            DayCount,
-            DayCountContext,
-            PeriodId,
-            build_periods,
-        )
-
     def test_core_math_linalg_exports(self) -> None:
         """Math.linalg should export Cholesky functions and constants."""
         from finstack_quant.core.math.linalg import (  # noqa: F401
             CholeskyError,
             cholesky_decomposition,
             cholesky_solve,
-        )
-
-    def test_core_market_data_exports(self) -> None:
-        """Market data module should export curve and FX types."""
-        from finstack_quant.core.market_data import (  # noqa: F401
-            DiscountCurve,
-            ForwardCurve,
-            FxConversionPolicy,
-            FxMatrix,
-            MarketContext,
         )
 
     def test_core_market_data_all_matches_static_parent_exports(self) -> None:
@@ -108,23 +85,6 @@ class TestCoreNamespace:
 
 class TestAnalyticsNamespace:
     """Verify the analytics subpackage."""
-
-    def test_analytics_exports_performance_and_value_objects(self) -> None:
-        """Analytics exposes Performance plus the value-object result types."""
-        from finstack_quant.analytics import (  # noqa: F401
-            AnalyticsError,
-            BetaResult,
-            CorrelationResult,
-            DatedSeries,
-            DrawdownEpisode,
-            GreeksResult,
-            LookbackReturns,
-            LookbackSample,
-            MultiFactorResult,
-            Performance,
-            PeriodStats,
-            RollingGreeks,
-        )
 
     def test_analytics_exposes_supported_freestanding_functions(self) -> None:
         """Panel methods and canonical raw statistical APIs have distinct roles."""
@@ -212,24 +172,6 @@ class TestCashflowsNamespace:
 class TestCorrelationNamespace:
     """Verify the correlation subpackage nested under models."""
 
-    def test_correlation_exports(self) -> None:
-        """Correlation should export copula, recovery, factor, and Bernoulli types."""
-        from finstack_quant.models.correlation import (  # noqa: F401
-            Copula,
-            CopulaSpec,
-            CorrelatedBernoulli,
-            LatentFactorKind,
-            LatentFactorSpec,
-            LatentMultiFactor,
-            LatentSingleFactor,
-            LatentTwoFactor,
-            RecoveryModel,
-            RecoverySpec,
-            cholesky_correlation,
-            correlation_bounds,
-            validate_correlation_matrix,
-        )
-
     def test_correlation_accessible_via_models(self) -> None:
         """``finstack_quant.models.correlation`` is importable as a submodule attribute."""
         from finstack_quant import models
@@ -239,18 +181,6 @@ class TestCorrelationNamespace:
 
 class TestFactorModelNamespace:
     """Verify the models.factor subpackage mirrors the Rust module boundary."""
-
-    def test_factor_model_credit_exports(self) -> None:
-        """Credit factor APIs should be available under finstack_quant.models.factor.credit."""
-        from finstack_quant.models.factor.credit import (  # noqa: F401
-            CreditCalibrator,
-            CreditFactorModel,
-            FactorCovarianceForecast,
-            LevelsAtDate,
-            PeriodDecomposition,
-            decompose_levels,
-            decompose_period,
-        )
 
     def test_removed_top_level_factor_model_namespace_is_not_importable(self) -> None:
         """The deleted compatibility-free top-level path must stay absent."""
@@ -294,25 +224,6 @@ class TestMonteCarloNamespace:
 
         assert "monte_carlo" not in finstack_quant.__all__
         assert not hasattr(finstack_quant, "monte_carlo")
-
-
-class TestMarginNamespace:
-    """Verify the margin subpackage."""
-
-    def test_margin_exports(self) -> None:
-        """Margin should export IM/VM types and CSA spec."""
-        from finstack_quant.margin import (  # noqa: F401
-            CsaSpec,
-            HaircutImCalculator,
-            ImMethodology,
-            ImResult,
-            NettingSetId,
-            ScheduleImCalculator,
-            SimmCalculator,
-            SimmSensitivities,
-            VmCalculator,
-            VmResult,
-        )
 
 
 class TestPortfolioNamespace:
@@ -390,67 +301,8 @@ class TestPortfolioNamespace:
         assert result["issues"] == []
 
 
-class TestScenariosNamespace:
-    """Verify the scenarios subpackage."""
-
-    def test_scenarios_exports(self) -> None:
-        """Scenarios should export spec builders and template functions."""
-        from finstack_quant.scenarios import (  # noqa: F401
-            HierarchyTarget,
-            ScenarioSpec,
-            TemplateMetadata,
-            build_from_template,
-            build_template_component,
-            compose_scenarios,
-            list_builtin_template_metadata,
-            validate_scenario_spec_json,
-        )
-
-
-class TestStatementsNamespace:
-    """Verify the statements subpackage."""
-
-    def test_statements_exports(self) -> None:
-        """Statements should export model spec and enum types."""
-        from finstack_quant.statements import (  # noqa: F401
-            FinancialModelSpec,
-            ForecastMethod,
-            NodeId,
-            NodeType,
-        )
-
-    def test_statements_evaluator_exposes_market_aware_evaluation(self) -> None:
-        """Statement evaluator exposes the Rust market/as-of path."""
-        from finstack_quant.statements import Evaluator
-
-        assert hasattr(Evaluator(), "evaluate_with_market")
-
-
-class TestStatementsAnalyticsNamespace:
-    """Verify the statements_analytics subpackage."""
-
-    def test_statements_analytics_exports(self) -> None:
-        """Statements analytics should export sensitivity and variance functions."""
-        from finstack_quant.statements_analytics import (  # noqa: F401
-            backtest_forecast,
-            compute_multiple,
-            evaluate_scenario_set,
-            peer_stats,
-            percentile_rank,
-            regression_fair_value,
-            run_sensitivity,
-            run_variance,
-            score_relative_value,
-            z_score,
-        )
-
-
 class TestValuationsNamespace:
     """Verify the valuations subpackage."""
-
-    def test_valuations_exports(self) -> None:
-        """Valuations should export ValuationResult and validation function."""
-        from finstack_quant.valuations import ValuationResult  # noqa: F401
 
     def test_valuations_do_not_export_model_engines(self) -> None:
         from finstack_quant import valuations
@@ -534,14 +386,6 @@ class TestCalibrationNamespace:
         for name in ("bs_cos_price", "vg_cos_price", "merton_jump_cos_price"):
             assert f'"{name}"' in stub
             assert f"def {name}(" in stub
-
-    def test_valuations_instruments_namespace_exports(self) -> None:
-        """Instrument helpers should be available from valuations.instruments."""
-        from finstack_quant.valuations import instruments
-
-        assert hasattr(instruments, "validate_instrument_json")
-        assert hasattr(instruments, "price_instrument")
-        assert hasattr(instruments, "list_standard_metrics")
 
     def test_models_credit_namespace_exports(self) -> None:
         """Structural credit models should live under models.credit."""

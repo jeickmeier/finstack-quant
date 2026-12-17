@@ -179,36 +179,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_market_dependency_curve() {
-        let dep = MarketDependency::Curve {
-            id: CurveId::new("USD-OIS"),
-            curve_type: CurveType::Discount,
-        };
-
-        match &dep {
-            MarketDependency::Curve { id, curve_type } => {
-                assert_eq!(id.as_ref(), "USD-OIS");
-                assert_eq!(*curve_type, CurveType::Discount);
-            }
-            _ => unreachable!("expected curve dependency"),
-        }
-    }
-
-    #[test]
-    fn test_market_dependency_credit_curve() {
-        let dep = MarketDependency::CreditCurve {
-            id: CurveId::new("ACME-HAZARD"),
-        };
-
-        match &dep {
-            MarketDependency::CreditCurve { id } => {
-                assert_eq!(id.as_ref(), "ACME-HAZARD");
-            }
-            _ => unreachable!("expected credit curve dependency"),
-        }
-    }
-
-    #[test]
     fn test_market_dependency_serde_roundtrip() {
         let dep = MarketDependency::Spot {
             id: "AAPL".to_string(),

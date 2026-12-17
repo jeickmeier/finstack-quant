@@ -386,17 +386,12 @@ mod tests {
     }
 
     #[test]
-    fn test_estimate_creation() {
+    fn test_relative_stderr() {
         let est = Estimate::new(100.0, 1.0, (98.0, 102.0), 10000);
         assert_eq!(est.mean, 100.0);
         assert_eq!(est.stderr, 1.0);
         assert_eq!(est.num_paths, 10000);
         assert_eq!(est.ci_95, (98.0, 102.0));
-    }
-
-    #[test]
-    fn test_relative_stderr() {
-        let est = Estimate::new(100.0, 1.0, (98.0, 102.0), 10000);
         assert_eq!(est.relative_stderr(), Some(0.01));
         for (mean, stderr, expected) in [
             (0.0, 0.0, None),

@@ -17,14 +17,33 @@ use std::sync::Arc;
 
 /// Inputs shared by the repricing-based attribution methods.
 ///
-/// Construct with [`AttributionRequest::new`] and override the optional
-/// fields with struct-update syntax:
+/// Use [`AttributionRequest::new`] and struct-update syntax to opt into
+/// parallel repricing. The result records which policy the engine used.
 ///
-/// ```rust,ignore
+/// ```rust
+/// use finstack_quant_attribution::{attribute_pnl, AttributionMethod, AttributionRequest, ExecutionPolicy};
+/// use finstack_quant_core::{config::FinstackConfig, currency::Currency, money::Money};
+/// use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+/// use finstack_quant_valuations::instruments::{equity::spot::Equity, Instrument};
+/// use std::sync::Arc;
+/// use time::macros::date;
+///
+/// let instrument: Arc<dyn Instrument> =
+///     Arc::new(Equity::new("ABC", "ABC", Currency::USD).with_spot_id("ABC-SPOT"));
+/// let market = |price: i64| MarketContext::new().insert_price(
+///     "ABC-SPOT", MarketScalar::price(Money::from((price, Currency::USD))),
+/// );
+/// let (market_t0, market_t1) = (market(100), market(97));
+/// let (t0, t1) = (date!(2025-01-15), date!(2025-01-16));
+/// let config = FinstackConfig::default();
 /// let request = AttributionRequest {
 ///     execution_policy: ExecutionPolicy::Parallel,
 ///     ..AttributionRequest::new(&instrument, &market_t0, &market_t1, t0, t1, &config)
 /// };
+/// let pnl = attribute_pnl(&AttributionMethod::Parallel, &request)?;
+/// assert_eq!(pnl.meta.execution_policy, Some(ExecutionPolicy::Parallel));
+/// assert_eq!(pnl.total_pnl, Money::from((-3_i64, Currency::USD)));
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 #[derive(Clone, Copy)]
 pub struct AttributionRequest<'a> {

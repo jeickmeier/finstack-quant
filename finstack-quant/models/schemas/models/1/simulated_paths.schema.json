@@ -3,6 +3,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Results from Monte Carlo path simulation.",
+  "examples": [
+    {
+      "asset_values": [
+        100.0,
+        105.0,
+        110.0,
+        100.0,
+        95.0,
+        90.0
+      ],
+      "num_paths": 2,
+      "num_steps": 2,
+      "times": [
+        0.0,
+        0.5,
+        1.0
+      ]
+    }
+  ],
   "properties": {
     "asset_values": {
       "items": {

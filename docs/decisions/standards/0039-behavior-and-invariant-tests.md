@@ -15,7 +15,7 @@ changes that preserve those contracts.
 Prioritize public API coverage. Integration tests exercise realistic caller
 workflows, and focused unit tests protect internal invariants. Assertions cover
 normal behavior, invalid inputs, boundaries, and relevant mathematical
-properties. Avoid tests that merely reproduce implementation steps.
+properties.
 
 Bug fixes include a regression test that fails without the fix and clearly
 identifies the failure being prevented.
@@ -34,6 +34,43 @@ Coverage metrics help locate gaps, but test counts and percentages do not
 establish correctness. Choose cases and assertions for the behavior and
 invariants they protect. Keep performance timing assertions in benchmarks
 rather than ordinary correctness tests.
+
+### Tests use production code
+
+**Tests must never take shortcuts, add pricing or business logic, or override
+the standard production methodology.** This applies across languages to unit,
+integration, property, golden, parity, performance and documentation tests,
+including helpers, fixtures, runners, mocks and test-only code in source modules.
+
+1. Supply explicit case inputs through the same constructors, validation,
+   conventions, model selection and configuration available to real callers.
+   A supported option may be the subject of a test. Never introduce a
+   test-only branch, replace a dependency that performs the behavior under
+   test, or tune inputs to reproduce a target.
+2. Call the production entry point that owns the behavior. Assert its
+   unmodified output or error. A unit test can call the real internal routine.
+   An end-to-end test must exercise the normal public path. Never reconstruct,
+   round, rescale, substitute or otherwise adjust the actual result to match
+   a reference.
+3. Compare financial results against fixed, independently justified values in
+   the returned units. Record the source, assumptions and tolerance rationale.
+   Prepare analytical or external references outside test execution. Never
+   calculate either side in test code, feed expected outputs into the
+   calculation, or use the same implementation to generate its own
+   correctness target.
+
+Tests may load data, build inputs, extract fields and compute comparison
+errors against declared tolerances. They must never implement cashflows,
+payoffs, accruals, discounting, calibration, pricing, risk or other business
+rules, even through shared helpers or a second sequence of production calls.
+For example, request production DV01 and compare it with a stored reference.
+Do not bump curves and combine prices in the test to produce DV01.
+
+Direct checks of invariants, routing, round trips and host agreement establish
+only those properties. They cannot replace a numerical reference. If a result
+is missing or disagrees, report the gap and investigate production code or
+source data. Never hide it with a fallback, skipped comparison, changed
+target or wider tolerance.
 
 ## Rationale
 
@@ -59,6 +96,9 @@ internal refactoring without discarding protection.
 
 ## Enforcement
 
+- Trace each asserted result through helpers to its production owner and
+  each numerical target to its source. Reject test-local calculations and
+  methodology overrides even when the suite passes.
 - Review new or changed behavior for public workflow coverage, relevant invalid
   inputs, boundaries, and internal invariants.
 - Verify that a bug-fix regression distinguishes the defect from correct

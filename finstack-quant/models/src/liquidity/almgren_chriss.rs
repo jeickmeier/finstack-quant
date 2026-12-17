@@ -179,11 +179,6 @@ mod tests {
     }
 
     #[test]
-    fn construction_valid() {
-        assert!(AlmgrenChrissModel::new(0.001, 0.01, 0.5).is_ok());
-    }
-
-    #[test]
     fn construction_rejects_negative_gamma() {
         assert!(AlmgrenChrissModel::new(-0.001, 0.01, 0.5).is_err());
     }

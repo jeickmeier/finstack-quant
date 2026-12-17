@@ -44,6 +44,7 @@ def run_pricing_fixture(fixture: GoldenFixture) -> dict[str, float]:
     body = fixture.body
     market = _resolve_market(body["market"])
     instrument_json = validated_instrument_json(body["instrument"])
+    actuals: dict[str, float] = {}
     # Reuse the same calibrated market for all model-specific requests.
     selectors = body.get("metric_models", {})
     requests: dict[str, list[str]] = {}
@@ -51,7 +52,6 @@ def run_pricing_fixture(fixture: GoldenFixture) -> dict[str, float]:
         model = selectors.get(metric, body["model"])
         requests.setdefault(model, []).append(metric)
 
-    actuals: dict[str, float] = {}
     for model, keys in requests.items():
         result = price_instrument(
             instrument_json,

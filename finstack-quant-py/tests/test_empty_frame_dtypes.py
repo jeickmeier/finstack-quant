@@ -39,14 +39,14 @@ class TestVarianceReport:
     """The reference case: mixed text and float columns."""
 
     def test_empty_and_populated_frames_have_identical_dtypes(self) -> None:
-        """Identical dtypes are what makes a concat lossless.
-
-        Asserting the empty frame is merely "not all object" would still allow
-        a mismatch that downgrades on concat, so compare the two directly.
-        """
+        """Empty reports retain the column order and types of populated reports."""
         empty = _variance_report([]).to_pandas()
         populated = _variance_report([VARIANCE_ROW]).to_pandas()
-        assert list(empty.columns) == list(populated.columns)
+        assert isinstance(empty, pd.DataFrame)
+        assert len(empty) == 0
+        numeric = ["baseline", "comparison", "abs_var", "variance_fraction"]
+        assert list(empty.columns) == list(populated.columns) == ["period", "metric", *numeric]
+        assert [str(empty.dtypes[c]) for c in numeric] == ["float64"] * len(numeric)
         assert empty.dtypes.astype(str).to_dict() == populated.dtypes.astype(str).to_dict()
 
     def test_concat_preserves_numeric_dtypes(self) -> None:
@@ -58,21 +58,8 @@ class TestVarianceReport:
         for column in ("baseline", "comparison", "abs_var", "variance_fraction"):
             assert pd.api.types.is_numeric_dtype(combined[column]), column
 
-    def test_concat_result_supports_arithmetic_aggregation(self) -> None:
-        """The end the dtypes are a means to: numbers still behave like numbers."""
-        empty = _variance_report([]).to_pandas()
-        populated = _variance_report([VARIANCE_ROW]).to_pandas()
-        combined = pd.concat([empty, populated], ignore_index=True)
-
         assert combined.groupby("metric")["baseline"].sum().loc["revenue"] == pytest.approx(100.0)
         assert (combined["comparison"] - combined["baseline"]).iloc[0] == pytest.approx(10.0)
-
-    def test_empty_frame_columns_are_not_object(self) -> None:
-        """Pins the specific regression: `pd.DataFrame([], columns=...)`."""
-        empty = _variance_report([]).to_pandas()
-        assert len(empty) == 0
-        numeric = ["baseline", "comparison", "abs_var", "variance_fraction"]
-        assert [str(empty.dtypes[c]) for c in numeric] == ["float64"] * len(numeric)
 
 
 class TestIntegerAndBooleanColumns:
@@ -90,12 +77,6 @@ class TestIntegerAndBooleanColumns:
             })
         )
 
-    def test_empty_validations_frame_keeps_int_and_bool_dtypes(self) -> None:
-        empty = self._corkscrew([]).to_validations_table().to_pandas()
-        assert str(empty.dtypes["periods_validated"]) == "int64"
-        assert str(empty.dtypes["is_valid"]) == "bool"
-        assert str(empty.dtypes["max_error"]) == "float64"
-
     def test_populated_validations_frame_matches_the_empty_schema(self) -> None:
         row = {
             "account": "debt",
@@ -105,6 +86,9 @@ class TestIntegerAndBooleanColumns:
             "is_valid": True,
         }
         empty = self._corkscrew([]).to_validations_table().to_pandas()
+        assert str(empty.dtypes["periods_validated"]) == "int64"
+        assert str(empty.dtypes["is_valid"]) == "bool"
+        assert str(empty.dtypes["max_error"]) == "float64"
         populated = self._corkscrew([row]).to_validations_table().to_pandas()
         assert list(empty.columns) == list(populated.columns)
         combined = pd.concat([empty, populated], ignore_index=True)

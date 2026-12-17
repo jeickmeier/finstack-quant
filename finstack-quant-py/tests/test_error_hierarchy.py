@@ -147,11 +147,6 @@ def _materialization_bundle(schema: str) -> str:
 class TestFinstackErrorBase:
     """``FinstackError`` exists and sits above the named exception families."""
 
-    def test_is_exception_subclass(self) -> None:
-        """The base is a real exception type, usable in an ``except`` clause."""
-        assert isinstance(FinstackError, type)
-        assert issubclass(FinstackError, Exception)
-
     def test_is_raisable_and_catchable(self) -> None:
         """A bare ``FinstackError`` can be raised and caught."""
         with pytest.raises(FinstackError, match="boom"):
@@ -163,9 +158,12 @@ class TestFinstackErrorBase:
 
     @pytest.mark.parametrize("error_type", REPARENTED_ERRORS, ids=lambda t: t.__name__)
     def test_named_errors_are_finstack_errors(self, error_type: type[Exception]) -> None:
-        """Every reparented exception is caught by ``except FinstackError``."""
+        """Both ``FinstackError`` and ``ValueError`` catch every named error."""
         assert issubclass(error_type, FinstackError)
-        with pytest.raises(FinstackError):
+        assert issubclass(error_type, ValueError)
+        with pytest.raises(FinstackError, match="failure"):
+            raise error_type("failure")
+        with pytest.raises(ValueError, match="failure"):
             raise error_type("failure")
 
     def test_single_clause_catches_across_domains(self) -> None:
@@ -189,13 +187,8 @@ class TestRealFailuresRaiseTheMappedClass:
     class tree.
     """
 
-    def test_analytics_dimension_mismatch_raises_analytics_error(self) -> None:
-        """Analytics input validation surfaces as ``AnalyticsError``."""
-        with pytest.raises(AnalyticsError, match="Input dimensions do not match"):
-            constrained_least_squares([0.0, 1.0, 1.0], 2, [0.05, 0.02, 0.01], [0.6, 0.3, 0.1])
-
     def test_analytics_failure_is_still_caught_by_value_error(self) -> None:
-        """The same real failure keeps satisfying a pre-existing ``except ValueError``."""
+        """A dimension mismatch raises an ``AnalyticsError`` caught by ``except ValueError``."""
         with pytest.raises(ValueError, match="Input dimensions do not match") as excinfo:
             constrained_least_squares([0.0, 1.0, 1.0], 2, [0.05, 0.02, 0.01], [0.6, 0.3, 0.1])
         assert isinstance(excinfo.value, AnalyticsError)
@@ -318,13 +311,6 @@ class TestBackwardCompatibility:
         with pytest.raises(ValueError, match="invalid analytics input"):
             raise AnalyticsError("invalid analytics input")
 
-    @pytest.mark.parametrize("error_type", REPARENTED_ERRORS, ids=lambda t: t.__name__)
-    def test_reparented_errors_still_caught_by_value_error(self, error_type: type[Exception]) -> None:
-        """Inserting ``FinstackError`` kept ``ValueError`` in every MRO."""
-        assert issubclass(error_type, ValueError)
-        with pytest.raises(ValueError, match="failure"):
-            raise error_type("failure")
-
     def test_contract_subclasses_keep_their_intermediate_base(self) -> None:
         """The contract family kept its own two-level shape."""
         for error_type in (
@@ -335,19 +321,16 @@ class TestBackwardCompatibility:
         ):
             assert issubclass(error_type, ContractValidationError)
 
-    def test_currency_mismatch_still_raises_value_error(self) -> None:
-        """Bare ``ValueError`` from core mapping helpers was not reclassified."""
-        with pytest.raises(ValueError, match=r"(?i)currency|mismatch"):
-            Money(100.0, Currency("USD")) + Money(50.0, Currency("EUR"))
-
     def test_unclassified_core_errors_stay_outside_the_tree(self) -> None:
         """Core still raises bare ``ValueError``, not a ``FinstackError`` subclass.
 
         Reclassifying these would silently change the exception type at every
         existing call site, so they were deliberately left alone.
         """
-        with pytest.raises(ValueError, match=r"(?i)currency|mismatch") as exc_info:
-            Money(100.0, Currency("USD")) + Money(50.0, Currency("EUR"))
+        usd = Money(100.0, Currency("USD"))
+        eur = Money(50.0, Currency("EUR"))
+        with pytest.raises(ValueError, match=r"[Cc]urrency|[Mm]ismatch") as exc_info:
+            usd + eur
         assert not isinstance(exc_info.value, FinstackError)
 
 

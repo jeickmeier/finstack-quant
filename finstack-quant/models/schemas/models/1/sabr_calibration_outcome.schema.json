@@ -52,6 +52,33 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Calibrated SABR parameters and deterministic solver diagnostics.",
+  "examples": [
+    {
+      "max_relative_quote_error": 0.0,
+      "parameters": {
+        "alpha": 0.04,
+        "beta": 0.5,
+        "nu": 0.3,
+        "rho": -0.25
+      },
+      "parameters_at_bounds": [],
+      "quote_errors": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "residual_evaluations": 180,
+      "total_iterations": 45,
+      "winning_iterations": 5,
+      "winning_start": [
+        0.035,
+        0.25,
+        -0.2
+      ]
+    }
+  ],
   "properties": {
     "max_relative_quote_error": {
       "description": "Largest absolute quote error divided by its positive market quote.",

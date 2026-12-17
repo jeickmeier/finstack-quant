@@ -9,6 +9,8 @@ Create architecture documentation for existing Rust code from source evidence. T
 
 This is not a greenfield design skill. Do not invent a target architecture, copy generic Rust project templates, or describe recommended redesigns as current behavior.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Trace test evidence to the production owner. Identify any shortcut, test-local pricing or business logic, or methodology override as a coverage gap when documenting the architecture.
+
 ## Core Standard
 
 Architecture docs for an existing Rust library must be:

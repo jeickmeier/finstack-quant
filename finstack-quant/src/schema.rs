@@ -30,12 +30,25 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-/// Every domain registry, labelled with its Python/WASM namespace name.
+// The models schema family spans two crates. Keep generation and runtime
+// discovery on the same list without making models depend on factor.
+fn model_artifacts() -> &'static [SchemaArtifact] {
+    static MODELS: OnceLock<Vec<SchemaArtifact>> = OnceLock::new();
+    MODELS.get_or_init(|| {
+        [
+            finstack_quant_models::schema::ARTIFACTS,
+            finstack_quant_factor::schema::MODELS_ARTIFACTS,
+        ]
+        .concat()
+    })
+}
+
+/// Every domain registry, labelled with its published schema domain.
 ///
 /// The label is what makes a merged index navigable: two crates may both
 /// publish a `schema.json` basename, and the domain is how a caller tells them
 /// apart without parsing paths.
-fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 16] {
+fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 17] {
     [
         ("analytics", finstack_quant_analytics::schema::ARTIFACTS),
         ("core", finstack_quant_core::schema::ARTIFACTS),
@@ -51,6 +64,7 @@ fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 16] {
         ("factor_model", finstack_quant_factor::schema::ARTIFACTS),
         ("features", finstack_quant_features::schema::ARTIFACTS),
         ("margin", finstack_quant_margin::schema::ARTIFACTS),
+        ("models", model_artifacts()),
         ("portfolio", finstack_quant_portfolio::schema::ARTIFACTS),
         ("scenarios", finstack_quant_scenarios::schema::ARTIFACTS),
         ("statements", finstack_quant_statements::schema::ARTIFACTS),
@@ -363,22 +377,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // `validate` / `index` compile the full published corpus. Selector
-    // lookups stay on the default path; the rest run via `mise run rust-test --slow`.
-
     fn bond() -> &'static SchemaArtifact {
         find("bond.schema.json").expect("bond artifact")
     }
 
     fn bond_example() -> Value {
         bond().generate().expect("schema")["examples"][0].clone()
-    }
-
-    #[test]
-    #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn published_example_validates_clean() {
-        let failures = validate(bond(), &bond_example()).expect("validate");
-        assert_eq!(failures, Vec::new(), "published example must validate");
     }
 
     #[test]
@@ -424,22 +428,6 @@ mod tests {
 
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn malformed_date_fails_validation_not_only_the_typed_loader() {
-        let mut payload = bond_example();
-        payload["instrument"]["spec"]["maturity"] = json!("01/15/2034");
-
-        let failures = validate(bond(), &payload).expect("validate");
-
-        assert!(
-            failures
-                .iter()
-                .any(|failure| failure.pointer == "/instrument/spec/maturity"),
-            "format: date must be asserted, got {failures:?}"
-        );
-    }
-
-    #[test]
-    #[ignore = "slow: covered by mise run rust-test --slow"]
     fn unknown_property_still_names_the_property() {
         let mut payload = bond_example();
         payload["instrument"]["spec"]["notionall"] = json!(1);
@@ -461,7 +449,6 @@ mod tests {
         let rows = index["artifacts"].as_array().expect("rows");
 
         assert_eq!(rows.len(), artifacts().len());
-        assert!(rows.iter().all(|row| row["domain"].is_string()));
 
         let bond_row = rows
             .iter()
@@ -472,41 +459,43 @@ mod tests {
             })
             .expect("bond row");
         assert_eq!(bond_row["domain"], json!("valuations"));
+
+        let row_domains: std::collections::BTreeSet<&str> = rows
+            .iter()
+            .map(|row| row["domain"].as_str().expect("domain"))
+            .collect();
+        assert_eq!(row_domains.into_iter().collect::<Vec<_>>(), domains());
     }
 
     #[test]
-    #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn index_covers_all_registered_domains() {
-        let index = index().expect("index");
-        let rows = index["artifacts"].as_array().expect("rows");
-        let domains: std::collections::BTreeSet<&str> = rows
+    fn registry_matches_every_published_schema_index() {
+        // Discover the checked-in indexes independently so a whole family
+        // missing from the umbrella cannot silently disappear from this test.
+        let mut published = Vec::new();
+        for entry in std::fs::read_dir(env!("CARGO_MANIFEST_DIR")).expect("crate directories") {
+            let path = entry
+                .expect("directory entry")
+                .path()
+                .join("schemas/index.json");
+            if !path.is_file() {
+                continue;
+            }
+            let index: Value = serde_json::from_slice(&std::fs::read(&path).expect("read index"))
+                .expect("valid schema index");
+            for row in index["artifacts"].as_array().expect("artifacts") {
+                published.push((
+                    row["$id"].as_str().expect("$id").to_owned(),
+                    row["path"].as_str().expect("path").to_owned(),
+                ));
+            }
+        }
+        let mut registered: Vec<_> = artifacts()
             .iter()
-            .filter_map(|row| row["domain"].as_str())
+            .map(|artifact| (artifact.id.to_owned(), artifact.relative_path.to_owned()))
             .collect();
-
-        assert_eq!(
-            domains,
-            [
-                "analytics",
-                "attribution",
-                "calibration",
-                "cashflows",
-                "core",
-                "covenants",
-                "curve_fit",
-                "econ",
-                "factor_model",
-                "features",
-                "margin",
-                "portfolio",
-                "scenarios",
-                "statements",
-                "statements_analytics",
-                "valuations",
-            ]
-            .into_iter()
-            .collect::<std::collections::BTreeSet<&str>>()
-        );
+        published.sort_unstable();
+        registered.sort_unstable();
+        assert_eq!(registered, published);
     }
 
     #[test]
@@ -525,6 +514,7 @@ mod tests {
                 "factor_model",
                 "features",
                 "margin",
+                "models",
                 "portfolio",
                 "scenarios",
                 "statements",

@@ -1023,20 +1023,12 @@ fn test_calendar_by_id_lookup() {
         let cal = calendar_by_id_strict(id);
         assert!(cal.is_ok(), "Calendar '{}' should be found", id);
 
-        let typed = calendar_by_id_strict(id);
-        assert!(typed.is_ok(), "Free resolver should find '{}'", id);
-
         let mid_week_date = make_date(2025, 6, 18);
         let _ = cal
             .unwrap()
             .is_holiday(mid_week_date)
             .expect("calendar lookup");
     }
-}
-
-#[test]
-fn test_unknown_calendar_id() {
-    assert!(calendar_by_id_strict("unknown_calendar").is_err());
 }
 
 #[test]

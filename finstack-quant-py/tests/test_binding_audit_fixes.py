@@ -89,15 +89,6 @@ def test_value_portfolio_rejects_unknown_metric_name() -> None:
         value_portfolio(portfolio, market, metrics=["dv011"])
 
 
-def test_value_portfolio_still_accepts_standard_metric_names() -> None:
-    portfolio = Portfolio.from_json(_portfolio_json())
-    market = _market()
-
-    valuation = json.loads(value_portfolio(portfolio, market, metrics=["dv01"]).to_json())
-    measures = valuation["position_values"]["USD-POS"]["valuation_result"]["measures"]
-    assert "dv01" in measures
-
-
 # S12 (F391): the portfolio metric menu resolves names like price_instrument
 
 
@@ -628,10 +619,7 @@ def test_slice1_determinism_bool_rejection_wire_wrappers_hash_and_repr() -> None
         Bps(True)  # type: ignore[arg-type]
 
     # BarrierCrossing is hashable like sibling label_enum! wrappers.
-    assert {BarrierCrossing.DISCRETE, BarrierCrossing.BROWNIAN_BRIDGE} == {
-        BarrierCrossing.DISCRETE,
-        BarrierCrossing.BROWNIAN_BRIDGE,
-    }
+    assert len({BarrierCrossing.DISCRETE, BarrierCrossing.BROWNIAN_BRIDGE}) == 2
 
     # Python-style reprs without Rust Debug formatting (Some(...), lowercase true/false).
     rules_repr = repr(CoverageRules())

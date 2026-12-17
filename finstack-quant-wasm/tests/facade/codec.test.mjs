@@ -1,7 +1,7 @@
 /**
  * The wire codec validates plain engine JSON and fails closed.
  *
- * Pure JavaScript: no WASM is loaded. `codec_engine_documents.test.mjs` runs
+ * Pure JavaScript: no WASM is loaded. `contract_types.test.mjs` runs
  * the codec over the engine's own schemas and examples.
  */
 import assert from 'node:assert/strict';
@@ -23,6 +23,19 @@ const schema = {
   additionalProperties: false,
 };
 const codec = createWireCodec(schema);
+
+function checkCodecCases(codec, valid, invalid) {
+  for (const value of valid) {
+    const text = JSON.stringify(value);
+    assert.deepEqual(codec.parse(text), value);
+    assert.equal(codec.stringify(value), text);
+  }
+  for (const value of invalid) {
+    const text = JSON.stringify(value);
+    assert.throws(() => codec.parse(text), z.ZodError, text);
+    assert.throws(() => codec.stringify(value), z.ZodError, text);
+  }
+}
 
 test('a 64-bit seed is a decimal string and every integer is a plain number', () => {
   const text =
@@ -111,6 +124,61 @@ test('validates through recursive refs, tuples, nullable and non-type unions', (
   assert.deepEqual(nested.parse(text), JSON.parse(text));
   assert.deepEqual(nested.parse('[-7,"x"]'), [-7, 'x']);
   assert.throws(() => nested.parse('{"mode":"node","value":3}'));
+});
+
+test('a local $ref and its sibling bound both constrain the value', () => {
+  const bounded = createWireCodec({
+    $defs: { positive: { type: 'integer', minimum: 1 } },
+    $ref: '#/$defs/positive',
+    type: 'number',
+    maximum: 5,
+  });
+  checkCodecCases(bounded, [1, 5], [0, 1.5, 6]);
+});
+
+test('closed tagged unions enforce shared and branch-specific constraints', () => {
+  const source = {
+    type: 'object',
+    properties: { size: { type: 'integer', minimum: 1 } },
+    required: ['size'],
+    oneOf: ['bid', 'ask'].map((side) => ({
+      type: 'object',
+      properties: {
+        side: { const: side },
+        [side]: { type: 'number' },
+        size: { type: 'integer', maximum: 10 },
+      },
+      required: ['side', side],
+    })),
+    unevaluatedProperties: false,
+  };
+  const original = structuredClone(source);
+  const quotes = createWireCodec(source);
+  assert.deepEqual(source, original);
+  const bid = { side: 'bid', size: 1, bid: 99 };
+  const ask = { side: 'ask', size: 10, ask: 101 };
+  checkCodecCases(
+    quotes,
+    [bid, ask],
+    [
+      { side: 'bid', bid: 99 },
+      { side: 'bid', size: 1 },
+      { size: 1, bid: 99 },
+      { ...bid, size: 0 },
+      { ...ask, size: 11 },
+      { side: 'bid', size: 1, ask: 101 },
+      { ...bid, ask: 101 },
+      { ...ask, extra: true },
+    ]
+  );
+  assert.throws(
+    () => createWireCodec({ ...source, unevaluatedProperties: true }),
+    /Unsupported unevaluatedProperties shape/
+  );
+  assert.throws(
+    () => createWireCodec({ ...source, oneOf: [source.oneOf[0], source.oneOf[0]] }),
+    /Unsupported overlapping closed union/
+  );
 });
 
 test('retains structural failures and rejects non-JSON or lossy trees', () => {

@@ -875,6 +875,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Explicit GBM exercise, fitting, sampling and reporting controls.",
+  "examples": [
+    {
+      "antithetic": true,
+      "basis_degree": 2,
+      "currency": "USD",
+      "exercise_at_start": true,
+      "max_iterations": 100,
+      "num_paths": 2048,
+      "rank_tolerance": 1e-10,
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 12,
+        "type": "uniform"
+      },
+      "training_paths": 1024,
+      "use_parallel": false
+    }
+  ],
   "properties": {
     "antithetic": {
       "description": "Pair each trajectory with the trajectory driven by the reflected normals.",

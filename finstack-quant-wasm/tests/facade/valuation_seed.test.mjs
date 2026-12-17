@@ -110,6 +110,16 @@ test('typed FX price returns the same valuation as priceInstrument', () => {
   assert.ok(BigInt(typed.details.data.seed) > BigInt(Number.MAX_SAFE_INTEGER));
   assert.deepEqual(typed.value, generic.value);
   assert.deepEqual(typed.details, generic.details);
+
+  const text = valuations.valuationResultToJson(generic);
+  assert.ok(text.includes(`"seed":"${generic.details.data.seed}"`), 'seed digits are exact');
+  assert.equal(valuations.valuationResultToJson(text), text);
+  assert.equal(valuations.valuationResultToJson(JSON.stringify(generic)), text);
+  assert.throws(
+    () => valuations.valuationResultToJson(text.replace(/"seed":"(\d+)"/, '"seed":$1')),
+    /seed/
+  );
+
   const extras = { capture: { paths: { mode: 'sample', count: 4, seed: '7' } }, explain: true };
   const observed = valuations.instruments.priceInstrument(
     json,
@@ -127,19 +137,6 @@ test('typed FX price returns the same valuation as priceInstrument', () => {
   assert.ok(observed.explanation);
   assertPlainJson(observed, 'captured FX price');
   assert.deepEqual(JSON.parse(valuations.valuationResultToJson(observed)), observed);
-});
-
-test('valuationResultToJson writes the canonical JSON with an exact seed', () => {
-  const json = JSON.stringify(discreteBarrier());
-  const result = valuations.instruments.priceInstrument(json, MARKET, AS_OF, 'monte_carlo_gbm', []);
-  const text = valuations.valuationResultToJson(result);
-  assert.ok(text.includes(`"seed":"${result.details.data.seed}"`), 'seed digits are exact');
-  assert.equal(valuations.valuationResultToJson(text), text);
-  assert.equal(valuations.valuationResultToJson(JSON.stringify(result)), text);
-  assert.throws(
-    () => valuations.valuationResultToJson(text.replace(/"seed":"(\d+)"/, '"seed":$1')),
-    /seed/
-  );
 });
 
 test('portfolio valuation is plain JSON with decimal-string seeds', () => {

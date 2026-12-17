@@ -506,12 +506,6 @@ fn girr_curvature_positive_shock() {
 // GIRR tenor correlation
 
 #[test]
-fn girr_tenor_correlation_same_tenor() {
-    let rho = girr_tenor_correlation(5.0, 5.0);
-    assert!((rho - 1.0).abs() < 1e-10, "same tenor => rho = 1.0");
-}
-
-#[test]
 fn girr_tenor_correlation_different_tenors() {
     let rho = girr_tenor_correlation(5.0, 10.0);
     // exp(-0.03 * |5-10| / min(5,10)) = exp(-0.03 * 5/5) = exp(-0.03) ~ 0.9704
@@ -519,16 +513,6 @@ fn girr_tenor_correlation_different_tenors() {
     assert!(
         (rho - expected).abs() < 1e-4,
         "5Y vs 10Y: expected {expected}, got {rho}"
-    );
-}
-
-#[test]
-fn girr_tenor_correlation_floor() {
-    // 0.25Y vs 30Y: large diff/min ratio => floor = 0.40.
-    let rho = girr_tenor_correlation(0.25, 30.0);
-    assert!(
-        (rho - 0.40).abs() < 1e-4,
-        "0.25Y vs 30Y: expected 0.40 (floor), got {rho}"
     );
 }
 

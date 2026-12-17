@@ -95,6 +95,16 @@ def _approx_payload(value: object) -> object:
     return value
 
 
+def _assert_typed_bond_result(result: ValuationResult) -> None:
+    assert isinstance(result, ValuationResult)
+    assert not isinstance(result, str)
+    assert result.instrument_id == "BOND-1"
+    assert result.currency == "USD"
+    wire = result.to_json()
+    reparsed = json.loads(ValuationResult.from_json(wire).to_json())
+    assert reparsed == _approx_payload(json.loads(wire))
+
+
 class TestBondTyped:
     def test_fixed_constructor_and_id(self) -> None:
         bond = _fixed_bond()
@@ -169,6 +179,7 @@ class TestBondTyped:
         bond = _fixed_bond()
         market = _market()
         typed = price_instrument(bond, market, "2024-06-30")
+        _assert_typed_bond_result(typed)
         via_json = price_instrument(json.loads(bond.to_json()), market, "2024-06-30")
         assert _without_timestamp(typed) == _without_timestamp(via_json)
         with pytest.raises(TypeError, match="typed instrument instance or a canonical instrument envelope dict"):
@@ -178,38 +189,13 @@ class TestBondTyped:
         bond = _fixed_bond()
         market = _market()
         typed = price_instrument(bond, market, "2024-06-30", "discounting", ["ytm", "dv01"])
+        _assert_typed_bond_result(typed)
+        assert typed.get_metric("ytm") is not None
+        assert typed.get_metric("dv01") is not None
         via_json = price_instrument(json.loads(bond.to_json()), market, "2024-06-30", "discounting", ["ytm", "dv01"])
         assert _without_timestamp(typed) == _without_timestamp(via_json)
         with pytest.raises(TypeError, match="typed instrument instance or a canonical instrument envelope dict"):
             price_instrument(bond.to_json(), market, "2024-06-30", "discounting", ["ytm", "dv01"])
-
-    def test_price_instrument_returns_typed_result(self) -> None:
-        """``price_instrument`` hands back a ``ValuationResult``, not JSON."""
-        result = price_instrument(_fixed_bond(), _market(), "2024-06-30")
-
-        assert isinstance(result, ValuationResult)
-        assert not isinstance(result, str)
-        assert result.instrument_id == "BOND-1"
-        assert result.currency == "USD"
-
-        # Nobody loses the JSON: `to_json` still emits the wire payload, and
-        # `from_json` decodes it back to an equal one.
-        wire = result.to_json()
-        reparsed = json.loads(ValuationResult.from_json(wire).to_json())
-        assert reparsed == _approx_payload(json.loads(wire))
-
-    def test_price_instrument_returns_typed_result_with_metrics(self) -> None:
-        """``price_instrument`` hands back a ``ValuationResult`` with requested metrics."""
-        result = price_instrument(_fixed_bond(), _market(), "2024-06-30", "discounting", ["ytm", "dv01"])
-
-        assert isinstance(result, ValuationResult)
-        assert not isinstance(result, str)
-        assert result.get_metric("ytm") is not None
-        assert result.get_metric("dv01") is not None
-
-        wire = result.to_json()
-        reparsed = json.loads(ValuationResult.from_json(wire).to_json())
-        assert reparsed == _approx_payload(json.loads(wire))
 
     def test_instrument_cashflows_accepts_typed(self) -> None:
         bond = _fixed_bond()

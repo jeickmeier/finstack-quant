@@ -576,17 +576,6 @@ mod tests {
     }
 
     #[test]
-    fn multi_factor_single_factor() {
-        // y = 2*x → alpha ≈ 0, beta ≈ 2, R² ≈ 1.
-        let y = [0.02, 0.04, 0.06, 0.08, 0.10];
-        let f1 = [0.01, 0.02, 0.03, 0.04, 0.05];
-        let result = multi_factor_greeks(&y, &[&f1], 252.0, ReturnKind::Excess)
-            .expect("single-factor regression");
-        assert!((result.betas[0] - 2.0).abs() < 1e-8);
-        assert!(result.r_squared > 0.999);
-    }
-
-    #[test]
     fn multi_factor_two_factors() {
         // y ≈ 1.5*f1 + 0.5*f2 (non-collinear factors).
         let f1 = [0.01, 0.02, 0.03, 0.04, 0.05];
@@ -615,22 +604,17 @@ mod tests {
     }
 
     #[test]
-    fn multi_factor_adjusted_r_squared() {
-        // y = 2*x → R²≈1, adj_R² should also be close to 1
-        let y = [0.02, 0.04, 0.06, 0.08, 0.10];
-        let f1 = [0.01, 0.02, 0.03, 0.04, 0.05];
-        let result = multi_factor_greeks(&y, &[&f1], 252.0, ReturnKind::Excess)
-            .expect("adjusted r-squared regression");
-        assert!(result.adjusted_r_squared > 0.99);
-        assert!(result.adjusted_r_squared <= result.r_squared);
-    }
-
-    #[test]
     fn multi_factor_total_zero_rf_matches_excess() {
         let y = [0.02, 0.04, 0.06, 0.08, 0.10];
         let f1 = [0.01, 0.02, 0.03, 0.04, 0.05];
         let excess =
             multi_factor_greeks(&y, &[&f1], 252.0, ReturnKind::Excess).expect("excess regression");
+        // A single factor with y = 2x explains the entire return.
+        assert!((excess.betas[0] - 2.0).abs() < 1e-8);
+        assert!(excess.r_squared > 0.999);
+        assert!(excess.adjusted_r_squared > 0.99);
+        assert!(excess.adjusted_r_squared <= excess.r_squared);
+
         let total_zero = multi_factor_greeks(
             &y,
             &[&f1],

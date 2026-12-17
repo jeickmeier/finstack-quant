@@ -21,18 +21,12 @@ fn test_flat_curve_construction() {
 }
 
 #[test]
-fn test_flat_curve_discounting_zero_time() {
+fn test_flat_curve_discounting_various_tenors() {
     let curve = DiscountCurve::flat("TEST", base_date(), 0.10, DayCount::Act365F)
         .expect("valid flat curve");
 
     // At t=0, discount factor should be 1.0
     assert!((curve.df(0.0).unwrap() - 1.0).abs() < 1e-12);
-}
-
-#[test]
-fn test_flat_curve_discounting_various_tenors() {
-    let curve = DiscountCurve::flat("TEST", base_date(), 0.10, DayCount::Act365F)
-        .expect("valid flat curve");
 
     // t=1 -> df=e^-0.1
     assert!((curve.df(1.0).unwrap() - (-0.1_f64).exp()).abs() < 1e-12);
@@ -88,7 +82,7 @@ fn test_flat_curve_non_finite_rate_rejected() {
 }
 
 #[test]
-fn test_flat_curve_very_small_times() {
+fn test_flat_curve_at_short_and_long_horizons() {
     let curve = DiscountCurve::flat("TEST", base_date(), 0.05, DayCount::Act365F)
         .expect("valid flat curve");
 
@@ -96,12 +90,6 @@ fn test_flat_curve_very_small_times() {
     let df = curve.df(0.001).unwrap();
     assert!((df - 1.0).abs() < 0.001);
     assert!((df - (-0.05 * 0.001_f64).exp()).abs() < 1e-12);
-}
-
-#[test]
-fn test_flat_curve_very_large_times() {
-    let curve = DiscountCurve::flat("TEST", base_date(), 0.05, DayCount::Act365F)
-        .expect("valid flat curve");
 
     // Very large t should give very small df
     let df = curve.df(100.0).unwrap();

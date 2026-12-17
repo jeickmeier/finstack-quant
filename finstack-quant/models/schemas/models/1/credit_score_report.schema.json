@@ -89,6 +89,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A scoring model's result and the default master-scale grade of its implied PD.",
+  "examples": [
+    {
+      "grade": {
+        "central_pd": 0.01,
+        "grade": "BB",
+        "grade_index": 4,
+        "input_pd": 0.00607598949702
+      },
+      "result": {
+        "implied_pd": 0.00607598949702,
+        "model": "Zmijewski Probit (1984)",
+        "score": -2.5077,
+        "zone": "safe"
+      }
+    }
+  ],
   "properties": {
     "grade": {
       "anyOf": [

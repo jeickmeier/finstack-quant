@@ -197,7 +197,7 @@ fn test_delta_signs_opposite() {
         .copied()
         .unwrap();
 
-    // Deltas should have opposite signs
+    assert!(delta_payer.is_finite(), "ATM payer delta should be finite");
     assert!(delta_payer > 0.0, "Payer delta should be positive");
     assert!(delta_receiver < 0.0, "Receiver delta should be negative");
 }

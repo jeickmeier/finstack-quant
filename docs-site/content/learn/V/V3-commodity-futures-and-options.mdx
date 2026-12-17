@@ -94,6 +94,9 @@ AS_OF = date(2025, 1, 15)
 <ExecutedOutput lesson="V3" block="v3-workflow-1" />
 {/* notebook-block notebook="02_pricing/instruments/commodities.ipynb" cell="v3-workflow-2" role="build" */}
 ```python exec id=v3-workflow-2 role=build
+from finstack_quant.reporting import tables
+
+
 def price_curve(curve_id: str, knots: list[tuple[float, float]]) -> PriceCurve:
     """Forward prices by delivery time in years: linear between knots, flat beyond them."""
     return PriceCurve(
@@ -138,7 +141,7 @@ curve_rows = [
     }
     for t in [0.0, 0.5, 1.0, 2.0]
 ]
-print(pd.DataFrame(curve_rows))
+tables.show(pd.DataFrame(curve_rows))
 ```
 {/* /notebook-block */}
 
@@ -202,11 +205,12 @@ gas_swap = (
 )
 
 # The curves each contract reads. The future settles daily, so it reads no discount curve.
-print(
+tables.show(
     pd.DataFrame([
         {"contract": contract.id, **contract.market_dependencies()["curves"]}
         for contract in (forward, future, gas_swap)
-    ])[["contract", "forward_curves", "discount_curves"]].to_string(index=False)
+    ])[["contract", "forward_curves", "discount_curves"]],
+    index=False,
 )
 ```
 {/* /notebook-block */}
@@ -284,7 +288,7 @@ spread_option = (
     .build()
 )
 
-print(
+tables.show(
     pd.DataFrame([
         {
             "contract": option.id,
@@ -293,7 +297,8 @@ print(
             "expiry": option.expiry,
         }
         for option in (vanilla_option, asian_option, spread_option)
-    ]).to_string(index=False)
+    ]),
+    index=False,
 )
 ```
 {/* /notebook-block */}
@@ -374,7 +379,7 @@ for rho in [0.25, 0.60, 0.85]:
     varied_spread = spread_option.to_builder().correlation(rho).build()
     pv = price_instrument(varied_spread, market, AS_OF, model="black76").value.amount
     correlation_rows.append({"correlation": rho, "spread_call_usd": pv})
-print(pd.DataFrame(correlation_rows))
+tables.show(pd.DataFrame(correlation_rows))
 ```
 {/* /notebook-block */}
 
@@ -396,7 +401,7 @@ for name in ["WTI", "NG"]:
             "years": t,
             "net_convenience_yield_y_minus_storage": net_yield,
         })
-print(pd.DataFrame(carry_rows))
+tables.show(pd.DataFrame(carry_rows))
 
 # A flat USD 75 curve and a vanilla call with the Asian option's expiry isolate the averaging.
 flat_market = market.copy()
@@ -510,7 +515,7 @@ swaption_manual = 10000 * annuity * 3.2 * (normal.cdf(d1) - normal.cdf(d2))
 # The wire type of each of the eight contracts built in this lesson.
 contracts = [contract for contract, _ in priced_with] + [listed, swaption]
 eight_types = {json.loads(contract.to_json())["instrument"]["type"] for contract in contracts}
-print(
+tables.show(
     pd.DataFrame([
         {
             "contract": "listed commodity future option",
@@ -551,7 +556,7 @@ factor_loading = pd.DataFrame({"years": [0.25, 1.0, 3.0, 5.0]})
 factor_loading["short_loading_kappa_1"] = np.exp(-factor_loading["years"])
 factor_loading["long_loading"] = 1.0
 print({"Schwartz_Smith_example_USD": round(ss, 2), "Black76_USD": round(prices["WTI-CALL"], 2)})
-print(factor_loading)
+tables.show(factor_loading)
 ```
 {/* /notebook-block */}
 
@@ -573,7 +578,7 @@ for t in [0.25, 1.0, 3.0, 5.0]:
         "short_log_shock_5pct": base_forward * math.exp(0.05 * math.exp(-t)),
         "long_log_shock_5pct": base_forward * math.exp(0.05),
     })
-print(pd.DataFrame(shape_rows))
+tables.show(pd.DataFrame(shape_rows))
 # Commodity shocks use percentage points. A -10 move scales prices by 0.90.
 shock = ScenarioSpec(
     "energy_down_10pct",
@@ -646,7 +651,7 @@ for name, f1, f2 in [("seasonal_curve", front, back), ("flat_curve", 3.2, 3.2)]:
         "calendar_call_USD": result,
     })
 
-print(pd.DataFrame(calendar_rows))
+tables.show(pd.DataFrame(calendar_rows))
 print(
     "Separate forward-curve IDs pin the two delivery prices while the option expires before either delivery. Seasonality and spread correlation are separate assumptions."
 )
@@ -743,7 +748,7 @@ for sig1, sig2, rho, K in [(0.8, 0.2, 0.99, 0.0), (0.8, 0.8, 0.99, -5.0), (0.3, 
         "MC_SE": error,
         "difference": approximate - estimate,
     })
-print(pd.DataFrame(error_rows))
+tables.show(pd.DataFrame(error_rows))
 print(
     "Zero strike is the exchange-option limit and need not break Kirk. A near-zero effective denominator F2+K, high correlation and differing leg dynamics require explicit error checks. Sampling SE is not an approximation-error bound."
 )

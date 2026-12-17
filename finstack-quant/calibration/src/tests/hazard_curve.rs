@@ -628,7 +628,7 @@ fn hazard_calibration_rejects_non_standard_upfront_running_coupon() {
 }
 
 #[test]
-fn hazard_calibration_upfront_reprices_to_zero_dirty_pv() {
+fn hazard_calibration_upfront_reprices_to_zero_clean_pv() {
     let base = Date::from_calendar_date(2025, Month::April, 21).unwrap();
     let currency = Currency::USD;
 
@@ -709,6 +709,131 @@ fn hazard_calibration_upfront_reprices_to_zero_dirty_pv() {
     let cds = build_cds_instrument(quote, &build).expect("book the upfront cash");
     let npv = cds.value_raw(&market, base).expect("clean calibrated NPV");
     assert!(npv.abs() < 1.0e-4, "calibrated clean NPV = {npv:.8}");
+}
+
+#[test]
+fn conventional_spreads_fit_flat_model_upfronts_and_replay_as_term_par() {
+    use crate::quotes::CdsUpfrontBasis;
+    use crate::targets::hazard::HazardCurveTarget;
+    use time::macros::date;
+
+    let base = date!(2025 - 01 - 13);
+    let source = MarketContext::new()
+        .insert(create_test_discount_curve(base))
+        .unwrap();
+    let params = HazardCurveParams {
+        curve_id: "CREDIT".into(),
+        entity: "INDEX".into(),
+        seniority: Seniority::Senior,
+        currency: Currency::USD,
+        base_date: base,
+        discount_curve_id: "TEST-DISC".into(),
+        recovery_rate: 0.4,
+        notional: cal_utils::STANDARD_NOTIONAL,
+        method: CalibrationMethod::Bootstrap,
+        doc_clause: None,
+        cds_valuation_convention: None,
+    };
+    let fit = |quotes: &[MarketQuote], index_settlement: bool| {
+        let mut config = CalibrationConfig::default();
+        config.hazard_curve.index_settlement = index_settlement;
+        let (curve, report) = HazardCurveTarget::solve(&params, quotes, &source, &config).unwrap();
+        assert!(report.success);
+        curve
+    };
+    let mut quoted = vec![];
+    let mut upfront = vec![];
+    // Paired 100 bp coupon quotes captured from separate one-pillar CDS valuations
+    // on TEST-DISC for January 16 settlement. The short quote includes accrued cash.
+    for (maturity, spread_bp, upfront_fraction, upfront_basis) in [
+        (
+            date!(2026 - 03 - 20),
+            40.0,
+            -0.007_747_213_932_707_529,
+            CdsUpfrontBasis::ActualCash,
+        ),
+        (
+            date!(2030 - 03 - 20),
+            175.0,
+            0.034_442_472_317_093_714,
+            CdsUpfrontBasis::Clean,
+        ),
+    ] {
+        let quote = CdsQuote::CdsQuotedSpread {
+            id: QuoteId::new(maturity.to_string()),
+            entity: params.entity.clone(),
+            convention: CdsConventionKey {
+                currency: params.currency,
+                doc_clause: CdsDocClause::IsdaNa,
+            },
+            pillar: Pillar::Date(maturity),
+            spread_bp,
+            coupon_bp: 100.0,
+            recovery_rate: params.recovery_rate,
+        };
+        upfront.push(MarketQuote::Cds(CdsQuote::CdsUpfront {
+            id: quote.id().clone(),
+            entity: params.entity.clone(),
+            convention: quote.convention().clone(),
+            pillar: Pillar::Date(maturity),
+            coupon_bp: 100.0,
+            upfront_fraction,
+            upfront_basis,
+            recovery_rate: params.recovery_rate,
+        }));
+        // Serialized observations can differ from the configured recovery
+        // inside the validation tolerance. Use the curve recovery on both legs.
+        quoted.push(MarketQuote::Cds(
+            quote.with_recovery_rate(params.recovery_rate + 1e-14),
+        ));
+    }
+    let base_curve = fit(&quoted, false);
+    let expected = fit(&upfront, true);
+    let direct = fit(&upfront, false);
+    let mixed = fit(&[upfront[0].clone(), quoted[1].clone()], false);
+    for t in [0.5, 2.0, 5.0] {
+        assert!((base_curve.sp(t).unwrap() - expected.sp(t).unwrap()).abs() < 1e-10);
+        assert!((base_curve.sp(t).unwrap() - direct.sp(t).unwrap()).abs() < 1e-10);
+        assert!((base_curve.sp(t).unwrap() - mixed.sp(t).unwrap()).abs() < 1e-10);
+    }
+    let recipe = base_curve.hazard_calibration().unwrap();
+    assert_eq!(
+        recipe.calibration_config()["hazard_curve"]["index_settlement"],
+        true
+    );
+    let original = &recipe.calibration_inputs()[1].quote;
+    let risk = &recipe.spread_risk_inputs()[1].quote;
+    assert_eq!(original["type"], "cds_quoted_spread");
+    assert_eq!(original["spread_bp"], 175.0);
+    assert_eq!(original["coupon_bp"], 100.0);
+    assert_eq!(risk["type"], "cds_par_spread");
+    assert!((risk["spread_bp"].as_f64().unwrap() - 175.0).abs() > 0.01);
+    let market = source.clone().insert(base_curve.clone()).unwrap();
+    let par = crate::recalibration::hazard_pillar_par_spreads(&base_curve, &market, base).unwrap();
+    assert!((par[1].unwrap() - risk["spread_bp"].as_f64().unwrap()).abs() < 1e-10);
+    // Step-in on 20 March ends the first pillar's inclusive final coupon
+    // and starts a new coupon on the longer pillar.
+    let rolled = date!(2026 - 03 - 19);
+    let requote =
+        |curve| crate::recalibration::hazard_pillar_par_spreads(curve, &market, rolled).unwrap();
+    for (a, b) in requote(&direct).iter().zip(requote(&base_curve)) {
+        assert!((a.unwrap() - b.unwrap()).abs() < 1e-10);
+    }
+    let bump = |curve| {
+        bump_hazard_spreads(
+            curve,
+            &source,
+            &QuoteBump::ParallelBp(1.0),
+            &params.discount_curve_id,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    let shocked = bump(&base_curve);
+    assert!(shocked.sp(5.0).unwrap() < base_curve.sp(5.0).unwrap());
+    assert!((shocked.sp(5.0).unwrap() - bump(&expected).sp(5.0).unwrap()).abs() < 1e-10);
+    assert!((shocked.sp(5.0).unwrap() - bump(&direct).sp(5.0).unwrap()).abs() < 1e-10);
 }
 
 #[test]

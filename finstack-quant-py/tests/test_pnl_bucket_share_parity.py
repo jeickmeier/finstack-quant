@@ -21,14 +21,10 @@ ATTRIBUTION = Path(__file__).parent / "data" / "attribution_bond.json"
 
 def test_buckets_match_the_records_pinned_for_both_hosts() -> None:
     actual = PnlAttribution.from_json(ATTRIBUTION.read_text()).pct_of_total_by_bucket()
-    if os.environ.get("UPDATE_PNL_BUCKET_SHARE_PARITY"):
-        FIXTURE.write_text(json.dumps(actual, indent=2) + "\n")
-    assert actual == json.loads(FIXTURE.read_text())
-
-
-def test_every_bucket_is_listed_once_in_struct_order() -> None:
-    buckets = PnlAttribution.from_json(ATTRIBUTION.read_text()).pct_of_total_by_bucket()
-    fields = [bucket["field"] for bucket in buckets]
+    fields = [bucket["field"] for bucket in actual]
     assert fields[0] == "carry"
     assert fields[-1] == "residual"
     assert len(fields) == len(set(fields)) == 12
+    if os.environ.get("UPDATE_PNL_BUCKET_SHARE_PARITY"):
+        FIXTURE.write_text(json.dumps(actual, indent=2) + "\n")
+    assert actual == json.loads(FIXTURE.read_text())

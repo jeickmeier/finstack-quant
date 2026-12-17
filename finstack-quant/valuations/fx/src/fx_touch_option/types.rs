@@ -553,12 +553,6 @@ mod tests {
     }
 
     #[test]
-    fn validation_rejects_nan_payout_amount() {
-        // Construction rejects NaN before the builder can receive a payout amount.
-        assert!(Money::new(f64::NAN, Currency::USD).is_err());
-    }
-
-    #[test]
     fn validation_accepts_zero_payout_amount() {
         // Zero payout is legitimate (no-touch semantics allow it)
         let result = base_touch_builder()

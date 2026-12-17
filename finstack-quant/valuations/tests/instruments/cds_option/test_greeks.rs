@@ -11,7 +11,7 @@ use time::macros::date;
 #[test]
 fn test_delta_call_positive() {
     let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
+    let market = replayable_market(as_of, 120.0);
     let option = CdsOptionBuilder::new().call().build(as_of);
 
     let result = option
@@ -31,7 +31,7 @@ fn test_delta_call_positive() {
 #[test]
 fn test_gamma_positive() {
     let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
+    let market = replayable_market(as_of, 120.0);
     let option = CdsOptionBuilder::new().build(as_of);
 
     let result = option
@@ -49,23 +49,26 @@ fn test_gamma_positive() {
 }
 
 #[test]
-fn test_vega_positive() {
+fn vega_uses_the_default_one_point_bump_and_accepts_an_override() {
     let as_of = date!(2025 - 01 - 01);
     let market = standard_market(as_of);
-    let option = CdsOptionBuilder::new().build(as_of);
-
-    let result = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Vega],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-    let vega = *result.measures.get("vega").unwrap();
-
-    assert_finite(vega, "Vega");
-    assert_positive(vega, "Vega should be positive");
+    let mut option = CdsOptionBuilder::new().build(as_of);
+    let mut vega = |bump| {
+        option.metric_pricing_overrides.bump_config.vol_bump_decimal = bump;
+        option
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::Vega],
+                crate::instruments::test_support::credit::pricing_options(),
+            )
+            .expect("registered vega")
+            .measures[&MetricId::Vega]
+    };
+    let default = vega(None);
+    assert_positive(default, "Vega");
+    assert_eq!(default, vega(Some(0.01)));
+    assert_ne!(default, vega(Some(0.05)));
 }
 
 #[test]
@@ -140,7 +143,7 @@ fn test_dv01_positive() {
 #[test]
 fn test_delta_moneyness_effect() {
     let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
+    let market = replayable_market(as_of, 120.0);
 
     let mut deltas = Vec::new();
     // Strike from deep ITM to deep OTM for a call
@@ -166,7 +169,7 @@ fn test_delta_moneyness_effect() {
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn test_gamma_peaks_atm() {
     let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
+    let market = replayable_market(as_of, 120.0);
 
     let mut gammas = Vec::new();
     for strike in [50.0, 100.0, 150.0, 200.0, 250.0, 300.0] {
@@ -183,9 +186,16 @@ fn test_gamma_peaks_atm() {
         gammas.push((strike, gamma));
     }
 
-    // Gamma should peak near ATM (around 200bp for our market setup)
-    let max_gamma = gammas.iter().map(|(_, g)| *g).fold(0.0f64, f64::max);
-    assert_positive(max_gamma, "Maximum gamma should be positive");
+    // The 120 bp quoted curve puts the forward between the 100 and 150 bp strikes.
+    let (peak_strike, peak_gamma) = gammas
+        .into_iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("strike grid");
+    assert_positive(peak_gamma, "Maximum gamma should be positive");
+    assert!(
+        (100.0..=150.0).contains(&peak_strike),
+        "peak gamma at {peak_strike} bp"
+    );
 }
 
 #[test]

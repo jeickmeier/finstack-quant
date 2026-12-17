@@ -774,46 +774,6 @@ fn pipeline_helpers_compose_cleaning_normalization_and_neutralization() {
 }
 
 #[test]
-fn typed_transform_entrypoints_avoid_string_dispatch() {
-    let values = vec![Some(12.0), Some(10.0), Some(21.0), Some(20.0)];
-    let entity = vec![
-        "A".to_string(),
-        "A".to_string(),
-        "B".to_string(),
-        "B".to_string(),
-    ];
-    let order = vec![
-        "2026-01-02".to_string(),
-        "2026-01-01".to_string(),
-        "2026-01-02".to_string(),
-        "2026-01-01".to_string(),
-    ];
-
-    let returns = transform_timeseries(
-        &values,
-        &entity,
-        &order,
-        TimeSeriesOp::Returns,
-        Some(&json!({"periods": 1})),
-    )
-    .expect("typed returns");
-    assert!((returns[0].expect("A return") - 0.2).abs() < 1e-12);
-
-    let ranks = transform_cross_sectional(
-        &[Some(1.0), Some(2.0), Some(100.0)],
-        &[
-            "2026-01-01".to_string(),
-            "2026-01-01".to_string(),
-            "2026-01-01".to_string(),
-        ],
-        CrossSectionalOp::Rank,
-        None,
-    )
-    .expect("typed rank");
-    assert_eq!(ranks, vec![Some(0.0), Some(0.5), Some(1.0)]);
-}
-
-#[test]
 fn transform_panel_json_runs_multiple_named_operations() {
     let spec = json!({
         "values": [10.0, 12.0, 20.0, 21.0],

@@ -4,95 +4,10 @@ use crate::swaption::common::*;
 use finstack_quant_core::dates::{
     BusinessDayConvention, DayCount, DayCountContext, StubKind, Tenor,
 };
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_rates::FixedLegSpec;
 use finstack_quant_valuations_rates::swaption::CashSettlementMethod;
-use finstack_quant_valuations_rates::swaption::Swaption;
 use rust_decimal::Decimal;
-
-fn expected_forward_rate(
-    swaption: &Swaption,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-) -> f64 {
-    equivalent_vanilla_irs_par_rate(swaption, market, as_of)
-}
-fn expected_discount_projected_par_rate(
-    swaption: &Swaption,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-) -> f64 {
-    use finstack_quant_cashflows::builder::RollRule;
-    use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
-    use finstack_quant_core::math::summation::NeumaierAccumulator;
-
-    let disc = market.get_discount("USD_OIS").expect("discount curve");
-    let fixed_annuity = swaption
-        .swap_annuity(disc.as_ref(), as_of)
-        .expect("fixed annuity");
-    let float = &swaption.underlying_float_leg;
-    let periods = build_periods(BuildPeriodsParams {
-        start: float.start,
-        end: float.end,
-        frequency: float.frequency,
-        stub: float.stub,
-        business_day_convention: float.business_day_convention,
-        calendar_id: float.calendar_id.as_deref().unwrap_or("weekends_only"),
-        end_of_month: float.end_of_month,
-        day_count: float.day_count,
-        payment_lag_days: float.payment_lag_days,
-        reset_lag_days: Some(float.reset_lag_days),
-        adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    })
-    .expect("floating periods");
-    let mut float_pv = NeumaierAccumulator::new();
-    for period in periods {
-        let df_start = disc
-            .df_between_dates(as_of, period.accrual_start)
-            .expect("start discount factor");
-        let df_end = disc
-            .df_between_dates(as_of, period.accrual_end)
-            .expect("end discount factor");
-        let df_pay = disc
-            .df_between_dates(as_of, period.payment_date)
-            .expect("payment discount factor");
-        float_pv
-            .add((df_start / df_end - 1.0) * df_pay)
-            .expect("finite float pv term");
-    }
-    float_pv.get_total().expect("finite float pv") / fixed_annuity
-}
-
-#[test]
-fn test_forward_swap_rate_calculation() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let strike = 0.05;
-    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, strike);
-
-    let market = create_flat_market(as_of, 0.05, 0.30);
-
-    let forward = swaption.forward_swap_rate(&market, as_of).unwrap();
-
-    let expected = expected_forward_rate(&swaption, &market, as_of);
-    assert_approx_eq(forward, expected, 1e-8, "Forward swap rate");
-}
-
-#[test]
-fn test_swap_annuity_positive() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let strike = 0.05;
-    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, strike);
-
-    let market = create_flat_market(as_of, 0.05, 0.30);
-    let disc = market.get_discount("USD_OIS").unwrap();
-
-    let annuity = swaption.swap_annuity(disc.as_ref(), as_of).unwrap();
-
-    // 5Y semi-annual swap should have annuity around 4.0-5.0
-    assert_reasonable(annuity, 3.0, 6.0, "Swap annuity");
-}
 
 #[test]
 fn test_annuity_increases_with_tenor() {
@@ -122,15 +37,16 @@ fn test_annuity_increases_with_tenor() {
 #[test]
 fn test_year_fraction_act360() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
+    let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
+    swaption.underlying_fixed_leg.day_count = DayCount::Act360;
 
     let yf = swaption
         .get_fixed_day_count()
         .year_fraction(as_of, expiry, DayCountContext::default())
         .unwrap();
 
-    // 1 year ≈ 1.0 under Act/360
-    assert_approx_eq(yf, 1.0, 0.02, "Year fraction for 1Y");
+    // 2024 has 366 calendar days.
+    assert_approx_eq(yf, 1.016_666_666_666_666_6, 1e-12, "ACT/360 leap year");
 }
 
 #[test]
@@ -144,13 +60,8 @@ fn test_forward_rate_consistency() {
 
         let forward = swaption.forward_swap_rate(&market, as_of).unwrap();
 
-        let expected = expected_forward_rate(&swaption, &market, as_of);
-        assert_approx_eq(
-            forward,
-            expected,
-            1e-8,
-            &format!("Forward rate at {}%", rate * 100.0),
-        );
+        let expected = equivalent_vanilla_irs_par_rate(&swaption, &market, as_of);
+        assert_approx_eq(forward, expected, 1e-8, &format!("Forward rate at {rate}"));
     }
 }
 
@@ -188,15 +99,11 @@ fn test_annuity_dispatch_matches_selected_settlement_method() {
     par_yield.settlement = SettlementType::Cash;
     par_yield.cash_settlement_method = CashSettlementMethod::ParYield;
     let par_yield_annuity = par_yield.annuity(disc.as_ref(), as_of, forward).unwrap();
-    // ParYield is the settlement-date cash annuity discounted from the swap
-    // effective date (the cash settlement date) to as_of.
-    let df_settlement = disc
-        .df_between_dates(as_of, par_yield.get_underlying_start_date())
-        .unwrap();
-    let expected_par_yield = par_yield.cash_annuity_par_yield(forward).unwrap() * df_settlement;
+    // Independent reference for ten semiannual payments at a 5.1364698036981%
+    // par yield, discounted back 366 days at 5% continuous ACT/360.
     assert_approx_eq(
         par_yield_annuity,
-        expected_par_yield,
+        4.144_516_438_899_058,
         1e-12,
         "par-yield cash annuity",
     );
@@ -245,11 +152,7 @@ fn test_par_yield_annuity_discounted_from_expiry() {
     // On a flat curve the par-yield approximation is close to the ISDA
     // par/par (true curve) annuity once both are discounted to as_of.
     let isda = swaption.swap_annuity(disc.as_ref(), as_of).unwrap();
-    let rel_err = (annuity - isda).abs() / isda;
-    assert!(
-        rel_err < 0.02,
-        "ParYield annuity ({annuity}) should approximate ISDA annuity ({isda}) on a flat curve; rel err {rel_err}"
-    );
+    assert_approx_eq(annuity, isda, 0.02, "par yield versus ISDA annuity");
 }
 
 #[test]
@@ -261,15 +164,17 @@ fn test_zero_coupon_cash_annuity_matches_tenor_times_maturity_df() {
     swaption.settlement = SettlementType::Cash;
     swaption.cash_settlement_method = CashSettlementMethod::ZeroCoupon;
 
-    let tenor = swaption
-        .get_fixed_day_count()
-        .year_fraction(swap_start, swap_end, DayCountContext::default())
-        .unwrap();
-    let expected = tenor * disc.df_between_dates(as_of, swap_end).unwrap();
+    // Five fixed-leg years paid on 2030-01-01, discounted from that date
+    // to 2024-01-01 at 5% continuous ACT/360.
     let actual = swaption
         .cash_annuity_zero_coupon(disc.as_ref(), as_of)
         .unwrap();
-    assert_approx_eq(actual, expected, 1e-12, "zero coupon annuity formula");
+    assert_approx_eq(
+        actual,
+        3.687_665_005_760_382_4,
+        1e-12,
+        "zero coupon annuity",
+    );
 }
 
 #[test]
@@ -277,10 +182,12 @@ fn test_forward_swap_rate_single_curve_matches_payment_date_cashflows() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let market = create_flat_market(as_of, 0.05, 0.30);
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
+    // The IRS needs the explicit forward curve. Both curves in this market
+    // have the same continuous zero rate and ACT/360 clock.
+    let expected = equivalent_vanilla_irs_par_rate(&swaption, &market, as_of);
     swaption.underlying_float_leg.forward_curve_id = swaption.get_discount_curve_id().clone();
 
     let forward = swaption.forward_swap_rate(&market, as_of).unwrap();
-    let expected = expected_discount_projected_par_rate(&swaption, &market, as_of);
     assert_approx_eq(forward, expected, 1e-12, "single-curve forward swap rate");
 }
 
@@ -304,7 +211,9 @@ fn single_curve_swaption_shortcuts_require_the_contractual_projection_index() {
     let market = MarketContext::try_from(state).unwrap();
     swaption.underlying_float_leg.forward_curve_id = source;
 
-    // Both schedules match, so the floating PV telescopes on the fixed schedule.
+    // Match the fixing calendar to the weekend-only payment rolls. Otherwise
+    // USD holidays move the overnight observations off the schedule boundaries.
+    swaption.underlying_float_leg.fixing_calendar_id = Some("weekends_only".into());
     swaption.underlying_fixed_leg.frequency = swaption.underlying_float_leg.frequency;
     swaption.underlying_fixed_leg.day_count = swaption.underlying_float_leg.day_count;
     swaption.underlying_float_leg.compounding =
@@ -321,7 +230,7 @@ fn single_curve_swaption_shortcuts_require_the_contractual_projection_index() {
     swaption.underlying_float_leg.index_id = "USD-SOFR-OIS".into();
     assert_approx_eq(
         swaption.forward_swap_rate(&market, as_of).unwrap(),
-        expected_discount_projected_par_rate(&swaption, &market, as_of),
+        equivalent_vanilla_irs_par_rate(&swaption, &market, as_of),
         1e-12,
         "linked SOFR forward",
     );
@@ -343,7 +252,6 @@ fn test_single_curve_forward_honors_explicit_fixed_leg_payment_cashflows() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let market = create_flat_market(as_of, 0.05, 0.30);
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-    swaption.underlying_float_leg.forward_curve_id = swaption.get_discount_curve_id().clone();
     swaption.underlying_fixed_leg = FixedLegSpec {
         discount_curve_id: swaption.get_discount_curve_id().clone(),
         rate: Decimal::ZERO,
@@ -359,7 +267,10 @@ fn test_single_curve_forward_honors_explicit_fixed_leg_payment_cashflows() {
         end_of_month: false,
     };
 
-    let expected = expected_discount_projected_par_rate(&swaption, &market, as_of);
+    // Price the same delayed payments on the matching explicit forward curve
+    // before exercising the discount-only shortcut.
+    let expected = equivalent_vanilla_irs_par_rate(&swaption, &market, as_of);
+    swaption.underlying_float_leg.forward_curve_id = swaption.get_discount_curve_id().clone();
 
     let forward = swaption
         .forward_swap_rate(&market, as_of)
@@ -368,7 +279,7 @@ fn test_single_curve_forward_honors_explicit_fixed_leg_payment_cashflows() {
     assert_approx_eq(
         forward,
         expected,
-        1e-10,
+        1e-12,
         "single-curve forward should match explicit underlier par rate",
     );
 }
@@ -389,19 +300,11 @@ fn test_par_yield_cash_annuity_counts_schedule_periods() {
     swaption.underlying_fixed_leg.day_count = DayCount::Act360;
     let swap_rate = 0.04_f64;
 
-    let expected: f64 = (1..=5).map(|i| 1.0 / (1.0 + swap_rate).powi(i)).sum();
     let actual = swaption.cash_annuity_par_yield(swap_rate).unwrap();
     assert_approx_eq(
         actual,
-        expected,
+        4.451_822_331_016_206,
         1e-12,
         "par-yield annuity over five annual periods",
-    );
-
-    let act360_years = (swap_end - swap_start).whole_days() as f64 / 360.0;
-    let year_fraction_form = (1.0 - (1.0 + swap_rate).powf(-act360_years)) / swap_rate;
-    assert!(
-        (year_fraction_form - actual) / actual > 0.01,
-        "the year-fraction-as-period-count form {year_fraction_form} overstates the annuity {actual}"
     );
 }

@@ -169,6 +169,8 @@ fn test_asset_pool_creation() {
     assert_eq!(pool.get_currency(), Currency::USD);
     assert_eq!(pool.assets.len(), 0);
     assert_eq!(pool.total_balance().unwrap().amount(), 0.0);
+    assert_eq!(pool.wac(), None);
+    assert_eq!(pool.diversity_score().expect("summable pool"), None);
 }
 
 #[test]
@@ -324,18 +326,6 @@ fn test_pool_weighted_avg_coupon_multiple_assets() {
 
     // Assert: (10M * 6% + 20M * 9%) / 30M = (0.6M + 1.8M) / 30M = 8%
     assert!((wac.expect("fixed-rate balance") - 0.08).abs() < 0.0001);
-}
-
-#[test]
-fn test_pool_weighted_avg_coupon_empty_pool() {
-    // Arrange
-    let pool = AssetPool::new("EMPTY", DealType::Clo, Currency::USD);
-
-    // Act
-    let wac = pool.wac();
-
-    // Assert
-    assert_eq!(wac, None);
 }
 
 #[test]
@@ -626,18 +616,6 @@ fn test_pool_diversity_score_is_independent_of_asset_order() {
             .expect("named obligors")
             .to_bits()
     );
-}
-
-#[test]
-fn test_pool_diversity_score_empty_pool() {
-    // Arrange
-    let pool = AssetPool::new("EMPTY", DealType::Clo, Currency::USD);
-
-    // Act
-    let diversity = pool.diversity_score().expect("summable pool");
-
-    // Assert
-    assert_eq!(diversity, None);
 }
 
 // AssetPool Filtering and Grouping Tests

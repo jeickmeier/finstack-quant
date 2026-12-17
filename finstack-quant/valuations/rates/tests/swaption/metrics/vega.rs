@@ -6,28 +6,6 @@ use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPr
 use finstack_quant_valuations_core::metrics::MetricId;
 
 #[test]
-fn test_vega_positive_for_long_option() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-    let market = create_flat_market(as_of, 0.05, 0.30);
-
-    let result = swaption
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let vega = *result.measures.get("vega").unwrap();
-
-    // Long options have positive vega
-    assert!(vega > 0.0, "Long option vega should be positive");
-    assert!(vega.is_finite(), "Vega should be finite");
-}
-
-#[test]
 fn test_vega_finite_difference() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
@@ -43,6 +21,9 @@ fn test_vega_finite_difference() {
         )
         .unwrap();
     let vega_analytical = *result.measures.get("vega").unwrap();
+
+    assert!(vega_analytical.is_finite(), "Vega should be finite");
+    assert!(vega_analytical > 0.0, "Long option vega should be positive");
 
     // Finite difference vega (per 1% vol change)
     let base_vol = 0.30;

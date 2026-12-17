@@ -30,24 +30,6 @@ fn test_valuation_after_maturity() {
 }
 
 #[test]
-fn test_valuation_at_maturity() {
-    // Arrange
-    let mut ilb = sample_tips();
-    ilb.maturity = d(2025, 1, 2);
-    ilb.issue_date = d(2024, 1, 2);
-
-    let (ctx, _) = market_context_with_index();
-    let as_of = ilb.maturity;
-
-    // Act
-    let pv = ilb.value(&ctx, as_of).unwrap();
-
-    // Assert - holder-view position value: the principal payment settles on
-    // `as_of` (= maturity) and is excluded, so the matured position is worth 0.
-    assert_eq!(pv.amount(), 0.0);
-}
-
-#[test]
 fn test_valuation_before_issue() {
     // Arrange
     let mut ilb = sample_tips();

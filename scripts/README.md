@@ -26,6 +26,10 @@ enforces, the task that runs it, and its tier.
 executes every example notebook on a copy under `target/python-examples`, so
 the files the notebooks export do not change the checkout. It uses the
 extension `python-test` built.
+`python-lint` also compiles and runs the standard-library tests in
+`finstack-quant-py/build/pydoc.rs` as a temporary standalone Rust harness.
+The TypeScript contract check runs the eight benchmark harness tests in
+`finstack-quant-wasm/tests/scripts/ccm_benchmarks.test.mjs`.
 Generated files are refreshed by one command, `mise run gen-write`.
 The lint stage checks formatting without editing files. Run `mise run all-fmt`
 to apply Rust, Python, WASM, text and Markdown formatting fixes.
@@ -188,6 +192,29 @@ QuantLib (`quantlib>=1.41`, Python `goldens` dependency group — run
 `mise run python-sync` first) is needed only to *generate* fixtures. The
 generated JSON is checked in, so the Rust and Python golden suites consume it
 without a QuantLib install.
+
+### Bloomberg CDX option replay
+
+After `mise run python-build`, run
+`uv run --no-sync python scripts/golden/cdx_market.py --csv target/cdx.csv`
+to compare the IG 46 trade, twelve IG 47 observations and seven HY 47 trades
+against their active fixture tolerances. Temporary premium limits are 0.15% of
+the Bloomberg premium for IG and 0.25% for HY, with a USD 6 absolute floor.
+The forward spread limit is temporarily 0.35 bp for IG 46 and stays at 0.07 bp
+for IG 47. The temporary IR DV01 limits for these USD 100 million tickets are
+USD 35 per bp for IG and USD 100 per bp for HY.
+The [CDX reconciliation](../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+also reports the results under the original limits.
+The CSV includes model-minus-screen errors, the dated
+price on the same curves and the original dated IG 46 control. The script
+returns status 1 for any external miss, including discrepancies tracked by
+the golden suite. It never rewrites the source observations.
+The replay reads the price and registered metrics directly from `price_instrument`.
+`scripts/tests/test_cdx_market.py` compares every reported value and each
+dated price with a direct valuation using an anonymous instrument ID and
+no screen metadata. It replaces the comparison values to check that the
+replay uses only their keys. The Rust and Python golden runners also verify
+that changing the reference values leaves their results unchanged.
 
 ### Single-fixture reference generators
 

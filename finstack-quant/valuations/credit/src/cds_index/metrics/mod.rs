@@ -9,6 +9,8 @@
 //! - Risky PV01
 //! - CS01 (approximate)
 //! - Bucketed CS01 (key-rate, per-tenor par-spread)
+//! - Parallel and bucketed DV01
+//! - Recovery01
 //! - Protection leg PV
 //! - Premium leg PV
 //! - Expected loss
@@ -20,6 +22,7 @@ mod expected_loss;
 mod jump_to_default;
 mod recovery01;
 mod register;
+mod replay;
 mod simple;
 
 pub(crate) use register::register_cds_index_metrics;

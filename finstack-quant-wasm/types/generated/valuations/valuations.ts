@@ -81,6 +81,7 @@ export type {
   CdsIndex,
   CdsIndexConstituent,
   CdsOption,
+  CdsOptionSpreadModel,
   CdsOptionStrike,
   CdsTranche,
   CdsValuationConvention,
@@ -611,7 +612,7 @@ export type ModelKey =
   | "rough_heston_fourier"
   | "pde_crank_nicolson_1d"
   | "pde_adi_2d"
-  | "bloomberg_cdso"
+  | "cds_spread_quadrature"
   | "tsiveriotis_fernandes";
 /**
  * Which of bond or stock drives a convertible's value at a share price.
@@ -1260,7 +1261,8 @@ export interface CdsConventionSpec {
    */
   frequency: _common.Tenor;
   /**
-   * The number of business days for settlement.
+   * Regional registry settlement lag in business days. The standard CDS
+   * model prices protection at default and settles spot cash at T+3.
    */
   settlement_days: number;
   /**

@@ -33,6 +33,25 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/hull_white1_f_params.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Validated Hull-White one-factor process parameters.",
+  "examples": [
+    {
+      "kappa": 0.1,
+      "theta_curve": [
+        0.03
+      ],
+      "theta_times": [
+        0.0
+      ],
+      "volatility": {
+        "times": [
+          0.0
+        ],
+        "values": [
+          0.01
+        ]
+      }
+    }
+  ],
   "properties": {
     "kappa": {
       "format": "double",

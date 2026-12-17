@@ -372,7 +372,6 @@ test('SABR parameters, smile and calibrator expose the Rust members', () => {
   assert.equal(SabrParameters.lognormal(0.2, 0.3, -0.2).beta, 1.0);
   assert.equal(SabrParameters.ratesStandard(0.2, 0.3, -0.2).beta, 0.5);
   assert.equal(SabrParameters.normal(0.01, 0.3, -0.2).beta, 0.0);
-  assert.equal(SabrParameters.lognormal(0.2, 0.3, -0.2).beta, 1.0);
   assert.equal(SabrParameters.shiftedNormal(0.01, 0.3, -0.2, 0.02).shift, 0.02);
   assert.equal(SabrParameters.shiftedLognormal(0.2, 0.3, -0.2, 0.02).shift, 0.02);
 

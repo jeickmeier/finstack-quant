@@ -7,42 +7,6 @@ use super::helpers::*;
 use time::macros::date;
 
 #[test]
-fn test_delta_atm_call_near_half() {
-    // Arrange: ATM call delta should be ~0.5 (in units, not percentage)
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 1.20;
-    let call = build_call_option(as_of, expiry, strike, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let greeks = compute_greeks(&call, &market, as_of);
-
-    // Assert: ATM call delta should be around 0.5 per unit * notional
-    // With notional 1M EUR, delta should be around 500k
-    in_range(greeks.delta, 300_000.0, 700_000.0, "ATM call delta");
-}
-
-#[test]
-fn test_delta_itm_call_approaches_one() {
-    // Arrange: Deep ITM call delta should approach 1.0
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 1.00; // Deep ITM (spot = 1.20)
-    let call = build_call_option(as_of, expiry, strike, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let greeks = compute_greeks(&call, &market, as_of);
-
-    // Assert: Delta should be high (approaching notional)
-    assert!(
-        greeks.delta > 800_000.0,
-        "Deep ITM call delta should be high"
-    );
-}
-
-#[test]
 fn test_delta_otm_call_approaches_zero() {
     // Arrange: Deep OTM call delta should approach 0
     let as_of = date!(2024 - 01 - 01);
@@ -63,38 +27,17 @@ fn test_delta_otm_call_approaches_zero() {
 }
 
 #[test]
-fn test_delta_put_is_negative() {
-    // Arrange: Put delta should be negative
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 1.20;
-    let put = build_put_option(as_of, expiry, strike, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let greeks = compute_greeks(&put, &market, as_of);
-
-    // Assert: ATM put delta should be negative, around -0.5 * notional
-    assert!(greeks.delta < 0.0, "Put delta should be negative");
-    in_range(greeks.delta, -700_000.0, -300_000.0, "ATM put delta");
-}
-
-#[test]
-fn test_delta_matches_finite_difference() {
-    // Arrange
+fn test_delta_gamma_and_vega_match_finite_differences() {
+    // Verify delta and gamma on the same spot bumps, and vega on a volatility bump.
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
     let market = build_market_context(as_of, MarketParams::atm());
 
-    // Act: Analytical delta
     let greeks = compute_greeks(&call, &market, as_of);
+    let (fd_delta, fd_gamma) = finite_diff_delta_gamma(&call, &market, as_of, 0.001).unwrap();
+    let fd_vega = finite_diff_vega(&call, &market, as_of, 0.01).unwrap();
 
-    // Act: Finite difference delta
-    let bump = 0.001; // 10 pips
-    let fd_delta = finite_diff_delta(&call, &market, as_of, bump).unwrap();
-
-    // Assert: Should match within tolerance
     assert_approx_eq(
         greeks.delta,
         fd_delta,
@@ -102,21 +45,20 @@ fn test_delta_matches_finite_difference() {
         100.0,
         "Delta vs finite difference",
     );
-}
-
-#[test]
-fn test_gamma_positive_for_long_option() {
-    // Arrange: Long option always has positive gamma
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let greeks = compute_greeks(&call, &market, as_of);
-
-    // Assert
-    assert!(greeks.gamma > 0.0, "Long option gamma should be positive");
+    assert_approx_eq(
+        greeks.gamma,
+        fd_gamma,
+        1e-1,
+        100.0,
+        "Gamma vs finite difference",
+    );
+    assert_approx_eq(
+        greeks.vega,
+        fd_vega,
+        5e-2,
+        500.0,
+        "Vega vs finite difference",
+    );
 }
 
 #[test]
@@ -134,39 +76,18 @@ fn test_gamma_maximized_atm() {
     let itm_greeks = compute_greeks(&itm_call, &market, as_of);
     let otm_greeks = compute_greeks(&otm_call, &market, as_of);
 
-    // Assert: ATM should have highest gamma
+    assert!(
+        itm_greeks.delta > 800_000.0,
+        "Deep ITM call delta should exceed 800,000, got {}",
+        itm_greeks.delta
+    );
     assert!(atm_greeks.gamma > itm_greeks.gamma, "ATM gamma > ITM gamma");
     assert!(atm_greeks.gamma > otm_greeks.gamma, "ATM gamma > OTM gamma");
 }
 
 #[test]
-fn test_gamma_matches_finite_difference() {
-    // Arrange
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act: Analytical gamma
-    let greeks = compute_greeks(&call, &market, as_of);
-
-    // Act: Finite difference gamma
-    let bump = 0.001;
-    let fd_gamma = finite_diff_gamma(&call, &market, as_of, bump).unwrap();
-
-    // Assert: Should match within tolerance
-    assert_approx_eq(
-        greeks.gamma,
-        fd_gamma,
-        1e-1,
-        100.0,
-        "Gamma vs finite difference",
-    );
-}
-
-#[test]
-fn test_vega_positive_for_long_option() {
-    // Arrange: Long option always has positive vega
+fn test_atm_call_and_put_greeks() {
+    // Check all six Greeks on the same at-the-money call and put.
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
@@ -177,7 +98,26 @@ fn test_vega_positive_for_long_option() {
     let call_greeks = compute_greeks(&call, &market, as_of);
     let put_greeks = compute_greeks(&put, &market, as_of);
 
-    // Assert: Both should have positive vega
+    assert!(
+        call_greeks.delta.is_finite(),
+        "ATM call delta must be finite"
+    );
+    in_range(call_greeks.delta, 300_000.0, 700_000.0, "ATM call delta");
+    in_range(put_greeks.delta, -700_000.0, -300_000.0, "ATM put delta");
+    assert!(call_greeks.gamma > 0.0, "Call gamma should be positive");
+    assert!(
+        call_greeks.theta.abs() > 0.0,
+        "Call theta should be non-zero"
+    );
+    assert!(put_greeks.theta.abs() > 0.0, "Put theta should be non-zero");
+    assert!(
+        call_greeks.rho > 0.0,
+        "Call domestic rho should be positive"
+    );
+    assert!(
+        call_greeks.foreign_rho < 0.0,
+        "Call foreign rho should be negative"
+    );
     assert!(call_greeks.vega > 0.0, "Call vega should be positive");
     assert!(put_greeks.vega > 0.0, "Put vega should be positive");
 
@@ -213,53 +153,6 @@ fn test_vega_higher_with_longer_expiry() {
 }
 
 #[test]
-fn test_vega_matches_finite_difference() {
-    // Arrange
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act: Analytical vega (per 1% vol move)
-    let greeks = compute_greeks(&call, &market, as_of);
-
-    // Act: Finite difference vega
-    let bump = 0.01; // 1% vol move
-    let fd_vega = finite_diff_vega(&call, &market, as_of, bump).unwrap();
-
-    // Assert: Should match within tolerance
-    assert_approx_eq(
-        greeks.vega,
-        fd_vega,
-        5e-2,
-        500.0,
-        "Vega vs finite difference",
-    );
-}
-
-#[test]
-fn test_theta_negative_for_long_option() {
-    // Arrange: Long options decay over time (negative theta)
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let put = build_put_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let call_greeks = compute_greeks(&call, &market, as_of);
-    let put_greeks = compute_greeks(&put, &market, as_of);
-
-    // Assert: Theta should be negative (time decay)
-    // Note: Sign convention varies; here we expect negative for decay
-    assert!(
-        call_greeks.theta.abs() > 0.0,
-        "Call theta should be non-zero"
-    );
-    assert!(put_greeks.theta.abs() > 0.0, "Put theta should be non-zero");
-}
-
-#[test]
 fn test_theta_day_basis_scales_analytic_theta() {
     // The analytic theta is annual theta / days-per-year, so switching
     // `metric_pricing_overrides.theta_day_basis` from calendar_365 (default) to
@@ -279,39 +172,6 @@ fn test_theta_day_basis_scales_analytic_theta() {
 
     assert!(calendar_theta != 0.0);
     assert!((trading_theta / calendar_theta - 365.0 / 252.0).abs() < 1e-12);
-}
-
-#[test]
-fn test_rho_has_expected_sign() {
-    // Arrange: Call rho should be positive (benefits from higher domestic rates)
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let greeks = compute_greeks(&call, &market, as_of);
-
-    // Assert: Call rho should be positive
-    assert!(greeks.rho > 0.0, "Call rho should be positive");
-}
-
-#[test]
-fn test_foreign_rho_has_expected_sign() {
-    // Arrange: Call foreign rho should be negative (hurt by higher foreign rates)
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let greeks = compute_greeks(&call, &market, as_of);
-
-    // Assert: Call foreign rho should be negative
-    assert!(
-        greeks.foreign_rho < 0.0,
-        "Call foreign rho should be negative"
-    );
 }
 
 #[test]

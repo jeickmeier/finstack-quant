@@ -227,7 +227,7 @@ Source and located tests: [quote profiles and capacity](../../../../finstack-qua
 and [spread adjustment](../../../../finstack-quant/models/src/liquidity/lvar.rs).
 Existing host paths include [Python](../../../../finstack-quant-py/src/bindings/models/liquidity.rs),
 [WASM](../../../../finstack-quant-wasm/src/api/models/liquidity.rs),
-[models schemas](../../../../finstack-quant/models/src/schema.rs),
+[models schemas](../../../../finstack-quant/models/src/schema/registry.rs),
 [Python tests](../../../../finstack-quant-py/tests/test_models_liquidity.py),
 [WASM tests](../../../../finstack-quant-wasm/tests/wasm/wasm_models_liquidity.rs),
 the [liquidity lesson](../../../../docs-site/content/learn/4/4.4-portfolio-construction-and-liquidity.mdx)

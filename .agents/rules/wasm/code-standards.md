@@ -291,6 +291,8 @@ checks the declarations' docs and type-checks every `@example`;
 
 ## Testing
 
+- Exercise the production WASM API and assert its unmodified result or error against the fixed reference. [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code) forbids shortcuts, extra pricing or business logic, and methodology overrides in tests, helpers and fixture runners. Never recreate Rust calculations or adjust host results to match a target.
+
 - Facade tests: `finstack-quant-wasm/tests/facade/*.test.mjs` (Node test runner, against the built package).
 - wasm32 binding tests: `wasm_bindgen_test` in `tests/wasm/wasm_*.rs`.
 - Declarations: `tests/facade/surface.test.mjs` (declared surface == runtime surface), `tests/facade/return_shapes.test.mjs`, `tests/facade/typed_declarations.test.mjs` (no `any`) and the `tsc` consumer checks in `tests/typescript/` (`npm run test:dts`).

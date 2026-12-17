@@ -763,28 +763,39 @@ fn incremental_var_three_positions() -> TestResult {
 
     let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, true)?;
 
+    // With losses negative and no renormalization, removing any one of
+    // these positively correlated long positions must reduce risk.
     for c in &result.var_contributions {
-        assert!(
-            c.incremental_var.is_some(),
-            "incremental VaR missing for {}",
-            c.position_id
-        );
-    }
-
-    for c in &result.var_contributions {
-        let ivar = c.incremental_var.unwrap_or(f64::NAN);
+        let ivar = c
+            .incremental_var
+            .unwrap_or_else(|| panic!("incremental VaR missing for {}", c.position_id));
         assert!(
             ivar.is_finite(),
             "incremental VaR for {} should be finite: {ivar}",
             c.position_id
+        );
+        assert!(
+            ivar <= 1e-12,
+            "long-only incremental VaR for {} must be non-positive, got {ivar}",
+            c.position_id
+        );
+        assert!(
+            ivar >= result.portfolio_var - 1e-12,
+            "incremental VaR for {} exceeds portfolio VaR: ivar={ivar}, pvar={}",
+            c.position_id,
+            result.portfolio_var
         );
     }
 
     // Position B (highest standalone vol = 0.30) should have the most
     // negative incremental VaR since removing it reduces risk most
     // (losses-negative convention).
-    let ivar_b = result.var_contributions[1].incremental_var.unwrap_or(0.0);
-    let ivar_c = result.var_contributions[2].incremental_var.unwrap_or(0.0);
+    let ivar_b = result.var_contributions[1]
+        .incremental_var
+        .expect("incremental VaR");
+    let ivar_c = result.var_contributions[2]
+        .incremental_var
+        .expect("incremental VaR");
     assert!(
         ivar_b < ivar_c,
         "position B (higher vol) should have a more negative incremental VaR than C: B={ivar_b}, C={ivar_c}"
@@ -932,43 +943,6 @@ fn historical_reports_none_for_marginals_and_residual() -> TestResult {
             c.marginal_es.is_none(),
             "historical marginal_es must be None for position {}",
             c.position_id
-        );
-    }
-
-    Ok(())
-}
-
-// W1 regression: incremental VaR uses the textbook (non-renormalized)
-// definition, so for a long-only portfolio with positive-variance
-// positions the incremental VaR for each position must be non-negative
-// (removing a risky position cannot increase portfolio VaR).
-#[test]
-fn incremental_var_non_positive_for_long_only_portfolio() -> TestResult {
-    let weights = [0.4, 0.35, 0.25];
-    let covariance = [0.04, 0.01, 0.005, 0.01, 0.09, 0.02, 0.005, 0.02, 0.0625];
-    let ids = [String::from("A"), String::from("B"), String::from("C")];
-
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, true)?;
-
-    for c in &result.var_contributions {
-        let ivar = c
-            .incremental_var
-            .expect("incremental VaR must be present when requested");
-        assert!(
-            ivar <= 1e-12,
-            "long-only incremental VaR for {} must be non-positive \
-             (losses-negative convention), got {ivar}",
-            c.position_id
-        );
-        // Textbook bound: |incremental_k| <= |portfolio_var|, i.e. the
-        // signed incremental is bounded below by the signed portfolio
-        // VaR (var_excl is at most zero when the remaining weights are
-        // perfectly hedged, which isn't true here).
-        assert!(
-            ivar >= result.portfolio_var - 1e-12,
-            "incremental VaR for {} exceeds portfolio VaR: ivar={ivar}, pvar={}",
-            c.position_id,
-            result.portfolio_var
         );
     }
 

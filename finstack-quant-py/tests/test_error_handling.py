@@ -31,11 +31,6 @@ class TestCurrencyErrors:
 class TestMoneyCurrencyMismatch:
     """Cross-currency arithmetic should raise."""
 
-    def test_addition_mismatch(self) -> None:
-        """Adding USD + EUR raises."""
-        with pytest.raises(Exception, match=r"[Cc]urrency|[Mm]ismatch"):
-            Money(100.0, Currency("USD")) + Money(50.0, Currency("EUR"))
-
     def test_subtraction_mismatch(self) -> None:
         """Subtracting USD - GBP raises."""
         with pytest.raises(Exception, match=r"[Cc]urrency|[Mm]ismatch"):

@@ -14,39 +14,6 @@ use finstack_quant_valuations_fixed_income::{ConversionEvent, ConversionPolicy, 
 use time::Month;
 
 #[test]
-fn test_voluntary_conversion_policy() {
-    let bond = create_convertible_with_policy(ConversionPolicy::Voluntary);
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Voluntary conversion should work and price reasonably
-    assert!(
-        price.amount() > bond_params::NOTIONAL * 0.8,
-        "Voluntary convertible should have reasonable price: {}",
-        price.amount()
-    );
-}
-
-#[test]
-fn test_mandatory_conversion_policy() {
-    let mandatory_date = dates::mid_date();
-    let bond = create_convertible_with_policy(ConversionPolicy::MandatoryOn(mandatory_date));
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Mandatory conversion should still price successfully
-    assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Mandatory convertible should price: {}",
-        price.amount()
-    );
-}
-
-#[test]
 fn test_window_conversion_policy() {
     let window_start = Date::from_calendar_date(2027, Month::January, 1).unwrap();
     let window_end = Date::from_calendar_date(2029, Month::January, 1).unwrap();
@@ -72,13 +39,6 @@ fn test_window_conversion_policy() {
 fn test_window_vs_voluntary_pricing() {
     let bond_voluntary = create_convertible_with_policy(ConversionPolicy::Voluntary);
 
-    let window_start = Date::from_calendar_date(2027, Month::January, 1).unwrap();
-    let window_end = Date::from_calendar_date(2029, Month::January, 1).unwrap();
-    let bond_window = create_convertible_with_policy(ConversionPolicy::Window {
-        start: window_start,
-        end: window_end,
-    });
-
     let market = create_market_context();
 
     let price_voluntary = price_convertible_bond(
@@ -88,12 +48,15 @@ fn test_window_vs_voluntary_pricing() {
     )
     .unwrap();
 
-    let price_window = price_convertible_bond(
-        &with_tree_steps(&bond_window, 50),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
+    let window_price = |start, end| {
+        let bond = create_convertible_with_policy(ConversionPolicy::Window { start, end });
+        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
+            .expect("window conversion")
+    };
+    let price_window = window_price(
+        Date::from_calendar_date(2027, Month::January, 1).unwrap(),
+        Date::from_calendar_date(2029, Month::January, 1).unwrap(),
+    );
 
     // Voluntary should be worth at least as much as windowed (more flexibility)
     assert!(
@@ -102,61 +65,15 @@ fn test_window_vs_voluntary_pricing() {
         price_voluntary.amount(),
         price_window.amount()
     );
-}
-
-#[test]
-fn test_event_triggered_conversion_qualified_ipo() {
-    let bond =
-        create_convertible_with_policy(ConversionPolicy::UponEvent(ConversionEvent::QualifiedIpo));
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 30), &market, dates::base_date()).unwrap();
-
-    // Event-triggered conversion is conservatively disabled in current implementation
-    // Should still price successfully as a bond
-    assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Event-triggered convertible should price: {}",
-        price.amount()
+    let narrow = window_price(
+        Date::from_calendar_date(2027, Month::June, 1).unwrap(),
+        Date::from_calendar_date(2027, Month::July, 1).unwrap(),
     );
-}
-
-#[test]
-fn test_event_triggered_conversion_change_of_control() {
-    let bond = create_convertible_with_policy(ConversionPolicy::UponEvent(
-        ConversionEvent::ChangeOfControl,
-    ));
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 30), &market, dates::base_date()).unwrap();
-
     assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Change of control convertible should price: {}",
-        price.amount()
-    );
-}
-
-#[test]
-fn test_event_triggered_conversion_price_trigger() {
-    let bond = create_convertible_with_policy(ConversionPolicy::UponEvent(
-        ConversionEvent::PriceTrigger(PriceTrigger {
-            threshold_pct: 120.0,
-            observation_days: 20,
-            required_days_above: 20,
-        }),
-    ));
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 30), &market, dates::base_date()).unwrap();
-
-    assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Price trigger convertible should price: {}",
-        price.amount()
+        narrow.amount() < price_voluntary.amount() * 1.05,
+        "Narrow window {} should stay below 105% of voluntary {}",
+        narrow.amount(),
+        price_voluntary.amount()
     );
 }
 
@@ -228,38 +145,6 @@ fn test_late_conversion_window() {
 }
 
 #[test]
-fn test_narrow_conversion_window() {
-    // Very narrow window (1 month)
-    let window_start = Date::from_calendar_date(2027, Month::June, 1).unwrap();
-    let window_end = Date::from_calendar_date(2027, Month::July, 1).unwrap();
-
-    let bond = create_convertible_with_policy(ConversionPolicy::Window {
-        start: window_start,
-        end: window_end,
-    });
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Narrow window should be worth less than voluntary
-    let bond_voluntary = create_convertible_with_policy(ConversionPolicy::Voluntary);
-    let price_voluntary = price_convertible_bond(
-        &with_tree_steps(&bond_voluntary, 50),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    assert!(
-        price.amount() < price_voluntary.amount() * 1.05,
-        "Narrow window {} should be worth less than voluntary {}",
-        price.amount(),
-        price_voluntary.amount()
-    );
-}
-
-#[test]
 fn test_conversion_policy_with_itm_bond() {
     let market = create_market_context(); // ITM scenario
 
@@ -287,6 +172,10 @@ fn test_conversion_policy_with_itm_bond() {
         let conversion_value =
             theoretical_conversion_value(market_params::SPOT_PRICE, bond_params::CONVERSION_RATIO);
 
+        assert!(
+            price.amount().is_finite(),
+            "{name} policy returned {price:?}"
+        );
         assert!(
             price.amount() >= conversion_value * 0.95,
             "{} policy ITM bond should be close to conversion value: {} vs {}",
@@ -390,13 +279,14 @@ fn test_all_conversion_policies_price_successfully() {
 
         assert!(
             result.is_ok(),
-            "All conversion policies should price successfully"
+            "pricing failed for {:?} with {result:?}",
+            bond.conversion.policy
         );
-
         let price = result.unwrap();
         assert!(
             price.amount() > 0.0 && price.amount().is_finite(),
-            "All prices should be positive and finite"
+            "expected a positive finite price for {:?}, got {price:?}",
+            bond.conversion.policy
         );
     }
 }

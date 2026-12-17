@@ -5,7 +5,7 @@
 use super::test_utils::*;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
-use finstack_quant_valuations::instruments::{PayReceive, TrsScheduleSpec};
+use finstack_quant_valuations::instruments::TrsScheduleSpec;
 
 // Trade side
 
@@ -27,13 +27,6 @@ fn test_trs_side_rejects_retired_total_return_spellings() {
         value["side"] = serde_json::json!(retired);
         assert!(serde_json::from_value::<FiIndexTotalReturnSwap>(value).is_err());
     }
-}
-
-#[test]
-fn test_trs_side_receive_is_long_total_return() {
-    // Receive = receive the total-return leg, the same +1 sign TrsSide carried.
-    assert_eq!(PayReceive::Receive.sign(), 1.0);
-    assert_eq!(PayReceive::Pay.sign(), -1.0);
 }
 
 // TrsScheduleSpec Tests

@@ -3,6 +3,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Undiscounted forward Greeks of a European option on a forward.",
+  "examples": [
+    {
+      "delta": 0.59785310559,
+      "gamma": 0.0187806058565,
+      "vega": 39.8486895062
+    }
+  ],
   "properties": {
     "delta": {
       "description": "Sensitivity of the undiscounted premium to the forward (`dV/dF`).",

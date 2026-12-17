@@ -20,15 +20,6 @@ def run_example(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_statements_test_a_default_passes_mechanical_checks() -> None:
-    result = run_example()
-    assert result.returncode == 0, result.stderr
-    assert "A1 PASS — 40 nodes, 3 periods, 2 adjustments" in result.stdout
-    assert "A2 PASS — normalization schema published and validated" in result.stdout
-    assert "A3 CONDITIONAL — synthetic unsupported share 40.0%" in result.stdout
-    assert "A4 CONDITIONAL — production evidence pending Test B" in result.stdout
-
-
 def test_statements_test_a_strict_mode_exposes_conditional_readiness() -> None:
     result = run_example("--strict-readiness")
     assert result.returncode == 2, result.stderr
@@ -75,6 +66,10 @@ def test_statements_test_a_default_run_does_not_mutate_canonical_report() -> Non
     result = run_example()
     after = CANONICAL_REPORT_PATH.read_bytes()
     assert result.returncode == 0, result.stderr
+    assert "A1 PASS — 40 nodes, 3 periods, 2 adjustments" in result.stdout
+    assert "A2 PASS — normalization schema published and validated" in result.stdout
+    assert "A3 CONDITIONAL — synthetic unsupported share 40.0%" in result.stdout
+    assert "A4 CONDITIONAL — production evidence pending Test B" in result.stdout
     assert "Wrote" not in result.stdout
     assert after == before, "the default no-argument run must not mutate the checked-in report"
     assert CANONICAL_REPORT_PATH.stat().st_mtime_ns == before_mtime

@@ -671,6 +671,17 @@
               ],
               "description": "Exact typed calibration replay recipe."
             },
+            "short_rate_quotes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ShortRateQuotes"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Dated short-end quotes, mutually exclusive with `rate_calibration`."
+            },
             "transform": {
               "anyOf": [
                 {
@@ -1665,7 +1676,7 @@
           "description": "Exact serialized `CalibrationConfig`, including solver and validation policy."
         },
         "calibration_inputs": {
-          "description": "Original par-spread or upfront inputs used to calibrate the curve.",
+          "description": "Original par-spread, conventional quoted-spread or upfront inputs.",
           "items": {
             "$ref": "#/$defs/HazardCalibrationInput"
           },
@@ -3423,6 +3434,69 @@
         }
       ]
     },
+    "ShortRatePeriod": {
+      "additionalProperties": false,
+      "description": "One market quote over an explicitly dated ACT/360 accrual period.",
+      "properties": {
+        "end": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Adjusted accrual end date, exclusive."
+        },
+        "rate": {
+          "description": "Annual simple ACT/360 rate in decimal units, e.g. `0.04` for 4%.",
+          "format": "double",
+          "type": "number"
+        },
+        "start": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Adjusted accrual start date, inclusive."
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "rate"
+      ],
+      "type": "object"
+    },
+    "ShortRateQuotes": {
+      "additionalProperties": false,
+      "description": "Short-end quotes supplied alongside a projection curve for market quote risk.\n\nThese observations describe the inputs to a reconstruction. They do not\ncertify that an earlier calibration ran or matched the stored factors.",
+      "properties": {
+        "basis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TermBasisQuotes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cash and basis quotes for term projection from the overnight curve."
+        },
+        "currency": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+          "description": "Common currency of the quotes and linked curves."
+        },
+        "discount_curve_id": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "description": "Identifier of the discount curve used with this projection curve."
+        },
+        "periods": {
+          "description": "ACT/360 quotes in strictly increasing maturity order. Accruals may\noverlap. These are overnight swap quotes when `basis` is present,\notherwise they are direct term-index cash and forward rates.",
+          "items": {
+            "$ref": "#/$defs/ShortRatePeriod"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "discount_curve_id",
+        "currency",
+        "periods"
+      ],
+      "type": "object"
+    },
     "SolverConfig": {
       "additionalProperties": false,
       "description": "Serializable convergence settings for calibration.\n\nCalibration owns its bracket search. This configuration contains only the\ntolerance and iteration budget consumed by its numerical solvers.\n\nDeserialization runs [`SolverConfig::validate`], so a wire document with a\nnon-positive tolerance or a zero iteration budget is rejected at parse time.\n\n# Examples\n\n```\nuse finstack_quant_calibration::SolverConfig;\n# fn main() -> Result<(), Box<dyn std::error::Error>> {\nlet config = SolverConfig::default().with_tolerance(1e-12).with_max_iterations(200);\nlet json = serde_json::to_string(&config)?;\n# let _ = json;\n# Ok(())\n# }\n```",
@@ -3594,6 +3668,54 @@
         "rho",
         "m",
         "sigma"
+      ],
+      "type": "object"
+    },
+    "TermBasisQuotes": {
+      "additionalProperties": false,
+      "description": "Cash deposit and term-versus-overnight basis swap with two regular quarters.\nThe term schedule uses unadjusted accrual boundaries. Only overnight\npayments use the supplied business-day lag and calendar.",
+      "properties": {
+        "calendar_id": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "description": "Registered holiday calendar used to advance overnight payment dates."
+        },
+        "cash_rate": {
+          "description": "Annual simple deposit rate in decimal units on ACT/360.",
+          "format": "double",
+          "type": "number"
+        },
+        "end": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Second accrual end and basis swap maturity, six months after spot."
+        },
+        "first_end": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Deposit maturity and first accrual end, three months after spot."
+        },
+        "overnight_payment_lag": {
+          "description": "Business days from each overnight accrual end to its payment date.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spot": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Spot date shared by the deposit and basis swap."
+        },
+        "spread": {
+          "description": "Annual spread added to the overnight leg, in decimal units on ACT/360\n(e.g. `0.0001` for one basis point).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "spot",
+        "first_end",
+        "end",
+        "cash_rate",
+        "spread",
+        "overnight_payment_lag",
+        "calendar_id"
       ],
       "type": "object"
     },

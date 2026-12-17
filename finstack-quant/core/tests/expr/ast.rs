@@ -97,22 +97,6 @@ fn equality_same_structure() {
 }
 
 #[test]
-fn structural_identity_matches_identical_nodes() {
-    let base_a = Expr::call(
-        Function::RollingMean,
-        vec![Expr::column("x"), Expr::literal(3.0)],
-    );
-    let base_b = Expr::call(
-        Function::RollingMean,
-        vec![Expr::column("x"), Expr::literal(3.0)],
-    );
-    assert_eq!(
-        base_a, base_b,
-        "Structural identity must match for identical nodes"
-    );
-}
-
-#[test]
 fn different_structure_not_equal() {
     let a = Expr::call(
         Function::RollingMean,

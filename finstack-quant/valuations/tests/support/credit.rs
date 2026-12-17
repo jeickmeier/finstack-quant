@@ -9,11 +9,11 @@ use finstack_quant_calibration::quotes::CdsQuote;
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::{Pillar, QuoteId};
 use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod};
-use finstack_quant_core::types::Attributes;
 use finstack_quant_core::{
     FxHashMap,
     currency::Currency,
     dates::Date,
+    decimal::f64_to_decimal,
     market_data::context::MarketContext,
     market_data::term_structures::{HazardCurve, Seniority},
     math::interp::InterpStyle,
@@ -22,16 +22,25 @@ use finstack_quant_core::{
 };
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::PricingOptions;
-use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
-use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
-use finstack_quant_valuations::instruments::credit_derivatives::{
-    PremiumLegSpec, ProtectionLegSpec,
+use finstack_quant_valuations::instruments::credit_derivatives::cds::{
+    CdsTradeParams, CreditDefaultSwap,
 };
-use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
+use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 use finstack_quant_valuations::market::conventions::{CdsConvention, CdsValuationConvention};
-use rust_decimal::Decimal;
 use std::sync::Arc;
+
+/// Load one set of independent cashflow and leg references for CDS and index tests.
+///
+/// # Arguments
+///
+/// - `case` - Named scenario in the shared CDS schedule fixture.
+pub(crate) fn schedule_reference(case: &str) -> std::collections::BTreeMap<String, f64> {
+    let mut cases: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/cds_schedule.json"))
+            .expect("CDS schedule references");
+    serde_json::from_value(cases[case]["expected"].take()).expect("numeric CDS schedule targets")
+}
 
 /// Build request-scoped pricing options with a fresh cached recalibration provider.
 pub fn pricing_options() -> PricingOptions {
@@ -199,8 +208,7 @@ pub fn calibrated_hazard_curve_with_pillars(
     })
 }
 
-/// Create a CDS buy protection position using the builder pattern.
-#[allow(clippy::too_many_arguments)]
+/// Create a CDS buy protection position using the North American convention.
 pub fn cds_buy_protection(
     id: impl Into<InstrumentId>,
     notional: Money,
@@ -210,63 +218,24 @@ pub fn cds_buy_protection(
     discount_curve_id: impl Into<CurveId>,
     credit_curve_id: impl Into<CurveId>,
 ) -> finstack_quant_core::Result<CreditDefaultSwap> {
-    let convention = CdsConvention::IsdaNa;
-    let day_count = convention.get_spec().expect("CDS registry").day_count;
-    let frequency = convention.get_spec().expect("CDS registry").frequency;
-    let business_day_convention = convention
-        .get_spec()
-        .expect("CDS registry")
-        .business_day_convention;
-    let stub = convention.get_spec().expect("CDS registry").stub;
-
-    let spread_bp_decimal = Decimal::try_from(spread_bp).map_err(|e| {
-        finstack_quant_core::Error::Validation(format!(
-            "spread_bp {} cannot be represented as Decimal: {}",
-            spread_bp, e
-        ))
-    })?;
-
-    let cds = CreditDefaultSwap::builder()
-        .include_valuation_date_cashflows(false)
-        .id(id.into())
-        .notional(notional)
-        .side(PayReceive::Pay)
-        .convention(convention)
-        .premium_leg(PremiumLegSpec {
-            date_regime:
-                finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+    CreditDefaultSwap::from_convention(
+        CdsConvention::IsdaNa,
+        f64_to_decimal(spread_bp)?,
+        CdsTradeParams {
+            include_valuation_date_cashflows: false,
+            id: id.into(),
+            notional,
+            side: PayReceive::Pay,
             start,
             end: maturity,
-            frequency,
-            stub,
-            business_day_convention,
-            calendar_id: Some(
-                convention
-                    .get_spec()
-                    .expect("CDS registry")
-                    .calendar_id
-                    .as_str()
-                    .into(),
-            ),
-            day_count,
-            coupon_bp: spread_bp_decimal,
-            discount_curve_id: discount_curve_id.into(),
-        })
-        .protection_leg(ProtectionLegSpec {
-            credit_curve_id: credit_curve_id.into(),
             recovery_rate: STANDARD_RECOVERY_SENIOR,
-            settlement_delay: convention.get_spec().expect("CDS registry").settlement_days,
-        })
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-        .attributes(Attributes::new())
-        .build()?;
-
-    cds.validate()?;
-    Ok(cds)
+            discount_curve_id: discount_curve_id.into(),
+            credit_curve_id: credit_curve_id.into(),
+        },
+    )
 }
 
-/// Create a CDS sell protection position using the builder pattern.
-#[allow(clippy::too_many_arguments)]
+/// Create a CDS sell protection position using the North American convention.
 pub fn cds_sell_protection(
     id: impl Into<InstrumentId>,
     notional: Money,
@@ -276,58 +245,16 @@ pub fn cds_sell_protection(
     discount_curve_id: impl Into<CurveId>,
     credit_curve_id: impl Into<CurveId>,
 ) -> finstack_quant_core::Result<CreditDefaultSwap> {
-    let convention = CdsConvention::IsdaNa;
-    let day_count = convention.get_spec().expect("CDS registry").day_count;
-    let frequency = convention.get_spec().expect("CDS registry").frequency;
-    let business_day_convention = convention
-        .get_spec()
-        .expect("CDS registry")
-        .business_day_convention;
-    let stub = convention.get_spec().expect("CDS registry").stub;
-
-    let spread_bp_decimal = Decimal::try_from(spread_bp).map_err(|e| {
-        finstack_quant_core::Error::Validation(format!(
-            "spread_bp {} cannot be represented as Decimal: {}",
-            spread_bp, e
-        ))
-    })?;
-
-    let cds = CreditDefaultSwap::builder()
-        .include_valuation_date_cashflows(false)
-        .id(id.into())
-        .notional(notional)
-        .side(PayReceive::Receive)
-        .convention(convention)
-        .premium_leg(PremiumLegSpec {
-            date_regime:
-                finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
-            start,
-            end: maturity,
-            frequency,
-            stub,
-            business_day_convention,
-            calendar_id: Some(
-                convention
-                    .get_spec()
-                    .expect("CDS registry")
-                    .calendar_id
-                    .as_str()
-                    .into(),
-            ),
-            day_count,
-            coupon_bp: spread_bp_decimal,
-            discount_curve_id: discount_curve_id.into(),
-        })
-        .protection_leg(ProtectionLegSpec {
-            credit_curve_id: credit_curve_id.into(),
-            recovery_rate: STANDARD_RECOVERY_SENIOR,
-            settlement_delay: convention.get_spec().expect("CDS registry").settlement_days,
-        })
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-        .attributes(Attributes::new())
-        .build()?;
-
-    cds.validate()?;
+    let mut cds = cds_buy_protection(
+        id,
+        notional,
+        spread_bp,
+        start,
+        maturity,
+        discount_curve_id,
+        credit_curve_id,
+    )?;
+    cds.side = PayReceive::Receive;
     Ok(cds)
 }
 

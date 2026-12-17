@@ -13,14 +13,11 @@ use finstack_quant_valuations_fixed_income::bond_future::BondFuturePricer;
 use time::macros::date;
 
 #[test]
-fn test_cashflow_debug() {
-    // Debug test to see what cashflows are generated
-    let bond = create_test_bond(
-        100_000.0,
-        0.06,
-        date!(2020 - 01 - 15),
-        date!(2030 - 01 - 15),
-    );
+fn test_bond_cashflows_include_today_and_redeem_at_maturity() {
+    let face = 100_000.0;
+    let coupon_rate = 0.06;
+    let maturity = date!(2030 - 01 - 15);
+    let bond = create_test_bond(face, coupon_rate, date!(2020 - 01 - 15), maturity);
     let market = create_test_market(0.06);
     let as_of = date!(2025 - 01 - 15);
 
@@ -28,18 +25,36 @@ fn test_cashflow_debug() {
         .dated_cashflows(&market, as_of)
         .expect("Failed to build cashflow schedule");
 
-    println!("\n=== Bond Cashflows ===");
-    println!("As of: {:?}", as_of);
-    println!("Total flows: {}", cashflows.len());
-    let mut total = 0.0;
-    for (date, amount) in &cashflows {
-        println!("  {:?}: ${:.2}", date, amount.amount());
-        total += amount.amount();
+    // The public schedule includes the coupon due today. In 2028 and 2029
+    // weekends and the January US holiday shift payments on the USNY calendar.
+    let coupon_dates = [
+        as_of,
+        date!(2025 - 07 - 15),
+        date!(2026 - 01 - 15),
+        date!(2026 - 07 - 15),
+        date!(2027 - 01 - 15),
+        date!(2027 - 07 - 15),
+        date!(2028 - 01 - 18),
+        date!(2028 - 07 - 17),
+        date!(2029 - 01 - 16),
+        date!(2029 - 07 - 16),
+        maturity,
+    ];
+    let (redemption, coupons) = cashflows.split_last().expect("principal at maturity");
+    assert_eq!(coupons.len(), coupon_dates.len());
+    // Each full semiannual period accrues 180 days on a 30/360 basis.
+    let coupon = face * coupon_rate / 2.0;
+    for ((date, amount), expected) in coupons.iter().zip(coupon_dates) {
+        assert_eq!(*date, expected);
+        assert_eq!(amount.currency(), Currency::USD);
+        assert!(
+            (amount.amount() - coupon).abs() < 1e-8,
+            "expected {coupon} on {expected}, got {amount:?}"
+        );
     }
-    println!("Total cashflows: ${:.2}", total);
-    println!(
-        "Expected for 100k notional with 6% coupon: ~$103,000 (coupons) + $100,000 (redemption)"
-    );
+    assert_eq!(redemption.0, maturity);
+    assert_eq!(redemption.1.currency(), Currency::USD);
+    assert_eq!(redemption.1.amount(), face);
 }
 
 // ========== Conversion Factor Tests (CME standard formula) ==========
@@ -141,6 +156,18 @@ fn test_conversion_factor_cme_10y_example() {
         (cf - 0.8357).abs() <= 1e-4,
         "CME-published CF for 912828JR2 (Dec-2008) is 0.8357, got {cf}"
     );
+
+    // Only the delivery month enters the conversion factor.
+    let cf_mid = BondFuturePricer::calculate_conversion_factor(
+        &bond,
+        &cme_specs(10.0),
+        date!(2008 - 12 - 19),
+    )
+    .expect("mid-month conversion factor");
+    assert!(
+        (cf - cf_mid).abs() <= 1e-12,
+        "December conversion factor changed from {cf} to {cf_mid}"
+    );
 }
 
 /// CME IR232 Example #5 — 30-Year U.S. Treasury Bond futures.
@@ -185,35 +212,6 @@ fn test_conversion_factor_par_bond_is_one() {
     assert!(
         (cf - 1.0).abs() <= 1e-4,
         "6% coupon bond with whole-year maturity should have CF 1.0000, got {cf}"
-    );
-}
-
-/// The conversion factor must not depend on the caller's valuation
-/// date: only the delivery month enters the CME formula. Two dates in
-/// the same delivery month must produce the identical factor.
-#[test]
-fn test_conversion_factor_independent_of_valuation_date() {
-    let bond = create_test_bond(
-        100_000.0,
-        0.0375,
-        date!(2008 - 11 - 15),
-        date!(2018 - 11 - 15),
-    );
-    let cf_first = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(10.0),
-        date!(2008 - 12 - 01),
-    )
-    .expect("conversion factor should compute");
-    let cf_mid = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(10.0),
-        date!(2008 - 12 - 19),
-    )
-    .expect("conversion factor should compute");
-    assert!(
-        (cf_first - cf_mid).abs() <= 1e-12,
-        "CF must be anchored to the delivery month, not the valuation date: {cf_first} vs {cf_mid}"
     );
 }
 
@@ -289,64 +287,6 @@ fn test_conversion_factor_rejects_floating_bond() {
 }
 
 #[test]
-fn test_npv_long_position() {
-    // Setup: Long position where quoted price > model price (profitable)
-    let entry_price = 125.50;
-    let notional = 1_000_000.0; // 10 contracts × $100k
-    let expiry = date!(2025 - 03 - 20);
-
-    let future = create_test_bond_future(notional, entry_price, Position::Long, expiry);
-
-    // Create CTD bond that will result in model price < quoted price
-    let ctd_bond = create_test_bond(
-        100_000.0,
-        0.05,
-        date!(2020 - 01 - 15),
-        date!(2030 - 01 - 15),
-    );
-    let market = create_test_market(0.06); // Higher market rate → lower bond price → lower model price
-    let as_of = date!(2025 - 01 - 15);
-
-    // Calculate conversion factor
-    let cf = BondFuturePricer::calculate_conversion_factor(&ctd_bond, &cme_specs(10.0), as_of)
-        .expect("Failed to calculate conversion factor");
-
-    // Calculate NPV
-    let npv = npv_with_ctd(&future, &ctd_bond, cf, &market, as_of)
-        .expect("Failed to calculate NPV for long position");
-
-    println!("\n=== NPV Long Position Test ===");
-    println!("Entry Price: {:.4}", entry_price);
-    println!("Conversion Factor: {:.4}", cf);
-    println!("Notional: ${:.0}", notional);
-    println!("NPV: ${:.2}", npv.amount());
-
-    // For a long position with quoted > model, NPV should be positive
-    // The exact value depends on the model price, but it should be positive
-    // and scale with notional
-
-    // Verify:
-    // 1. NPV currency matches future currency
-    assert_eq!(
-        npv.currency(),
-        future.terms.currency,
-        "NPV currency should match future currency"
-    );
-
-    // 2. NPV magnitude is reasonable (should be less than notional)
-    assert!(
-        npv.amount().abs() < notional,
-        "NPV magnitude should be less than notional"
-    );
-
-    // 3. For most realistic scenarios with quoted around 125.50 and market rate 6%,
-    //    model price will be in the range 90-110, giving a positive NPV for long
-    // Note: We can't assert positive without knowing exact model price,
-    //       but we can verify the calculation mechanics work
-    println!("NPV calculation successful for long position");
-}
-
-#[test]
 fn test_npv_short_position() {
     // Setup: Short position (opposite sign to long)
     let entry_price = 125.50;
@@ -355,7 +295,6 @@ fn test_npv_short_position() {
 
     let future = create_test_bond_future(notional, entry_price, Position::Short, expiry);
 
-    // Use same CTD bond and market as long position test
     let ctd_bond = create_test_bond(
         100_000.0,
         0.05,
@@ -377,11 +316,12 @@ fn test_npv_short_position() {
     let npv_long = npv_with_ctd(&future_long, &ctd_bond, cf, &market, as_of)
         .expect("Failed to calculate NPV for long position");
 
-    println!("\n=== NPV Short Position Test ===");
-    println!("Entry Price: {:.4}", entry_price);
-    println!("Conversion Factor: {:.4}", cf);
-    println!("NPV Short: ${:.2}", npv_short.amount());
-    println!("NPV Long: ${:.2}", npv_long.amount());
+    assert_eq!(npv_long.currency(), future_long.terms.currency);
+    assert!(
+        npv_long.amount().abs() < notional,
+        "Long NPV should be smaller than the notional, got {}",
+        npv_long.amount()
+    );
 
     // Verify that short NPV = -1 × long NPV (within floating point precision)
     let expected_short = -npv_long.amount();
@@ -391,8 +331,6 @@ fn test_npv_short_position() {
         npv_short.amount(),
         expected_short
     );
-
-    println!("NPV calculation successful: Short = -Long (within precision)");
 }
 
 // ========== Pricer Registration Tests ==========

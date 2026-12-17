@@ -1,18 +1,19 @@
 //! Forward-curve construction, positive-factor evaluation, and interval rate queries.
 
-use super::super::DiscountCurve;
 use super::super::common::factor::FactorCore;
 use super::super::common::factor::{
     dated_points_to_knots, df_between_admitted_factors, simple_rate_from_factors,
     zero_rate_points_to_factors,
 };
 use super::super::common::{signed_curve_year_fraction, validate_curve_clock};
+use super::super::{DiscountCurve, ShortRateQuotes};
 use super::ForwardCurveBuilder;
 use super::wire::RawForwardCurve;
 use crate::dates::{Date, DayCount, Tenor};
 use crate::math::Compounding;
 use crate::math::interp::{ExtrapolationPolicy, InterpStyle, exact_f64_eq};
 use crate::types::CurveId;
+use std::sync::Arc;
 
 /// Positive normalized factor curve for projecting floating-rate index fixings.
 ///
@@ -29,6 +30,8 @@ pub struct ForwardCurve {
     pub(crate) index_tenor: Option<Tenor>,
     /// Exact typed recipe used to replay calibration after quote shocks.
     pub(crate) rate_calibration: Option<super::super::RateCalibrationRecipe>,
+    /// Dated short-end market quotes for independent quote reconstruction.
+    pub(super) short_rate_quotes: Option<Arc<ShortRateQuotes>>,
     /// Opaque FX policy stamp when bootstrap used cross-currency assumptions.
     pub(crate) fx_policy: Option<String>,
 }
@@ -47,6 +50,7 @@ impl ForwardCurve {
             style: None,
             extrapolation: None,
             rate_calibration: None,
+            short_rate_quotes: None,
             fx_policy: None,
             transform: None,
         }
@@ -203,6 +207,7 @@ impl ForwardCurve {
             core: discount.core.clone(),
             index_tenor,
             rate_calibration: None,
+            short_rate_quotes: None,
             fx_policy: discount.fx_policy.clone(),
         }
     }
@@ -281,6 +286,12 @@ impl ForwardCurve {
         &self,
     ) -> Option<&crate::market_data::term_structures::RateCalibrationRecipe> {
         self.rate_calibration.as_ref()
+    }
+
+    /// Dated market inputs for short-end quote risk, if supplied on the original curve.
+    #[must_use]
+    pub fn short_rate_quotes(&self) -> Option<&ShortRateQuotes> {
+        self.short_rate_quotes.as_deref()
     }
 
     /// Opaque FX policy stamp set by calibration, if any.

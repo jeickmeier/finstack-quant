@@ -18,6 +18,12 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/recovery_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Recovery model specification for configuration and serialization.",
+  "examples": [
+    {
+      "rate": 0.4,
+      "type": "constant"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

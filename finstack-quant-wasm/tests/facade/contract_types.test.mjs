@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 import { createWireCodec } from '../../codec/codec.mjs';
 import init, {
   analytics,
@@ -122,11 +123,31 @@ function typecheck(declarations) {
 
 test('calibration envelopes, results, dry runs and canonical JSON match the generated types', () => {
   const declarations = [];
+  const codec = createWireCodec(calibration.schema.get('calibration.schema.json', 'bundled'));
+  let checkedSteps = 0;
   for (const file of readdirSync(EXAMPLES)
     .filter((name) => name.endsWith('.json'))
     .sort()) {
     const name = file.replace(/\W/g, '_');
-    const envelope = JSON.parse(readFileSync(new URL(file, EXAMPLES), 'utf8'));
+    const text = readFileSync(new URL(file, EXAMPLES), 'utf8');
+    const envelope = JSON.parse(text);
+    assert.deepEqual(codec.parse(text), envelope, file);
+    assert.deepEqual(JSON.parse(codec.stringify(envelope)), envelope, file);
+    for (const i of envelope.plan.steps.keys()) {
+      const invalid = structuredClone(envelope);
+      invalid.plan.steps[i].unknown_extra_field = true;
+      const atStep = (error) => {
+        assert.ok(error instanceof z.ZodError, file);
+        const [issue] = error.issues;
+        assert.equal(issue.code, 'unrecognized_keys', file);
+        assert.deepEqual(issue.keys, ['unknown_extra_field'], file);
+        assert.deepEqual(issue.path, ['plan', 'steps', i], file);
+        return true;
+      };
+      assert.throws(() => codec.parse(JSON.stringify(invalid)), atStep, file);
+      assert.throws(() => codec.stringify(invalid), atStep, file);
+      checkedSteps++;
+    }
     declarations.push([`${name}_input`, 'fq.CalibrationEnvelope', envelope]);
     const canonical = calibration.validateCalibration(envelope);
     declarations.push([`${name}_canonical`, 'fq.CalibrationEnvelope', canonical]);
@@ -142,6 +163,7 @@ test('calibration envelopes, results, dry runs and canonical JSON match the gene
     ]);
   }
   assert.equal(declarations.length, 48, 'all twelve shipped examples are exercised');
+  assert.equal(checkedSteps, 21, 'all shipped calibration steps reject unknown fields');
   const broken = {
     schema: 'finstack_quant.calibration/1',
     plan: {
@@ -195,7 +217,10 @@ test('materialization bundles and reports match the generated types', () => {
   typecheck(declarations);
 });
 
-test('a Monte Carlo valuation matches the generated result type', () => {
+test('server JSON parsed by the codec matches the generated result type', () => {
+  // The path of an application that prices in Python and renders in the
+  // browser: canonical JSON text (what Python `ValuationResult.to_json()`
+  // writes), parsed against the bundled schema with no engine in the page.
   const golden = JSON.parse(readFileSync(BARRIER, 'utf8'));
   const envelope = structuredClone(golden.instrument);
   Object.assign(envelope.instrument.spec, {
@@ -211,35 +236,17 @@ test('a Monte Carlo valuation matches the generated result type', () => {
     []
   );
   assert.equal(typeof result.details.data.seed, 'string');
-  typecheck([['valuation', 'fq.ValuationResult', result]]);
-});
-
-test('server JSON parsed by the codec matches the generated result type', () => {
-  // The path of an application that prices in Python and renders in the
-  // browser: canonical JSON text (what Python `ValuationResult.to_json()`
-  // writes), parsed against the bundled schema with no engine in the page.
-  const golden = JSON.parse(readFileSync(BARRIER, 'utf8'));
-  const envelope = structuredClone(golden.instrument);
-  Object.assign(envelope.instrument.spec, {
-    monitoring: { type: 'discrete', observation_dates: ['2026-05-29', '2026-06-30', '2026-07-30'] },
-    monitoring_start_date: '2026-05-29',
-    instrument_pricing_overrides: { model_config: { mc_paths: 256 } },
-  });
-  const text = valuations.valuationResultToJson(
-    valuations.instruments.priceInstrument(
-      JSON.stringify(envelope),
-      JSON.stringify(golden.market.data),
-      '2026-04-30',
-      'monte_carlo_gbm',
-      []
-    )
-  );
+  const text = valuations.valuationResultToJson(result);
   const codec = createWireCodec(schema.get('valuation_result.schema.json', 'bundled'));
   const parsed = codec.parse(text);
   assert.deepEqual(parsed, JSON.parse(text));
+  assert.equal(parsed.details.data.seed, result.details.data.seed);
   assert.ok(text.includes(`"seed":"${parsed.details.data.seed}"`), 'the seed text is exact');
   assert.equal(valuations.valuationResultToJson(codec.stringify(parsed)), text);
-  typecheck([['parsed', 'fq.ValuationResult', parsed]]);
+  typecheck([
+    ['valuation', 'fq.ValuationResult', result],
+    ['parsed', 'fq.ValuationResult', parsed],
+  ]);
 });
 
 const AS_OF = '2025-01-15';

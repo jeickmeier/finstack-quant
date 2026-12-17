@@ -294,22 +294,6 @@ fn homogeneous_pool_has_count_and_no_named_members() {
 
     assert!(data.get_issuer_weight("AnyIssuer").is_err());
     assert_eq!(data.num_constituents(), 125);
-}
-
-#[test]
-fn test_credit_index_no_issuer_curves() {
-    // Test issuer_ids() returns empty when no issuer curves
-    let hazard = Arc::new(sample_hazard_curve("CDX"));
-    let base_corr = Arc::new(sample_base_correlation_curve("CDX-BC"));
-
-    let data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
-        .index_credit_curve(hazard)
-        .base_correlation_curve(base_corr)
-        .build()
-        .expect("index without issuer curves");
-
     assert!(!data.has_issuer_curves());
     assert!(data.issuer_ids().is_empty());
 }

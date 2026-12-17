@@ -282,7 +282,10 @@ class CdsIndex(_FactoryOnly):
         ``CdsIndex::from_preset``): the premium leg takes the preset's fixed
         coupon and regional convention (day count, frequency, business-day rule,
         calendar, stub), pricing is ``"single_curve"``, ``index_factor`` is
-        ``1.0`` and the constituent list is empty.
+        ``1.0`` and the constituent list is empty. Protection pays at default.
+        The clean upfront and accrued rebate settle three business days after
+        valuation on the regional calendar. An explicitly booked upfront keeps
+        its own payment date.
 
         Parameters
         ----------
@@ -668,7 +671,7 @@ class CdsIndexBuilder(_FactoryOnly):
     ...     .side("pay")
     ...     .convention("isda_na")
     ...     .premium_leg(premium)
-    ...     .protection_leg(ProtectionLegSpec("CDX-IG-42-HZD", 0.4, 3))
+    ...     .protection_leg(ProtectionLegSpec("CDX-IG-42-HZD", 0.4, 0))
     ...     .pricing("single_curve")
     ...     .num_constituents(125)
     ...     .build()

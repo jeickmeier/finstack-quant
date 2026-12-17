@@ -103,13 +103,13 @@ def test_pyarrow_values_match_pandas_export_exactly() -> None:
     assert tbl.column("value").to_pylist() == df["value"].tolist()
     assert tbl.column("value_type").to_pylist() == df["value_type"].tolist()
 
-
-def test_null_handling_for_scalar_nodes() -> None:
-    # Scalar (non-Money) nodes leave amount/currency null in the long table.
-    tbl = pa.table(_statement_result().to_arrow("long"))
+    # Scalar nodes leave both Money columns null.
     assert tbl.column("amount").null_count == tbl.num_rows
     assert tbl.column("currency").null_count == tbl.num_rows
     assert all(v is None for v in tbl.column("amount").to_pylist())
+
+    md = tbl.schema.field("node_id").metadata or {}
+    assert md.get(b"finstack:role") == b"dimension"
 
 
 def test_polars_roundtrip_matches_values_exactly() -> None:
@@ -126,12 +126,6 @@ def test_arrow_table_is_reusable_across_consumers() -> None:
     first = pa.table(at)
     second = pa.table(at)  # fresh stream per __arrow_c_stream__ call
     assert first.equals(second)
-
-
-def test_field_metadata_carries_roles() -> None:
-    tbl = pa.table(_statement_result().to_arrow("long"))
-    md = tbl.schema.field("node_id").metadata or {}
-    assert md.get(b"finstack:role") == b"dimension"
 
 
 def test_to_arrow_wide_shape() -> None:

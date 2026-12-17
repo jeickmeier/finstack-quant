@@ -612,6 +612,7 @@ mod tests {
     #[test]
     fn test_compile_literal() {
         let ast = StmtExpr::literal(42.0);
+        assert_eq!(ast, StmtExpr::Literal(42.0));
         let expr = compile(&ast).expect("should compile successfully");
 
         match expr.node {
@@ -623,6 +624,7 @@ mod tests {
     #[test]
     fn test_compile_node_ref() {
         let ast = StmtExpr::NodeRef("revenue".into());
+        assert_eq!(ast, StmtExpr::NodeRef(NodeId::new("revenue")));
         let expr = compile(&ast).expect("should compile successfully");
 
         match expr.node {
@@ -634,6 +636,7 @@ mod tests {
     #[test]
     fn test_compile_addition() {
         let ast = StmtExpr::bin_op(BinOp::Add, StmtExpr::literal(1.0), StmtExpr::literal(2.0));
+        assert!(matches!(&ast, StmtExpr::BinOp { op: BinOp::Add, .. }));
 
         let expr = compile(&ast).expect("should compile successfully");
 
@@ -650,6 +653,13 @@ mod tests {
             "lag",
             vec![StmtExpr::NodeRef("revenue".into()), StmtExpr::literal(1.0)],
         );
+        match &ast {
+            StmtExpr::Call { func, args } => {
+                assert_eq!(func, "lag");
+                assert_eq!(args.len(), 2);
+            }
+            _ => panic!("Expected Call"),
+        }
 
         let expr = compile(&ast).expect("should compile successfully");
 
@@ -664,6 +674,15 @@ mod tests {
     #[test]
     fn test_compile_from_parse() {
         let ast = parse_formula("revenue - cogs").expect("should parse successfully");
+        assert_eq!(
+            ast,
+            StmtExpr::BinOp {
+                op: BinOp::Sub,
+                left: Box::new(StmtExpr::NodeRef(NodeId::new("revenue"))),
+                right: Box::new(StmtExpr::NodeRef(NodeId::new("cogs"))),
+            }
+        );
+
         let expr = compile(&ast).expect("should compile successfully");
 
         // Should compile successfully to a BinOp
@@ -676,6 +695,7 @@ mod tests {
     #[test]
     fn test_compile_complex_expression() {
         let ast = parse_formula("(revenue - cogs) / revenue").expect("should parse successfully");
+        assert!(matches!(&ast, StmtExpr::BinOp { op: BinOp::Div, .. }));
         let expr = compile(&ast);
 
         assert!(expr.is_ok());

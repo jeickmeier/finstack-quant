@@ -153,6 +153,13 @@ fn test_cdr_mdr_golden_conversion() {
             actual_mdr
         );
 
+        if cdr == 0.02 {
+            assert!(
+                (actual_mdr - 0.001683).abs() < 0.00001,
+                "2% CDR should give a monthly rate near 0.168%, got {actual_mdr}"
+            );
+        }
+
         // Verify roundtrip
         let cdr_back = monthly_to_annual(actual_mdr).expect("valid MDR");
         assert!(
@@ -164,33 +171,6 @@ fn test_cdr_mdr_golden_conversion() {
             cdr_back
         );
     }
-}
-
-#[test]
-fn test_cdr_mdr_golden_2_percent() {
-    // 2% CDR is standard for CLO modeling
-    // Reference: Moody's CLO methodology
-
-    let cdr = 0.02;
-    let mdr = annual_to_monthly(cdr).unwrap();
-
-    // Expected: 1 - 0.98^(1/12) = 0.0016833...
-    let expected = 1.0 - 0.98_f64.powf(1.0 / 12.0);
-
-    assert!(
-        (mdr - expected).abs() < RATE_TOLERANCE,
-        "2% CDR should give MDR = {}, got {}",
-        expected,
-        mdr
-    );
-
-    // Verify approximately 0.168% monthly (0.001683...)
-    // The exact value is 0.00168334..., not 0.001679
-    assert!(
-        (mdr - 0.001683).abs() < 0.00001,
-        "2% CDR MDR should be approximately 0.168% (got {})",
-        mdr
-    );
 }
 
 // Moody's WARF Golden Tests

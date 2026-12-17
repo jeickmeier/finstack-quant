@@ -140,23 +140,17 @@ fn obsolete_strict_load_error_kinds_are_rejected() {
 }
 
 #[test]
-fn validate_empty_envelope_has_no_errors() {
-    let json = serde_json::to_string(&empty_envelope("empty")).expect("serialize");
-    let env = parse_envelope(&json).expect("parse");
-    validate_calibration(&env).expect("validate");
-    assert_eq!(env.plan.id, "empty");
-    let report = validate(&env);
-    assert!(report.errors.is_empty());
-    assert!(report.dependency_graph.nodes.is_empty());
-}
-
-#[test]
 fn validated_envelope_preserves_schema_and_content_hash() {
     let original = empty_envelope("empty");
     let expected_hash = original.content_hash().expect("fixture hash");
     let json = serde_json::to_string(&original).expect("serialize");
     let parsed = parse_envelope(&json).expect("parse");
     validate_calibration(&parsed).expect("validate");
+    assert_eq!(parsed.plan.id, "empty");
+    let report = validate(&parsed);
+    assert!(report.errors.is_empty());
+    assert!(report.dependency_graph.nodes.is_empty());
+
     assert_eq!(parsed.content_hash().expect("parsed hash"), expected_hash);
     let canonical = parsed.to_json_pretty().expect("serialize envelope");
     let (reparsed, _) =
@@ -188,7 +182,12 @@ fn strict_parse_preserves_diagnostic() {
     let json = details.to_json();
     assert!(json.contains("\"stage\":\"ingestion\""));
     assert!(json.contains("strict_load") && json.contains("cause"));
-    assert!(dry_run("not json").is_err());
+
+    let error = dry_run("not json").expect_err("malformed JSON");
+    let EnvelopeError::StrictLoad { message, .. } = error else {
+        unreachable!("malformed JSON should produce a strict load error");
+    };
+    assert!(!message.is_empty());
 }
 
 #[test]
@@ -213,18 +212,6 @@ fn validate_step_with_undefined_quote_set_errors() {
         assert_eq!(details.category, "undefined_quote_set");
         assert!(details.cause.contains("nonexistent_set"));
     }
-}
-
-#[test]
-fn dry_run_returns_json_for_minimal_envelope() {
-    let env = empty_envelope("smoke");
-    let json = serde_json::to_string(&env).expect("serialize");
-    let report = dry_run(&json).expect("dry run succeeds");
-    assert!(report.errors.is_empty());
-    let report_json = report.to_json_pretty().expect("serialize report");
-    let parsed: serde_json::Value = serde_json::from_str(&report_json).expect("json");
-    assert!(parsed.get("errors").is_some());
-    assert!(parsed.get("dependency_graph").is_some());
 }
 
 #[test]

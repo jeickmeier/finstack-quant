@@ -29,7 +29,8 @@ fn public_helper_produces_positive_finite_override() {
         .insert(test_discount_curve(as_of, "D"))
         .expect("insert market curve")
         .insert_surface(test_surface(as_of));
-    let base_vol = calibrate_bermudan_lmm_base_vol(&test_swaption(), &market, as_of)
+    let swaption = test_swaption();
+    let base_vol = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
         .expect("LMM base-vol calibration");
 
     use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, ParametricCurve};
@@ -43,7 +44,7 @@ fn public_helper_produces_positive_finite_override() {
         .insert(native)
         .expect("insert native curve")
         .insert_surface(test_surface(as_of));
-    let analytic_vol = calibrate_bermudan_lmm_base_vol(&test_swaption(), &analytic_market, as_of)
+    let analytic_vol = calibrate_bermudan_lmm_base_vol(&swaption, &analytic_market, as_of)
         .expect("analytic curve LMM fit");
     assert!((base_vol - analytic_vol).abs() < 1e-12);
     assert!(base_vol.is_finite() && base_vol > 0.0);
@@ -51,6 +52,12 @@ fn public_helper_produces_positive_finite_override() {
         (base_vol - SURFACE_VOL).abs() > 1.0e-6,
         "the forward-loading scale must not be the raw swaption quote"
     );
+
+    let parsed = BermudanSwaption::from_envelope_json(&bermudan_envelope_json(swaption))
+        .expect("parse Bermudan envelope");
+    let from_json = calibrate_bermudan_lmm_base_vol(&parsed, &market, as_of)
+        .expect("JSON LMM base-vol calibration");
+    assert_eq!(base_vol, from_json);
 }
 
 #[test]
@@ -241,23 +248,6 @@ fn bermudan_envelope_json(swaption: BermudanSwaption) -> String {
         ),
     );
     serde_json::to_string(&envelope).expect("serialize Bermudan envelope")
-}
-
-#[test]
-fn from_json_matches_typed_helper() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 17).expect("as of");
-    let market = MarketContext::new()
-        .insert(test_discount_curve(as_of, "D"))
-        .expect("insert market curve")
-        .insert_surface(test_surface(as_of));
-    let swaption = test_swaption();
-    let typed = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
-        .expect("typed LMM base-vol calibration");
-    let parsed = BermudanSwaption::from_envelope_json(&bermudan_envelope_json(swaption))
-        .expect("parse Bermudan envelope");
-    let from_json = calibrate_bermudan_lmm_base_vol(&parsed, &market, as_of)
-        .expect("JSON LMM base-vol calibration");
-    assert_eq!(typed, from_json);
 }
 
 #[test]

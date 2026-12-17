@@ -1,7 +1,6 @@
 //! Market standards and industry benchmark tests for FX Spot.
 
 use super::super::common::*;
-use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::{
     currency::Currency,
@@ -12,20 +11,6 @@ use finstack_quant_core::{
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 use std::sync::Arc;
-
-#[test]
-fn test_standard_eurusd_t_plus_2_settlement() {
-    // Market standard: FX spot settles T+2 business days
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-    let as_of = d(2025, 1, 15); // Wednesday
-
-    let cashflows = fx.dated_cashflows(&market, as_of).unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    // T+2 from Wed = Fri (accounting for weekends)
-    assert_eq!(cashflows[0].0, d(2025, 1, 17));
-}
 
 #[test]
 fn test_standard_major_currency_pairs() {
@@ -248,16 +233,4 @@ fn test_triangular_arbitrage_absence() {
         LARGE_EPSILON,
         "No triangular arbitrage",
     );
-}
-
-#[test]
-fn test_zero_value_at_par() {
-    // At spot rate, the NPV represents the quote currency amount
-    // This is not zero-value like a swap at par, but confirms pricing logic
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    assert_eq!(pv.currency(), Currency::USD);
-    approx_eq(pv.amount(), 1_200_000.0, EPSILON, "PV at spot");
 }

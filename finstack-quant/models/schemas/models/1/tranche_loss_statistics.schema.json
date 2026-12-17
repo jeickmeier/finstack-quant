@@ -2,6 +2,21 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/tranche_loss_statistics.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Loss statistics for one attachment/detachment tranche over a simulated pool loss distribution.",
+  "examples": [
+    {
+      "attachment": 0.03,
+      "detachment": 0.07,
+      "expected_loss_amount": 15000.0,
+      "expected_loss_fraction": 0.375,
+      "expected_shortfall_amount": 40000.0,
+      "expected_shortfall_fraction": 1.0,
+      "prob_attachment_breached": 0.5,
+      "prob_full_writedown": 0.25,
+      "tranche_notional": 40000.0,
+      "var_amount": 20000.0,
+      "var_fraction": 0.5
+    }
+  ],
   "properties": {
     "attachment": {
       "description": "Tranche attachment point as a fraction of pool notional, in `[0, 1)`.",

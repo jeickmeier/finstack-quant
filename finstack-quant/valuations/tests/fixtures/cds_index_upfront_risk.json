@@ -1,0 +1,189 @@
+{
+  "schema": "finstack_quant.calibration/1",
+  "plan": {
+    "id": "index_risk_equivalence",
+    "description": "Two synthetic curves for the same fixed-coupon index. The par quotes are the full-precision par_spread results at the two upfront pillars, captured before testing.",
+    "quote_sets": {
+      "rates": [
+        "DEP-1M",
+        "SWAP-3Y",
+        "SWAP-6Y"
+      ],
+      "upfront": [
+        "UPFRONT-3Y",
+        "UPFRONT-5Y"
+      ],
+      "par": [
+        "PAR-3Y",
+        "PAR-5Y"
+      ]
+    },
+    "steps": [
+      {
+        "id": "USD-OIS",
+        "quote_set": "rates",
+        "kind": "discount",
+        "curve_id": "USD-OIS",
+        "overnight_projection": {
+          "index_id": "USD-ISDA-OIS",
+          "projection_curve_id": "USD-OIS"
+        },
+        "currency": "USD",
+        "base_date": "2026-12-16",
+        "method": "bootstrap",
+        "interpolation": "log_linear",
+        "extrapolation": "extend",
+        "conventions": {
+          "curve_day_count": "act_365f"
+        }
+      },
+      {
+        "id": "HZ-INDEX",
+        "quote_set": "upfront",
+        "kind": "hazard",
+        "curve_id": "HZ-INDEX",
+        "entity": "INDEX",
+        "seniority": "senior",
+        "currency": "USD",
+        "base_date": "2026-12-16",
+        "discount_curve_id": "USD-OIS",
+        "recovery_rate": 0.4,
+        "notional": 1.0,
+        "method": "bootstrap",
+        "doc_clause": "isda_na",
+        "cds_valuation_convention": "bloomberg_cdsw_clean"
+      },
+      {
+        "id": "HZ-PAR",
+        "quote_set": "par",
+        "kind": "hazard",
+        "curve_id": "HZ-PAR",
+        "entity": "INDEX",
+        "seniority": "senior",
+        "currency": "USD",
+        "base_date": "2026-12-16",
+        "discount_curve_id": "USD-OIS",
+        "recovery_rate": 0.4,
+        "notional": 1.0,
+        "method": "bootstrap",
+        "doc_clause": "isda_na",
+        "cds_valuation_convention": "bloomberg_cdsw_clean"
+      }
+    ],
+    "settings": {
+      "fx": {
+        "pivot_currency": "USD",
+        "cache_capacity": 256
+      },
+      "hazard_curve": {
+        "index_settlement": true
+      }
+    }
+  },
+  "market_data": [
+    {
+      "kind": "rate_quote",
+      "type": "deposit",
+      "id": "DEP-1M",
+      "index": "USD-ISDA-OIS",
+      "pillar": {
+        "tenor": {
+          "count": 1,
+          "unit": "months"
+        }
+      },
+      "rate": 0.04
+    },
+    {
+      "kind": "rate_quote",
+      "type": "swap",
+      "id": "SWAP-3Y",
+      "index": "USD-ISDA-OIS",
+      "pillar": {
+        "tenor": {
+          "count": 3,
+          "unit": "years"
+        }
+      },
+      "rate": 0.042
+    },
+    {
+      "kind": "rate_quote",
+      "type": "swap",
+      "id": "SWAP-6Y",
+      "index": "USD-ISDA-OIS",
+      "pillar": {
+        "tenor": {
+          "count": 6,
+          "unit": "years"
+        }
+      },
+      "rate": 0.045
+    },
+    {
+      "kind": "cds_quote",
+      "type": "cds_upfront",
+      "id": "UPFRONT-3Y",
+      "entity": "INDEX",
+      "convention": {
+        "currency": "USD",
+        "doc_clause": "isda_na"
+      },
+      "pillar": {
+        "date": "2029-12-20"
+      },
+      "recovery_rate": 0.4,
+      "coupon_bp": 100.0,
+      "upfront_basis": "clean",
+      "upfront_fraction": -0.004
+    },
+    {
+      "kind": "cds_quote",
+      "type": "cds_upfront",
+      "id": "UPFRONT-5Y",
+      "entity": "INDEX",
+      "convention": {
+        "currency": "USD",
+        "doc_clause": "isda_na"
+      },
+      "pillar": {
+        "date": "2031-12-20"
+      },
+      "recovery_rate": 0.4,
+      "coupon_bp": 100.0,
+      "upfront_basis": "clean",
+      "upfront_fraction": 0.02
+    },
+    {
+      "kind": "cds_quote",
+      "type": "cds_par_spread",
+      "id": "PAR-3Y",
+      "entity": "INDEX",
+      "convention": {
+        "currency": "USD",
+        "doc_clause": "isda_na"
+      },
+      "pillar": {
+        "date": "2029-12-20"
+      },
+      "recovery_rate": 0.4,
+      "spread_bp": 85.70443528194917
+    },
+    {
+      "kind": "cds_quote",
+      "type": "cds_par_spread",
+      "id": "PAR-5Y",
+      "entity": "INDEX",
+      "convention": {
+        "currency": "USD",
+        "doc_clause": "isda_na"
+      },
+      "pillar": {
+        "date": "2031-12-20"
+      },
+      "recovery_rate": 0.4,
+      "spread_bp": 145.91899269720565
+    }
+  ],
+  "prior_market": []
+}

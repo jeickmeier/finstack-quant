@@ -6,9 +6,9 @@
 //!
 //! Exposed metrics:
 //! - Delta, Gamma, Vega, Theta
-//! - CS01 (quoted CDS spread sensitivity)
+//! - CS01 (equivalent running par spread sensitivity)
 //! - DV01 (swap-curve quote sensitivity; canonical IR sensitivity)
-//! - ParSpread (Bloomberg CDSO ATM forward spread in bp)
+//! - ParSpread (delivered forward in bp, including front-end loss in CDX market mode)
 //! - Implied Volatility
 
 pub(crate) mod delta;

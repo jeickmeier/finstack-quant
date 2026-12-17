@@ -2,7 +2,7 @@
 //!
 //! Measures performance of CDS option operations:
 //! - Present value (NPV) calculation
-//! - Greeks (delta, gamma, vega, theta)
+//! - Vega and theta. Quote-replay Greeks live in calibration/benches/credit_cs01_pricing.rs.
 //! - Implied volatility calculation
 //!
 //! Tests across multiple tenors and option types (calls/puts).
@@ -67,6 +67,7 @@ fn create_cds_option(
 fn create_index_cds_option() -> CdsOption {
     let mut option = create_cds_option(OptionType::Call, 1, 5);
     option.underlying_is_index = true;
+    option.strike_index_factor = Some(1.0);
     option.index_factor = 1.0;
     option.coupon_bp = Some(Decimal::new(100, 0));
     option.protection_start_convention = ProtectionStartConvention::Spot;
@@ -196,50 +197,6 @@ fn bench_cds_option_greeks(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_option_greeks");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    group.bench_function("delta", |b| {
-        let market = create_market();
-        let option = create_cds_option(OptionType::Call, 6, 5);
-        support::bench(
-            b,
-            || {
-                *option
-                    .price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        &[MetricId::Delta],
-                        PricingOptions::default(),
-                    )
-                    .expect("CDS option delta")
-                    .measures
-                    .get("delta")
-                    .expect("delta measure")
-            },
-            |value| assert!(value.is_finite()),
-        );
-    });
-
-    group.bench_function("gamma", |b| {
-        let market = create_market();
-        let option = create_cds_option(OptionType::Call, 6, 5);
-        support::bench(
-            b,
-            || {
-                *option
-                    .price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        &[MetricId::Gamma],
-                        PricingOptions::default(),
-                    )
-                    .expect("CDS option gamma")
-                    .measures
-                    .get("gamma")
-                    .expect("gamma measure")
-            },
-            |value| assert!(value.is_finite()),
-        );
-    });
-
     group.bench_function("vega", |b| {
         let market = create_market();
         let option = create_cds_option(OptionType::Call, 6, 5);
@@ -281,43 +238,6 @@ fn bench_cds_option_greeks(c: &mut Criterion) {
                     .expect("theta measure")
             },
             |value| assert!(value.is_finite()),
-        );
-    });
-
-    group.finish();
-}
-
-fn bench_cds_option_all_greeks(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cds_option_all_greeks");
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-
-    group.bench_function("all_greeks_sequential", |b| {
-        let market = create_market();
-        let option = create_cds_option(OptionType::Call, 6, 5);
-        support::bench(
-            b,
-            || {
-                let res = option
-                    .price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        &[
-                            MetricId::Delta,
-                            MetricId::Gamma,
-                            MetricId::Vega,
-                            MetricId::Theta,
-                        ],
-                        PricingOptions::default(),
-                    )
-                    .expect("CDS option all greeks");
-                [
-                    *res.measures.get("delta").expect("delta"),
-                    *res.measures.get("gamma").expect("gamma"),
-                    *res.measures.get("vega").expect("vega"),
-                    *res.measures.get("theta").expect("theta"),
-                ]
-            },
-            |values| assert!(values.iter().all(|value| value.is_finite())),
         );
     });
 
@@ -384,7 +304,6 @@ criterion_group!(
     benches,
     bench_cds_option_npv,
     bench_cds_option_greeks,
-    bench_cds_option_all_greeks,
     bench_cds_option_implied_vol,
     bench_cds_index_option_npv
 );

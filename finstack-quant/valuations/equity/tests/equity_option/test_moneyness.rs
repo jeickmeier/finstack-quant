@@ -9,37 +9,6 @@ use time::macros::date;
 // ==================== VALUE TESTS ====================
 
 #[test]
-fn test_moneyness_ordering_call() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let spot = 100.0;
-
-    let itm_call = create_call(as_of, expiry, 90.0);
-    let atm_call = create_call(as_of, expiry, 100.0);
-    let otm_call = create_call(as_of, expiry, 110.0);
-
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
-
-    let itm_pv = itm_call.value(&market, as_of).unwrap().amount();
-    let atm_pv = atm_call.value(&market, as_of).unwrap().amount();
-    let otm_pv = otm_call.value(&market, as_of).unwrap().amount();
-
-    // ITM > ATM > OTM
-    assert!(
-        itm_pv > atm_pv,
-        "ITM call ({}) > ATM call ({})",
-        itm_pv,
-        atm_pv
-    );
-    assert!(
-        atm_pv > otm_pv,
-        "ATM call ({}) > OTM call ({})",
-        atm_pv,
-        otm_pv
-    );
-}
-
-#[test]
 fn test_moneyness_ordering_put() {
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
@@ -149,46 +118,6 @@ fn test_delta_behavior_put() {
 // ==================== INTRINSIC VS TIME VALUE ====================
 
 #[test]
-fn test_itm_call_exceeds_intrinsic() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 90.0;
-    let spot = 100.0;
-
-    let call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
-
-    let pv = call.value(&market, as_of).unwrap().amount();
-    let intrinsic = (spot - strike) * call.quantity;
-
-    assert!(
-        pv > intrinsic,
-        "ITM call PV ({}) should exceed intrinsic ({})",
-        pv,
-        intrinsic
-    );
-}
-
-#[test]
-fn test_otm_call_is_all_time_value() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 110.0;
-    let spot = 100.0;
-
-    let call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
-
-    let pv = call.value(&market, as_of).unwrap().amount();
-    let intrinsic = (spot - strike).max(0.0) * call.quantity;
-
-    // OTM intrinsic is zero
-    approx_eq(intrinsic, 0.0, TIGHT_TOL, "OTM intrinsic");
-    // PV is all time value
-    assert_positive(pv, "OTM call time value");
-}
-
-#[test]
 fn test_atm_call_maximizes_time_value() {
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
@@ -208,6 +137,21 @@ fn test_atm_call_maximizes_time_value() {
     let itm_intrinsic = (spot - 90.0) * itm_call.quantity;
     let atm_intrinsic = (spot - 100.0).max(0.0) * atm_call.quantity;
     let otm_intrinsic = (spot - 110.0).max(0.0) * otm_call.quantity;
+
+    assert!(
+        itm_pv > atm_pv,
+        "ITM call ({itm_pv}) should exceed ATM call ({atm_pv})"
+    );
+    assert!(
+        atm_pv > otm_pv,
+        "ATM call ({atm_pv}) should exceed OTM call ({otm_pv})"
+    );
+    assert!(
+        itm_pv > itm_intrinsic,
+        "ITM call PV ({itm_pv}) should exceed intrinsic ({itm_intrinsic})"
+    );
+    approx_eq(otm_intrinsic, 0.0, TIGHT_TOL, "OTM intrinsic");
+    assert_positive(otm_pv, "OTM call time value");
 
     let itm_time_value = itm_pv - itm_intrinsic;
     let atm_time_value = atm_pv - atm_intrinsic;

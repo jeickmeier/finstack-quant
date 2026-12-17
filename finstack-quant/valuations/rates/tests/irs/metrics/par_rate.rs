@@ -189,36 +189,6 @@ fn par_rate_uses_the_selected_floating_leg_calculator_in_either_order() {
 }
 
 #[test]
-fn test_par_rate_flat_curve() {
-    // In flat 5% environment, par rate should be ~5%
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_standard_swap(as_of, end, dec!(0.05));
-    let market = build_flat_curves(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ParRate],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let par_rate = *result.measures.get("par_rate").unwrap();
-
-    // Par rate ≈ 5.07%, not exactly 5%: continuous OIS curve at 5% gives quarterly Act360
-    // simple forward rate of (e^(0.05×T)-1)/T ≈ 5.066% per the convention difference.
-    // Tolerance of 10bp covers the ~7bp compounding-convention offset.
-    assert!(
-        (par_rate - 0.05).abs() < 0.001,
-        "Par rate should be ~5.07% in flat 5% continuous curve (got {:.5})",
-        par_rate
-    );
-}
-
-#[test]
 fn test_par_rate_makes_npv_zero() {
     // Swap at par rate should have NPV ≈ 0
     let as_of = date!(2024 - 01 - 01);
@@ -237,6 +207,12 @@ fn test_par_rate_makes_npv_zero() {
         .unwrap();
 
     let par_rate = *result.measures.get("par_rate").unwrap();
+
+    // Allow 10 bp for the conversion from continuous to quarterly rates.
+    assert!(
+        (par_rate - 0.05).abs() < 0.001,
+        "Unexpected par rate on a flat 5% continuous curve: {par_rate}"
+    );
 
     // Create swap at par rate
     let swap_at_par = create_standard_swap(

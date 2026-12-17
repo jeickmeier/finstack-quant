@@ -118,22 +118,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_factor_definition_construction() {
-        let definition = FactorDefinition {
-            id: FactorId::new("USD-Rates"),
-            factor_type: FactorType::Rates,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![CurveId::new("USD-OIS")],
-                units: BumpUnits::RateBp,
-            },
-            description: Some("US dollar rates factor".into()),
-        };
-
-        assert_eq!(definition.id.as_str(), "USD-Rates");
-        assert_eq!(definition.factor_type, FactorType::Rates);
-    }
-
-    #[test]
     fn test_market_mapping_curve_parallel_serde() {
         let mapping = MarketMapping::CurveParallel {
             curve_ids: vec![CurveId::new("USD-OIS"), CurveId::new("USD-3M")],

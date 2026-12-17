@@ -19,6 +19,8 @@ struct UnresolvedMetricEntry {
     reason: String,
     /// Concrete expected/actual evidence for the gap.
     evidence: String,
+    /// Largest absolute residual covered by that evidence, in the metric's units.
+    max_abs_diff: f64,
 }
 
 /// Metric-specific unresolved entries for one fixture.
@@ -98,6 +100,12 @@ fn known_non_executable() -> Result<Vec<NonExecutableEntry>, String> {
             require_non_empty("metric", &metric_entry.metric)?;
             require_non_empty("reason", &metric_entry.reason)?;
             require_non_empty("evidence", &metric_entry.evidence)?;
+            if !metric_entry.max_abs_diff.is_finite() || metric_entry.max_abs_diff <= 0.0 {
+                return Err(format!(
+                    "invalid max_abs_diff for {}::{}",
+                    fixture_entry.path, metric_entry.metric
+                ));
+            }
             if !fixture.expected.contains_key(&metric_entry.metric) {
                 return Err(format!(
                     "unresolved metric '{}' is not expected by fixture '{}'",
@@ -190,11 +198,16 @@ fn classify_fixture_run(
                 "stale unresolved metric '{}' for {path:?}: comparison now passes; remove the allowlist entry",
                 entry.metric
             )),
-            (false, Some(entry)) => outcome.expected_unresolved.push(format!(
+            (false, Some(entry)) if result.abs_diff <= entry.max_abs_diff => outcome.expected_unresolved.push(format!(
                 "expected unresolved metric {path:?}::{}: {} Evidence: {}\n{}",
                 entry.metric,
                 entry.reason,
                 entry.evidence,
+                result.failure_message(&path.display().to_string())
+            )),
+            (false, Some(entry)) => outcome.failures.push(format!(
+                "unresolved metric outside documented gap (max_abs_diff={}):\n{}",
+                entry.max_abs_diff,
                 result.failure_message(&path.display().to_string())
             )),
             (false, None) => outcome
@@ -293,26 +306,14 @@ mod unresolved_metric_tests {
             metric: metric.to_string(),
             reason: "known benchmark gap".to_string(),
             evidence: "expected 1, actual 2".to_string(),
+            max_abs_diff: 1.0,
         }
     }
 
-    fn passed(metric: &str) -> crate::golden::tolerance::ComparisonResult {
+    fn compared(metric: &str, actual: f64) -> crate::golden::tolerance::ComparisonResult {
         compare(
             metric,
-            1.0,
-            1.0,
-            &ToleranceEntry {
-                abs: Some(0.01),
-                rel: None,
-                tolerance_reason: None,
-            },
-        )
-    }
-
-    fn failed(metric: &str) -> crate::golden::tolerance::ComparisonResult {
-        compare(
-            metric,
-            2.0,
+            actual,
             1.0,
             &ToleranceEntry {
                 abs: Some(0.01),
@@ -339,7 +340,7 @@ mod unresolved_metric_tests {
         let outcome = classify_fixture_run(
             Path::new("fixture.json"),
             &[unresolved("npv")],
-            Ok(vec![failed("dv01"), failed("npv")]),
+            Ok(vec![compared("dv01", 2.0), compared("npv", 2.0)]),
         );
         assert_eq!(outcome.failures.len(), 1);
         assert!(outcome.failures[0].contains("dv01"));
@@ -351,7 +352,7 @@ mod unresolved_metric_tests {
         let outcome = classify_fixture_run(
             Path::new("fixture.json"),
             &[unresolved("npv")],
-            Ok(vec![failed("npv")]),
+            Ok(vec![compared("npv", 2.0)]),
         );
         assert!(outcome.failures.is_empty());
         assert_eq!(outcome.expected_unresolved.len(), 1);
@@ -359,11 +360,25 @@ mod unresolved_metric_tests {
     }
 
     #[test]
+    fn listed_metric_cannot_hide_a_larger_or_nonfinite_gap() {
+        for actual in [2.01, -0.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let outcome = classify_fixture_run(
+                Path::new("fixture.json"),
+                &[unresolved("npv")],
+                Ok(vec![compared("npv", actual)]),
+            );
+            assert_eq!(outcome.failures.len(), 1, "actual={actual}");
+            assert!(outcome.failures[0].contains("npv"));
+            assert!(outcome.expected_unresolved.is_empty());
+        }
+    }
+
+    #[test]
     fn listed_metric_pass_is_stale_and_fatal() {
         let outcome = classify_fixture_run(
             Path::new("fixture.json"),
             &[unresolved("npv")],
-            Ok(vec![passed("npv")]),
+            Ok(vec![compared("npv", 1.0)]),
         );
         assert_eq!(outcome.failures.len(), 1);
         assert!(outcome.failures[0].contains("stale"));
@@ -374,7 +389,7 @@ mod unresolved_metric_tests {
         let outcome = classify_fixture_run(
             Path::new("fixture.json"),
             &[unresolved("not_a_metric")],
-            Ok(vec![passed("npv")]),
+            Ok(vec![compared("npv", 1.0)]),
         );
         assert_eq!(outcome.failures.len(), 1);
         assert!(outcome.failures[0].contains("not_a_metric"));
@@ -475,7 +490,7 @@ mod unresolved_metric_tests {
         let outcome = classify_fixture_run(
             Path::new("fixture.json"),
             &[unresolved("npv"), unresolved("dv01")],
-            Ok(vec![failed("npv"), failed("dv01")]),
+            Ok(vec![compared("npv", 2.0), compared("dv01", 2.0)]),
         );
         assert!(outcome.failures.is_empty());
         assert_eq!(outcome.expected_unresolved.len(), 2);

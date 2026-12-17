@@ -313,24 +313,6 @@ mod tests {
         )
     }
 
-    /// Regression: with no credit curve, CS01 previously returned a silent 0.0.
-    /// The z-spread fallback must produce a materially negative CS01 for a
-    /// long busted convert (wider spreads reduce the cash-component PV).
-    #[test]
-    fn cs01_zspread_fallback_is_negative_and_material() {
-        let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
-        let mut ctx = make_context(make_bond_without_credit_curve(), as_of);
-        let cs01 = super::Cs01Calculator
-            .calculate(&mut ctx)
-            .expect("fallback CS01 must compute");
-        // ~4.6y busted convert on 1000 face: parallel 1bp on the cash leg is
-        // roughly -0.4 USD/bp; assert sign and a sane magnitude band.
-        assert!(
-            cs01 < -0.1 && cs01 > -1.0,
-            "z-spread fallback CS01 must be materially negative; got {cs01}"
-        );
-    }
-
     #[test]
     fn bucketed_cs01_uses_prepared_baseline_instead_of_context_value() {
         use finstack_quant_valuations_core::metrics::{MetricId, STANDARD_BUCKETS_YEARS};
@@ -383,6 +365,11 @@ mod tests {
         let parallel = super::Cs01Calculator
             .calculate(&mut ctx)
             .expect("parallel CS01");
+        // Without a credit curve the z-spread fallback once silently returned zero.
+        assert!(
+            parallel > -1.0 && parallel < -0.1,
+            "Expected materially negative CS01 on the cash leg, got {parallel}"
+        );
         let bucketed_total = super::BucketedCs01Calculator
             .calculate(&mut ctx)
             .expect("bucketed CS01");

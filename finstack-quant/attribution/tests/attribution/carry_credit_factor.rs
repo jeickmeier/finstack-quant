@@ -316,65 +316,10 @@ fn carry_roll_down_total_equals_rates_plus_credit() {
         roll.total.amount(),
         rates + credit
     );
-}
-
-/// Invariant 3 (audit fix M2): the credit leg is `Σ_lines SourceLine.credit_part
-/// plus w × pull_to_par` where lines = coupon_income + roll_down and `w = s/(r+s)`
-/// is the credit share (§7.4). The share `w` is not on the wire, so this test pins
-/// it jointly with the rates leg: the two pull_to_par shares must be
-/// complementary, each in [0, 1] of pull_to_par, and the full partition must
-/// close on `carry_detail.total` — the exact identity the pre-fix code violated
-/// by dropping pull_to_par from both legs (the gap was pull_to_par itself, ~99%
-/// of carry on the canonical fixture).
-#[test]
-fn credit_carry_total_equals_sum_of_credit_source_lines() {
-    let attribution = run_metrics_based_with_model(Some(make_model()));
-    let detail = attribution
-        .carry_detail
-        .as_ref()
-        .expect("carry_detail populated");
-    let cc = attribution
-        .credit_carry_decomposition
-        .as_ref()
-        .expect("credit_carry_decomposition populated");
-
-    let coupon_credit = detail
-        .coupon_income
-        .as_ref()
-        .and_then(|l| l.credit_part)
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-    let roll_credit = detail
-        .roll_down
-        .as_ref()
-        .and_then(|l| l.credit_part)
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-    let pull_to_par = detail
-        .pull_to_par
-        .as_ref()
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-
-    // The credit leg beyond its source-line parts must be exactly the credit
-    // share of pull_to_par: a value between 0 and the full pull_to_par
-    // (same sign), never more.
-    let credit_ptp_share = cc.credit_carry_total.amount() - (coupon_credit + roll_credit);
-    let share_fraction = if pull_to_par.abs() > TOL {
-        credit_ptp_share / pull_to_par
-    } else {
-        0.0
-    };
+    // Under §7.3, credit roll goes to the adder, which has no term structure.
     assert!(
-        (-TOL..=1.0 + TOL).contains(&share_fraction),
-        "credit share of pull_to_par must lie in [0, 1]: share={share_fraction}, \
-         credit_ptp_share={credit_ptp_share}, pull_to_par={pull_to_par}"
-    );
-    assert!(
-        share_fraction > TOL,
-        "credit leg must receive a nonzero pull_to_par share on a credit-risky \
-         fixture (pre-M2 regression: pull_to_par dropped from the partition); \
-         share={share_fraction}"
+        credit.abs() < TOL,
+        "v1 roll_down.credit_part should be zero, got {credit}"
     );
 }
 
@@ -398,11 +343,9 @@ fn credit_carry_total_equals_generic_levels_and_adder() {
     );
 }
 
-/// Invariant 5 (audit fix M2): the rates leg is `Σ_lines SourceLine.rates_part
-/// plus (1 − w) × pull_to_par minus funding_cost` (§7.4), and the two legs
-/// together partition the FULL carry — `rates_carry_total + credit_carry_total`
-/// equals `carry_detail.total`. The partition identity is the load-bearing one;
-/// the pre-fix code failed it by exactly `pull_to_par`.
+/// Invariants 3 and 5 (§7.4, M2). Credit receives w = s/(r+s) of pull-to-par
+/// and rates receive the complementary share. The two legs together must
+/// account for all carry, including pull-to-par.
 #[test]
 fn rates_carry_total_matches_gross_rates_source_lines() {
     let attribution = run_metrics_based_with_model(Some(make_model()));
@@ -445,8 +388,24 @@ fn rates_carry_total_matches_gross_rates_source_lines() {
         .map(|m| m.amount())
         .unwrap_or(0.0);
 
-    // The two pull_to_par shares must be complementary…
     let credit_ptp_share = cc.credit_carry_total.amount() - (coupon_credit + roll_credit);
+    let share_fraction = if pull_to_par.abs() > TOL {
+        credit_ptp_share / pull_to_par
+    } else {
+        0.0
+    };
+    assert!(
+        (-TOL..=1.0 + TOL).contains(&share_fraction),
+        "credit share of pull_to_par must lie in [0, 1]: share={share_fraction}, \
+         credit_ptp_share={credit_ptp_share}, pull_to_par={pull_to_par}"
+    );
+    assert!(
+        share_fraction > TOL,
+        "credit leg must receive a nonzero pull_to_par share on a credit-risky \
+         fixture (pre-M2 regression: pull_to_par dropped from the partition); \
+         share={share_fraction}"
+    );
+
     let rates_ptp_share = cc.rates_carry_total.amount() - (coupon_rates + roll_rates);
     assert!(
         (credit_ptp_share + rates_ptp_share - pull_to_par).abs() < TOL,
@@ -454,7 +413,7 @@ fn rates_carry_total_matches_gross_rates_source_lines() {
          rates={rates_ptp_share}, pull_to_par={pull_to_par}"
     );
 
-    // …and the two legs must partition the full carry (the M2 identity).
+    // The two legs must partition the full carry.
     let total = detail.total.amount();
     let partition = cc.rates_carry_total.amount() + cc.credit_carry_total.amount();
     assert!(
@@ -494,34 +453,6 @@ fn carry_no_model_keeps_scalar_source_lines() {
             );
         }
     }
-}
-
-/// Per spec §7.3 v1: all credit roll-down → adder. Level factors are scalar
-/// (no term-structure contribution), so for roll the level shares = 0 and
-/// generic share = 0. We assert this by inspecting roll.credit_part itself —
-/// it should be exactly zero under v1 since the model carries no adder term
-/// structure (`adder_at(i, T) ≡ adder_at(i, T-dt)`). The rates_part absorbs
-/// the entire roll_down.
-#[test]
-fn carry_credit_roll_down_all_to_adder() {
-    let attribution = run_metrics_based_with_model(Some(make_model()));
-    let detail = attribution
-        .carry_detail
-        .as_ref()
-        .expect("carry_detail populated");
-    let roll = detail
-        .roll_down
-        .as_ref()
-        .expect("roll_down populated under model");
-    let credit = roll
-        .credit_part
-        .expect("credit_part populated under model")
-        .amount();
-    assert!(
-        credit.abs() < TOL,
-        "v1: roll_down.credit_part should be zero (all credit roll → adder, \
-         and adder has no term structure); got {credit}"
-    );
 }
 
 /// Regression (Fix 1): when `s_model` is in the subnormal range `(0, 1e-15]`

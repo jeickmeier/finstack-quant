@@ -165,14 +165,13 @@ fn cumulative_outperformance_uses_relative_wealth_not_return_difference() {
 }
 
 #[test]
-fn performance_new_rejects_interior_nan_return_data() {
+fn performance_new_rejects_interior_zero_price() {
     let dates = vec![
         d(2024, Month::January, 1),
         d(2024, Month::January, 2),
         d(2024, Month::January, 3),
         d(2024, Month::January, 4),
     ];
-    // Middle zero price creates an interior non-finite return that should be rejected.
     let prices = vec![vec![100.0, 0.0, 110.0, 111.0]];
 
     let result = Performance::new(&crate::support::prices_panel(
@@ -184,8 +183,8 @@ fn performance_new_rejects_interior_nan_return_data() {
     ));
 
     assert!(
-        result.is_err(),
-        "interior non-finite returns should be rejected rather than coerced"
+        matches!(result, Err(finstack_quant_core::Error::Validation(reason))
+            if reason.contains("row 1") && reason.contains("price must be finite and positive"))
     );
 }
 
@@ -489,40 +488,37 @@ fn performance_calmar_matches_cagr_over_absolute_max_drawdown() {
 
 #[test]
 fn performance_new_rejects_returns_below_negative_one() {
-    let dates = vec![d(2024, Month::January, 1), d(2024, Month::January, 2)];
-    let prices = vec![vec![100.0, -10.0]];
-
-    let result = Performance::new(&crate::support::prices_panel(
-        dates,
-        prices,
+    let result = Performance::new(&crate::support::returns_panel(
+        d(2024, Month::January, 1),
+        vec![d(2024, Month::January, 2)],
+        vec![vec![-1.1]],
         vec!["PORT".to_string()],
         None,
         PeriodKind::Daily,
     ));
 
     assert!(
-        result.is_err(),
-        "price paths implying returns below -100% should be rejected"
+        matches!(result, Err(finstack_quant_core::Error::Validation(reason))
+            if reason.contains("row 0") && reason.contains("returns must be finite and at least -1"))
     );
 }
 
 #[test]
 fn performance_new_rejects_negative_price_domain_in_simple_return_mode() {
-    let dates = vec![d(2024, Month::January, 1), d(2024, Month::January, 2)];
-    let prices = vec![vec![-100.0, -90.0]];
-
-    let result = Performance::new(&crate::support::prices_panel(
-        dates,
-        prices,
-        vec!["PORT".to_string()],
-        None,
-        PeriodKind::Daily,
-    ));
-
-    assert!(
-        result.is_err(),
-        "negative price domains should be rejected rather than converted into synthetic returns"
-    );
+    for (prices, row) in [([-100.0, -90.0], 0), ([100.0, -10.0], 1)] {
+        let result = Performance::new(&crate::support::prices_panel(
+            vec![d(2024, Month::January, 1), d(2024, Month::January, 2)],
+            vec![prices.to_vec()],
+            vec!["PORT".to_string()],
+            None,
+            PeriodKind::Daily,
+        ));
+        assert!(
+            matches!(result, Err(finstack_quant_core::Error::Validation(reason))
+                if reason.contains(&format!("row {row}")) && reason.contains("price must be finite and positive")),
+            "negative price at row {row} must be rejected"
+        );
+    }
 }
 
 #[test]
@@ -1001,7 +997,10 @@ fn terminal_loss_is_exact_and_cannot_be_followed_by_an_observation() {
         serde_json::from_value(serde_json::to_value(&perf).unwrap()).unwrap();
     assert_eq!(restored.max_drawdown().unwrap(), vec![-1.0]);
     panel.series[0] = vec![-1.0, 0.1];
-    assert!(Performance::new(&panel).is_err());
+    assert!(
+        matches!(Performance::new(&panel), Err(finstack_quant_core::Error::Validation(reason))
+            if reason.contains("row 0") && reason.contains("wipeout allowed only as the final observation"))
+    );
 }
 
 #[test]

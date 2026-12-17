@@ -96,46 +96,6 @@ fn adjusted_final_payment_remains_live_after_raw_maturity() {
 }
 
 #[test]
-fn test_npv_basic() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let pv = ilb.value(&ctx, as_of).unwrap();
-
-    // Assert
-    assert_eq!(pv.currency(), Currency::USD);
-    assert!(pv.amount() > 0.0);
-    // PV should be positive and reasonable (inflation-adjusted)
-    assert!(pv.amount() > ilb.notional.amount() * 0.5);
-    assert!(pv.amount() < ilb.notional.amount() * 3.0);
-}
-
-#[test]
-fn test_value_via_instrument_trait() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let pv_direct = ilb.value(&ctx, as_of).unwrap();
-    let pv_trait = ilb.value(&ctx, as_of).unwrap();
-
-    // Assert - both methods should give similar results
-    // Small differences acceptable due to implementation details
-    relative_eq(
-        pv_direct.amount(),
-        pv_trait.amount(),
-        0.01,
-        "NPV method parity",
-    );
-    assert_eq!(pv_direct.currency(), pv_trait.currency());
-}
-
-#[test]
 fn test_npv_returns_correct_currency() {
     // Arrange
     let tips = sample_tips(); // USD
@@ -405,6 +365,9 @@ fn test_npv_consistency_with_schedule() {
 
     // Act
     let pv = ilb.value(&ctx, as_of).unwrap();
+    assert_eq!(pv.currency(), Currency::USD);
+    assert!(pv.amount() > ilb.notional.amount() * 0.5);
+    assert!(pv.amount() < ilb.notional.amount() * 3.0);
 
     // Manual NPV from schedule
     let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
@@ -466,20 +429,6 @@ fn test_npv_with_quoted_price_doesnt_affect_npv() {
         EPSILON,
         "quoted price independence",
     );
-}
-
-#[test]
-fn test_npv_positive_for_positive_coupons() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let pv = ilb.value(&ctx, as_of).unwrap();
-
-    // Assert
-    assert!(pv.amount() > 0.0);
 }
 
 #[test]
@@ -606,7 +555,10 @@ fn test_pv_matches_projected_index_ratio_times_nominal_df() {
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI", as_of, 100.0, Currency::USD));
 
-    let pv = bond.value(&ctx, as_of).unwrap().amount();
+    let instrument: &dyn Instrument = &bond;
+    let value = instrument.value(&ctx, as_of).unwrap();
+    assert_eq!(value.currency(), Currency::USD);
+    let pv = value.amount();
 
     let index_ratio = 1.0404; // 104.04 / 100 at maturity
     let expected = 1_000_000.0 * index_ratio * df_2y; // ≈ 980_676.78

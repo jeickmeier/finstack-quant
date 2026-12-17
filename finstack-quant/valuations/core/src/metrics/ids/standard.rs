@@ -10,6 +10,7 @@ impl MetricId {
     /// [`crate::pricer::PricerRegistry::price_with_metrics`].
     pub const SPREAD_EQUIVALENT_METRICS: &'static [MetricId] = &[
         MetricId::Ytm,
+        MetricId::OptionFreeYtm,
         MetricId::Ytw,
         MetricId::JapaneseSimpleYield,
         MetricId::MoosmullerYtm,

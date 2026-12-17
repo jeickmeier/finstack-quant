@@ -65,11 +65,19 @@ class TestStructuredCreditTyped:
                 discount_curve_id="USD-SOFR-DISC",
             ),
         )
-        payload = json.loads(deal.to_json())
-        assert payload["instrument"]["type"] == "structured_credit"
-        # The typed constructor and serde wire both use canonical snake_case.
-        assert payload["instrument"]["spec"]["deal_type"] == "abs"
-        assert StructuredCredit.from_json(deal.to_json()).id == "ABS-1"
+        wire = deal.to_json()
+        instrument = json.loads(wire)["instrument"]
+        assert instrument["type"] == "structured_credit"
+        assert StructuredCredit.from_json(wire).id == "ABS-1"
+
+        # Typed constructors must accept the exact casing emitted by the serializer.
+        deal_type = instrument["spec"]["deal_type"]
+        seniority = instrument["spec"]["tranches"]["tranches"][0]["seniority"]
+        assert deal_type == "abs"
+        assert seniority == "senior"
+        AssetPool("POOL-RT", deal_type, Currency("USD"))
+        Tranche.builder().seniority(seniority)
+        StructuredCredit.builder().deal_type(deal_type)
 
     def test_tranche_builder_validates_attach_detach(self) -> None:
         with pytest.raises(ValueError, match="attach_pct must be non-negative and below detach_pct"):
@@ -89,36 +97,6 @@ class TestStructuredCreditTyped:
     def test_deal_type_string_is_validated(self) -> None:
         with pytest.raises(ValueError, match="invalid deal_type"):
             AssetPool("POOL-X", "cdo_squared", Currency("USD"))
-
-    def test_wire_casing_round_trips_without_translation(self) -> None:
-        """The typed surface must accept exactly the strings `to_json()` emits.
-
-        `DealType` and `TrancheSeniority` use canonical snake_case at their
-        serde source. This asserts the round trip end to end: build a deal,
-        serialize it, pull the `deal_type` and a tranche `seniority` straight
-        out of that JSON, and feed those exact strings back into the typed
-        constructors without a translation shim.
-        """
-        deal = StructuredCredit.new_standard(
-            "abs",
-            StandardDealParams(
-                id="ABS-1",
-                pool=_pool(),
-                tranches=_tranches(),
-                closing_date=datetime.date(2024, 1, 15),
-                maturity=datetime.date(2031, 1, 15),
-                discount_curve_id="USD-SOFR-DISC",
-            ),
-        )
-        payload = json.loads(deal.to_json())
-        deal_type_wire = payload["instrument"]["spec"]["deal_type"]
-        tranche_seniority_wire = payload["instrument"]["spec"]["tranches"]["tranches"][0]["seniority"]
-
-        # Feed the exact wire strings straight back into the typed
-        # constructors: this must succeed without any casing translation.
-        AssetPool("POOL-RT", deal_type_wire, Currency("USD"))
-        Tranche.builder().seniority(tranche_seniority_wire)
-        StructuredCredit.builder().deal_type(deal_type_wire)
 
     def test_all_deal_type_literal_values_accepted(self) -> None:
         for value in ("clo", "cbo", "abs", "rmbs", "cmbs", "auto", "card"):

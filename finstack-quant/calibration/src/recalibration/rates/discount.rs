@@ -28,6 +28,11 @@ std::thread_local! {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum RateMarketRecalibrationKind {
+    ShortRate {
+        discount_curve_id: CurveId,
+        forward_curve_id: CurveId,
+        axis: finstack_quant_valuations_core::recalibration::ShortRateAxis,
+    },
     DiscountAndForward {
         discount_curve_id: String,
         forward_curve_id: String,

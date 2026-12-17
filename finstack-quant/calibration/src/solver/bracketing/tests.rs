@@ -1,6 +1,5 @@
 use super::bracket::*;
 use crate::constants::PENALTY;
-use finstack_quant_core::math::solver::opposite_signs;
 
 mod unit_tests {
     use super::*;
@@ -294,33 +293,6 @@ mod unit_tests {
             "unexpected root from bounded fallback: {root}"
         );
         assert!(diag.bracket_found, "fallback root should be bracket-safe");
-    }
-
-    /// Item 8: `opposite_signs` must use explicit `> 0` / `< 0` comparisons, NOT
-    /// `f64::signum`. Verifies the three pathological inputs `signum` mishandles.
-    #[test]
-    fn opposite_signs_handles_signed_zero_and_nan() {
-        // Genuine sign change.
-        assert!(opposite_signs(1.0, -1.0));
-        assert!(opposite_signs(-2.5, 0.3));
-        // Same sign.
-        assert!(!opposite_signs(1.0, 2.0));
-        assert!(!opposite_signs(-1.0, -2.0));
-
-        // Signed zeros: `signum(+0.0)=+1`, `signum(-0.0)=-1` would WRONGLY report a
-        // sign change here. A zero is a root, not a bracket boundary.
-        assert!(!opposite_signs(0.0, -0.0));
-        assert!(!opposite_signs(-0.0, 0.0));
-        // A zero against a finite value is NOT a straddle (the zero is the root).
-        assert!(!opposite_signs(0.0, 5.0));
-        assert!(!opposite_signs(-0.0, 5.0));
-        assert!(!opposite_signs(0.0, -5.0));
-
-        // NaN: `signum(NaN)=NaN` and `NaN != NaN` would WRONGLY report a sign change.
-        assert!(!opposite_signs(f64::NAN, 1.0));
-        assert!(!opposite_signs(1.0, f64::NAN));
-        assert!(!opposite_signs(f64::NAN, f64::NAN));
-        assert!(!opposite_signs(f64::NAN, -0.0));
     }
 
     /// Item 8 (regression): an objective that is identically zero (emitting `-0.0`

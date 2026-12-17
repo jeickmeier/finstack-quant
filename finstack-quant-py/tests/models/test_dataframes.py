@@ -212,16 +212,6 @@ def test_tranche_loss_statistics_to_dataframe_is_one_row() -> None:
     # Every one of the eleven columns takes a different value.
     assert len({float(row[column]) for column in df.columns}) == len(_TRANCHE_COLUMNS)
 
-
-def test_tranche_loss_statistics_respect_the_domain_ordering() -> None:
-    """ES >= VaR >= EL, and a full write-down is rarer than a breach.
-
-    These are the invariants that make the eleven columns meaningful, and they
-    only bite on a tranche that is neither wiped out nor untouched.
-    """
-    df = _portfolio_loss_result().tranche_loss_statistics(5.0, 20.0, _PORTFOLIO_NOTIONAL).to_pandas()
-    row = df.iloc[0]
-
     for scale in ("fraction", "amount"):
         expected_loss = float(row[f"expected_loss_{scale}"])
         value_at_risk = float(row[f"var_{scale}"])

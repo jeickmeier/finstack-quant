@@ -147,6 +147,102 @@ mod tests {
     };
 
     #[test]
+    fn disabled_arbitrage_skips_butterfly_and_vertical_spread_breaches() -> Result<()> {
+        let enabled = ValidationConfig::default();
+        let disabled = ValidationConfig {
+            check_arbitrage: false,
+            ..Default::default()
+        };
+        for (vols, cause) in [
+            (&[0.20, 0.25, 0.20][..], "Butterfly"),
+            (&[0.80, 0.01][..], "Vertical spread"),
+            (&[0.80, 0.01, 0.01][..], "Vertical spread"),
+        ] {
+            let surface = VolSurface::builder("CALL-SPREAD")
+                .expiries(&[1.0, 2.0])
+                .secondary_values(&[90.0, 100.0, 110.0][..vols.len()])
+                .secondary_axis(VolSurfaceAxis::Strike)
+                .quote_type(VolQuoteType::BlackLognormal)
+                .interpolation_mode(VolInterpolationMode::Vol)
+                .row(vols)
+                .row(vols)
+                .build()?;
+            let findings = surface_violations(
+                &surface,
+                &enabled,
+                &[100.0; 2],
+                true,
+                &ValidationMode::Error,
+            )?;
+            assert_eq!(findings.len(), 1, "{findings:?}");
+            assert!(findings[0].contains("Call-spread arbitrage"));
+            assert!(findings[0].contains(cause), "{findings:?}");
+            assert!(
+                surface_violations(
+                    &surface,
+                    &disabled,
+                    &[100.0; 2],
+                    true,
+                    &ValidationMode::Error,
+                )?
+                .is_empty()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn calendar_checks_fixed_forward_moneyness_and_respects_tolerance() -> Result<()> {
+        // Variance rises at both strikes. At K/F = 1, moving the second
+        // forward to 190 lowers variance from 0.16 to 2 × 0.21².
+        let surface = VolSurface::builder("FORWARD-MONEYNESS")
+            .expiries(&[1.0, 2.0])
+            .secondary_values(&[100.0, 200.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.4, 0.1])
+            .row(&[0.3, 0.2])
+            .build()?;
+        let config = ValidationConfig::default();
+        let check = |config: &ValidationConfig, forward, mode| {
+            surface_violations(&surface, config, &[100.0, forward], true, &mode)
+        };
+        assert!(check(&config, 100.0, ValidationMode::Error)?.is_empty());
+        let findings = check(&config, 190.0, ValidationMode::Error)?;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].contains("Calendar spread arbitrage (fixed forward-moneyness)"));
+        assert!(matches!(
+            violations_result(findings),
+            Err(Error::Validation(_))
+        ));
+
+        let tolerant = ValidationConfig {
+            tolerance: 0.09,
+            ..Default::default()
+        };
+        let disabled = ValidationConfig {
+            check_arbitrage: false,
+            ..Default::default()
+        };
+        assert!(check(&tolerant, 190.0, ValidationMode::Error)?.is_empty());
+        assert!(check(&disabled, 190.0, ValidationMode::Error)?.is_empty());
+
+        // At F2 = 200 the common support shrinks to a single point.
+        let warnings = check(&config, 200.0, ValidationMode::Warn)?;
+        assert!(
+            warnings
+                .iter()
+                .any(|finding| finding.contains("Point-only"))
+        );
+        assert!(matches!(
+            check(&config, 200.0, ValidationMode::Error),
+            Err(Error::Validation(message)) if message.contains("Incomplete") && message.contains("Point-only")
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn cash_dividend_calendar_is_incomplete_even_when_normalized_variance_is_flat() -> Result<()> {
         let surface = VolSurface::builder("CASH-DIVIDEND")
             .expiries(&[1.0, 2.0])
@@ -257,9 +353,28 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(
-            surface_violations(&surface, &config, &[100.0], true, &ValidationMode::Warn).is_err()
-        );
+        for check_arbitrage in [false, true] {
+            let policy = ValidationConfig {
+                check_arbitrage,
+                ..config.clone()
+            };
+            for forwards in [
+                &[][..],
+                &[100.0],
+                &[100.0, 0.0],
+                &[100.0, -1.0],
+                &[100.0, f64::NAN],
+                &[100.0, f64::INFINITY],
+            ] {
+                assert!(
+                    matches!(
+                        surface_violations(&surface, &policy, forwards, true, &ValidationMode::Warn),
+                        Err(Error::Validation(message)) if message.contains("forward")
+                    ),
+                    "invalid forwards {forwards:?} with check_arbitrage={check_arbitrage}"
+                );
+            }
+        }
         let violations = surface_violations(
             &surface,
             &config,

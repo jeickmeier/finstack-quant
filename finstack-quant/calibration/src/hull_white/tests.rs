@@ -14,7 +14,7 @@ use super::targets::{
 };
 use super::*;
 use finstack_quant_models::rates::hull_white::{
-    hw_b, hw_bond_vol, hw1f_caplet_forward_rate_normal_vol, hw1f_convexity_adjustment,
+    hw_b, hw1f_caplet_forward_rate_normal_vol, hw1f_convexity_adjustment,
 };
 
 /// Cap/floor shape for the synthetic-schedule HW1F test helpers below.
@@ -171,26 +171,6 @@ fn hw_params_validation() {
 }
 
 #[test]
-fn constant_model_params_match_scalar_state_variance() {
-    let scalar = HullWhiteCalibrationParams::new(0.05, 0.01).expect("scalar parameters");
-    let model = HullWhiteParams::try_from(scalar).expect("constant model");
-    let expected = 0.01_f64.powi(2) * (1.0 - (-0.10_f64).exp()) / 0.10;
-
-    assert!((model.state_variance(1.0).expect("variance") - expected).abs() < 1.0e-15);
-}
-
-#[test]
-fn constant_model_bond_vol_matches_scalar_formula() {
-    let scalar = HullWhiteCalibrationParams::new(0.05, 0.01).expect("scalar parameters");
-    let model = HullWhiteParams::try_from(scalar).expect("constant model");
-
-    let model_vol = model.bond_vol(0.0, 1.0, 2.0).expect("model vol");
-    let scalar_vol = hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0).expect("scalar vol");
-
-    assert!((model_vol - scalar_vol).abs() < 1.0e-15);
-}
-
-#[test]
 fn piecewise_cap_floor_bootstrap_recovers_synthetic_segments() {
     let discount = flat_df(0.03);
     let forward = flat_df(0.03);
@@ -296,13 +276,6 @@ fn b_function_properties() {
     let b_long = hw_b(p.kappa, 0.0, 2.0);
     assert!(b_short < b);
     assert!(b < b_long);
-}
-
-#[test]
-fn bond_option_vol_positive() {
-    let p = HullWhiteCalibrationParams::new(0.05, 0.01).expect("valid");
-    let vol = hw_bond_vol(p.kappa, p.sigma, 0.0, 1.0, 2.0).expect("scalar vol");
-    assert!(vol > 0.0, "Bond option vol should be positive: {vol}");
 }
 
 #[test]

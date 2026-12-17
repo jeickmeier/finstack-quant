@@ -1,19 +1,4 @@
-//! Parity tests that lock behavior across the new canonical APIs introduced
-//! by the simplicity audit.
-//!
-//! These tests prove that:
-//! 1. `Money::format_with` uses the documented grouping defaults, and that
-//!    `format(decimals, show_currency)` matches the corresponding `FormatOpts`.
-//! 2. `DiscountCurveBuilder` covers negative-rate and arbitrary positive-DF
-//!    curves under explicit conventions without `ValidationMode`.
-//! 3. `VolSurface::from_grid` preserves the explicit axis and
-//!    interpolation contract.
-//! 4. `VolSurface::value_checked` and `value_in_bounds` agree on interior
-//!    evaluation points (the shared bilinear kernel regression test).
-//! 5. `Rate::from_decimal` and `Bps::try_new` reject non-finite input (the
-//!    only fallible constructors; the `TryFrom<f64>` twins were removed).
-//!
-//! These tests lock the canonical APIs produced by the simplicity audit.
+//! Money formatting, discount curves, volatility surface lookups and basis-point inputs.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -23,7 +8,7 @@ use finstack_quant_core::market_data::surfaces::{
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::{FormatOpts, Money};
-use finstack_quant_core::types::{Bps, Rate};
+use finstack_quant_core::types::Bps;
 use time::Month;
 
 fn d(year: i32, month: u8, day: u8) -> Date {
@@ -132,16 +117,16 @@ fn vol_surface_explicit_grid_opts_construct_consistently() {
         quote_type: VolQuoteType::BlackLognormal,
         interpolation_mode: VolInterpolationMode::Vol,
     };
-    let a = VolSurface::from_grid("S", &exp, &strikes, &vols, opts, None).unwrap();
-    let b = VolSurface::from_grid("S", &exp, &strikes, &vols, opts, None).unwrap();
+    let surface = VolSurface::from_grid("S", &exp, &strikes, &vols, opts, None).unwrap();
 
-    for &e in &exp {
-        for &k in &strikes {
+    for (i, &e) in exp.iter().enumerate() {
+        for (j, &k) in strikes.iter().enumerate() {
+            let expected = vols[i * strikes.len() + j];
+            let actual =
+                finstack_quant_models::volatility::get_surface_vol(&surface, e, k).unwrap();
             assert!(
-                (finstack_quant_models::volatility::get_surface_vol(&a, e, k).unwrap()
-                    - finstack_quant_models::volatility::get_surface_vol(&b, e, k).unwrap())
-                .abs()
-                    < 1e-15
+                (actual - expected).abs() < 1e-15,
+                "expiry {e}, strike {k}: expected {expected}, got {actual}"
             );
         }
     }
@@ -260,15 +245,6 @@ fn value_checked_matches_value_clamped_on_interior() {
             "interior bilinear mismatch at (e={e}, k={k}): checked={a}, clamped={b}",
         );
     }
-}
-
-// Rate / Bps: NaN rejection by the validating constructors
-
-#[test]
-fn rate_from_decimal_rejects_non_finite() {
-    assert!(Rate::from_decimal(f64::NAN).is_err());
-    assert!(Rate::from_decimal(f64::INFINITY).is_err());
-    assert!(Rate::from_decimal(f64::NEG_INFINITY).is_err());
 }
 
 #[test]

@@ -38,6 +38,16 @@ fn test_money_preserves_currency_usd() {
         model_builder.build().unwrap()
     };
 
+    assert!(model.has_node("revenue"));
+    let node = model.get_node("revenue").unwrap();
+    assert_eq!(node.node_type, NodeType::Value);
+    assert_eq!(
+        node.value_type,
+        Some(NodeValueType::Monetary {
+            currency: Currency::USD
+        })
+    );
+
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
@@ -668,22 +678,10 @@ fn test_get_money_returns_none_for_scalar() {
 // AmountOrScalar Tests
 
 #[test]
-fn test_amount_or_scalar_as_money() {
-    let amount = AmountOrScalar::amount(1_000_000.0, Currency::USD).expect("valid amount fixture");
-    let money = amount.as_money().unwrap();
-    assert_eq!(money.amount(), 1_000_000.0);
-    assert_eq!(money.currency(), Currency::USD);
-
-    let scalar = AmountOrScalar::scalar(42.0);
-    assert!(scalar.as_money().is_none());
-}
-
-#[test]
 fn test_amount_or_scalar_from_money() {
     let money = Money::new(500.0, Currency::EUR).expect("valid money fixture");
     let aos: AmountOrScalar = money.into();
 
-    assert!(aos.is_amount());
     assert!(aos.is_amount());
     assert_eq!(aos.value(), 500.0);
     assert_eq!(aos.currency(), Some(Currency::EUR));
@@ -707,38 +705,6 @@ fn test_node_value_type_serialization() {
 }
 
 // Builder API Tests
-
-#[test]
-fn test_value_money_builder_api() {
-    let model = {
-        let mut model_builder = ModelBuilder::new("test");
-        model_builder.periods("2025Q1..Q2", None).unwrap();
-        model_builder.value_money(
-            "revenue",
-            &[
-                (
-                    PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                    Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
-                ),
-                (
-                    PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                    Money::new(110_000.0, Currency::USD).expect("valid money fixture"),
-                ),
-            ],
-        );
-        model_builder.build().unwrap()
-    };
-
-    assert!(model.has_node("revenue"));
-    let node = model.get_node("revenue").unwrap();
-    assert_eq!(node.node_type, NodeType::Value);
-    assert_eq!(
-        node.value_type,
-        Some(NodeValueType::Monetary {
-            currency: Currency::USD
-        })
-    );
-}
 
 #[test]
 fn test_value_money_rejects_mixed_currencies() {

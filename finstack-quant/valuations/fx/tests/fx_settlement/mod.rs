@@ -349,27 +349,6 @@ fn test_unknown_quote_calendar_errors() {
     }
 }
 
-/// Test weekends-only calendar (explicit `"weekends_only"`)
-///
-/// Selecting `"weekends_only"` gives weekend-only behavior without extra
-/// market holidays.
-#[test]
-fn test_weekends_only_no_holidays() {
-    let trade_date = create_date(2024, Month::January, 15).expect("Valid date"); // Monday
-
-    let spot = calendar_by_id_strict("weekends_only+weekends_only")
-        .and_then(|cal| trade_date.add_business_days(2, cal))
-        .expect("weekends_only should succeed");
-
-    // Expected: Wednesday, January 17, 2024 (simple +2 business days, no holidays)
-    let expected = create_date(2024, Month::January, 17).expect("Valid expected date");
-
-    assert_eq!(
-        spot, expected,
-        "Weekends-only should add 2 business days with no holiday skips"
-    );
-}
-
 /// Verify calendar resolution returns correct calendar
 #[test]
 fn test_calendar_by_id_strict_returns_correct_calendar() {

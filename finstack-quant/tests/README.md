@@ -1,10 +1,8 @@
 # finstack-quant integration tests
 
-Integration tests for the umbrella crate. The umbrella re-exports the thirteen
-domain crates and owns exactly one piece of behaviour of its own — the
-workspace-wide JSON Schema registry in [`../src/schema.rs`](../src/schema.rs) —
-so this directory holds the tests that need every crate's schema registry
-visible at once.
+The umbrella crate combines the domain crates’ JSON Schema registries in
+[`../src/schema.rs`](../src/schema.rs). These integration tests exercise
+contracts that need the complete workspace registry.
 
 ## Layout
 
@@ -16,16 +14,16 @@ visible at once.
 Per-pass projection behaviour (single-document rewriting, budget arithmetic,
 handle substitution) is unit-tested inside `finstack_quant_core::schema`. These
 tests assert only the properties that emerge once every domain registry is
-merged. Nine registry domains publish schema artifacts — `core`,
-`attribution`, `cashflows`, `factor_model` (owned by `models`), `margin`, `portfolio`, `scenarios`,
-`statements` and `valuations` — and `domain_registries()` in `../src/schema.rs`
-is the list.
+merged. `finstack_quant::schema::domains()` lists the published families.
+The models index contains both `factor_model` and `models`. The latter
+combines artifacts from the models and factor crates. A registry unit test
+compares all registered IDs and paths against the checked-in schema indexes.
 
 ## What `schema_projection.rs` asserts
 
-The corpus is assembled from `finstack_quant::schema::artifacts()` rendered via
-`finstack_quant::schema::render_profile(..., "canonical")`, then run through
-`finstack_quant_core::schema::project_llm` with a default `LlmProfile`.
+The projection tests exercise the public `canonical` and `llm` profiles.
+The example check compiles a fresh validator for each artifact, sharing
+only the documents and resources reachable through its references.
 
 - **Self-containment.** Published artifacts reference each other by absolute
   `$id` on a host that does not resolve. Projection must leave zero non-fragment
@@ -55,25 +53,16 @@ The corpus is assembled from `finstack_quant::schema::artifacts()` rendered via
 - **Examples.** Every published artifact must carry at least one `examples`
   entry, and every example must validate against its own artifact.
 
-### The pinned artifact count
-
-`every_published_artifact_carries_a_valid_example` asserts the published
-registry is non-empty and that every artifact ships at least one example that
-validates against its own schema. Adding a schema artifact to any domain crate
-will fail this test until that artifact includes a valid example.
-
 ## Running
 
-`mise run rust-test` includes the umbrella tests in the workspace run.
-To run this target alone, use the following command.
+All tests in this target run in the slow suite (`mise run rust-test --slow`).
+To run the projection tests alone, use the following command.
 
 ```bash
-mise run rust-test-integration -- finstack-quant umbrella
+mise run rust-test-integration -- finstack-quant umbrella --slow
 ```
 
-Do not invoke `cargo test` directly for the dev loop; it also runs doc tests,
-which the workspace gates separately through `mise run rust-test --doctest`. The doc tests
-on `finstack_quant::schema` are exercised there.
+The doc tests on `finstack_quant::schema` run under `mise run rust-test --doctest`.
 
 Schema artifacts themselves are generated from Rust types and checked for drift
 by `mise run gen-check` (regenerate with `mise run gen-write`);

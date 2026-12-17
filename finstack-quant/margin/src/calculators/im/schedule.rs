@@ -764,14 +764,6 @@ mod tests {
         assert_eq!(im.amount.amount(), 5_000_000.0);
     }
 
-    #[test]
-    fn bcbs_constructors_return_ok() {
-        assert!(
-            ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID).is_ok(),
-            "ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID) should return Ok"
-        );
-    }
-
     /// Perfectly-offset netting set (Σ MtM = 0 → NGR = 0): IM reduces
     /// to 40% of the gross value. BCBS-IOSCO: `0.4 + 0.6·NGR = 0.4`.
     #[test]

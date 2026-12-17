@@ -645,10 +645,13 @@ mod tests {
         let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let (equity, equity_vol) = m.implied_equity(1.0).expect("healthy firm");
         // E should be V*N(d1) - B*e^(-rT)*N(d2)
-        assert!(equity > 0.0, "Equity should be positive, got {equity}");
         assert!(
-            equity_vol > 0.0,
-            "Equity vol should be positive, got {equity_vol}"
+            equity.is_finite() && equity > 0.0,
+            "Equity should be finite and positive, got {equity}"
+        );
+        assert!(
+            equity_vol.is_finite() && equity_vol > 0.0,
+            "Equity vol should be finite and positive, got {equity_vol}"
         );
         // With V=100, B=80, sigma=0.20, r=0.05, T=1:
         // d1 = (ln(1.25) + (0.05 + 0.02)*1) / 0.2 = (0.2231 + 0.07) / 0.2 = 1.4657
@@ -840,14 +843,6 @@ mod tests {
             res.is_err(),
             "near-zero implied equity should be rejected, got {res:?}"
         );
-    }
-
-    #[test]
-    fn implied_equity_ok_for_healthy_firm() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
-        let (equity, equity_vol) = m.implied_equity(1.0).expect("healthy firm");
-        assert!(equity.is_finite() && equity > 0.0);
-        assert!(equity_vol.is_finite() && equity_vol > 0.0);
     }
 
     #[test]
@@ -1104,8 +1099,20 @@ mod tests {
     #[test]
     fn credit_grades_pd_matches_independent_finger_reference() {
         let m = MertonModel::credit_grades(25.0, 0.50, 80.0, 0.04, 0.30, 0.40).expect("cg");
+        assert!(m.asset_value() > 0.0);
+        assert!(m.asset_vol() > 0.0);
+        assert!(matches!(m.dynamics(), AssetDynamics::CreditGrades { .. }));
+        assert!(matches!(
+            m.barrier_type(),
+            MertonBarrierType::FirstPassage { .. }
+        ));
+
         let pd_1y = m.default_probability(1.0).expect("valid model horizon");
         let pd_5y = m.default_probability(5.0).expect("valid model horizon");
+        assert!(
+            pd_5y > 0.0 && pd_5y < 1.0,
+            "PD should be in (0,1), got {pd_5y}"
+        );
         // Tolerance 1e-9: the reference uses Python's erf-based normal CDF,
         // which differs from this crate's norm_cdf by O(1e-11) in the tails.
         // A structural regression (e.g. losing exp(λ²)) moves PD by O(1e-2).

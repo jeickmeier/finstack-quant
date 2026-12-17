@@ -77,6 +77,32 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Rates and local volatility surface of the Dupire local-volatility process.",
+  "examples": [
+    {
+      "q": 0.01,
+      "r": 0.03,
+      "surface": {
+        "expiries": [
+          0.5,
+          1.0
+        ],
+        "kind": "explicit",
+        "local_vols": [
+          0.22,
+          0.2,
+          0.19,
+          0.23,
+          0.21,
+          0.2
+        ],
+        "strikes": [
+          90.0,
+          100.0,
+          110.0
+        ]
+      }
+    }
+  ],
   "properties": {
     "q": {
       "description": "Dividend yield or foreign rate, continuously compounded (annualized\ndecimal).",

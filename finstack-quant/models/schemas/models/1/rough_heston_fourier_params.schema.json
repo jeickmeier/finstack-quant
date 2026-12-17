@@ -3,6 +3,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Rough Heston model parameters for Fourier-based European option pricing.",
+  "examples": [
+    {
+      "hurst": 0.1,
+      "kappa": 2.0,
+      "rho": -0.5,
+      "theta": 0.04,
+      "v0": 0.04,
+      "vol_of_vol": 0.3
+    }
+  ],
   "properties": {
     "hurst": {
       "description": "Hurst exponent.",

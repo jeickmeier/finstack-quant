@@ -6,23 +6,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::Position;
 
 #[test]
-fn test_basic_npv() {
-    let (as_of, start, end) = standard_dates();
-    let future = create_standard_future(start, end);
-    let market = build_standard_market(as_of, 0.05);
-
-    let pv = future.value(&market, as_of).unwrap();
-
-    // Should have a reasonable PV
-    assert!(
-        pv.amount().abs() < 100_000.0,
-        "PV should be reasonable, got {}",
-        pv.amount()
-    );
-    assert_eq!(pv.currency(), Currency::USD);
-}
-
-#[test]
 fn test_long_position_pnl() {
     let (as_of, start, end) = standard_dates();
 

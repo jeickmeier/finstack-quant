@@ -4,7 +4,7 @@ Run with ``uv run --no-sync python scripts/golden/normal_swaption_reference.py``
 add ``--write`` to refresh this internal formula fixture's reference values.
 Curve calibration, underlying forward projection, and cube evaluation are canonical
 Rust inputs. The fixed-leg annuity, Bachelier price/vega, and central parallel
-quote-shock DV01 (re-bootstrapping the discount and forward curves under +/-1bp
+quote-shock DV01 (re-bootstrapping the discount and forward curves under +/-10bp
 rate-quote shifts while holding the normal vol fixed) are calculated independently
 here with Python math (not the library pricer).
 This is a fixture-specific reference, not a general swaption pricing implementation.
@@ -52,7 +52,7 @@ notional = float(spec["notional"]["amount"])
 
 
 # The fixture has no USNY holidays around its May 5 coupons or payment lags.
-# Accrual dates stay contractual; only payment dates adjust, then add two days.
+# Roll both accrual boundaries, then add two business days for payment.
 def following(d):
     """Adjust one known May fixture date to the following weekday."""
     while d.weekday() >= 5:
@@ -68,7 +68,7 @@ def payment(d):
     return d
 
 
-periods = [(date(y - 1, 5, 5), date(y, 5, 5), payment(date(y, 5, 5))) for y in range(2028, 2033)]
+periods = [(following(date(y - 1, 5, 5)), following(date(y, 5, 5)), payment(date(y, 5, 5))) for y in range(2028, 2033)]
 sigma = get_cube_vol_clamped(market.get_vol_cube(spec["vol_surface_id"]), t, 5, strike, "normal")
 
 
@@ -105,7 +105,7 @@ def bumped(bp):
     return calibrate(env).market
 
 
-dv01 = (value(bumped(1))[0] - value(bumped(-1))[0]) / 2
+dv01 = (value(bumped(10))[0] - value(bumped(-10))[0]) / 20
 actual = price_instrument(f["instrument"], market, as_of, model="normal", metrics=["vega", "dv01"])
 reference = {"npv": base[0], "vega": base[1], "dv01": dv01}
 parser = argparse.ArgumentParser(description=__doc__)
@@ -116,15 +116,16 @@ if parser.parse_args().write:
     recaptured_on = date.today().isoformat()
     f["expected"] = reference
     f["metadata"].update(
+        description="Independent normal SABR reference for a USD 10 million 1Y into 5Y receiver with a 3.766225% strike.",
         captured_on=recaptured_on,
         last_reviewed_on=recaptured_on,
         regen_command="uv run --no-sync python scripts/golden/normal_swaption_reference.py --write",
         source_detail=(
             f"Independent formula recapture {recaptured_on}: scripts/golden/normal_swaption_reference.py calibrates "
             "the embedded market envelope and takes its forward and normal cube quote as inputs. It independently "
-            "sums contractual ACT/360 annual fixed accruals times payment-date discount factors, computes receiver "
+            "sums adjusted ACT/360 annual fixed accruals times payment-date discount factors, computes receiver "
             "Bachelier N*A*((K-F)*Phi(-d)+sigmaN*sqrt(T)*phi(d)) with Python math.erfc, computes vega per 0.01 "
-            "normal-vol change, and centrally reprices +/-1bp parallel rate-quote shocks (re-bootstrapping USD-OIS "
+            "normal-vol change, and centrally reprices +/-10bp parallel rate-quote shocks (re-bootstrapping USD-OIS "
             "and USD-SOFR-3M with the base normal vol held fixed, matching RateDv01(false)) using that same "
             "independent formula. Formula reference: "
             "https://github.com/lballabio/QuantLib/blob/master/ql/pricingengines/blackformula.cpp "

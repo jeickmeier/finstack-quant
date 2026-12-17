@@ -10,14 +10,6 @@ mod pool_tests {
     use finstack_quant_core::currency::Currency;
 
     #[test]
-    fn test_pool_creation() {
-        let pool = AssetPool::new("TEST_POOL", DealType::Clo, Currency::USD);
-        assert_eq!(pool.id.as_str(), "TEST_POOL");
-        assert_eq!(pool.deal_type, DealType::Clo);
-        assert_eq!(pool.get_currency(), Currency::USD);
-    }
-
-    #[test]
     fn reset_lag_is_required_exactly_on_floating_rows() {
         use finstack_quant_core::dates::DayCount;
         let closing = Date::from_calendar_date(2025, time::Month::January, 1).expect("closing");

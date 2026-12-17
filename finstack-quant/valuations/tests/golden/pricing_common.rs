@@ -3,14 +3,11 @@
 use crate::golden::schema::{GoldenFixture, Market};
 use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::schema::CalibrationEnvelope;
-use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
+use finstack_quant_calibration::recalibration::pricing_options;
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_valuations::instruments::PricingOptions;
 use finstack_quant_valuations::pricer::{parse_boxed_instrument_from_json, price_instrument};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 fn price_instrument_from_json(
     instrument_json: &str,
@@ -26,8 +23,7 @@ fn price_instrument_from_json(
         as_of,
         model,
         metrics,
-        PricingOptions::default()
-            .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default())),
+        pricing_options(),
     )
 }
 
@@ -88,6 +84,7 @@ pub(crate) fn run_pricing_fixture(
     let market = resolve_market(&pricing.market)?;
     let instrument_json = serde_json::to_string(&pricing.instrument)
         .map_err(|err| format!("serialize instrument: {err}"))?;
+    let mut actuals = BTreeMap::new();
     // Structured-credit spread risk and stochastic expected loss require
     // distinct requests against the same instrument and calibrated market.
     let mut requests = BTreeMap::<&str, Vec<&String>>::new();
@@ -95,7 +92,6 @@ pub(crate) fn run_pricing_fixture(
         let model = pricing.metric_models.get(metric).unwrap_or(&pricing.model);
         requests.entry(model).or_default().push(metric);
     }
-    let mut actuals = BTreeMap::new();
     for (model, keys) in requests {
         let result = price_instrument_from_json(
             &instrument_json,
@@ -125,9 +121,10 @@ mod tests {
     use super::*;
     use crate::golden::schema::SCHEMA;
     use finstack_quant_core::market_data::bumps::BumpSpec;
+    use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_core::types::CurveId;
-    use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
+    use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 
     fn pricing_fixture(market: serde_json::Value) -> GoldenFixture {
         let json = serde_json::json!({
@@ -154,6 +151,128 @@ mod tests {
             "tolerances": {"npv": {"abs": 0.0}}
         });
         serde_json::from_value(json).expect("parse fixture")
+    }
+
+    #[test]
+    fn callable_bond_runner_returns_unmodified_instrument_results() {
+        let fixture: GoldenFixture = serde_json::from_str(include_str!(
+            "data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json"
+        ))
+        .expect("BHCCN callable bond");
+        assert_unmodified_instrument_results(fixture);
+    }
+
+    #[test]
+    fn fra_runner_returns_unmodified_instrument_results() {
+        let paths =
+            crate::golden::walk::collect_fixture_paths_under("pricing/bloomberg/fra").unwrap();
+        assert!(!paths.is_empty());
+        for path in paths {
+            let fixture = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            assert_unmodified_instrument_results(fixture);
+        }
+    }
+
+    #[test]
+    fn fra_quote_risk_requires_a_provider_and_matching_market() {
+        use finstack_quant_valuations::metrics::{MetricId, ShockBasis};
+        use finstack_quant_valuations::pricer::STANDARD;
+
+        let mut fixture: GoldenFixture = serde_json::from_str(include_str!(
+            "data/pricing/bloomberg/fra/usd_fra_2x5_20261216.json"
+        ))
+        .unwrap();
+        let pricing = fixture.pricing().unwrap();
+        let trade =
+            parse_boxed_instrument_from_json(&pricing.instrument.to_string(), None, None).unwrap();
+        let market = resolve_market(&pricing.market).unwrap();
+        let registry = STANDARD.metrics();
+        for (id, basis) in [
+            (MetricId::Pv01, ShockBasis::BasisQuoteDown),
+            (MetricId::Dv01, ShockBasis::PrimaryQuoteDown),
+            (MetricId::BucketedDv01, ShockBasis::DirectRate),
+        ] {
+            let declared = registry
+                .metric_basis_in_market(&id, trade.as_instrument(), &market)
+                .unwrap();
+            assert_eq!(declared.shock, basis);
+        }
+        let error = price_instrument(
+            &trade,
+            &market,
+            &fixture.metadata.valuation_date,
+            &pricing.model,
+            &["dv01".into()],
+            PricingOptions::default(),
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("no recalibration provider"),
+            "{error}"
+        );
+
+        let crate::golden::schema::Body::Pricing(pricing) = &mut fixture.body;
+        let Market::Snapshot { data } = &mut pricing.market else {
+            panic!("expected a market snapshot");
+        };
+        let curves = data["curves"].as_array_mut().unwrap();
+        let term = curves
+            .iter_mut()
+            .find(|curve| curve["type"] == "forward")
+            .unwrap();
+        term["short_rate_quotes"]["basis"]["cash_rate"] = serde_json::json!(0.02);
+        let error = run_pricing_fixture(&fixture).unwrap_err();
+        assert!(error.contains("source factor"), "{error}");
+    }
+
+    #[test]
+    fn swaption_runner_returns_unmodified_instrument_results() {
+        let fixture: GoldenFixture = serde_json::from_str(include_str!(
+            "data/pricing/bloomberg/swaption/usd_swaption_1y_into_5y_payer_5pct_20261216.json"
+        ))
+        .expect("SWPM 5% payer");
+        assert_unmodified_instrument_results(fixture);
+    }
+
+    #[test]
+    fn cds_runner_returns_unmodified_instrument_results() {
+        for dir in [
+            "pricing/bloomberg/cds",
+            "pricing/bloomberg/cds_index",
+            "pricing/bloomberg/cds_option",
+        ] {
+            let paths = crate::golden::walk::collect_fixture_paths_under(dir).unwrap();
+            assert!(!paths.is_empty(), "no fixtures in {dir}");
+            for path in paths {
+                let fixture = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+                assert_unmodified_instrument_results(fixture);
+            }
+        }
+    }
+
+    fn assert_unmodified_instrument_results(mut fixture: GoldenFixture) {
+        // Only the keys may affect dispatch. A target must never enter a calculation.
+        for value in fixture.expected.values_mut() {
+            *value = f64::NAN;
+        }
+        let pricing = fixture.pricing().expect("pricing body");
+        let direct = price_instrument_from_json(
+            &pricing.instrument.to_string(),
+            &resolve_market(&pricing.market).expect("calibrated market"),
+            &fixture.metadata.valuation_date,
+            &pricing.model,
+            &requested_metrics(fixture.expected.keys()),
+        )
+        .expect("standard instrument pricing");
+        let actuals = run_pricing_fixture(&fixture).expect("golden pricing");
+        for key in fixture.expected.keys() {
+            let native = if key == "npv" {
+                direct.value.amount()
+            } else {
+                direct.measures[key.as_str()]
+            };
+            assert_eq!(actuals[key], native, "{} {key}", fixture.metadata.name);
+        }
     }
 
     /// `ImpliedVol` inverts `market_quotes.quoted_premium`. Each QuantLib fixture

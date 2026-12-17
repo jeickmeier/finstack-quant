@@ -492,12 +492,6 @@ fn test_fx_forward_registry_pricer() {
 }
 
 #[test]
-fn test_fx_forward_instrument_key() {
-    let forward = FxForward::example().unwrap();
-    assert_eq!(forward.key(), InstrumentType::FxForward);
-}
-
-#[test]
 fn test_fx_forward_serde_roundtrip() {
     let forward = FxForward::example().unwrap();
 

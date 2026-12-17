@@ -88,13 +88,6 @@ fn black76_and_bachelier_prices_are_positive() {
 }
 
 #[wasm_bindgen_test]
-fn bs_price_call_atm_is_positive() {
-    let p = bs_price(JsValue::from_str(&serde_json::json!({"spot": 100.0, "strike": 100.0, "rate": 0.05, "dividend_yield": 0.02, "volatility": 0.2, "time_to_expiry": 1.0, "option_type": "call"}).to_string()))
-    .expect("finite price");
-    assert!(p > 0.0);
-}
-
-#[wasm_bindgen_test]
 fn vanilla_expiry_payoff_call_itm() {
     let payoff = vanilla_expiry_payoff(
         JsValue::from(110.0),
@@ -149,11 +142,11 @@ fn bs_price_rejects_non_finite_result() {
         result.is_err(),
         "a non-finite Black-Scholes price must produce an error"
     );
-    // A well-posed input still returns a finite price unchanged.
-    assert!(
-        bs_price(JsValue::from_str(&serde_json::json!({"spot": 100.0, "strike": 100.0, "rate": 0.05, "dividend_yield": 0.02, "volatility": 0.2, "time_to_expiry": 1.0, "option_type": "call"}).to_string()))
-        .is_ok()
-    );
+    let call = bs_price(JsValue::from_str(
+        r#"{"spot":100,"strike":100,"rate":0.05,"dividend_yield":0.02,"volatility":0.2,"time_to_expiry":1,"option_type":"call"}"#,
+    ))
+    .expect("valid ATM call");
+    assert!(call.is_finite() && call > 0.0);
 }
 
 #[wasm_bindgen_test]

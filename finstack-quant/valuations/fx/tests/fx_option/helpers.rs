@@ -10,6 +10,7 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxMatrix;
 use finstack_quant_core::money::fx::SimpleFxProvider;
@@ -187,6 +188,25 @@ pub fn build_put_option(_as_of: Date, expiry: Date, strike: f64, notional: f64) 
         .unwrap()
 }
 
+/// Garman–Kohlhagen reference for the live, cash-settled ACT/365F fixtures.
+pub(super) fn analytical_fx_price(option: &FxOption, params: MarketParams, as_of: Date) -> f64 {
+    // Use the fixture rates and actual calendar days independently of the pricer's inputs.
+    let t = (option.expiry - as_of).whole_days() as f64 / 365.0;
+    let sigma_t = params.vol * t.sqrt();
+    let d1 = ((params.spot / option.strike).ln()
+        + (params.r_domestic - params.r_foreign + 0.5 * params.vol * params.vol) * t)
+        / sigma_t;
+    let d2 = d1 - sigma_t;
+    let spot_pv = params.spot * (-params.r_foreign * t).exp();
+    let strike_pv = option.strike * (-params.r_domestic * t).exp();
+    let cdf = |x| norm_cdf(x).expect("valid normal variate");
+    let per_unit = match option.option_type {
+        OptionType::Call => spot_pv * cdf(d1) - strike_pv * cdf(d2),
+        OptionType::Put => strike_pv * cdf(-d2) - spot_pv * cdf(-d1),
+    };
+    per_unit * option.notional.amount()
+}
+
 /// Snapshot of FX option greeks from the metrics API.
 #[derive(Clone, Copy, Debug)]
 pub struct GreeksSnapshot {
@@ -239,17 +259,16 @@ pub fn assert_approx_eq(actual: f64, expected: f64, rel_tol: f64, abs_tol: f64, 
     approx_eq(actual, expected, abs_tol.max(rel_tol * scale), msg);
 }
 
-/// Finite difference delta approximation for validation.
-pub fn finite_diff_delta(
+/// Central differences for delta and gamma using the same two spot bumps.
+pub fn finite_diff_delta_gamma(
     option: &FxOption,
     market: &MarketContext,
     as_of: Date,
     bump: f64,
-) -> finstack_quant_core::Result<f64> {
+) -> finstack_quant_core::Result<(f64, f64)> {
     let spot = market
         .fx()
-        .as_ref()
-        .unwrap()
+        .expect("FX matrix")
         .rate(finstack_quant_core::money::fx::FxQuery::new(
             option.base_currency,
             option.quote_currency,
@@ -258,53 +277,15 @@ pub fn finite_diff_delta(
         ))?
         .rate;
 
-    // Bump spot up
-    let mut market_up = market.clone();
-    let fx_up = create_fx_matrix(spot + bump);
-    market_up = market_up.insert_fx(fx_up);
-    let pv_up = option.value(&market_up, as_of)?;
+    let market_up = market.clone().insert_fx(create_fx_matrix(spot + bump));
+    let market_down = market.clone().insert_fx(create_fx_matrix(spot - bump));
+    let up = option.value(&market_up, as_of)?.amount();
+    let mid = option.value(market, as_of)?.amount();
+    let down = option.value(&market_down, as_of)?.amount();
 
-    // Bump spot down
-    let mut market_down = market.clone();
-    let fx_down = create_fx_matrix(spot - bump);
-    market_down = market_down.insert_fx(fx_down);
-    let pv_down = option.value(&market_down, as_of)?;
-
-    Ok((pv_up.amount() - pv_down.amount()) / (2.0 * bump))
-}
-
-/// Finite difference gamma approximation for validation.
-pub fn finite_diff_gamma(
-    option: &FxOption,
-    market: &MarketContext,
-    as_of: Date,
-    bump: f64,
-) -> finstack_quant_core::Result<f64> {
-    let spot = market
-        .fx()
-        .as_ref()
-        .unwrap()
-        .rate(finstack_quant_core::money::fx::FxQuery::new(
-            option.base_currency,
-            option.quote_currency,
-            as_of,
-            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-        ))?
-        .rate;
-
-    let pv_mid = option.value(market, as_of)?;
-
-    let mut market_up = market.clone();
-    let fx_up = create_fx_matrix(spot + bump);
-    market_up = market_up.insert_fx(fx_up);
-    let pv_up = option.value(&market_up, as_of)?;
-
-    let mut market_down = market.clone();
-    let fx_down = create_fx_matrix(spot - bump);
-    market_down = market_down.insert_fx(fx_down);
-    let pv_down = option.value(&market_down, as_of)?;
-
-    Ok((pv_up.amount() - 2.0 * pv_mid.amount() + pv_down.amount()) / (bump * bump))
+    let delta = (up - down) / (2.0 * bump);
+    let gamma = (up - 2.0 * mid + down) / (bump * bump);
+    Ok((delta, gamma))
 }
 
 /// Finite difference vega approximation for validation.

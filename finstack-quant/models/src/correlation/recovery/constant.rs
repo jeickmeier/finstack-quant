@@ -159,6 +159,9 @@ mod tests {
         let model = ConstantRecovery::new(0.40).expect("valid model inputs");
         assert!((model.rate - 0.40).abs() < 1e-10);
         assert_eq!(model.model_name(), "Constant Recovery");
+        assert!((model.lgd() - 0.60).abs() < 1e-10);
+        assert!(!model.is_stochastic());
+        assert!(model.recovery_volatility().abs() < 1e-10);
     }
 
     #[test]
@@ -179,18 +182,5 @@ mod tests {
                     < 1e-10
             );
         }
-    }
-
-    #[test]
-    fn test_lgd_calculation() {
-        let model = ConstantRecovery::new(0.40).expect("valid model inputs");
-        assert!((model.lgd() - 0.60).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_is_not_stochastic() {
-        let model = ConstantRecovery::new(0.40).expect("valid model inputs");
-        assert!(!model.is_stochastic());
-        assert!((model.recovery_volatility()).abs() < 1e-10);
     }
 }

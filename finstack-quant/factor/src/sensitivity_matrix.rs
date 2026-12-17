@@ -431,16 +431,6 @@ mod tests {
 
         assert!((matrix.delta(0, 0).expect("in range") - 100.0).abs() < 1e-12);
         assert!((matrix.delta(0, 1).expect("in range") - (-50.0)).abs() < 1e-12);
-    }
-
-    #[test]
-    fn test_position_deltas_slice() {
-        let mut matrix = SensitivityMatrix::zeros(
-            vec!["pos-1".into()],
-            vec![FactorId::new("Rates"), FactorId::new("Credit")],
-        );
-        matrix.set_delta(0, 0, 100.0);
-        matrix.set_delta(0, 1, -50.0);
 
         let row = matrix.position_deltas(0).expect("row");
         assert_eq!(row.len(), 2);

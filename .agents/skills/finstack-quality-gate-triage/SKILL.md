@@ -17,6 +17,8 @@ Use this skill for:
 
 Use `finstack-quant-finance-review` first when the failure points to pricing/risk correctness. Use `finstack-binding-parity-reviewer` first when the failure is primarily cross-language API drift.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Trace failures to production code, inputs or the independent reference. Never make a test pass with a shortcut, extra pricing or business logic, a methodology override, a skipped check or a relaxed tolerance.
+
 ## Workflow
 
 1. Capture the failing command and the first real error.

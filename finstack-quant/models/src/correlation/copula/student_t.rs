@@ -291,15 +291,6 @@ mod tests {
     }
 
     #[test]
-    fn test_tail_dependence_positive() {
-        let copula = StudentTCopula::new(5.0).expect("valid df");
-        let lambda = copula.tail_dependence(0.5).unwrap();
-
-        assert!(lambda > 0.0, "Tail dependence should be positive");
-        assert!(lambda < 1.0, "Tail dependence should be < 1");
-    }
-
-    #[test]
     fn test_tail_dependence_increases_with_correlation() {
         let copula = StudentTCopula::new(5.0).expect("valid df");
 
@@ -307,6 +298,8 @@ mod tests {
         let lambda_mid = copula.tail_dependence(0.5).unwrap();
         let lambda_high = copula.tail_dependence(0.8).unwrap();
 
+        assert!(lambda_mid > 0.0, "Tail dependence should be positive");
+        assert!(lambda_mid < 1.0, "Tail dependence should be < 1");
         assert!(
             lambda_mid > lambda_low,
             "Tail dependence should increase with correlation"

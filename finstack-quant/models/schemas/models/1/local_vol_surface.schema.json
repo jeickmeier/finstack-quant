@@ -25,6 +25,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Dupire local volatility on an expiry-by-strike grid.",
+  "examples": [
+    {
+      "expiries": [
+        0.5,
+        1.0
+      ],
+      "kind": "explicit",
+      "local_vols": [
+        0.22,
+        0.19,
+        0.21,
+        0.2
+      ],
+      "strikes": [
+        90.0,
+        110.0
+      ]
+    }
+  ],
   "properties": {
     "calibration_forwards": {
       "description": "Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.",

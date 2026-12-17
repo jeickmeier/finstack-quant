@@ -2,6 +2,9 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/scheme_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Time-discretization scheme used to advance the process.",
+  "examples": [
+    "log_euler"
+  ],
   "oneOf": [
     {
       "const": "default",

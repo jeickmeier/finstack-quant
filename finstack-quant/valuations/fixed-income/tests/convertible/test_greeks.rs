@@ -14,7 +14,7 @@ use finstack_quant_valuations_core::instruments::GreekBumps;
 use finstack_quant_valuations_fixed_income::convertible::calculate_convertible_greeks;
 
 #[test]
-fn test_delta_positive_for_itm() {
+fn test_standard_convertible_price_and_greeks() {
     let bond = create_standard_convertible();
     let market = create_market_context();
 
@@ -26,33 +26,58 @@ fn test_delta_positive_for_itm() {
     )
     .unwrap();
 
-    // Delta should be positive (increases with stock price)
+    for (name, value) in [
+        ("price", greeks.price),
+        ("delta", greeks.delta),
+        ("gamma", greeks.gamma),
+        ("vega", greeks.vega),
+        ("rho", greeks.rho),
+        ("theta", greeks.theta),
+    ] {
+        assert!(value.is_finite(), "{name} should be finite, got {value}");
+    }
     assert!(
         greeks.delta > 0.0,
-        "Delta should be positive for ITM convertible, got {}",
+        "Delta should be positive for the standard convertible, got {}",
         greeks.delta
     );
-}
-
-#[test]
-fn test_delta_bounded_by_conversion_ratio() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Delta should not exceed conversion ratio
     assert!(
-        greeks.delta <= bond_params::CONVERSION_RATIO * 1.1, // Small tolerance
-        "Delta {} should not exceed conversion ratio {}",
+        greeks.delta <= bond_params::CONVERSION_RATIO * 1.1,
+        "Delta {} should not exceed 110% of conversion ratio {}",
         greeks.delta,
         bond_params::CONVERSION_RATIO
+    );
+    assert!(
+        greeks.gamma >= 0.0,
+        "Gamma should be non-negative, got {}",
+        greeks.gamma
+    );
+    assert!(
+        greeks.vega >= 0.0,
+        "Vega should be non-negative, got {}",
+        greeks.vega
+    );
+    assert!(
+        greeks.theta.abs() < bond_params::NOTIONAL * 10.0,
+        "Expected |theta| below 10 times notional, got {}",
+        greeks.theta
+    );
+    assert!(
+        greeks.rho.abs() < bond_params::NOTIONAL * 100.0,
+        "Expected |rho| below 100 times notional, got {}",
+        greeks.rho
+    );
+    assert!(
+        greeks.price > 0.0,
+        "Greeks price should be positive, got {}",
+        greeks.price
+    );
+
+    assert!(
+        greeks.price > bond_params::NOTIONAL * 0.5,
+        "Greeks price {} should exceed half the notional {}",
+        greeks.price,
+        bond_params::NOTIONAL
     );
 }
 
@@ -98,6 +123,12 @@ fn test_delta_increases_with_moneyness() {
     )
     .unwrap();
 
+    assert!(
+        greeks_otm.delta < bond_params::CONVERSION_RATIO * 0.3,
+        "deep OTM delta {} should be below 30% of the conversion ratio",
+        greeks_otm.delta
+    );
+
     // Delta should increase with moneyness
     assert!(
         greeks_itm.delta > greeks_atm.delta,
@@ -111,27 +142,6 @@ fn test_delta_increases_with_moneyness() {
         "Delta should increase ATM vs OTM: {} vs {}",
         greeks_atm.delta,
         greeks_otm.delta
-    );
-}
-
-#[test]
-fn test_gamma_non_negative() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Gamma should be non-negative (convexity benefit)
-    assert!(
-        greeks.gamma >= 0.0,
-        "Gamma should be non-negative, got {}",
-        greeks.gamma
     );
 }
 
@@ -198,137 +208,6 @@ fn test_gamma_peaks_near_atm() {
 }
 
 #[test]
-fn test_vega_non_negative() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Vega should be non-negative (higher vol increases option value)
-    assert!(
-        greeks.vega >= 0.0,
-        "Vega should be non-negative, got {}",
-        greeks.vega
-    );
-}
-
-#[test]
-fn test_vega_positive_for_atm() {
-    let bond = create_standard_convertible();
-    let market = create_market_context_with_params(
-        100.0, // ATM
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Vega should be positive for ATM options
-    assert!(
-        greeks.vega > 0.0,
-        "Vega should be positive for ATM convertible, got {}",
-        greeks.vega
-    );
-}
-
-#[test]
-fn test_theta_reasonable() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Theta can be positive or negative for convertibles (due to coupon vs time decay)
-    // Just check it's finite and reasonable
-    assert!(
-        greeks.theta.is_finite(),
-        "Theta should be finite, got {}",
-        greeks.theta
-    );
-
-    // Should not be unreasonably large (daily decay should be << bond value)
-    assert!(
-        greeks.theta.abs() < bond_params::NOTIONAL * 10.0,
-        "Theta {} seems unreasonably large",
-        greeks.theta
-    );
-}
-
-#[test]
-fn test_rho_finite() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Rho should be finite
-    assert!(
-        greeks.rho.is_finite(),
-        "Rho should be finite, got {}",
-        greeks.rho
-    );
-
-    // Should be reasonable magnitude
-    assert!(
-        greeks.rho.abs() < bond_params::NOTIONAL * 100.0,
-        "Rho {} seems unreasonably large",
-        greeks.rho
-    );
-}
-
-#[test]
-fn test_greeks_price_consistency() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Price in greeks struct should be reasonable
-    assert!(
-        greeks.price > 0.0,
-        "Greeks price should be positive, got {}",
-        greeks.price
-    );
-
-    assert!(
-        greeks.price > bond_params::NOTIONAL * 0.5,
-        "Greeks price {} should be reasonable vs notional {}",
-        greeks.price,
-        bond_params::NOTIONAL
-    );
-}
-
-#[test]
 fn test_greeks_with_different_bump_sizes() {
     let bond = create_standard_convertible();
     let market = create_market_context();
@@ -373,57 +252,6 @@ fn test_greeks_with_different_bump_sizes() {
 }
 
 #[test]
-fn test_delta_for_deep_itm() {
-    let bond = create_standard_convertible();
-    let market = create_market_context_with_params(
-        market_params::SPOT_HIGH,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Deep ITM delta should approach conversion ratio
-    assert!(
-        greeks.delta > bond_params::CONVERSION_RATIO * 0.7,
-        "Deep ITM delta {} should be close to conversion ratio {}",
-        greeks.delta,
-        bond_params::CONVERSION_RATIO
-    );
-}
-
-#[test]
-fn test_delta_for_deep_otm() {
-    let bond = create_standard_convertible();
-    let market = create_market_context_with_params(
-        market_params::SPOT_LOW,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Deep OTM delta should be small (bond-like behavior)
-    assert!(
-        greeks.delta < bond_params::CONVERSION_RATIO * 0.3,
-        "Deep OTM delta {} should be small",
-        greeks.delta
-    );
-}
-
-#[test]
 fn test_vega_decreases_deep_itm() {
     let bond = create_standard_convertible();
 
@@ -441,6 +269,12 @@ fn test_vega_decreases_deep_itm() {
     )
     .unwrap();
 
+    assert!(
+        greeks_atm.vega > 0.0,
+        "ATM vega should be positive, got {}",
+        greeks_atm.vega
+    );
+
     // Deep ITM
     let market_itm = create_market_context_with_params(
         market_params::SPOT_HIGH,
@@ -455,6 +289,12 @@ fn test_vega_decreases_deep_itm() {
     )
     .unwrap();
 
+    assert!(
+        greeks_itm.delta > bond_params::CONVERSION_RATIO * 0.7,
+        "deep ITM delta {} should exceed 70% of the conversion ratio",
+        greeks_itm.delta
+    );
+
     // Vega typically decreases deep ITM (less uncertainty in conversion)
     // Allow for some numerical variance
     assert!(
@@ -463,27 +303,6 @@ fn test_vega_decreases_deep_itm() {
         greeks_atm.vega,
         greeks_itm.vega
     );
-}
-
-#[test]
-fn test_greeks_all_finite() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    assert!(greeks.price.is_finite(), "Price should be finite");
-    assert!(greeks.delta.is_finite(), "Delta should be finite");
-    assert!(greeks.gamma.is_finite(), "Gamma should be finite");
-    assert!(greeks.vega.is_finite(), "Vega should be finite");
-    assert!(greeks.rho.is_finite(), "Rho should be finite");
-    assert!(greeks.theta.is_finite(), "Theta should be finite");
 }
 
 #[test]

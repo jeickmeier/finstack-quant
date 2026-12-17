@@ -95,6 +95,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Portfolio credit-loss simulation settings.",
+  "examples": [
+    {
+      "confidence": 0.99,
+      "copula": {
+        "type": "gaussian"
+      },
+      "num_paths": 10000,
+      "seed": "42"
+    }
+  ],
   "properties": {
     "confidence": {
       "description": "Loss-positive VaR and expected-shortfall confidence in `(0, 1)`.",

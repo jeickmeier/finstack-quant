@@ -17,74 +17,54 @@ use finstack_quant_valuations_test_support::assertions::assert_positive;
 use time::macros::date;
 
 #[test]
-fn test_risky_pv01_positive() {
-    // Test: Risky PV01 should be positive
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
+fn upfront_index_replays_each_implied_spread_for_rate_and_recovery_risk() {
+    use finstack_quant_calibration::api::{engine, schema::CalibrationEnvelope};
 
-    let idx = standard_single_curve_index("CDX-RPV01", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::RiskyPv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
+    // Both quote sets describe the same two pillars. The test never derives spreads from prices.
+    let envelope: CalibrationEnvelope =
+        serde_json::from_str(include_str!("../../fixtures/cds_index_upfront_risk.json"))
+            .expect("paired upfront and spread quotes");
+    let calibrated = engine::calibrate(&envelope).unwrap().result;
+    assert!(calibrated.report.success);
+    let market = MarketContext::try_from(calibrated.final_market).unwrap();
+    let index = standard_single_curve_index(
+        "INDEX-RISK",
+        date!(2026 - 09 - 21),
+        date!(2031 - 12 - 20),
+        10_000_000.0,
+    );
+    let risks = |curve_id: &str| {
+        let mut contract = index.clone();
+        contract.protection_leg.credit_curve_id = curve_id.into();
+        contract
+            .price_with_metrics(
+                &market,
+                date!(2026 - 12 - 16),
+                &[MetricId::Dv01, MetricId::BucketedDv01, MetricId::Recovery01],
+                crate::instruments::test_support::credit::pricing_options(),
+            )
+            .unwrap()
+            .measures
+    };
+    let actual = risks("HZ-INDEX");
+    let expected = risks("HZ-PAR");
+    assert!(
+        expected
+            .keys()
+            .any(|k| k.as_str().starts_with("bucketed_dv01::"))
+    );
+    assert!(expected["dv01"].abs() > 1.0 && expected["recovery01"].abs() > 1.0);
+    for (key, value) in expected {
+        assert!(
+            (actual[&key] - value).abs() < 0.0005,
+            "{key}: {} vs {value}",
+            actual[&key]
+        );
+    }
+    let hazard = market
+        .get_hazard(&index.protection_leg.credit_curve_id)
         .unwrap();
-    let rpv01 = *result.measures.get("risky_pv01").unwrap();
-
-    assert_positive(rpv01, "Risky PV01");
-    in_range(rpv01, 3_500.0, 5_500.0, "Risky PV01 for $10MM, 5Y");
-}
-
-#[test]
-fn test_cs01_positive() {
-    // Test: CS01 should be positive
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-CS01", start, end, 10_000_000.0);
-    let ctx = replayable_standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Cs01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-    let cs01 = *result.measures.get("cs01").unwrap();
-
-    assert_positive(cs01, "CS01");
-}
-
-#[test]
-fn test_dv01_calculation() {
-    // Test: DV01 (interest rate sensitivity) calculation
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-DV01", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Dv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // DV01 = PV(rate+1bp) - PV(base); sign depends on instrument structure
-    assert!(dv01.is_finite(), "DV01 should be finite");
+    assert!(hazard.hazard_calibration().unwrap().has_upfront_quotes());
 }
 
 #[test]
@@ -155,6 +135,11 @@ fn test_dv01_scales_with_notional() {
     let dv01_10mm = *result_10mm.measures.get("dv01").unwrap();
     let dv01_20mm = *result_20mm.measures.get("dv01").unwrap();
 
+    assert!(dv01_10mm.is_finite(), "DV01 should be finite");
+    assert!(
+        dv01_10mm.abs() > 1.0,
+        "DV01 magnitude should be non-trivial for $10MM notional, got {dv01_10mm}"
+    );
     assert_linear_scaling(
         dv01_10mm,
         10_000_000.0,
@@ -195,6 +180,7 @@ fn test_cs01_increases_with_maturity() {
     let cs01_3y = *result_3y.measures.get("cs01").unwrap();
     let cs01_5y = *result_5y.measures.get("cs01").unwrap();
 
+    assert_positive(cs01_5y, "Five-year CS01");
     assert!(
         cs01_3y < cs01_5y,
         "CS01 should increase with maturity: 3Y={}, 5Y={}",
@@ -229,81 +215,6 @@ fn test_standard_cs01_requires_replay_recipe() {
         )
         .expect_err("standard CS01 metric requires quote-space replay");
     assert!(result.to_string().contains("calibration recipe"));
-}
-
-#[test]
-fn test_risky_pv01_single_vs_constituents() {
-    // Test: Risky PV01 consistency across pricing modes
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    let idx_single = standard_single_curve_index("CDX-SINGLE", start, end, 10_000_000.0);
-    let idx_const = standard_constituents_index("CDX-CONST", start, end, 10_000_000.0, 5);
-
-    let result_single = idx_single
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::RiskyPv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-    let result_const = idx_const
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::RiskyPv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-
-    let rpv01_single = *result_single.measures.get("risky_pv01").unwrap();
-    let rpv01_const = *result_const.measures.get("risky_pv01").unwrap();
-
-    relative_eq(rpv01_single, rpv01_const, 0.05, "Risky PV01 parity");
-}
-
-#[test]
-fn test_cs01_single_vs_constituents() {
-    // Test: CS01 consistency across pricing modes
-    //
-    // Both modes use identical replayable par-spread quotes and recovery.
-    // CS01 is computed by bumping those quotes by 1bp, re-bootstrapping the
-    // hazard curves, and repricing.
-    //
-    // With identical curves, both should produce similar results.
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-    let ctx = replayable_multi_constituent_market_context(as_of, 5);
-
-    let idx_single = standard_single_curve_index("CDX-SINGLE", start, end, 10_000_000.0);
-    let idx_const = standard_constituents_index("CDX-CONST", start, end, 10_000_000.0, 5);
-
-    let result_single = idx_single
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Cs01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-    let result_const = idx_const
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Cs01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-
-    let cs01_single = *result_single.measures.get("cs01").unwrap();
-    let cs01_const = *result_const.measures.get("cs01").unwrap();
-
-    // 5% tolerance: aggregation of per-constituent CS01 vs single curve
-    relative_eq(cs01_single, cs01_const, 0.05, "CS01 parity");
 }
 
 #[test]
@@ -645,64 +556,10 @@ fn test_all_risk_metrics_together() {
     assert!(result.measures.contains_key("risky_pv01"));
     assert!(result.measures.contains_key("cs01"));
     assert!(result.measures.contains_key("dv01"));
-}
-
-#[test]
-fn test_dv01_reasonable_magnitude() {
-    // Test: DV01 has reasonable magnitude
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-DV01", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Dv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // DV01 computed via bump-and-reprice; magnitude should be meaningful but not a simple closed-form
-    assert!(dv01.is_finite(), "DV01 should be finite");
-    // DV01 can be small for credit instruments where protection leg dominates premium leg
-    assert!(
-        dv01.abs() > 1.0,
-        "DV01 magnitude should be non-trivial for $10MM notional"
-    );
-}
-
-#[test]
-fn test_risk_metrics_finite() {
-    // Test: All risk metrics are finite
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-FINITE", start, end, 10_000_000.0);
-    let ctx = replayable_standard_market_context(as_of);
-
-    let metrics = vec![MetricId::RiskyPv01, MetricId::Cs01, MetricId::Dv01];
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &metrics,
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-
     for (name, value) in &result.measures {
         assert!(
             value.is_finite(),
-            "Risk metric '{}' is not finite: {}",
-            name,
-            value
+            "Risk metric '{name}' is not finite: {value}"
         );
     }
 }

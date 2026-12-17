@@ -1199,6 +1199,7 @@ mod tests {
     #[test]
     fn test_cashflow_breakdown_with_currency() {
         let cf = CashflowBreakdown::with_currency(Currency::USD);
+        assert!(cf.validate_currency_invariant().is_ok());
         assert_eq!(cf.interest_expense_cash.amount(), 0.0);
         assert_eq!(cf.interest_expense_pik.amount(), 0.0);
         assert_eq!(
@@ -1213,20 +1214,6 @@ mod tests {
 
         let cf_eur = CashflowBreakdown::with_currency(Currency::EUR);
         assert_eq!(cf_eur.interest_expense_cash.currency(), Currency::EUR);
-    }
-
-    #[test]
-    fn test_cashflow_breakdown_interest_total() {
-        let cf = CashflowBreakdown {
-            interest_expense_cash: Money::from((10_000_i64, Currency::USD)),
-            interest_income_cash: Some(Money::from((0_i64, Currency::USD))),
-            interest_expense_pik: Money::from((2_500_i64, Currency::USD)),
-            ..CashflowBreakdown::with_currency(Currency::USD)
-        };
-        assert_eq!(
-            cf.interest_expense_total().expect("same currency").amount(),
-            12_500.0
-        );
     }
 
     #[test]
@@ -1286,21 +1273,10 @@ mod tests {
     }
 
     #[test]
-    fn validate_currency_invariant_passes_for_valid() {
-        let cf = CashflowBreakdown::with_currency(Currency::USD);
-        assert!(cf.validate_currency_invariant().is_ok());
-    }
-
-    #[test]
-    fn test_capital_structure_cashflows_new() {
-        let cs_cf = CapitalStructureCashflows::new();
-        assert!(cs_cf.by_instrument.is_empty());
-        assert!(cs_cf.totals.is_empty());
-    }
-
-    #[test]
     fn test_capital_structure_cashflows_accessors() {
         let mut cs_cf = CapitalStructureCashflows::new();
+        assert!(cs_cf.by_instrument.is_empty());
+        assert!(cs_cf.totals.is_empty());
 
         let period_id = PeriodId::quarter(2025, 1).expect("valid period fixture");
         let breakdown = CashflowBreakdown {
@@ -1444,6 +1420,11 @@ mod tests {
             interest_expense_pik: Money::from((2_500_i64, Currency::USD)),
             ..CashflowBreakdown::with_currency(Currency::USD)
         };
+        assert_eq!(
+            cf.interest_expense_total().expect("same currency").amount(),
+            12_500.0
+        );
+
         let json = serde_json::to_string(&cf).expect("serialize");
         let back: CashflowBreakdown = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(

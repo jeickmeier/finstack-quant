@@ -12,6 +12,10 @@ fn test_par_rate_makes_pv_zero() {
 
     // Execute - compute par rate
     let par_rate = compute_metric(&dep, &ctx, base, MetricId::ParRate);
+    assert!(
+        par_rate > 0.0,
+        "Expected a positive six-month par rate, got {par_rate}"
+    );
 
     // Execute - price with par rate
     let dep_par = DepositBuilder::new(base)
@@ -75,20 +79,6 @@ fn test_par_rate_formula_consistency() {
 }
 
 #[test]
-fn test_par_rate_positive_for_normal_curve() {
-    // Setup
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-    let dep = DepositBuilder::new(base).maturity(date(2025, 7, 1)).build();
-
-    // Execute
-    let par = compute_metric(&dep, &ctx, base, MetricId::ParRate);
-
-    // Validate - par rate should be positive for upward sloping curve
-    assert!(par > 0.0);
-}
-
-#[test]
 fn test_par_rate_increases_with_maturity() {
     // Setup
     let base = date(2025, 1, 1);
@@ -104,49 +94,12 @@ fn test_par_rate_increases_with_maturity() {
 
     // Validate - for normal curve, longer maturity has higher par rate
     assert!(par_long > par_short);
-}
 
-#[test]
-fn test_par_rate_sensitivity_to_curve_steepness() {
-    // Setup
-    let base = date(2025, 1, 1);
-    let ctx_flat = ctx_with_standard_disc(base, "USD-OIS");
-    let ctx_steep = ctx_with_steep_curve(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base).maturity(date(2026, 1, 1)).build();
-
-    // Execute
-    let par_flat = compute_metric(&dep, &ctx_flat, base, MetricId::ParRate);
-    let par_steep = compute_metric(&dep, &ctx_steep, base, MetricId::ParRate);
-
-    // Validate - steeper curve should give higher par rate
-    assert!(par_steep > par_flat);
-}
-
-#[test]
-fn test_par_rate_zero_for_zero_period() {
-    // Setup - zero period deposit (start == end) is invalid
-    let base = date(2025, 1, 1);
-    let result = finstack_quant_valuations_rates::deposit::Deposit::builder()
-        .id(finstack_quant_core::types::InstrumentId::new(
-            "DEP-ZERO-PARRATE",
-        ))
-        .notional(
-            finstack_quant_core::money::Money::new(
-                1_000_000.0,
-                finstack_quant_core::currency::Currency::USD,
-            )
-            .expect("valid money fixture"),
-        )
-        .start_date(base)
-        .maturity(base)
-        .day_count(finstack_quant_core::dates::DayCount::Act360)
-        .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-        .build();
-
+    let steep = ctx_with_steep_curve(base, "USD-OIS");
+    let par_steep = compute_metric(&dep_long, &steep, base, MetricId::ParRate);
     assert!(
-        result.is_err(),
-        "Zero period deposit should fail construction"
+        par_steep > par_long,
+        "Steeper curve should increase the one-year par rate"
     );
 }
 

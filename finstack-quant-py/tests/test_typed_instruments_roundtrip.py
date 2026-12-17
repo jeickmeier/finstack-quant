@@ -53,20 +53,13 @@ PUBLIC_TYPED_JSON_TAGS = {
 
 
 @pytest.mark.parametrize(("name", "factory"), ALL_TYPED)
-def test_json_round_trip_is_stable(name: str, factory: Callable[[], Any]) -> None:
-    cls = getattr(instruments, name)
-    instance = factory()
-    once = instance.to_json()
-    twice = cls.from_json(once).to_json()
-    assert json.loads(twice) == json.loads(once)
-
-
-@pytest.mark.parametrize(("name", "factory"), ALL_TYPED)
 def test_from_json_requires_canonical_instrument_envelope(name: str, factory: Callable[[], Any]) -> None:
     cls = getattr(instruments, name)
-    envelope = json.loads(factory().to_json())
+    original = factory().to_json()
+    envelope = json.loads(original)
     assert envelope["schema"] == "finstack_quant.instrument/1"
 
+    assert json.loads(cls.from_json(original).to_json()) == envelope
     parsed = cls.from_json(json.dumps(envelope))
     assert json.loads(parsed.to_json()) == envelope
 

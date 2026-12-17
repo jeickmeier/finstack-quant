@@ -270,7 +270,7 @@ Owners: [portfolio_loss.rs](../../../../finstack-quant/models/src/correlation/po
 
 Current routes: [Python](../../../../finstack-quant-py/src/bindings/models/correlation/mod.rs),
 [WASM](../../../../finstack-quant-wasm/src/api/models/correlation.rs),
-[models wire schemas](../../../../finstack-quant/models/src/schema.rs),
+[models wire schemas](../../../../finstack-quant/models/src/schema/registry.rs),
 [structured-credit selection](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs),
 [conditional recovery in the scenario pricer](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine.rs)
 and [sampled recovery in pool paths](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs).

@@ -81,9 +81,31 @@ impl QuoteBump {
     }
 }
 
+/// Which quoted rates move in a short-end calibration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ShortRateAxis {
+    /// Shift the primary cash, overnight or forward strip, refitting any dependent projection.
+    Primary,
+    /// Shift term cash and basis spreads together, holding the overnight curve fixed.
+    Basis,
+}
+
 /// Request to rebuild a rate market from stored quote recipes.
 #[derive(Clone)]
 pub enum RateMarketRecalibrationRequest {
+    /// Refit the dated short-rate inputs attached to a projection curve.
+    ShortRate {
+        /// Immutable source market, including both curves and the quoted periods.
+        market: Arc<MarketContext>,
+        /// Primary curve used to discount the settlement.
+        discount_curve_id: CurveId,
+        /// Projection curve carrying the dated quotes.
+        forward_curve_id: CurveId,
+        /// Group of quotes receiving the shift.
+        axis: ShortRateAxis,
+        /// Signed parallel shift in basis points.
+        bump_bp: f64,
+    },
     /// Rebuild linked discount and forward curves.
     LinkedDiscountForward {
         /// Immutable source market containing both curves and their recipes.

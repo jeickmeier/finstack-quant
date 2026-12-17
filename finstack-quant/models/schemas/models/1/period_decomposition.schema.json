@@ -73,6 +73,26 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Difference between two `LevelsAtDate` snapshots.",
+  "examples": [
+    {
+      "by_level": [
+        {
+          "deltas": {
+            "ig": -0.5
+          },
+          "dimension": "rating",
+          "level_index": 0
+        }
+      ],
+      "d_adder": {
+        "ACME": -0.5,
+        "BOREAS": 0.5
+      },
+      "d_generic": -4.0,
+      "from": "2024-05-01",
+      "to": "2024-06-01"
+    }
+  ],
   "properties": {
     "by_level": {
       "description": "Per-level bucket deltas. Same length and same `level_index` /\n`dimension` ordering as [`LevelsAtDate::by_level`].",

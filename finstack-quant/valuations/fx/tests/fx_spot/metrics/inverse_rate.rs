@@ -35,16 +35,6 @@ fn test_inverse_rate_basic() {
 }
 
 #[test]
-fn test_inverse_rate_reciprocal_relationship() {
-    // EUR/USD = 1.20, so USD/EUR = 1/1.20 ≈ 0.8333
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let mut ctx = create_context(fx, test_date());
-
-    let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
-    approx_eq(inv_rate, 0.8333333333, LARGE_EPSILON, "Reciprocal");
-}
-
-#[test]
 fn test_inverse_rate_various_rates() {
     let rates = vec![0.5, 1.0, 1.2, 1.5, 2.0, 110.0];
 

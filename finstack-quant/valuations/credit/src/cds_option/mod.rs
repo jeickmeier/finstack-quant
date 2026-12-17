@@ -1,71 +1,27 @@
-//! CDS options (credit swaptions) priced under the Bloomberg CDSO
-//! numerical-quadrature model.
+//! European payer and receiver options on a CDS or credit index.
 //!
-//! CDS options provide the right to buy or sell credit protection at a
-//! predetermined spread. Also called credit swaptions, they are key
-//! instruments for managing credit volatility.
+//! The dated clean forward uses the protection and premium legs of the
+//! delivered CDS, including default accrual and the expiry rebate. Each
+//! exercise spread in the dated model reprices those legs at its own
+//! fitted flat intensity. Non-knockout indices default to the CDX market
+//! convention with a continuous annuity at each simulated spread.
+//! The cash target includes expected index front-end protection once.
+//! Strike cash is fixed contractually before any market shock.
 //!
-//! # Structure
-//!
-//! - **Payer option** (`Call`): right to buy protection (pay spread, receive on default)
-//! - **Receiver option** (`Put`): right to sell protection (receive spread, pay on default)
-//! - **Underlying**: single-name CDS or CDS index
-//! - **Strike** ([`CdsOptionStrike`]): a CDS spread level (decimal rate,
-//!   e.g. `0.01` = 100 bp) or a clean index price in percentage points
-//!   (e.g. `107.0`, the CDX HY convention)
-//!
-//! # Pricing model: Bloomberg CDSO numerical quadrature
-//!
-//! Bloomberg's CDSO terminal prices both index and single-name CDS
-//! options under a numerical-quadrature engine that integrates the
-//! exercise payoff against a lognormal forward-spread distribution,
-//! with the lognormal mean calibrated to the no-knockout forward
-//! present value at expiry (DOCS 2055833 §1.2). The Bloomberg model
-//! has been the default and only pricer since the closed-form
-//! Black-on-spreads engine was decommissioned upstream.
-//! The internal bloomberg_quadrature module implements the integration,
-//! the internal pricer module exposes the bare pricing primitives (`npv`,
-//! `theta`, `implied_vol`, the synthetic underlying CDS builder), and
-//! Greek metrics (Δ, Γ, vega) are computed via the metrics module.
-//!
-//! # Greeks at a glance
-//!
-//! - **Δ** — closed-form Black-76 `N(d₁)` on the displayed ATM forward
-//!   spread (matches the Bloomberg CDSO screen).
-//! - **Γ** — central difference of Δ across a ±5 bp move in the
-//!   displayed ATM forward.
-//! - **Vega(1%)** — one-sided forward difference of the canonical
-//!   quadrature NPV on a `+0.01` lognormal-vol bump.
-//! - **Θ** — DOCS 2055833 §2.5 verbatim — shorten the exercise time
-//!   `t_e` by `1/365.25` and re-price.
-//! - **CS01 / DV01** — par-quote curve bumps via the
-//!   shared sensitivities framework (re-bootstrap and re-price).
-//!
-//! # References
-//!
-//! - Bloomberg L.P. Quantitative Analytics. *Pricing Credit Index Options.*
-//!   DOCS 2055833 ⟨GO⟩, March 2012.
-//!   `docs/REFERENCES.md#bloomberg-cdso`
-//! - Bloomberg L.P. Quantitative Analytics. *The Bloomberg CDS Model.*
-//!   DOCS 2057273 ⟨GO⟩, August 2024.
-//!   `docs/REFERENCES.md#bloomberg-cds-model`
-//! - O'Kane, D. (2008). *Modelling Single-name and Multi-name Credit
-//!   Derivatives*. Wiley Finance, ch. 11 — background on lognormal-spread
-//!   models. `docs/REFERENCES.md#o-kane-2008`
-//!
-//! # See also
-//!
-//! - [`CdsOption`] for the instrument struct
-//! - [`crate::cds`] for underlying CDS pricing
+//! Dated delta hedges the clean delivered forward using matching par-quote
+//! shocks. CDX market delta measures exposure to the loss-adjusted forward.
+//! Vega measures a one percentage point move in annual model
+//! volatility. Daily theta shortens the diffusion clock while
+//! retaining all legal dates and recalibrating to the same cash target.
 
-#[doc(hidden)]
-pub mod bloomberg_quadrature;
 pub(crate) mod metrics;
 #[doc(hidden)]
 pub mod pricer;
+#[doc(hidden)]
+pub mod spread_quadrature;
 
 mod strike;
 mod types;
 
 pub use strike::CdsOptionStrike;
-pub use types::{CdsOption, CdsOptionBuilder, ProtectionStartConvention};
+pub use types::{CdsOption, CdsOptionBuilder, CdsOptionSpreadModel, ProtectionStartConvention};

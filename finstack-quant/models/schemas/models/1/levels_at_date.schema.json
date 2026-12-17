@@ -73,6 +73,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.",
+  "examples": [
+    {
+      "adder": {
+        "ACME": 12.5,
+        "BOREAS": -12.5
+      },
+      "by_level": [
+        {
+          "dimension": "rating",
+          "level_index": 0,
+          "values": {
+            "ig": 7.5
+          }
+        }
+      ],
+      "date": "2024-06-01",
+      "generic": 102.0
+    }
+  ],
   "properties": {
     "adder": {
       "additionalProperties": {

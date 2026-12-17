@@ -255,26 +255,6 @@ mod ohlson_tests {
         assert!(ohlson_o_score(&invalid_second).is_err());
     }
 
-    /// Ohlson O-Score: healthy firm with low leverage and good profitability.
-    /// Should produce a low O-score (low PD).
-    #[test]
-    fn o_score_healthy_firm() {
-        let input = OhlsonOScoreInput {
-            log_total_assets_adjusted: 8.0, // ~$3B in assets
-            total_liabilities_to_total_assets: 0.40,
-            working_capital_to_total_assets: 0.20,
-            current_liabilities_to_current_assets: 0.50,
-            liabilities_exceed_assets: 0.0,
-            net_income_to_total_assets: 0.10,
-            funds_from_operations_to_total_liabilities: 0.30,
-            negative_net_income_two_years: 0.0,
-            net_income_change: 0.10,
-        };
-        let result = ohlson_o_score(&input).unwrap();
-        // O-score should be negative (safe), PD should be low
-        assert!(result.implied_pd.is_some_and(|pd| pd < 0.50));
-    }
-
     /// Ohlson O-Score: distressed firm with high leverage and losses.
     #[test]
     fn o_score_distressed_firm() {

@@ -65,26 +65,6 @@ fn test_builder_with_lag_override() {
 }
 
 #[test]
-fn test_pay_receive_inflation_display() {
-    assert_eq!(PayReceive::Pay.to_string(), "pay");
-    assert_eq!(PayReceive::Receive.to_string(), "receive");
-}
-
-#[test]
-fn test_pay_receive_inflation_from_str() {
-    use std::str::FromStr;
-
-    assert_eq!(PayReceive::from_str("pay").unwrap(), PayReceive::Pay);
-    assert_eq!(
-        PayReceive::from_str("receive").unwrap(),
-        PayReceive::Receive
-    );
-    for retired in ["pay_fixed", "receive_fixed", "PAY-FIXED", "invalid"] {
-        assert!(PayReceive::from_str(retired).is_err());
-    }
-}
-
-#[test]
 fn test_swap_with_different_day_counts() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();

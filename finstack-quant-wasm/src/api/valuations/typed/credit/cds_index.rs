@@ -215,8 +215,10 @@ impl JsCdsIndex {
     /// Create an index swap from a standard series preset.
     ///
     /// Mirrors Rust `CdsIndex::from_preset`: the preset supplies the index
-    /// name, series, version, running coupon and regional ISDA convention;
-    /// `params` supplies the trade terms.
+    /// name, series, version, running coupon and regional ISDA convention.
+    /// Protection pays at default. The clean upfront and accrued rebate settle
+    /// three business days after valuation on the regional calendar.
+    /// An explicitly booked upfront keeps its own payment date.
     /// @param preset - `CdsIndexParams` preset (plain object or JSON text), e.g. from `valuations.instruments.cdsIndexParamsCdxNaIg`.
     /// @param params - `CdsTradeParams` (plain object or JSON text), every key required: `id`; `notional` - Money wire object `{ amount: "10000000", currency: "USD" }` (decimal string amount) on which both legs are computed; `side` - `"pay"` (buy protection) or `"receive"`; `start` / `end` - ISO-8601 effective and maturity dates; `recovery_rate` - decimal fraction of par (`0.4` = 40%); `discount_curve_id`; `credit_curve_id` - index hazard curve.
     /// @returns The validated index swap.

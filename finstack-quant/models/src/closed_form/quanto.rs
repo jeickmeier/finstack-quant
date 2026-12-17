@@ -184,48 +184,6 @@ mod tests {
     }
 
     #[test]
-    fn test_quanto_call_positive() {
-        let price = quanto_option_price(
-            &OptionMarketParams {
-                spot: 100.0,
-                strike: 100.0,
-                rate: 0.05,
-                volatility: 0.2,
-                time_to_expiry: 1.0,
-                dividend_yield: 0.01,
-                option_type: OptionType::Call,
-            },
-            0.03,
-            0.1,
-            0.5,
-        )
-        .unwrap();
-        assert!(price > 0.0);
-        assert!(price < 100.0);
-    }
-
-    #[test]
-    fn test_quanto_put_positive() {
-        let price = quanto_option_price(
-            &OptionMarketParams {
-                spot: 100.0,
-                strike: 100.0,
-                rate: 0.05,
-                volatility: 0.2,
-                time_to_expiry: 1.0,
-                dividend_yield: 0.01,
-                option_type: OptionType::Put,
-            },
-            0.03,
-            0.1,
-            0.5,
-        )
-        .unwrap();
-        assert!(price > 0.0);
-        assert!(price < 100.0);
-    }
-
-    #[test]
     fn test_quanto_zero_correlation_vs_vanilla() {
         // With zero correlation and r_dom = r_for, should match vanilla BS
         let spot = 100.0;
@@ -283,36 +241,34 @@ mod tests {
         let vol_fx = 0.1;
         let correlation = 0.5;
 
-        let call = quanto_option_price(
-            &OptionMarketParams {
-                spot,
-                strike,
-                rate: r_dom,
-                volatility: vol_asset,
-                time_to_expiry: time,
-                dividend_yield: div_yield,
-                option_type: OptionType::Call,
-            },
-            r_for,
-            vol_fx,
-            correlation,
-        )
-        .unwrap();
-        let put = quanto_option_price(
-            &OptionMarketParams {
-                spot,
-                strike,
-                rate: r_dom,
-                volatility: vol_asset,
-                time_to_expiry: time,
-                dividend_yield: div_yield,
-                option_type: OptionType::Put,
-            },
-            r_for,
-            vol_fx,
-            correlation,
-        )
-        .unwrap();
+        let price = |option_type, rho| {
+            quanto_option_price(
+                &OptionMarketParams {
+                    spot,
+                    strike,
+                    rate: r_dom,
+                    volatility: vol_asset,
+                    time_to_expiry: time,
+                    dividend_yield: div_yield,
+                    option_type,
+                },
+                r_for,
+                vol_fx,
+                rho,
+            )
+            .unwrap()
+        };
+        let call = price(OptionType::Call, correlation);
+        let put = price(OptionType::Put, correlation);
+        assert!(call > 0.0 && call < 100.0, "quanto call {call}");
+        assert!(put > 0.0 && put < 100.0, "quanto put {put}");
+
+        // Negative correlation raises the adjusted drift and the call value.
+        let call_neg_corr = price(OptionType::Call, -correlation);
+        assert!(
+            call_neg_corr > call,
+            "negative correlation call {call_neg_corr} should exceed positive correlation call {call}"
+        );
 
         let quanto_adj = quanto_drift_adjustment(correlation, vol_asset, vol_fx);
         let forward_adj = spot * ((r_for - div_yield + quanto_adj) * time).exp();
@@ -326,58 +282,6 @@ mod tests {
             "Quanto put-call parity failed: {} vs {}",
             lhs,
             rhs
-        );
-    }
-
-    #[test]
-    fn test_quanto_negative_correlation_higher_call() {
-        // Negative correlation means when asset goes up, FX goes down
-        // This increases the quanto-adjusted drift, making calls more valuable
-        let spot = 100.0;
-        let strike = 100.0;
-        let time = 1.0;
-        let r_dom = 0.05;
-        let r_for = 0.03;
-        let div_yield = 0.01;
-        let vol_asset = 0.2;
-        let vol_fx = 0.1;
-
-        let call_neg_corr = quanto_option_price(
-            &OptionMarketParams {
-                spot,
-                strike,
-                rate: r_dom,
-                volatility: vol_asset,
-                time_to_expiry: time,
-                dividend_yield: div_yield,
-                option_type: OptionType::Call,
-            },
-            r_for,
-            vol_fx,
-            -0.5,
-        )
-        .unwrap();
-        let call_pos_corr = quanto_option_price(
-            &OptionMarketParams {
-                spot,
-                strike,
-                rate: r_dom,
-                volatility: vol_asset,
-                time_to_expiry: time,
-                dividend_yield: div_yield,
-                option_type: OptionType::Call,
-            },
-            r_for,
-            vol_fx,
-            0.5,
-        )
-        .unwrap();
-
-        assert!(
-            call_neg_corr > call_pos_corr,
-            "Negative correlation call {} should be > positive correlation call {}",
-            call_neg_corr,
-            call_pos_corr
         );
     }
 

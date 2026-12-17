@@ -296,40 +296,6 @@ fn test_tranche_loss_allocation_full_loss() {
 // TrancheStructure Tests
 
 #[test]
-fn test_tranche_structure_creation() {
-    // Arrange
-    let equity = Tranche::builder()
-        .id("EQUITY")
-        .attach_detach(0.0, 10.0)
-        .seniority(TrancheSeniority::Equity)
-        .balance(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-        .coupon(RateSpec::Fixed { rate: 0.12 })
-        .maturity(maturity_date())
-        .build()
-        .unwrap();
-
-    let senior = Tranche::builder()
-        .id("SENIOR")
-        .attach_detach(10.0, 100.0)
-        .seniority(TrancheSeniority::Senior)
-        .balance(Money::new(90_000_000.0, Currency::USD).expect("valid money fixture"))
-        .coupon(RateSpec::Fixed { rate: 0.05 })
-        .maturity(maturity_date())
-        .build()
-        .unwrap();
-
-    // Act
-    let structure = TrancheStructure::new(vec![equity, senior]).unwrap();
-
-    // Assert
-    assert_eq!(structure.tranches.len(), 2);
-    assert_eq!(
-        structure.total_size().expect("total").amount(),
-        100_000_000.0
-    );
-}
-
-#[test]
 fn test_tranche_structure_validates_gaps() {
     // Arrange: Gap between 10% and 20%
     let equity = Tranche::builder()
@@ -452,19 +418,6 @@ fn test_tranche_structure_senior_balance() {
 // Coverage Trigger Tests
 
 #[test]
-fn test_coverage_trigger_creation() {
-    // Arrange & Act
-    let trigger = CoverageTrigger {
-        cure_level: Some(1.25),
-        ..CoverageTrigger::new(1.20, TriggerConsequence::DivertCashFlow)
-    };
-
-    // Assert
-    assert_eq!(trigger.trigger_level, 1.20);
-    assert_eq!(trigger.cure_level, Some(1.25));
-}
-
-#[test]
 fn test_coverage_trigger_is_breached() {
     // Arrange
     let trigger = CoverageTrigger::new(1.20, TriggerConsequence::DivertCashFlow);
@@ -483,7 +436,8 @@ fn test_coverage_trigger_is_cured() {
         ..CoverageTrigger::new(1.20, TriggerConsequence::DivertCashFlow)
     };
 
-    // Act & Assert
+    assert_eq!(trigger.trigger_level, 1.20);
+    assert_eq!(trigger.cure_level, Some(1.25));
     assert!(!trigger.is_cured(1.22)); // Above trigger but below cure
     assert!(trigger.is_cured(1.25)); // At cure level
     assert!(trigger.is_cured(1.30)); // Above cure level
@@ -551,6 +505,11 @@ fn tranche_structure_wire_omits_derived_fields() {
         .build()
         .unwrap();
     let structure = TrancheStructure::new(vec![equity, senior]).unwrap();
+    assert_eq!(structure.tranches.len(), 2);
+    assert_eq!(
+        structure.total_size().expect("total").amount(),
+        100_000_000.0
+    );
 
     let wire: serde_json::Value = serde_json::to_value(&structure).unwrap();
     assert!(wire.get("total_size").is_none());

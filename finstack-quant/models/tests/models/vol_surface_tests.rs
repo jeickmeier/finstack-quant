@@ -21,7 +21,7 @@ fn black_vol_builder(id: &str) -> finstack_quant_core::market_data::surfaces::Vo
 }
 
 #[test]
-fn test_vol_surface_builder_basic() {
+fn test_vol_surface_value_checked() {
     let surface = black_vol_builder("TEST")
         .expiries(&[1.0, 2.0])
         .secondary_values(&[90.0, 100.0, 110.0])
@@ -33,17 +33,6 @@ fn test_vol_surface_builder_basic() {
     assert_eq!(surface.id().as_str(), "TEST");
     assert_eq!(surface.expiries(), &[1.0, 2.0]);
     assert_eq!(surface.secondary_values(), &[90.0, 100.0, 110.0]);
-}
-
-#[test]
-fn test_vol_surface_value_checked() {
-    let surface = black_vol_builder("TEST")
-        .expiries(&[1.0, 2.0])
-        .secondary_values(&[90.0, 100.0, 110.0])
-        .row(&[0.2, 0.21, 0.22])
-        .row(&[0.19, 0.2, 0.21])
-        .build()
-        .unwrap();
 
     // In-bounds queries
     let v = finstack_quant_models::volatility::get_surface_vol(&surface, 1.5, 100.0).unwrap();

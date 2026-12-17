@@ -158,20 +158,6 @@ def test_default_waterfall_order_uses_canonical_factor_names() -> None:
     ]
 
 
-def test_attribute_pnl_accepts_dict_method_forms() -> None:
-    attr = attribute_pnl(
-        _bond_json(),
-        AttributionInputs(
-            market_t0=_market(AS_OF_T0),
-            market_t1=_market(AS_OF_T1, shift=0.002),
-            as_of_t0=AS_OF_T0,
-            as_of_t1=AS_OF_T1,
-            method={"waterfall": ["carry", "rates_curves"]},
-        ),
-    )
-    assert attr.rates_curves_pnl != 0.0
-
-
 def test_attribute_pnl_missing_market_data_raises_key_error() -> None:
     """Regression (M12): operational failures must not surface as ValueError.
 
@@ -564,6 +550,7 @@ def test_waterfall_steps_chain_from_pv_t0_and_rebuild_buckets() -> None:
             method={"waterfall": ["carry", "rates_curves"]},
         ),
     )
+    assert attr.rates_curves_pnl != 0.0
     assert attr.pv_t0 is not None
     assert attr.pv_t1 is not None
     assert attr.pv_t1 - attr.pv_t0 == pytest.approx(attr.mark_to_market_pnl, abs=1e-8)

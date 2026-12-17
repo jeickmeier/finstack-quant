@@ -2,6 +2,15 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/lme_terms.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Terms of a liability management exercise, from the issuer's side.",
+  "examples": [
+    {
+      "ebitda": 20.0,
+      "lme_type": "tender_offer",
+      "notional": 100.0,
+      "participation_fraction": 0.75,
+      "purchase_price_fraction": 0.82
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

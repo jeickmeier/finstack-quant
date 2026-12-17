@@ -449,6 +449,7 @@ The base book adds one CDS holding while preserving the prior holdings. The nati
 from _shared.analyst_book import build_book
 
 from finstack_quant.portfolio import Portfolio, Position, aggregate_metrics, value_portfolio
+from finstack_quant.reporting import tables
 
 options_book = build_book("options")
 
@@ -477,7 +478,7 @@ eur_govt_cs01 = after.by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
 # Book totals by spread factor, in USD per basis point.
 for stage, report in reports.items():
     print(stage)
-    print(report.to_pandas().to_string(index=False))
+    tables.show(report.to_pandas(), index=False)
 print({
     "bond_z_spread_USD_per_bp_before": z_spread_before,
     "USD_per_bp_by_shock_after": spread_groups,

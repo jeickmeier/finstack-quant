@@ -6,26 +6,9 @@
 //! for the default suite; every test here is
 //! `#[ignore = "slow: covered by mise run rust-test --slow"]`.
 
-use finstack_quant_core::schema::{LlmProfile, RESOLVES_FROM_KEYWORD, project_llm};
+use finstack_quant::schema::{artifacts, find, render_profile};
+use finstack_quant_core::schema::{RESOLVES_FROM_KEYWORD, ValidatorCache};
 use serde_json::Value;
-
-fn corpus() -> (
-    std::collections::BTreeMap<String, Value>,
-    Vec<&'static finstack_quant_core::schema::SchemaArtifact>,
-) {
-    let artifacts = finstack_quant::schema::artifacts();
-    let documents = artifacts
-        .iter()
-        .map(|artifact| {
-            (
-                artifact.id.to_string(),
-                finstack_quant::schema::render_profile(artifact, "canonical")
-                    .expect("artifact renders"),
-            )
-        })
-        .collect();
-    (documents, artifacts)
-}
 
 fn count_absolute_refs(node: &Value) -> usize {
     match node {
@@ -48,19 +31,33 @@ fn count_absolute_refs(node: &Value) -> usize {
 fn every_artifact_projects_and_becomes_self_contained() {
     // The whole point: published schemas reference an unresolvable host, so an
     // unprojected artifact cannot be handed to anything that will not fetch.
-    let (documents, artifacts) = corpus();
-    let resolve = |id: &str| documents.get(id).cloned();
-    let profile = LlmProfile::default();
-
     let mut before = 0usize;
     let mut after = 0usize;
-    for artifact in &artifacts {
-        let canonical = artifact.generate().expect("artifact renders");
+    let mut failures = Vec::new();
+    for (i, artifact) in artifacts().into_iter().enumerate() {
+        let canonical = render_profile(artifact, "canonical").expect("artifact renders");
         before += count_absolute_refs(&canonical);
-        let projected = project_llm(&canonical, &resolve, &profile).expect("artifact projects");
+        let projected = render_profile(artifact, "llm").expect("artifact projects");
         after += count_absolute_refs(&projected);
+        if i < 12 {
+            let second = render_profile(artifact, "llm").expect("repeat projection");
+            assert_eq!(
+                projected, second,
+                "{} projected differently",
+                artifact.relative_path
+            );
+        }
+        // Rewriting the structure can produce invalid JSON Schema, such as array-form items.
+        if let Err(error) = jsonschema::validator_for(&projected) {
+            failures.push(format!("{}: {error}", artifact.relative_path));
+        }
     }
 
+    assert!(
+        failures.is_empty(),
+        "projected artifacts must compile:\n{}",
+        failures.join("\n")
+    );
     assert!(
         before > 1_000,
         "the corpus really does lean on absolute refs: {before}"
@@ -70,41 +67,12 @@ fn every_artifact_projects_and_becomes_self_contained() {
 
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
-fn projection_is_deterministic() {
-    let (documents, artifacts) = corpus();
-    let resolve = |id: &str| documents.get(id).cloned();
-    let profile = LlmProfile::default();
-
-    for artifact in artifacts.iter().take(12) {
-        let canonical = artifact.generate().expect("renders");
-        let first = project_llm(&canonical, &resolve, &profile).expect("projects");
-        let second = project_llm(&canonical, &resolve, &profile).expect("projects");
-        assert_eq!(
-            first, second,
-            "{} projected differently",
-            artifact.relative_path
-        );
-    }
-}
-
-#[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
 fn currency_collapses_from_a_union_of_consts_to_a_flat_enum() {
     // The single largest avoidable cost in the corpus: 159 branches, inlined
     // wherever Money appears.
-    let (documents, artifacts) = corpus();
-    let resolve = |id: &str| documents.get(id).cloned();
-
-    let money = artifacts
-        .iter()
-        .find(|artifact| {
-            artifact
-                .relative_path
-                .ends_with("common/1/money.schema.json")
-        })
-        .expect("money artifact");
-    let canonical = money.generate().expect("renders");
-    let projected = project_llm(&canonical, &resolve, &LlmProfile::default()).expect("projects");
+    let money = find("common/1/money.schema.json").expect("money artifact");
+    let canonical = render_profile(money, "canonical").expect("renders");
+    let projected = render_profile(money, "llm").expect("projects");
 
     let currency = &projected["$defs"]["Currency"];
     assert!(currency.get("oneOf").is_none(), "the union is gone");
@@ -131,23 +99,8 @@ fn currency_collapses_from_a_union_of_consts_to_a_flat_enum() {
 fn an_oversized_reference_becomes_a_handle_rather_than_dominating() {
     // A portfolio bundle names the instrument union; inlining it would make a
     // small contract inherit all seventy branches.
-    let (documents, artifacts) = corpus();
-    let resolve = |id: &str| documents.get(id).cloned();
-
-    let bundle = artifacts
-        .iter()
-        .find(|artifact| {
-            artifact
-                .relative_path
-                .ends_with("portfolio_materialization.schema.json")
-        })
-        .expect("materialization artifact");
-    let projected = project_llm(
-        &bundle.generate().expect("renders"),
-        &resolve,
-        &LlmProfile::default(),
-    )
-    .expect("projects");
+    let bundle = find("portfolio_materialization.schema.json").expect("materialization artifact");
+    let projected = render_profile(bundle, "llm").expect("projects");
 
     let text = serde_json::to_string(&projected).expect("ser");
     assert!(
@@ -166,71 +119,22 @@ fn an_oversized_reference_becomes_a_handle_rather_than_dominating() {
 fn projection_is_not_a_validator() {
     // It is deliberately both stricter and looser than the runtime contract, so
     // a caller that reached for it as a schema would silently mis-validate.
-    let (documents, artifacts) = corpus();
-    let resolve = |id: &str| documents.get(id).cloned();
-
-    let bond = artifacts
-        .iter()
-        .find(|artifact| {
-            artifact
-                .relative_path
-                .ends_with("fixed_income/bond.schema.json")
-        })
-        .expect("bond artifact");
-    let canonical = bond.generate().expect("renders");
-    let projected = project_llm(&canonical, &resolve, &LlmProfile::default()).expect("projects");
-
-    let example = canonical["examples"][0].clone();
-    let validator = jsonschema::options()
-        .with_resources(
-            documents
-                .iter()
-                .map(|(id, doc)| {
-                    (
-                        id.as_str(),
-                        jsonschema::Resource::from_contents(doc.clone()).expect("resource"),
-                    )
-                })
-                .collect::<Vec<_>>()
-                .into_iter(),
-        )
-        .build(&canonical)
-        .expect("canonical compiles");
+    let bond = find("fixed_income/bond.schema.json").expect("bond artifact");
+    let canonical = render_profile(bond, "canonical").expect("renders");
+    let projected = render_profile(bond, "llm").expect("projects");
+    let example = &canonical["examples"][0];
     assert!(
-        validator.validate(&example).is_ok(),
+        finstack_quant::schema::validate(bond, example)
+            .expect("canonical compiles")
+            .is_empty(),
         "the canonical artifact is the validator"
     );
 
     let projected_validator = jsonschema::validator_for(&projected).expect("projected compiles");
     assert!(
-        projected_validator.validate(&example).is_err(),
+        projected_validator.validate(example).is_err(),
         "a payload the contract accepts is rejected by the projection, which is why \
          the projection must never be used to validate"
-    );
-}
-
-#[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
-fn every_projected_artifact_is_still_a_valid_schema_document() {
-    // The projection rewrites structure, so it can produce something that is
-    // no longer JSON Schema at all - an array-form `items` was exactly that.
-    // Compiling every projected artifact is the guard.
-    let (documents, artifacts) = corpus();
-    let resolve = |id: &str| documents.get(id).cloned();
-    let profile = LlmProfile::default();
-
-    let mut failures = Vec::new();
-    for artifact in &artifacts {
-        let projected = project_llm(&artifact.generate().expect("renders"), &resolve, &profile)
-            .expect("projects");
-        if let Err(error) = jsonschema::validator_for(&projected) {
-            failures.push(format!("{}: {error}", artifact.relative_path));
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "projected artifacts must compile:\n{}",
-        failures.join("\n")
     );
 }
 
@@ -240,10 +144,10 @@ fn the_inline_budget_separates_primitives_from_pricing_bags() {
     // The default ceiling is a boundary in the corpus, not a tuning knob: every
     // shared primitive must stay inline, and the override bags - which drag the
     // whole pricing-model configuration in behind them - must not.
-    let (documents, _) = corpus();
     let size = |name: &str| {
         let id = format!("https://finstack_quant.dev/schemas/common/1/{name}.schema.json");
-        serde_json::to_vec(documents.get(&id).expect(name))
+        let artifact = find(&id).expect(name);
+        serde_json::to_vec(&render_profile(artifact, "canonical").expect("renders"))
             .expect("ser")
             .len()
     };
@@ -268,23 +172,8 @@ fn the_inline_budget_separates_primitives_from_pricing_bags() {
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn a_projected_instrument_keeps_its_primitives_and_defers_its_override_bags() {
-    let (documents, artifacts) = corpus();
-    let resolve = |id: &str| documents.get(id).cloned();
-
-    let forward = artifacts
-        .iter()
-        .find(|artifact| {
-            artifact
-                .relative_path
-                .ends_with("fx/fx_forward.schema.json")
-        })
-        .expect("fx_forward");
-    let projected = project_llm(
-        &forward.generate().expect("renders"),
-        &resolve,
-        &LlmProfile::default(),
-    )
-    .expect("projects");
+    let forward = find("fx/fx_forward.schema.json").expect("fx_forward");
+    let projected = render_profile(forward, "llm").expect("projects");
 
     let defs = projected["$defs"].as_object().expect("definitions");
     let currency = defs.get("Currency").expect("Currency stays inline");
@@ -321,31 +210,25 @@ fn every_published_artifact_carries_a_valid_example() {
     // An example is the cheapest thing a payload author can copy, and a schema
     // without one makes them guess. This is also the guard that a *new*
     // artifact cannot ship without one.
-    let (documents, artifacts) = corpus();
-    let resources: Vec<(&str, jsonschema::Resource)> = documents
-        .iter()
-        .map(|(id, doc)| {
-            (
-                id.as_str(),
-                jsonschema::Resource::from_contents(doc.clone()).expect("resource"),
-            )
-        })
-        .collect();
+    let artifacts = artifacts();
+    let cache = ValidatorCache::new(artifacts.iter().copied());
 
     let mut missing = Vec::new();
     let mut invalid = Vec::new();
     let mut payloads = 0usize;
     for artifact in &artifacts {
-        let schema = artifact.generate().expect("renders");
+        let schema = cache
+            .document(artifact.id)
+            .expect("renders")
+            .expect("registered artifact");
         let examples = schema.get("examples").and_then(Value::as_array);
         let Some(examples) = examples.filter(|entries| !entries.is_empty()) else {
             missing.push(artifact.relative_path);
             continue;
         };
-        let validator = jsonschema::options()
-            .with_resources(resources.iter().map(|(id, r)| (*id, r.clone())))
-            .build(&schema)
-            .expect("compiles");
+        let validator = cache
+            .build_validator(schema)
+            .unwrap_or_else(|error| panic!("compile {}: {error}", artifact.relative_path));
         for example in examples {
             payloads += 1;
             if let Err(error) = validator.validate(example) {

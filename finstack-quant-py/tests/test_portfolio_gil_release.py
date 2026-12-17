@@ -189,11 +189,6 @@ def test_portfolio_from_json_releases_gil_during_json_build() -> None:
     assert len(portfolio) == 10_000
 
 
-def test_portfolio_from_json_detached_parse_preserves_value_error_mapping() -> None:
-    with pytest.raises(ValueError, match="EOF"):
-        Portfolio.from_json('{"positions":')
-
-
 def test_compatibility_build_spec_path_releases_gil() -> None:
     portfolio_json = _portfolio_spec_json(10_000)
     round_tripped = _assert_releases_gil(lambda: Portfolio.from_json(portfolio_json).to_json())

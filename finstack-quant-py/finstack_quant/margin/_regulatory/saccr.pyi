@@ -1330,9 +1330,14 @@ class EadResult(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.margin import EadResult
-        >>> restored = EadResult.from_json(result.to_json())  # doctest: +SKIP
-        >>> restored.to_json() == result.to_json()  # doctest: +SKIP
+        >>> from finstack_quant.margin import EadResult, NettingSetId, SaCcrEngine, SaCcrNettingSetConfig
+        >>> netting_set = NettingSetId.bilateral("CPTY", "CSA")
+        >>> config = SaCcrNettingSetConfig.unmargined(netting_set, collateral=-100.0, as_of="2025-01-01")
+        >>> result = SaCcrEngine().calculate_ead([], config)
+        >>> restored = EadResult.from_json(result.to_json())
+        >>> restored.rc, restored.ead
+        (100.0, 140.0)
+        >>> restored.to_json() == result.to_json()
         True
         """
         ...

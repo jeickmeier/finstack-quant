@@ -87,28 +87,6 @@ fn create_swap(as_of: Date, end: Date, fixed_rate: rust_decimal::Decimal) -> Int
 }
 
 #[test]
-fn test_pv_fixed_positive() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_swap(as_of, end, dec!(0.05));
-    let market = build_market(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::PvFixed],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
-
-    assert!(pv_fixed > 0.0, "PV fixed should be positive");
-}
-
-#[test]
 fn test_pv_fixed_scales_with_rate() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
@@ -173,6 +151,12 @@ fn test_pv_fixed_scales_with_notional() {
         .get("pv_fixed")
         .unwrap();
 
+    // $1 million × 5% × annuity of about 4.3 gives roughly $215,000.
+    assert!(
+        pv_fixed_1m > 100_000.0 && pv_fixed_1m < 300_000.0,
+        "Unexpected fixed-leg PV for $1 million notional: {pv_fixed_1m}"
+    );
+
     let pv_fixed_5m = *swap_5m
         .price_with_metrics(
             &market,
@@ -191,34 +175,6 @@ fn test_pv_fixed_scales_with_notional() {
         (ratio - 5.0).abs() < 1e-6,
         "PV must scale exactly with notional: ratio={}",
         ratio
-    );
-}
-
-#[test]
-fn test_pv_fixed_reasonable_magnitude() {
-    // $1MM notional, 5% rate, 5 years
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_swap(as_of, end, dec!(0.05));
-    let market = build_market(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::PvFixed],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
-
-    // Rough estimate: $1MM × 5% × 4.3 annuity ≈ $215,000
-    assert!(
-        pv_fixed > 100_000.0 && pv_fixed < 300_000.0,
-        "PV fixed should be reasonable: got {}",
-        pv_fixed
     );
 }
 

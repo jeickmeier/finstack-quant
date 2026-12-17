@@ -151,6 +151,20 @@ fn dip_in_cfads_enforces_non_negative_principal_and_dscr_floor() {
         assert!(p.scheduled_principal.amount() >= -1e-9);
         assert!(p.actual_dscr.expect("dscr") >= 1.0 - 1e-6);
     }
+
+    // At the interest-only boundary, 17 × 10% rounds just above 1.70 in
+    // binary arithmetic. The shortfall must not capitalize any interest.
+    let mut boundary = req;
+    boundary.cfads[0].1 = usd(1.70);
+    let result = sculpt_debt(&boundary, None).expect("first period covers interest exactly");
+    let first = &result.periods[0];
+    assert_eq!(result.sized_principal, usd(17.0));
+    assert_eq!(first.interest, usd(1.70));
+    assert_eq!(first.capitalized_interest, usd(0.0));
+    assert_eq!(first.scheduled_principal, usd(0.0));
+    assert_eq!(first.closing_balance, usd(17.0));
+    assert_eq!(first.actual_dscr, Some(1.0));
+    assert_eq!(result.periods[2].closing_balance, usd(0.0));
 }
 
 #[test]

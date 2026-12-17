@@ -1145,49 +1145,11 @@ fn cashflow_conservation_amortizing_bond_principal() {
         "Amortizing conservation violated: sum of principal flows = {} (should be ~0)",
         principal_sum
     );
-}
 
-/// Invariant test: outstanding balance never goes negative.
-#[test]
-fn outstanding_never_negative() {
-    let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2027, Month::January, 15).unwrap();
-    let notional_amt = 1_000_000.0;
-
-    let fixed = FixedCouponSpec {
-        coupon_type: CouponType::Cash,
-        rate: Decimal::try_from(0.04).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act365F,
-            business_day_convention: BusinessDayConvention::Following,
-            calendar_id: "weekends_only".into(),
-            stub: StubKind::None,
-            end_of_month: false,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
-    };
-
-    let init = Money::new(notional_amt, Currency::USD).expect("valid money fixture");
-    let final_notional = Money::new(0.0, Currency::USD).expect("valid money fixture");
-
-    let mut b = CashFlowSchedule::builder();
-    let _ = b
-        .principal(init, issue, maturity)
-        .fixed_cf(fixed)
-        .amortization(AmortizationSpec::LinearTo { final_notional });
-    let schedule = b.build(None).unwrap();
-
-    let outstanding_path = schedule
-        .outstanding_by_date()
-        .expect("outstanding path should succeed");
-    for (i, (_date, balance)) in outstanding_path.iter().enumerate() {
+    for (date, balance) in schedule.outstanding_by_date().expect("outstanding path") {
         assert!(
             balance.amount() >= -financial_tolerance(notional_amt),
-            "Outstanding balance went negative at flow {}: {}",
-            i,
+            "Outstanding balance went negative on {date}: {}",
             balance.amount()
         );
     }

@@ -317,29 +317,14 @@ mod tests {
     fn ead_revolver_with_ccf() {
         let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
             .expect("valid");
-        // EAD = 60 + 40 * 0.75 = 60 + 30 = 90
+        // EAD = 60 + 40 * 0.75 = 90
+        let ead = calc.ead().unwrap();
+        assert!((ead - 90.0).abs() < 1e-12, "EAD = {ead}, expected 90.0");
+        let utilization = calc.utilization().unwrap();
         assert!(
-            (calc.ead().unwrap() - 90.0).abs() < 1e-12,
-            "EAD = {}, expected 90.0",
-            calc.ead().unwrap()
+            (utilization - 0.60).abs() < 1e-12,
+            "utilization = {utilization}, expected 0.60"
         );
-    }
-
-    #[test]
-    fn ead_utilization() {
-        let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
-            .expect("valid");
-        assert!(
-            (calc.utilization().unwrap() - 0.60).abs() < 1e-12,
-            "utilization = {}, expected 0.60",
-            calc.utilization().unwrap()
-        );
-    }
-
-    #[test]
-    fn ead_total_commitment() {
-        let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
-            .expect("valid");
         assert!((calc.total_commitment().unwrap() - 100.0).abs() < 1e-12);
     }
 

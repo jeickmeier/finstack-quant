@@ -81,39 +81,6 @@ fn create_standard_cap(as_of: Date, end: Date, strike: f64) -> CapFloor {
 }
 
 #[test]
-fn test_cap_vega_positive() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let cap = create_standard_cap(as_of, end, 0.05);
-
-    let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
-
-    let result = cap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let vega = *result.measures.get("vega").unwrap();
-
-    // Long option has positive vega
-    assert!(vega > 0.0, "Cap vega should be positive: {}", vega);
-}
-
-#[test]
 fn test_floor_vega_positive() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);

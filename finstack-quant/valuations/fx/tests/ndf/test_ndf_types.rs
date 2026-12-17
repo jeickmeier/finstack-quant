@@ -163,39 +163,6 @@ fn test_ndf_curve_dependencies_with_foreign() {
 }
 
 #[test]
-fn test_ndf_required_discount_curves() {
-    let ndf = Ndf::example().expect("example");
-    let curves = ndf
-        .market_dependencies()
-        .expect("market_dependencies")
-        .curves
-        .discount_curves;
-    assert_eq!(curves.len(), 1);
-
-    let ndf_with_foreign = Ndf::builder()
-        .id(InstrumentId::new("TEST"))
-        .base_currency(Currency::CNY)
-        .settlement_currency(Currency::USD)
-        .fixing_date(Date::from_calendar_date(2025, Month::March, 13).expect("valid date"))
-        .maturity(Date::from_calendar_date(2025, Month::March, 15).expect("valid date"))
-        .notional(Money::new(10_000_000.0, Currency::CNY).expect("valid money fixture"))
-        .contract_rate(7.25)
-        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
-        .quote_convention(NdfQuoteConvention::BasePerSettlement)
-        .foreign_discount_curve_id_opt(Some(CurveId::new("CNY-OIS")))
-        .attributes(Attributes::new())
-        .build()
-        .expect("should build");
-
-    let curves = ndf_with_foreign
-        .market_dependencies()
-        .expect("market_dependencies")
-        .curves
-        .discount_curves;
-    assert_eq!(curves.len(), 2);
-}
-
-#[test]
 fn test_ndf_clone() {
     let ndf = Ndf::example().expect("example");
     let cloned = ndf.clone();

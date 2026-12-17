@@ -636,29 +636,52 @@ mod tests {
         }
     }
 
-    /// QeHeston and QeCir should agree by construction: feeding the same
-    /// `(v_t, κ, θ, σ, Δt, z, ψ_c)` through `qe_step_variance` — the single
-    /// canonical implementation — must produce identical outputs. This
-    /// regression test guards against a future divergence of the two
-    /// schemes.
     #[test]
     fn heston_and_cir_variance_paths_agree_exactly() {
-        let v_t = 0.05;
-        let kappa = 1.5;
-        let theta = 0.04;
-        let sigma = 0.6;
-        let dt = 0.1;
-        let psi_c = 1.5;
+        use crate::monte_carlo::discretization::{qe_cir::QeCir, qe_heston::QeHeston};
+        use crate::monte_carlo::process::cir::{CirParams, CirProcess};
+        use crate::monte_carlo::process::heston::{HestonProcess, HestonProcessParams};
+        use crate::monte_carlo::traits::Discretization;
 
-        for z in [-2.5, -1.0, -0.1, 0.0, 0.2, 1.3, 3.1] {
-            let heston =
-                qe_step_variance(v_t, kappa, theta, sigma, dt, z, psi_c).expect("QE sample");
-            let cir = qe_step_variance(v_t, kappa, theta, sigma, dt, z, psi_c).expect("QE sample");
-            assert_eq!(
-                heston.to_bits(),
-                cir.to_bits(),
-                "bit-identical output expected at z={z}: heston={heston} cir={cir}",
+        let theta = 0.04;
+        let cir = QeCir::new();
+        let heston = QeHeston::new();
+        let variance_shocks = [3.1, 0.2, -2.5, -1.0, -0.1, 0.0, 1.3];
+        let spot_shocks = [-0.3, 0.75, 0.6, 1.1, 0.4, -0.5, 0.8];
+        for (v0, kappa, sigma, dt, quadratic) in
+            [(0.05, 1.5, 0.6, 0.1, true), (0.0005, 0.5, 1.0, 0.5, false)]
+        {
+            let initial = qe_regime(v0, kappa, theta, sigma, dt, 1.5);
+            assert!(matches!(
+                (initial, quadratic),
+                (QeRegime::Quadratic { .. }, true) | (QeRegime::Exponential { .. }, false)
+            ));
+            let cir_process = CirProcess::new(CirParams::new(kappa, theta, sigma).unwrap());
+            let heston_process = HestonProcess::new(
+                HestonProcessParams::new(0.03, 0.01, kappa, theta, sigma, -0.7, v0).unwrap(),
             );
+            let mut x = [v0];
+            let mut spot_and_variance = [100.0, v0];
+            for (i, (z_v, z_s)) in variance_shocks.into_iter().zip(spot_shocks).enumerate() {
+                let t = i as f64 * dt;
+                cir.step(&cir_process, t, dt, &mut x, &[z_v], &mut [])
+                    .unwrap();
+                heston
+                    .step(
+                        &heston_process,
+                        t,
+                        dt,
+                        &mut spot_and_variance,
+                        &[z_s, z_v],
+                        &mut [],
+                    )
+                    .unwrap();
+                assert_eq!(
+                    x[0].to_bits(),
+                    spot_and_variance[1].to_bits(),
+                    "initial regime {initial:?}, step {i}, variance shock {z_v}"
+                );
+            }
         }
     }
 }

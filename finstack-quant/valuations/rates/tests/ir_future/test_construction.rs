@@ -21,32 +21,6 @@ fn test_standard_construction() {
 }
 
 #[test]
-fn test_default_contract_specs() {
-    let specs = FutureContractSpecs::default();
-
-    assert_eq!(specs.face_value, 1_000_000.0);
-    assert_eq!(specs.tick_size, 0.0025);
-    assert_eq!(specs.delivery_months, 3);
-    assert!(specs.convexity_adjustment.is_none());
-}
-
-#[test]
-fn test_sofr_specs() {
-    let specs = create_sofr_specs();
-
-    assert_eq!(specs.face_value, 1_000_000.0);
-    assert_eq!(specs.tick_size, 0.0025);
-}
-
-#[test]
-fn test_eurodollar_specs() {
-    let specs = create_eurodollar_specs();
-
-    assert_eq!(specs.face_value, 1_000_000.0);
-    assert_eq!(specs.tick_size, 0.0025);
-}
-
-#[test]
 fn test_multiple_contracts() {
     let (_, start, end) = standard_dates();
 

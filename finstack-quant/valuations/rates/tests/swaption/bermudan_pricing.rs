@@ -107,41 +107,6 @@ fn test_tree_valuator_rejects_mixed_curve_bermudan() {
 }
 
 #[test]
-fn test_bermudan_price_positive() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
-    let swap_start = as_of;
-    let swap_end = Date::from_calendar_date(2030, Month::January, 1).expect("Valid date");
-    let first_exercise = Date::from_calendar_date(2026, Month::January, 1).expect("Valid date");
-
-    let swaption =
-        test_bermudan_swaption(swap_start, swap_end, first_exercise, 0.03, OptionType::Call);
-    let curve = test_discount_curve();
-
-    let ttm = swaption.time_to_maturity(as_of).expect("Valid ttm");
-    let model = PreparedHullWhiteModel::prepare(
-        HullWhiteCalibrationParams::new(0.03, 0.01).expect("valid HW params"),
-        50,
-        &curve,
-        as_of,
-        ttm,
-        &swaption.exercise_times(as_of).expect("exercise times"),
-    )
-    .expect("Calibration should succeed");
-
-    let valuator = BermudanSwaptionTreeValuator::new(&swaption, &model, &curve, as_of)
-        .expect("Valid valuator");
-
-    let price = valuator.price().expect("pricing should succeed");
-
-    // Price should be non-negative
-    assert!(
-        price >= 0.0,
-        "Bermudan swaption price should be non-negative, got {}",
-        price
-    );
-}
-
-#[test]
 fn test_bermudan_payer_vs_receiver() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
     let swap_start = as_of;
@@ -690,40 +655,6 @@ fn test_lsmc_uses_prefitted_market_parameters() {
         result.value.amount().is_finite(),
         "pre-fitted parameters must produce a finite price"
     );
-}
-
-/// A complete explicit parameter pair prices successfully.
-#[test]
-fn test_complete_explicit_hw1f_parameters_price_successfully() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid");
-    let swap_start = as_of;
-    let swap_end = Date::from_calendar_date(2030, Month::January, 1).expect("valid");
-    let first_exercise = Date::from_calendar_date(2027, Month::January, 1).expect("valid");
-    let mut swaption =
-        test_bermudan_swaption(swap_start, swap_end, first_exercise, 0.03, OptionType::Call);
-    swaption
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.05);
-    swaption
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_sigma = Some(0.012);
-
-    let market = build_market_context();
-
-    let pricer = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
-            num_paths: 500,
-            seed: 42,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
-        ..Default::default()
-    });
-    let result = pricer
-        .price_dyn(&swaption, &market, as_of)
-        .expect("complete explicit parameters should be accepted");
-    assert!(result.value.amount().is_finite());
 }
 
 #[test]

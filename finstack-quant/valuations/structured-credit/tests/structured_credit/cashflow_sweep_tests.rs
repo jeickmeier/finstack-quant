@@ -232,21 +232,6 @@ fn build_clo(cpr: f64, cdr: f64, recovery: f64, recovery_lag: u32) -> Structured
     clo
 }
 
-/// Run simulation and return total interest and principal for a given tranche.
-fn run_and_get_tranche_totals(
-    clo: &StructuredCredit,
-    market: &MarketContext,
-    tranche_id: &str,
-) -> (f64, f64) {
-    let results = clo
-        .run_simulation(market, as_of())
-        .map(|run| run.tranches)
-        .expect("simulation should succeed");
-
-    let tc = results.get(tranche_id).expect("tranche should exist");
-    (tc.total_interest.amount(), tc.total_principal.amount())
-}
-
 /// Run simulation and return (total_interest, total_principal, final_balance) for all tranches.
 fn run_full(
     clo: &StructuredCredit,
@@ -353,12 +338,11 @@ fn sweep_cdr_increases_reduce_equity_distributions() {
 fn sweep_cpr_increases_reduce_total_interest() {
     // Higher CPR → faster prepayment → shorter average life → less total interest
     let market = create_market();
-    let cprs = [0.0, 0.05, 0.10, 0.20, 0.30];
-
     let mut prev_interest = f64::MAX;
-    for cpr in cprs {
+    let mut check_cpr = |cpr| {
         let clo = build_clo(cpr, 0.02, 0.40, 12);
-        let (interest, _) = run_and_get_tranche_totals(&clo, &market, "CLASS_A");
+        let results = run_full(&clo, &market);
+        let &(interest, _, final_balance) = results.get("CLASS_A").expect("CLASS_A tranche");
 
         assert!(
             interest <= prev_interest + 0.01,
@@ -368,32 +352,17 @@ fn sweep_cpr_increases_reduce_total_interest() {
             prev_interest,
         );
         prev_interest = interest;
-    }
-}
+        final_balance
+    };
 
-#[test]
-fn sweep_cpr_increases_accelerate_principal_return() {
-    // Higher CPR → faster principal return → more total principal distributed sooner
-    // (Note: total principal returned should converge to original balance in all cases)
-    let market = create_market();
-
-    let clo_slow = build_clo(0.05, 0.02, 0.40, 12);
-    let clo_fast = build_clo(0.30, 0.02, 0.40, 12);
-
-    let results_slow = run_full(&clo_slow, &market);
-    let results_fast = run_full(&clo_fast, &market);
-
-    // Fast prepayment should return principal sooner (check senior tranche)
-    let slow_sr = results_slow.get("CLASS_A").unwrap();
-    let fast_sr = results_fast.get("CLASS_A").unwrap();
-
-    // Both should return similar total principal (adjusted for defaults)
-    // But fast CPR should leave smaller final balance
+    check_cpr(0.0);
+    let slow = check_cpr(0.05);
+    check_cpr(0.10);
+    check_cpr(0.20);
+    let fast = check_cpr(0.30);
     assert!(
-        fast_sr.2 <= slow_sr.2 + 1.0,
-        "Fast CPR should have smaller or equal final senior balance: fast={}, slow={}",
-        fast_sr.2,
-        slow_sr.2
+        fast <= slow + 1.0,
+        "Final senior balance at 30% CPR ({fast}) should not exceed the 5% balance ({slow})"
     );
 }
 

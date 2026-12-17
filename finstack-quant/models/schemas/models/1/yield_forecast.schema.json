@@ -2,6 +2,32 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/yield_forecast.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "h-step ahead yield curve forecast with confidence bands.",
+  "examples": [
+    {
+      "factors": [
+        0.03,
+        0.0,
+        0.0
+      ],
+      "horizon": 1,
+      "lower_95": [
+        0.029,
+        0.029
+      ],
+      "tenors": [
+        1.0,
+        5.0
+      ],
+      "upper_95": [
+        0.031,
+        0.031
+      ],
+      "yields": [
+        0.03,
+        0.03
+      ]
+    }
+  ],
   "properties": {
     "factors": {
       "description": "Factor point forecast [beta1, beta2, beta3].",

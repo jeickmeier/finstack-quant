@@ -7,8 +7,9 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::SettlementType;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOptionStrike;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
+    CdsOption, CdsOptionSpreadModel, CdsOptionStrike,
+};
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -51,6 +52,8 @@ fn test_single_name_option_defaults() {
     let option = CdsOptionBuilder::new().build(as_of);
 
     assert!(!option.underlying_is_index);
+    assert!(option.knockout);
+    assert_eq!(option.effective_spread_model(), CdsOptionSpreadModel::Dated);
     assert_eq!(option.index_factor, 1.0);
     assert_eq!(option.realized_loss, 0.0);
     assert_eq!(option.coupon_bp, None);
@@ -59,15 +62,50 @@ fn test_single_name_option_defaults() {
 #[test]
 fn test_index_option_construction() {
     let as_of = date!(2025 - 01 - 01);
-    let option = CdsOptionBuilder::new()
+    let mut option = CdsOptionBuilder::new()
         .with_index(0.88)
+        .strike_index_factor(1.0)
         .coupon_bp(100.0)
         .build(as_of);
 
     assert!(option.underlying_is_index);
     assert_eq!(option.index_factor, 0.88);
+    assert_eq!(option.strike_index_factor, Some(1.0));
     // Standard CDX coupon = 100 bp.
     assert_eq!(option.coupon_bp, Some(Decimal::new(100, 0)));
+    assert_eq!(option.spread_model, None);
+    assert_eq!(
+        option.effective_spread_model(),
+        CdsOptionSpreadModel::CdxMarket
+    );
+    option.knockout = true;
+    assert_eq!(option.effective_spread_model(), CdsOptionSpreadModel::Dated);
+}
+
+#[test]
+fn explicit_spread_models_round_trip_and_market_requires_non_knockout_index() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut option = CdsOptionBuilder::new()
+        .with_index(1.0)
+        .strike_index_factor(1.0)
+        .coupon_bp(100.0)
+        .build(as_of);
+    for model in [CdsOptionSpreadModel::Dated, CdsOptionSpreadModel::CdxMarket] {
+        option.spread_model = Some(model);
+        let json = serde_json::to_value(&option).expect("serialize option");
+        let restored: CdsOption = serde_json::from_value(json).expect("read option");
+        assert_eq!(restored.spread_model, Some(model));
+        restored.validate_invariants().expect("valid index model");
+    }
+    option.knockout = true;
+    let mut single_name = CdsOptionBuilder::new().build(as_of);
+    single_name.spread_model = Some(CdsOptionSpreadModel::CdxMarket);
+    for invalid in [option, single_name] {
+        let error = invalid
+            .validate_invariants()
+            .expect_err("invalid CDX model");
+        assert!(error.to_string().contains("cdx_market"));
+    }
 }
 
 #[test]

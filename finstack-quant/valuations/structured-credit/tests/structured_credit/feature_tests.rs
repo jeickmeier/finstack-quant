@@ -1973,14 +1973,18 @@ mod controlled_accumulation_tests {
         sc
     }
 
+    fn senior_principal_flows(sc: &StructuredCredit) -> Vec<(Date, Money)> {
+        sc.run_simulation(&market(), closing())
+            .expect("deal simulation")
+            .tranches
+            .remove("SR")
+            .expect("SR results")
+            .principal_flows
+    }
+
     /// Senior principal paid in the half-open window `[lo, hi)`.
-    fn senior_principal_between(sc: &StructuredCredit, lo: Date, hi: Date) -> f64 {
-        let results = sc
-            .run_simulation(&market(), closing())
-            .map(|run| run.tranches)
-            .unwrap();
-        let sr = results.get("SR").expect("SR results");
-        sr.principal_flows
+    fn senior_principal_between(flows: &[(Date, Money)], lo: Date, hi: Date) -> f64 {
+        flows
             .iter()
             .filter(|(d, _)| *d >= lo && *d < hi)
             .map(|(_, m)| m.amount())
@@ -1996,25 +2000,17 @@ mod controlled_accumulation_tests {
             start: closing(),
             bullet_date: bullet(),
         }));
-        let plain = deal(None);
-        let sp_accum = senior_principal_between(&accum, closing(), bullet());
-        let sp_plain = senior_principal_between(&plain, closing(), bullet());
+        let controlled_flows = senior_principal_flows(&accum);
+        let plain_flows = senior_principal_flows(&deal(None));
+        let sp_accum = senior_principal_between(&controlled_flows, closing(), bullet());
+        let sp_plain = senior_principal_between(&plain_flows, closing(), bullet());
         assert!(
             sp_accum < 1.0 && sp_accum < sp_plain - 1.0,
             "accumulation must hold the senior flat until the bullet \
              (accum={sp_accum}, plain={sp_plain})"
         );
-    }
 
-    #[test]
-    fn bullet_releases_accumulated_principal() {
-        // The principal accumulated over the 3y window is released to the senior
-        // as a bullet at/after the bullet date.
-        let accum = deal(Some(ControlledAccumulationSpec {
-            start: closing(),
-            bullet_date: bullet(),
-        }));
-        let sp_bullet = senior_principal_between(&accum, bullet(), maturity());
+        let sp_bullet = senior_principal_between(&controlled_flows, bullet(), maturity());
         assert!(
             sp_bullet > 300_000.0,
             "the bullet must release the accumulated principal to the senior \
@@ -2049,7 +2045,8 @@ mod controlled_accumulation_tests {
             1.02,
         )];
 
-        let senior_paid = senior_principal_between(&accum, closing(), bullet());
+        let senior_paid =
+            senior_principal_between(&senior_principal_flows(&accum), closing(), bullet());
         assert!(
             senior_paid < 1.0,
             "with accumulated principal counted, OC stays above a 1.02 trigger \
@@ -2102,14 +2099,9 @@ mod controlled_accumulation_tests {
         // accumulated balance until the terminal sweep pushes this OUT; early
         // amortization is supposed to pull it IN.
         let senior_principal_wal = |sc: &StructuredCredit| -> f64 {
-            let results = sc
-                .run_simulation(&market(), closing())
-                .map(|run| run.tranches)
-                .unwrap();
-            let flows = &results.get("SR").expect("SR results").principal_flows;
             let (mut weighted, mut total) = (0.0_f64, 0.0_f64);
-            for (date, amount) in flows {
-                let years = (*date - closing()).whole_days() as f64 / 365.0;
+            for (date, amount) in senior_principal_flows(sc) {
+                let years = (date - closing()).whole_days() as f64 / 365.0;
                 weighted += years * amount.amount();
                 total += amount.amount();
             }
@@ -2139,7 +2131,8 @@ mod controlled_accumulation_tests {
             start: closing(),
             bullet_date: late_bullet,
         }));
-        let sr_principal = senior_principal_between(&accum, closing(), late_bullet);
+        let sr_principal =
+            senior_principal_between(&senior_principal_flows(&accum), closing(), late_bullet);
         assert!(
             sr_principal > 300_000.0,
             "accumulated principal must be released to the senior by deal end, \

@@ -94,6 +94,7 @@ fn test_evaluate_value_nodes() {
         );
         model_builder.build().unwrap()
     };
+    assert_eq!(model.nodes.len(), 2);
 
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();

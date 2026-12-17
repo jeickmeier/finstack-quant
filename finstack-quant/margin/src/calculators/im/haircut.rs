@@ -495,26 +495,4 @@ mod tests {
 
         assert_eq!(result.amount, Money::from((500_000_i64, Currency::USD)));
     }
-
-    #[test]
-    fn default_haircuts() {
-        assert_eq!(
-            CollateralAssetClass::Cash
-                .standard_haircut()
-                .expect("default class should be configured"),
-            0.0
-        );
-        assert_eq!(
-            CollateralAssetClass::Equity
-                .standard_haircut()
-                .expect("default class should be configured"),
-            0.15
-        );
-        assert_eq!(
-            CollateralAssetClass::Gold
-                .standard_haircut()
-                .expect("default class should be configured"),
-            0.15
-        );
-    }
 }

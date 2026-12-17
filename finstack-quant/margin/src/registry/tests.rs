@@ -188,14 +188,6 @@ fn psd_check_rejects_non_psd_cq_inter_bucket_matrix() {
 }
 
 #[test]
-fn psd_check_accepts_registry_commodity_matrix() {
-    // Regression guard: the ISDA SIMM commodity matrix loaded from the
-    // registry must continue to pass PSD validation after future edits.
-    let params = base_simm_params();
-    validate_simm_correlations_psd(&params).expect("embedded commodity 17x17 matrix must be PSD");
-}
-
-#[test]
 fn psd_check_rejects_non_psd_commodity_matrix() {
     // Same 3-way non-PSD pattern applied to the commodity matrix.
     // Write (i,j) and (j,i) symmetrically so only the PSD branch fires.

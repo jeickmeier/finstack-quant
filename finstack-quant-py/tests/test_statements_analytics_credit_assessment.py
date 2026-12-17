@@ -29,15 +29,6 @@ def _results() -> StatementResult:
     return statements.Evaluator().evaluate(b.build())
 
 
-def test_credit_assessment_returns_structured_scalars() -> None:
-    # Pass the StatementResult object (exercises the object-input path).
-    out = credit_assessment(_results(), "2025Q4")
-    assert out.period == "2025Q4"
-    assert out.leverage_ratio == 300.0 / 100.0  # debt / TTM EBITDA(=100)
-    assert out.interest_coverage == 100.0 / 10.0  # TTM EBITDA / TTM interest(=10)
-    assert out.free_cash_flow is None  # node absent
-
-
 def test_credit_assessment_accepts_loaded_results_and_series_ascending() -> None:
     # Result JSON goes through the loader; the function refuses the text itself.
     out = credit_assessment(StatementResult.from_json(_results().to_json()), "2025Q4")
@@ -54,6 +45,11 @@ def test_credit_assessment_accepts_loaded_results_and_series_ascending() -> None
 def test_credit_assessment_text_uses_the_same_point_and_omits_incomplete_ratios() -> None:
     results = _results()
     assessment = credit_assessment(results, "2025Q4")
+    assert assessment.period == "2025Q4"
+    assert assessment.leverage_ratio == 300.0 / 100.0  # debt / TTM EBITDA(=100)
+    assert assessment.interest_coverage == 100.0 / 10.0  # TTM EBITDA / TTM interest(=10)
+    assert assessment.free_cash_flow is None  # node absent
+
     report = assessment.to_text()
 
     assert f"Total Debt / TTM EBITDA:    {assessment.leverage_ratio:.2f}x" in report

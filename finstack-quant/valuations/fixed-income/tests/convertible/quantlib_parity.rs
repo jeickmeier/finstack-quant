@@ -1,14 +1,14 @@
-//! QuantLib Parity Tests for Convertible Bonds
+//! Convertible bond scenarios based on the QuantLib test suite
 //!
 //! Test cases based on QuantLib test suite principles: `convertiblebonds.cpp`
 //! QuantLib version: 1.34
 //! Reference: https://github.com/lballabio/QuantLib/blob/master/test-suite/convertiblebonds.cpp
 //!
-//! These tests verify that finstack-quant convertible bond pricing follows QuantLib's methodology for:
+//! These tests use QuantLib-inspired scenarios to check convertible bond behavior.
 //! - Convertible bond valuation using the binomial tree
 //! - Parity calculations (equity conversion value vs bond value)
 //! - Conversion premium
-//! - Greeks (Delta, Gamma, Vega, Rho, Theta)
+//! - Greek signs and bounds (sanity checks)
 //! - Callable and puttable convertible bonds
 //! - Conversion policies (voluntary, mandatory, window)
 //! - Bond floor and conversion value boundaries
@@ -374,20 +374,22 @@ fn quantlib_parity_delta_out_of_the_money() {
     );
 }
 
-// Test 7: Gamma - Convexity
-// QuantLib reference: convertiblebonds.cpp, testGreeks()
-// Gamma should be positive (convexity benefit)
-
 #[test]
-fn quantlib_parity_gamma() {
+fn atm_greeks_sanity() {
     let base = date!(2024 - 01 - 01);
     let maturity = date!(2029 - 01 - 01);
     let notional = 1000.0;
     let conversion_ratio = 10.0;
     let spot = 100.0; // ATM
 
-    let bond =
-        create_quantlib_convertible("CB_GAMMA", base, maturity, notional, 0.05, conversion_ratio);
+    let bond = create_quantlib_convertible(
+        "CB_ATM_GREEKS",
+        base,
+        maturity,
+        notional,
+        0.05,
+        conversion_ratio,
+    );
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
     let greeks = calculate_convertible_greeks(
@@ -398,72 +400,16 @@ fn quantlib_parity_gamma() {
     )
     .unwrap();
 
-    // QuantLib expectation: Gamma should be non-negative
-    // ATM options typically have highest gamma
     assert!(
         greeks.gamma >= 0.0,
         "Gamma should be non-negative, got {}",
         greeks.gamma
     );
-}
-
-// Test 8: Vega - Volatility Sensitivity
-// QuantLib reference: convertiblebonds.cpp, testGreeks()
-// Vega should be positive (higher vol increases option value)
-
-#[test]
-fn quantlib_parity_vega() {
-    let base = date!(2024 - 01 - 01);
-    let maturity = date!(2029 - 01 - 01);
-    let notional = 1000.0;
-    let conversion_ratio = 10.0;
-    let spot = 100.0;
-
-    let bond =
-        create_quantlib_convertible("CB_VEGA", base, maturity, notional, 0.05, conversion_ratio);
-    let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 100),
-        &market,
-        GreekBumps::default(),
-        base,
-    )
-    .unwrap();
-
-    // QuantLib expectation: Vega should be positive
     assert!(
         greeks.vega >= 0.0,
         "Vega should be non-negative, got {}",
         greeks.vega
     );
-}
-
-// Test 9: Theta - Time Decay
-// QuantLib reference: convertiblebonds.cpp, testGreeks()
-// Theta can be positive or negative for convertibles (coupon vs time decay)
-
-#[test]
-fn quantlib_parity_theta() {
-    let base = date!(2024 - 01 - 01);
-    let maturity = date!(2029 - 01 - 01);
-    let notional = 1000.0;
-    let conversion_ratio = 10.0;
-    let spot = 100.0;
-
-    let bond =
-        create_quantlib_convertible("CB_THETA", base, maturity, notional, 0.05, conversion_ratio);
-    let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 100),
-        &market,
-        GreekBumps::default(),
-        base,
-    )
-    .unwrap();
-
-    // QuantLib expectation: Theta should be finite and reasonable
     assert!(
         greeks.theta.is_finite(),
         "Theta should be finite, got {}",
@@ -471,37 +417,10 @@ fn quantlib_parity_theta() {
     );
     assert!(
         greeks.theta.abs() < notional * 10.0,
-        "Theta {} should be reasonable relative to notional {}",
+        "Expected |theta| below 10 times notional, got {} for notional {}",
         greeks.theta,
         notional
     );
-}
-
-// Test 10: Rho - Interest Rate Sensitivity
-// QuantLib reference: convertiblebonds.cpp, testGreeks()
-// Rho measures sensitivity to risk-free rate
-
-#[test]
-fn quantlib_parity_rho() {
-    let base = date!(2024 - 01 - 01);
-    let maturity = date!(2029 - 01 - 01);
-    let notional = 1000.0;
-    let conversion_ratio = 10.0;
-    let spot = 100.0;
-
-    let bond =
-        create_quantlib_convertible("CB_RHO", base, maturity, notional, 0.05, conversion_ratio);
-    let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 100),
-        &market,
-        GreekBumps::default(),
-        base,
-    )
-    .unwrap();
-
-    // QuantLib expectation: Rho should be finite
     assert!(
         greeks.rho.is_finite(),
         "Rho should be finite, got {}",

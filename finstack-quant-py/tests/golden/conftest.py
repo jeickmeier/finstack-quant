@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 import csv
@@ -10,6 +11,7 @@ from datetime import date
 from functools import cache
 import importlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -17,6 +19,8 @@ import subprocess
 import time
 from types import ModuleType
 import warnings
+
+import pytest
 
 from finstack_quant.calibration import validate_calibration
 from finstack_quant.core.market_data import MarketContext
@@ -87,6 +91,7 @@ class UnresolvedMetric:
     metric: str
     reason: str
     evidence: str
+    max_abs_diff: float
 
 
 _DOMAIN_RUNNERS = {
@@ -174,7 +179,41 @@ def discover_fixtures(relative_dir: str) -> list[str]:
         roots = [data_root / "pricing" / golden_type / parts[1] for golden_type in PRICING_GOLDEN_TYPES]
     else:
         roots = [data_root / relative_dir]
-    return sorted(str(path.relative_to(data_root)) for root in roots if root.exists() for path in root.rglob("*.json"))
+    return sorted(
+        path.relative_to(data_root).as_posix()
+        for root in roots
+        for path in root.rglob("*.json")
+        if "screenshots" not in path.parts
+    )
+
+
+def pricing_fixtures() -> list[str]:
+    """Discover each registered product across all three reference sources."""
+    products = [domain.rsplit(".", 1)[1] for domain, runner in _DOMAIN_RUNNERS.items() if runner == "pricing_common"]
+    # This smoke fixture exercises market reconstruction across instrument families.
+    products.append("market_envelope_smoke")
+    return sorted(path for product in products for path in discover_fixtures(f"pricing/{product}"))
+
+
+def check_golden_inventory(paths: list[str]) -> None:
+    """Require exactly one collected execution per fixture in both Rust data trees."""
+    expected = set()
+    for domain, root in DATA_ROOTS.items():
+        directory = root / domain
+        if not directory.is_dir():
+            raise pytest.UsageError(f"missing golden data root: {directory}")
+        expected.update(
+            path.relative_to(root).as_posix() for path in directory.rglob("*.json") if "screenshots" not in path.parts
+        )
+    scheduled = Counter(paths)
+    missing = expected - scheduled.keys()
+    extra = scheduled.keys() - expected
+    duplicates = {path: count for path, count in scheduled.items() if count > 1}
+    if missing or extra or duplicates:
+        raise pytest.UsageError(
+            f"golden executions differ from disk: missing={sorted(missing)}, "
+            f"extra={sorted(extra)}, duplicates={duplicates}"
+        )
 
 
 @cache
@@ -235,14 +274,17 @@ def _parse_unresolved_allowlist(raw: object) -> dict[str, dict[str, UnresolvedMe
         metrics: dict[str, UnresolvedMetric] = {}
         for raw_metric in raw_metrics:
             metric_entry = _require_object(raw_metric, "metric")
-            _reject_unknown_fields(metric_entry, {"metric", "reason", "evidence"}, "metric")
+            _reject_unknown_fields(metric_entry, {"metric", "reason", "evidence", "max_abs_diff"}, "metric")
             metric = _required_non_empty_string(metric_entry, "metric")
             reason = _required_non_empty_string(metric_entry, "reason")
             evidence = _required_non_empty_string(metric_entry, "evidence")
+            limit = metric_entry.get("max_abs_diff")
+            if type(limit) not in (float, int) or not math.isfinite(limit) or limit <= 0:
+                raise ValueError(f"invalid max_abs_diff for {relative_path}::{metric}")
             if metric in metrics:
                 msg = f"duplicate unresolved metric {metric!r} for fixture {relative_path!r}"
                 raise AssertionError(msg)
-            metrics[metric] = UnresolvedMetric(metric=metric, reason=reason, evidence=evidence)
+            metrics[metric] = UnresolvedMetric(metric=metric, reason=reason, evidence=evidence, max_abs_diff=limit)
         unresolved[relative_path] = metrics
     return unresolved
 
@@ -312,6 +354,12 @@ def run_golden(relative_path: str) -> None:
                 "remove the allowlist entry"
             )
         elif not result.passed and unresolved_entry is not None:
+            if not result.abs_diff <= unresolved_entry.max_abs_diff:
+                failures.append(
+                    f"unresolved metric outside documented gap (max_abs_diff={unresolved_entry.max_abs_diff}):\n"
+                    f"{result.failure_message(str(path))}"
+                )
+                continue
             warnings.warn(
                 f"expected unresolved metric {relative_path}::{metric}: "
                 f"{unresolved_entry.reason} Evidence: {unresolved_entry.evidence}\n"

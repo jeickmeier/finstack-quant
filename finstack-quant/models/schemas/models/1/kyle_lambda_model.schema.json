@@ -3,6 +3,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Kyle (1985) price impact model.",
+  "examples": [
+    {
+      "lambda": 1e-6
+    }
+  ],
   "properties": {
     "lambda": {
       "description": "Price impact per unit of order flow.",

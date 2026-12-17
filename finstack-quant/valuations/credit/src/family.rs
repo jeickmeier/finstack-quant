@@ -29,7 +29,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
         registry,
         InstrumentType::CdsOption,
         crate::cds_option::CdsOption,
-        ModelKey::BloombergCdso
+        ModelKey::CdsSpreadQuadrature
     );
     Ok(())
 }
@@ -164,9 +164,9 @@ mod tests {
             .implied_volatility = Some(0.3);
         let result = price_without_hazard(
             &option,
-            PricerKey::new(InstrumentType::CdsOption, ModelKey::BloombergCdso),
+            PricerKey::new(InstrumentType::CdsOption, ModelKey::CdsSpreadQuadrature),
         );
-        assert_missing_market_data(result, option.id(), ModelKey::BloombergCdso);
+        assert_missing_market_data(result, option.id(), ModelKey::CdsSpreadQuadrature);
     }
 
     #[test]

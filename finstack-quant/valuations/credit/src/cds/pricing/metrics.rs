@@ -3,11 +3,11 @@
 
 use super::engine::{
     AodInputs, CouponPeriod, act360_inclusive_year_fraction, add_premium_period, calendar_for,
-    clean_accrued_amount, pv_protection_leg, pv_protection_leg_raw, signed_npv, spread_decimal,
-    upfront_pv,
+    clean_accrued_amount, pv_protection_leg_raw, signed_npv, spread_decimal, upfront_pv,
 };
 use crate::CdsDateRegime;
-use crate::cds::CreditDefaultSwap;
+use crate::cds::isda_schedule::SpotLegs;
+use crate::cds::{CreditDefaultSwap, IsdaCdsSchedule};
 use crate::constants::numerical;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Schedule, StubKind, Tenor};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
@@ -112,11 +112,20 @@ pub(crate) fn coupon_accrual(cds: &CreditDefaultSwap, period: &CouponPeriod) -> 
         ));
     }
 
-    cds.premium_leg.day_count.year_fraction(
-        period.accrual_start,
-        period.accrual_end,
-        DayCountContext::default(),
-    )
+    let end = if period.is_final
+        && cds.uses_clean_price()
+        && cds.premium_leg.date_regime == CdsDateRegime::Standard
+    {
+        period
+            .accrual_end
+            .next_day()
+            .ok_or_else(|| Error::Validation("CDS maturity exceeds the date range".into()))?
+    } else {
+        period.accrual_end
+    };
+    cds.premium_leg
+        .day_count
+        .year_fraction(period.accrual_start, end, DayCountContext::default())
 }
 
 pub(crate) fn premium_cashflow_accruals(cds: &CreditDefaultSwap) -> Result<Vec<(Date, f64)>> {
@@ -143,37 +152,68 @@ pub(crate) fn default_accrued_fraction(cds: &CreditDefaultSwap, as_of: Date) -> 
         .year_fraction(last_coupon, as_of, DayCountContext::default())
 }
 
+/// Accrual through the close before step-in. At an intermediate roll the
+/// expiring coupon is earned. Only the final period includes its end date.
+pub(in crate::cds) fn step_in_accrual(
+    cds: &CreditDefaultSwap,
+    step_in: Date,
+    periods: &[CouponPeriod],
+) -> Result<f64> {
+    let Some(period) = periods.iter().find(|period| {
+        period.accrual_start < step_in
+            && (step_in < period.accrual_end || (period.is_final && step_in == period.accrual_end))
+    }) else {
+        return Ok(0.0);
+    };
+    cds.premium_leg.day_count.year_fraction(
+        period.accrual_start,
+        step_in,
+        DayCountContext::default(),
+    )
+}
+
 pub(crate) fn clean_quote_accrual_fraction_from_periods(
     cds: &CreditDefaultSwap,
     as_of: Date,
     periods: &[CouponPeriod],
 ) -> Result<f64> {
-    if as_of <= cds.premium_leg.start || as_of >= cds.premium_leg.end {
-        return Ok(0.0);
-    }
-    let Some(period) = periods
-        .iter()
-        .find(|period| period.accrual_start <= as_of && as_of < period.accrual_end)
-    else {
-        return Ok(0.0);
-    };
-    if period.accrual_start == as_of {
+    if as_of < cds.premium_leg.start || as_of >= cds.premium_leg.end {
         return Ok(0.0);
     }
     let close = as_of.next_day().ok_or_else(|| {
         Error::Validation("CDS quote valuation close is outside the date range".into())
     })?;
+    if IsdaCdsSchedule::applies_to(cds, as_of) {
+        return step_in_accrual(cds, close, periods);
+    }
+    let Some(period) = periods
+        .iter()
+        .find(|period| period.accrual_start < as_of && as_of < period.accrual_end)
+    else {
+        return Ok(0.0);
+    };
     cds.premium_leg
         .day_count
         .year_fraction(period.accrual_start, close, DayCountContext::default())
 }
 
 pub(crate) fn clean_quote_accrual_fraction(cds: &CreditDefaultSwap, as_of: Date) -> Result<f64> {
-    if as_of <= cds.premium_leg.start || as_of >= cds.premium_leg.end {
+    if as_of < cds.premium_leg.start || as_of >= cds.premium_leg.end {
         return Ok(0.0);
     }
     let periods = coupon_periods(cds)?;
     clean_quote_accrual_fraction_from_periods(cds, as_of, &periods)
+}
+
+pub(super) fn spot_legs(
+    cds: &CreditDefaultSwap,
+    disc: &dyn Discounting,
+    surv: &HazardCurve,
+    as_of: Date,
+) -> Result<Option<SpotLegs>> {
+    IsdaCdsSchedule::spot(cds, disc, as_of)?
+        .map(|schedule| schedule.spot_legs(surv))
+        .transpose()
 }
 
 fn clean_par_spread_denominator(
@@ -182,6 +222,9 @@ fn clean_par_spread_denominator(
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
+    if let Some(legs) = spot_legs(cds, disc, surv, as_of)? {
+        return Ok(legs.clean_annuity);
+    }
     let full_annuity = premium_leg_annuity(cds, disc, surv, as_of, 1.0, true)?;
     let accrued_per_unit_spread = clean_quote_accrual_fraction(cds, as_of)?;
     Ok(full_annuity - accrued_per_unit_spread)
@@ -202,6 +245,27 @@ pub(crate) fn par_spread_denominator(
     }
 }
 
+/// Protection PV in currency and running annuity per unit of notional.
+pub(crate) fn par_legs(
+    cds: &CreditDefaultSwap,
+    disc: &dyn Discounting,
+    surv: &HazardCurve,
+    as_of: Date,
+) -> Result<(f64, f64)> {
+    if let Some(legs) = spot_legs(cds, disc, surv, as_of)? {
+        let denom = if cds.uses_full_premium_par_spread_denominator() {
+            legs.full_annuity
+        } else {
+            legs.clean_annuity
+        };
+        return Ok((legs.protection * cds.notional.amount(), denom));
+    }
+    Ok((
+        pv_protection_leg_raw(cds, disc, surv, as_of)?,
+        par_spread_denominator(cds, disc, surv, as_of)?,
+    ))
+}
+
 /// Calculate the displayed par spread in basis points using the elected convention denominator.
 #[must_use = "par spread calculation is pure computation"]
 pub(crate) fn par_spread(
@@ -210,9 +274,8 @@ pub(crate) fn par_spread(
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
-    let protection_pv = pv_protection_leg(cds, disc, surv, as_of)?;
-    let denom = par_spread_denominator(cds, disc, surv, as_of)?;
-    spread_from_annuity(protection_pv.amount(), cds.notional.amount(), denom)
+    let (protection_pv, denom) = par_legs(cds, disc, surv, as_of)?;
+    spread_from_annuity(protection_pv, cds.notional.amount(), denom)
 }
 
 /// Coupon of a no-upfront CDS that zeroes the selected clean or dirty PV.
@@ -222,6 +285,13 @@ pub(crate) fn zero_upfront_spread(
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
+    if let Some(legs) = spot_legs(cds, disc, surv, as_of)? {
+        return spread_from_annuity(
+            legs.protection,
+            1.0,
+            legs.clean_annuity + legs.earned_annuity,
+        );
+    }
     let protection_pv = pv_protection_leg_raw(cds, disc, surv, as_of)?;
     let annuity = if cds.uses_clean_price() {
         clean_par_spread_denominator(cds, disc, surv, as_of)?
@@ -269,6 +339,14 @@ pub(crate) fn premium_leg_annuity(
     spread: f64,
     include_aod: bool,
 ) -> Result<f64> {
+    if let Some(legs) = spot_legs(cds, disc, surv, as_of)? {
+        let annuity = if include_aod {
+            legs.full_annuity
+        } else {
+            legs.scheduled_annuity
+        };
+        return Ok(spread * (annuity + legs.earned_annuity));
+    }
     let periods = coupon_periods(cds)?;
     let calendar = if include_aod {
         calendar_for(cds)?
@@ -335,6 +413,9 @@ pub(crate) fn npv_full(
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
+    if let Some(legs) = spot_legs(cds, disc, surv, as_of)? {
+        return Ok(legs.npv(cds, spread_decimal(cds)?, upfront_pv(cds, disc, as_of)?));
+    }
     let protection_pv = pv_protection_leg_raw(cds, disc, surv, as_of)?;
     let spread = spread_decimal(cds)?;
     let premium_pv =

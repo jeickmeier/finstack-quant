@@ -713,7 +713,7 @@ fn test_settlement_delay_zero_is_valid() {
         .insert(hazard)
         .expect("insert market curve");
 
-    let mut cds = crate::instruments::test_support::credit::cds_buy_protection(
+    let cds = crate::instruments::test_support::credit::cds_buy_protection(
         "ZERO_DELAY",
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         100.0,
@@ -723,7 +723,7 @@ fn test_settlement_delay_zero_is_valid() {
         "CORP",
     )
     .expect("CDS construction should succeed");
-    cds.protection_leg.settlement_delay = 0;
+    assert_eq!(cds.protection_leg.settlement_delay, 0);
 
     let npv = cds.value(&market, as_of);
     assert!(npv.is_ok(), "Zero settlement delay should be valid");

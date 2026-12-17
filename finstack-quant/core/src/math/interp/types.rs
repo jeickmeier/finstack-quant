@@ -246,22 +246,6 @@ mod tests {
         vec![1.0, 0.95, 0.9, 0.85].into_boxed_slice()
     }
 
-    fn approx_eq(a: f64, b: f64, tol: f64) -> bool {
-        (a - b).abs() < tol
-    }
-
-    #[test]
-    fn build_enum_linear() {
-        let result = InterpStyle::Linear.build_enum(
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat,
-        );
-        assert!(result.is_ok());
-        let interp = result.expect("should build in test");
-        assert!(approx_eq(interp.interp(0.0).expect("knot hit"), 1.0, 1e-12));
-    }
-
     #[test]
     fn build_enum_log_linear() {
         let result = InterpStyle::LogLinear.build_enum(
@@ -273,31 +257,11 @@ mod tests {
     }
 
     #[test]
-    fn build_enum_monotone_convex() {
-        let result = InterpStyle::MonotoneConvex.build_enum(
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat,
-        );
-        assert!(result.is_ok());
-    }
-
-    #[test]
     fn build_enum_cubic_hermite() {
         let result = InterpStyle::CubicHermite.build_enum(
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Extend,
-        );
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn build_enum_piecewise_quadratic() {
-        let result = InterpStyle::PiecewiseQuadraticForward.build_enum(
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat,
         );
         assert!(result.is_ok());
     }
@@ -351,7 +315,7 @@ mod tests {
             let interp = style
                 .build_enum(standard_knots(), standard_dfs(), ExtrapolationPolicy::Flat)
                 .expect("should build in test");
-            assert_eq!(interp.interp(0.0).expect("knot hit"), 1.0);
+            assert_eq!(interp.interp(0.0).expect("knot hit"), 1.0, "{style}");
         }
     }
 

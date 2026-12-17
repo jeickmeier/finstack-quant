@@ -25,11 +25,12 @@ fn is_standard_upfront_running_coupon_bp(coupon_bp: f64) -> bool {
 
 /// Market quote for credit default swap (CDS) instruments.
 ///
-/// CDS quotes can be specified in two formats:
+/// CDS quotes can be specified in three formats:
 /// 1. **Par spread**: The spread that makes the CDS have zero present value
 /// 2. **Upfront + running**: A fixed upfront payment plus a running spread
-///
-/// Both formats include recovery rate assumptions and reference entity information.
+/// 3. **Conventional spread**: A fixed-coupon CDS quoted via a spread.
+///    A separate flat hazard for each maturity converts it into a clean upfront
+///    before the term curve is fitted.
 ///
 /// # Examples
 ///
@@ -95,6 +96,25 @@ pub enum CdsQuote {
         /// Par spread in basis points (e.g. 100.0).
         spread_bp: f64,
         /// Recovery rate assumption (e.g. 0.40).
+        recovery_rate: f64,
+    },
+    /// Conventional spread quoted on a standard fixed-coupon single-name or index CDS.
+    /// Conversion uses a flat hazard calibrated independently for this maturity.
+    /// The curve fits the resulting clean upfront and retains par-equivalent risk.
+    CdsQuotedSpread {
+        /// Unique identifier for the quote.
+        id: QuoteId,
+        /// Reference entity or index name.
+        entity: String,
+        /// Contract currency and documentation clause.
+        convention: CdsConventionKey,
+        /// Contract maturity as a tenor or an explicit calendar date.
+        pillar: Pillar,
+        /// Positive conventional spread in basis points, used only for conversion.
+        spread_bp: f64,
+        /// Contractual running coupon in basis points (25, 100, 500 or 1000).
+        coupon_bp: f64,
+        /// Recovery assumption as a decimal fraction.
         recovery_rate: f64,
     },
     /// Credit Default Swap (upfront + running).
@@ -219,11 +239,13 @@ impl CdsQuote {
     /// ```
     pub fn id(&self) -> &QuoteId {
         match self {
-            CdsQuote::CdsParSpread { id, .. } | CdsQuote::CdsUpfront { id, .. } => id,
+            CdsQuote::CdsParSpread { id, .. }
+            | CdsQuote::CdsQuotedSpread { id, .. }
+            | CdsQuote::CdsUpfront { id, .. } => id,
         }
     }
 
-    /// Return a copy of this par-spread quote with its spread shifted by `bump_bp`.
+    /// Return a copy of a par or conventional quote with its observed spread shifted by `bump_bp`.
     ///
     /// # Arguments
     /// * `bump_bp` - Additive shift in basis points applied to `spread_bp`
@@ -237,7 +259,9 @@ impl CdsQuote {
     pub fn bump_spread_bp(&self, bump_bp: f64) -> finstack_quant_core::Result<Self> {
         let mut quote = self.clone();
         match &mut quote {
-            Self::CdsParSpread { spread_bp, .. } => *spread_bp += bump_bp,
+            Self::CdsParSpread { spread_bp, .. } | Self::CdsQuotedSpread { spread_bp, .. } => {
+                *spread_bp += bump_bp
+            }
             Self::CdsUpfront { id, .. } => {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "CDS quote '{id}' is an upfront quote: its contractual coupon cannot be \
@@ -253,6 +277,10 @@ impl CdsQuote {
         let mut quote = self.clone();
         match &mut quote {
             Self::CdsParSpread {
+                recovery_rate: current,
+                ..
+            }
+            | Self::CdsQuotedSpread {
                 recovery_rate: current,
                 ..
             }
@@ -284,6 +312,11 @@ impl CdsQuote {
                 spread_bp,
                 recovery_rate,
                 ..
+            }
+            | Self::CdsQuotedSpread {
+                spread_bp,
+                recovery_rate,
+                ..
             } => {
                 validate_f64_positive(*spread_bp, "spread_bp")?;
                 validate_recovery_rate(*recovery_rate)?;
@@ -305,55 +338,61 @@ impl CdsQuote {
     /// Convention key carried by the quote.
     pub fn convention(&self) -> &CdsConventionKey {
         match self {
-            Self::CdsParSpread { convention, .. } | Self::CdsUpfront { convention, .. } => {
-                convention
-            }
+            Self::CdsParSpread { convention, .. }
+            | Self::CdsQuotedSpread { convention, .. }
+            | Self::CdsUpfront { convention, .. } => convention,
         }
     }
 
     /// Reference entity named by the quote.
     pub fn entity(&self) -> &str {
         match self {
-            Self::CdsParSpread { entity, .. } | Self::CdsUpfront { entity, .. } => entity,
+            Self::CdsParSpread { entity, .. }
+            | Self::CdsQuotedSpread { entity, .. }
+            | Self::CdsUpfront { entity, .. } => entity,
         }
     }
 
     /// Maturity pillar of the quoted CDS.
     pub fn pillar(&self) -> &Pillar {
         match self {
-            Self::CdsParSpread { pillar, .. } | Self::CdsUpfront { pillar, .. } => pillar,
+            Self::CdsParSpread { pillar, .. }
+            | Self::CdsQuotedSpread { pillar, .. }
+            | Self::CdsUpfront { pillar, .. } => pillar,
         }
     }
 
     /// Recovery rate assumed by the quote, as a decimal in `[0, 1]`.
     pub fn recovery_rate(&self) -> f64 {
         match self {
-            Self::CdsParSpread { recovery_rate, .. } | Self::CdsUpfront { recovery_rate, .. } => {
-                *recovery_rate
-            }
+            Self::CdsParSpread { recovery_rate, .. }
+            | Self::CdsQuotedSpread { recovery_rate, .. }
+            | Self::CdsUpfront { recovery_rate, .. } => *recovery_rate,
         }
     }
 
     /// Running coupon, in basis points, of the CDS built from this quote.
     ///
     /// Par-spread quotes return the par spread (the built CDS runs at par).
-    /// Upfront quotes return the contractual running coupon.
+    /// Conventional-spread and upfront quotes return the contractual running coupon.
     pub fn coupon_bp(&self) -> f64 {
         match self {
             CdsQuote::CdsParSpread { spread_bp, .. } => *spread_bp,
-            CdsQuote::CdsUpfront { coupon_bp, .. } => *coupon_bp,
+            CdsQuote::CdsUpfront { coupon_bp, .. }
+            | CdsQuote::CdsQuotedSpread { coupon_bp, .. } => *coupon_bp,
         }
     }
 
     /// Validate market-standard constraints that depend on the quote style.
     ///
-    /// ISDA-style upfront quotes are only supported with standard running coupons.
+    /// Fixed-coupon quotes require a standard running coupon.
     fn validate_market_conventions(&self) -> Result<()> {
-        if let CdsQuote::CdsUpfront { coupon_bp, .. } = self
+        if let CdsQuote::CdsUpfront { coupon_bp, .. } | CdsQuote::CdsQuotedSpread { coupon_bp, .. } =
+            self
             && !is_standard_upfront_running_coupon_bp(*coupon_bp)
         {
             return Err(Error::Validation(format!(
-                "CDS upfront quotes require a standard running coupon of 25bp, 100bp, 500bp or 1000bp; got {}bp",
+                "Fixed-coupon CDS quotes require a standard running coupon of 25bp, 100bp, 500bp or 1000bp; got {}bp",
                 coupon_bp
             )));
         }

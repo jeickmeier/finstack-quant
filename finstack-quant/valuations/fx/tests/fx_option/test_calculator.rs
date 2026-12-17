@@ -15,46 +15,23 @@ use time::macros::date;
 
 #[test]
 fn test_npv_matches_garman_kohlhagen() {
-    // Arrange: ATM call with 1Y expiry
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
-    let strike = 1.20;
-    let call = build_call_option(as_of, expiry, strike, 1_000_000.0);
+    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
     let params = MarketParams::atm();
     let market = build_market_context(as_of, params);
 
-    // Act
     let pv = call.value(&market, as_of).unwrap();
-
-    // Assert: PV should be positive for ATM call
+    let expected = analytical_fx_price(&call, params, as_of);
     assert!(pv.amount() > 0.0, "ATM call PV should be positive");
     assert_eq!(pv.currency(), QUOTE);
-
-    // Verify against explicit GK formula inputs
-    let t = call
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .unwrap();
-    let spot = market
-        .fx()
-        .expect("fx matrix")
-        .rate(FxQuery::new(
-            BASE,
-            QUOTE,
-            as_of,
-            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-        ))
-        .expect("spot")
-        .rate;
-    let surf = market.get_surface(VOL_ID).expect("vol surface");
-    let sigma = finstack_quant_models::volatility::get_surface_vol_clamped(&surf, t, call.strike)
-        .expect("valid volatility lookup");
-    assert_approx_eq(spot, params.spot, 1e-10, 1e-10, "Spot");
-    assert_approx_eq(params.r_domestic, 0.03, 1e-3, 1e-3, "Domestic rate");
-    assert_approx_eq(params.r_foreign, 0.01, 1e-3, 1e-3, "Foreign rate");
-    assert_approx_eq(sigma, params.vol, 1e-10, 1e-10, "Vol");
-    // 2024 is a leap year, so 366/365 ≈ 1.0027
-    assert_approx_eq(t, 1.0, 5e-3, 5e-3, "Time to expiry");
+    assert_approx_eq(
+        pv.amount(),
+        expected,
+        1e-10,
+        1e-6,
+        "Garman–Kohlhagen call PV",
+    );
 }
 
 #[test]
@@ -157,9 +134,9 @@ fn test_surface_vol_used_in_pricing() {
     // Assert
     assert_approx_eq(spot, params.spot, 1e-10, 1e-10, "Spot from FX matrix");
     assert_approx_eq(sigma, params.vol, 1e-10, 1e-10, "Vol from surface");
-    assert!(r_d > 0.0, "Domestic rate should be positive");
-    assert!(r_f > 0.0, "Foreign rate should be positive");
-    assert!(t > 0.9 && t < 1.1, "Time should be ~1Y");
+    assert_approx_eq(r_d, 0.03, 1e-10, 1e-10, "Domestic rate");
+    assert_approx_eq(r_f, 0.01, 1e-10, 1e-10, "Foreign rate");
+    assert_approx_eq(t, 366.0 / 365.0, 1e-12, 1e-12, "ACT/365F across leap year");
 }
 
 #[test]

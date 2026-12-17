@@ -942,6 +942,79 @@ mod tests {
     use time::Month;
 
     #[test]
+    fn usd_isda_ois_bootstrap_matches_spot_normalized_annual_cashflows() {
+        use crate::quotes::{Pillar, QuoteId};
+        use finstack_quant_core::market_data::term_structures::OvernightProjection;
+        use finstack_quant_core::types::IndexId;
+        use time::macros::date;
+
+        let index = IndexId::new("USD-ISDA-OIS");
+        let curve_id = CurveId::new("USD-CREDIT-DISC");
+        let params = DiscountCurveParams {
+            curve_id: curve_id.clone(),
+            currency: Currency::USD,
+            base_date: date!(2026 - 12 - 16),
+            method: CalibrationMethod::Bootstrap,
+            interpolation: InterpStyle::LogLinear,
+            extrapolation: ExtrapolationPolicy::Extend,
+            overnight_projection: Some(OvernightProjection {
+                index_id: index.clone(),
+                projection_curve_id: curve_id,
+            }),
+            pricing_forward_id: None,
+            conventions: Default::default(),
+        };
+        let swap = |tenor: &str, rate| {
+            MarketQuote::Rates(RateQuote::Swap {
+                id: QuoteId::new(tenor),
+                index: index.clone(),
+                pillar: Pillar::Tenor(tenor.parse().expect("swap tenor")),
+                rate,
+                spread_decimal: None,
+            })
+        };
+        let (deposit, one_year, two_year) = (0.04, 0.05, 0.045);
+        let quotes = [
+            MarketQuote::Rates(RateQuote::Deposit {
+                id: QuoteId::new("1M"),
+                index: index.clone(),
+                pillar: Pillar::Tenor("1M".parse().expect("deposit tenor")),
+                rate: deposit,
+            }),
+            swap("1Y", one_year),
+            swap("2Y", two_year),
+        ];
+        let (curve, report) = DiscountCurveTarget::solve(
+            &params,
+            &quotes,
+            &MarketContext::new(),
+            &CalibrationConfig::default(),
+        )
+        .expect("USD credit discount curve");
+        assert!(report.success);
+
+        // Spot is Dec 18. Jan 18 is a US holiday but a weekday. The first
+        // anniversary falls on Saturday, rolling to Monday with no extra lag.
+        let deposit_df = 1.0_f64 / (1.0 + deposit * 31.0 / 360.0);
+        let spot_df = deposit_df.powf(2.0 / 31.0);
+        let first_df = spot_df / (1.0 + one_year * 367.0 / 360.0);
+        let second_df =
+            (spot_df - two_year * first_df * 367.0 / 360.0) / (1.0 + two_year * 364.0 / 360.0);
+        for (day, expected) in [
+            (date!(2026 - 12 - 18), spot_df),
+            (date!(2027 - 01 - 18), spot_df * deposit_df),
+            (date!(2027 - 12 - 20), first_df),
+            (date!(2028 - 12 - 18), second_df),
+        ] {
+            let actual = curve.df_on_date(day).expect("discount factor");
+            assert!(
+                (actual - expected).abs() < 1e-10,
+                "{day}: {actual} vs {expected}"
+            );
+        }
+    }
+
+    #[test]
     fn discount_quote_time_uses_swap_payment_date_when_payment_delay_applies() {
         let base_date = Date::from_calendar_date(2024, Month::January, 2).expect("base_date");
         let maturity = base_date + time::Duration::days(365);

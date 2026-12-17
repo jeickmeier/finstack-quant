@@ -200,6 +200,17 @@ fn test_convergence_rate_order_one() {
         .expect("pricing should succeed")
         .amount();
 
+    // Ten shares at USD 100 set the conversion floor for the default tree.
+    let conversion_value = 10.0 * 100.0;
+    assert!(
+        price_200 >= conversion_value - 1.0,
+        "Price {price_200} below conversion value {conversion_value} by more than USD 1"
+    );
+    assert!(
+        price_200 < 2500.0,
+        "Expected price below USD 2500, got {price_200}"
+    );
+
     // Use price_400 as reference for true value
     let error_100 = (price_100 - price_400).abs();
     let error_200 = (price_200 - price_400).abs();
@@ -217,35 +228,4 @@ fn test_convergence_rate_order_one() {
             ratio
         );
     }
-}
-
-#[test]
-fn test_price_bounds_validity() {
-    // Verify price respects economic bounds
-    let bond = create_test_convertible();
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let market = create_test_market(as_of);
-
-    let price = price_convertible_bond(&bond, &market, as_of)
-        .expect("pricing should succeed")
-        .amount();
-
-    // Conversion value: 10 shares * $100 = $1000
-    let conversion_value = 10.0 * 100.0;
-
-    // Price should be at least conversion value (no-arbitrage)
-    assert!(
-        price >= conversion_value - 1.0, // Allow small numerical tolerance
-        "Price ({:.2}) should be >= conversion value ({:.2})",
-        price,
-        conversion_value
-    );
-
-    // Price should be reasonable (not more than conversion value + bond value)
-    // Bond floor ≈ notional ≈ $1000, so max ≈ $2000
-    assert!(
-        price < 2500.0,
-        "Price ({:.2}) should be reasonable (< $2500)",
-        price
-    );
 }

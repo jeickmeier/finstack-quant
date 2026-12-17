@@ -2,6 +2,14 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/master_scale_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Result of mapping a PD to a master scale grade.",
+  "examples": [
+    {
+      "central_pd": 0.002,
+      "grade": "BBB",
+      "grade_index": 3,
+      "input_pd": 0.0015
+    }
+  ],
   "properties": {
     "central_pd": {
       "description": "The central PD for the assigned grade.",

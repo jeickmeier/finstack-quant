@@ -5,7 +5,8 @@
 //! `[data, nrows, ncols]` tuple), flattened state vectors and date adapters.
 //! Each value is serialized, validated against the schema the registry
 //! publishes for its type (a root artifact or a `$defs` entry of one) and read
-//! back for inputs. Read-only outputs have serialization checks only.
+//! back for inputs. Monte Carlo examples also exercise the statistical
+//! consistency checks that run on deserialization.
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_models::capture::CapturedPath;
@@ -27,21 +28,46 @@ use time::Month;
 /// Schema for `type_name`: its root artifact, or a `$defs` entry of any
 /// registered artifact, wrapped so its local references still resolve.
 fn schema_for(type_name: &str) -> Value {
-    let mut nested = None;
+    if let Some(artifact) = finstack_quant_models::schema::ARTIFACTS
+        .iter()
+        .find(|artifact| artifact.type_name() == type_name)
+    {
+        return artifact.generate().expect("schema renders");
+    }
     for artifact in finstack_quant_models::schema::ARTIFACTS {
         let schema = artifact.generate().expect("schema renders");
-        if artifact.type_name() == type_name {
-            return schema;
-        }
-        if nested.is_none() && schema["$defs"].get(type_name).is_some() {
-            nested = Some(json!({
+        if schema["$defs"].get(type_name).is_some() {
+            return json!({
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "$ref": format!("#/$defs/{type_name}"),
                 "$defs": schema["$defs"].clone(),
-            }));
+            });
         }
     }
-    nested.unwrap_or_else(|| panic!("{type_name} is not published by the models registry"))
+    panic!("{type_name} is not published by the models registry")
+}
+
+#[test]
+fn published_monte_carlo_examples_preserve_sampling_statistics() {
+    use finstack_quant_models::monte_carlo::{
+        estimate::Estimate, greeks::lrm::LrmGreeks, results::MonteCarloResult,
+    };
+
+    // Rounding the sample deviation and standard error independently can
+    // break SE = SD / sqrt(n) even when the JSON Schema accepts both fields.
+    fn restore<T: DeserializeOwned>(name: &str) {
+        let schema = schema_for(name);
+        let examples = schema["examples"].as_array().expect("published examples");
+        assert!(!examples.is_empty(), "{name}");
+        for example in examples {
+            serde_json::from_value::<T>(example.clone())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+        }
+    }
+
+    restore::<Estimate>("Estimate");
+    restore::<LrmGreeks>("LrmGreeks");
+    restore::<MonteCarloResult>("MonteCarloResult");
 }
 
 fn assert_wire_matches_schema<T: Serialize + DeserializeOwned>(type_name: &str, value: &T) {

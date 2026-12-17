@@ -31,25 +31,6 @@ fn test_zero_rate_deposit_negative_pv() {
 }
 
 #[test]
-fn test_positive_rate_deposit_less_negative_pv() {
-    // Setup - deposit with positive rate should offset discount
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    // Execute
-    let dep = DepositBuilder::new(base)
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.05)
-        .build();
-
-    let pv = dep.value(&ctx, base).unwrap();
-
-    // Validate - Could be positive or negative depending on rate vs curve
-    // The key is that it exists and is computable
-    assert!(pv.currency() == Currency::USD);
-}
-
-#[test]
 fn test_par_rate_gives_zero_pv() {
     // Setup
     let base = date(2025, 1, 1);
@@ -105,6 +86,7 @@ fn test_higher_rate_increases_pv() {
     let pv_high = dep_high.value(&ctx, base).unwrap();
 
     // Validate - higher rate should give higher PV (more cash back at maturity)
+    assert_eq!(pv_high.currency(), Currency::USD);
     assert!(pv_high.amount() > pv_low.amount());
 }
 
@@ -131,6 +113,14 @@ fn test_longer_maturity_increases_rate_sensitivity() {
 
     // Validate - longer deposit has higher absolute PV difference from zero
     assert!(pv_long.amount().abs() > pv_short.amount().abs());
+
+    let steep = ctx_with_steep_curve(base, "USD-OIS");
+    let pv_steep = dep_long.value(&steep, base).unwrap();
+    assert_ne!(
+        pv_steep.amount(),
+        pv_long.amount(),
+        "Curve steepness should affect the one-year PV"
+    );
 }
 
 #[test]
@@ -179,64 +169,6 @@ fn test_valuation_on_different_as_of_dates() {
     assert!(pv_later.currency() == Currency::USD);
     // PV on start date should be different from PV before start
     assert!((pv_base.amount() - pv_later.amount()).abs() > 1.0);
-}
-
-#[test]
-fn test_steep_curve_impact() {
-    // Setup - test with steep discount curve
-    let base = date(2025, 1, 1);
-    let ctx_steep = ctx_with_steep_curve(base, "USD-OIS");
-    let ctx_flat = ctx_with_standard_disc(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base)
-        .maturity(date(2026, 1, 1))
-        .fixed_rate(0.03)
-        .build();
-
-    // Execute
-    let pv_steep = dep.value(&ctx_steep, base).unwrap();
-    let pv_flat = dep.value(&ctx_flat, base).unwrap();
-
-    // Validate - steeper curve should give more discounting
-    assert_ne!(pv_steep.amount(), pv_flat.amount());
-}
-
-#[test]
-fn test_value_trait_implementation() {
-    // Setup - test Priceable trait
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base)
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.03)
-        .build();
-
-    // Execute
-    let pv = dep.value(&ctx, base).unwrap();
-
-    // Validate
-    assert_eq!(pv.currency(), Currency::USD);
-    assert!(pv.amount().is_finite());
-}
-
-#[test]
-fn test_npv_matches_value_trait() {
-    // Setup - ensure npv() and value() give same results
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base)
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.03)
-        .build();
-
-    // Execute
-    let npv = dep.value(&ctx, base).unwrap();
-    let value = dep.value(&ctx, base).unwrap();
-
-    // Validate
-    assert!((npv.amount() - value.amount()).abs() < PRICE_TOLERANCE);
 }
 
 #[test]
@@ -331,9 +263,7 @@ fn test_theta_correctness_with_as_of_forward() {
 }
 
 #[test]
-fn test_cashflow_based_npv_consistency() {
-    // Verify that the cashflow-based NPV implementation produces consistent results
-    // across different as_of dates and curve configurations
+fn test_deposit_value_is_finite_usd_and_repeatable() {
     let base = date(2025, 1, 1);
     let ctx = ctx_with_standard_disc(base, "USD-OIS");
 
@@ -344,37 +274,10 @@ fn test_cashflow_based_npv_consistency() {
 
     // NPV should be deterministic and repeatable
     let pv1 = dep.value(&ctx, base).unwrap();
+    assert_eq!(pv1.currency(), Currency::USD);
+    assert!(pv1.amount().is_finite());
+
     let pv2 = dep.value(&ctx, base).unwrap();
 
     assert_eq!(pv1.amount(), pv2.amount(), "NPV should be deterministic");
-}
-
-#[test]
-fn test_generic_dv01_works_with_cashflows() {
-    // Verify that the generic DV01 calculator works correctly with the cashflow-based approach
-    // This is a regression test to ensure the migration to GenericParallelDv01 succeeded
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base)
-        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .maturity(date(2025, 7, 1))
-        .build();
-
-    // Compute DV01 using the metric registry
-    let dv01 = compute_metric(
-        &dep,
-        &ctx,
-        base,
-        finstack_quant_valuations_core::metrics::MetricId::Dv01,
-    );
-
-    // Verify it's reasonable (roughly duration * notional * 1bp)
-    // For a 6-month deposit on $1M notional, DV01 magnitude should be around $50
-    // DV01 is negative for long positions (standard convention: rates up → PV down)
-    assert!(
-        dv01.abs() > 40.0 && dv01.abs() < 60.0,
-        "DV01 magnitude should be in reasonable range for 6m $1M deposit: {}",
-        dv01
-    );
 }

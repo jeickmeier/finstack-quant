@@ -2,6 +2,11 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/fbm_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Generator of the fractional increments consumed by the rough-volatility processes.",
+  "examples": [
+    {
+      "type": "volterra"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

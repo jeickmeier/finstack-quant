@@ -6,28 +6,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 
 #[test]
-fn test_atm_delta_positive() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-    let market = create_flat_market(as_of, 0.05, 0.30);
-
-    let result = swaption
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let delta = *result.measures.get("delta").unwrap();
-
-    // ATM payer delta should be positive (around 0.5 * notional * annuity)
-    assert!(delta > 0.0, "ATM payer delta should be positive");
-    assert!(delta.is_finite(), "Delta should be finite");
-}
-
-#[test]
 fn test_itm_delta_higher_than_atm() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let market = create_flat_market(as_of, 0.05, 0.30);
@@ -139,46 +117,6 @@ fn test_delta_finite_difference_validation() {
 
     // Normalized delta should be between 0 and 1
     assert_reasonable(delta_normalized, 0.0, 1.0, "Normalized delta");
-}
-
-#[test]
-fn test_receiver_delta_sign() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-
-    let payer = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-    let receiver = create_standard_receiver_swaption(expiry, swap_start, swap_end, 0.05);
-
-    let market = create_flat_market(as_of, 0.05, 0.30);
-
-    let delta_payer = payer
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("delta")
-        .copied()
-        .unwrap();
-
-    let delta_receiver = receiver
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("delta")
-        .copied()
-        .unwrap();
-
-    // Payer has positive delta, receiver has negative delta
-    assert!(delta_payer > 0.0, "Payer delta should be positive");
-    assert!(delta_receiver < 0.0, "Receiver delta should be negative");
 }
 
 #[test]

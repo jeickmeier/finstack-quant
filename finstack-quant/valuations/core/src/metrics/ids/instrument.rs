@@ -28,6 +28,9 @@ impl MetricId {
     /// Yield to maturity
     pub const Ytm: Self = Self(Cow::Borrowed("ytm"));
 
+    /// Street yield to maturity on the straight bond at the original bond's OAS.
+    pub const OptionFreeYtm: Self = Self(Cow::Borrowed("option_free_ytm"));
+
     /// Yield to worst
     pub const Ytw: Self = Self(Cow::Borrowed("ytw"));
 

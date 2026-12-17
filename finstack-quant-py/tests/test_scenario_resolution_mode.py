@@ -78,6 +78,7 @@ def test_scenario_spec_json_roundtrip_is_typed_and_equal() -> None:
 def test_template_helpers_return_typed_values() -> None:
     metadata = list_builtin_template_metadata()
 
+    assert isinstance(metadata, list)
     assert metadata
     for template in metadata:
         assert isinstance(template, TemplateMetadata)
@@ -87,7 +88,9 @@ def test_template_helpers_return_typed_values() -> None:
         assert built.id == template.id
         assert len(template.components) == 5
         for component_id in template.components:
-            assert build_template_component(template.id, component_id).id == component_id
+            component = build_template_component(template.id, component_id)
+            assert isinstance(component, ScenarioSpec)
+            assert component.id == component_id
 
 
 def test_compose_scenarios_rejects_duplicate_time_rolls() -> None:

@@ -65,27 +65,6 @@ fn test_load_from_json_str() {
 
     assert!(registry.has("test.gross_margin"));
     assert_eq!(registry.len(), 1);
-}
-
-#[test]
-fn test_get_metric() {
-    let json = r#"{
-        "namespace": "test",
-        "schema_version": 1,
-        "metrics": [
-            {
-                "id": "gross_margin",
-                "name": "Gross Margin",
-                "formula": "gross_profit / revenue"
-            }
-        ]
-    }"#;
-
-    let mut registry = Registry::new();
-    registry
-        .load_from_json_str(json)
-        .expect("should load valid JSON");
-
     let metric = registry
         .get("test.gross_margin")
         .expect("metric should exist");

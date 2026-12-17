@@ -27,7 +27,7 @@
       "protection_leg": {
         "credit_curve_id": "CORP-HAZARD",
         "recovery_rate": 0.4,
-        "settlement_delay": 3
+        "settlement_delay": 0
       },
       "side": "pay",
       "valuation_convention": "bloomberg_cdsw_clean"

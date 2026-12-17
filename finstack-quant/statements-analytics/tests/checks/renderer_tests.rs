@@ -90,34 +90,17 @@ fn render_text_has_header_and_summary() {
     assert!(text.contains("3 checks"));
     assert!(text.contains("2 passed"));
     assert!(text.contains("1 failed"));
-}
 
-#[test]
-fn render_text_has_error_section() {
-    let text = render_check_report_text(&sample_report());
     assert!(text.contains("ERRORS"));
     assert!(text.contains("[ERROR]"));
     assert!(text.contains("balance_sheet_articulation"));
     assert!(text.contains("Materiality: 50.00"));
-}
+    assert!(text.contains("total_assets"));
+    assert!(text.contains("total_liabilities"));
 
-#[test]
-fn render_text_has_warning_section() {
-    let text = render_check_report_text(&sample_report());
     assert!(text.contains("WARNINGS"));
     assert!(text.contains("[WARN]"));
     assert!(text.contains("leverage_range"));
-}
 
-#[test]
-fn render_text_omits_empty_info_section() {
-    let text = render_check_report_text(&sample_report());
     assert!(!text.contains("── INFO ──"));
-}
-
-#[test]
-fn render_text_shows_nodes() {
-    let text = render_check_report_text(&sample_report());
-    assert!(text.contains("total_assets"));
-    assert!(text.contains("total_liabilities"));
 }

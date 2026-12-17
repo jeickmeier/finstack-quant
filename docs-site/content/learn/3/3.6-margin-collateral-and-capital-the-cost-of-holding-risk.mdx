@@ -114,6 +114,9 @@ def target_market(curve, grid, selected, bump_decimal):
 <ExecutedOutput lesson="3.6" block="margin-proof-1" />
 {/* notebook-block notebook="07_advanced_quant/margin_collateral_and_xva.ipynb" cell="margin-proof-2" role="build" */}
 ```python exec id=margin-proof-2 role=build
+from finstack_quant.reporting import tables
+
+
 def payer_pv(priced_on):
     """Present value of the payer swap on one market, in USD."""
     return price_instrument(swap, priced_on, AS_OF, model="discounting").value.amount
@@ -142,7 +145,7 @@ for curve in (market.get_discount("USD-OIS"), market.get_forward("USD-SOFR-3M"))
 
 mapping = pd.DataFrame(rows)
 
-print(mapping.to_string(index=False))
+tables.show(mapping, index=False)
 ```
 {/* /notebook-block */}
 
@@ -361,7 +364,7 @@ for tenor in grid_simm:
     credit_rows.append({**cds_row, "factor": "USD-OIS", "tenor": tenor, "amount": (up - down) / 2})
 
 full_mapping = pd.concat([mapping, pd.DataFrame(credit_rows)], ignore_index=True)
-print(full_mapping.to_string(index=False))
+tables.show(full_mapping, index=False)
 
 
 def netting_sensitivities(keep):
@@ -562,7 +565,7 @@ print("Quote risks repriced:", quote_risks)
 
 capital_result = FrtbSbaEngine().calculate(qualified.sensitivities)
 
-print(capital_result.to_breakdown_table().to_pandas().to_string(index=False))
+tables.show(capital_result.to_breakdown_table().to_pandas(), index=False)
 print(
     "Two-trade ordinary GIRR and CSR delta charge:",
     capital_result.total,
@@ -623,7 +626,7 @@ schedule_net = schedule.calculate_netting_set_with_ngr(
     AS_OF,
 ).amount.amount
 
-print(pd.DataFrame(schedule_rows).to_string(index=False))
+tables.show(pd.DataFrame(schedule_rows), index=False)
 print({
     "net_mtm_usd": net_mtm,
     "NGR": ngr,
@@ -650,7 +653,7 @@ next_vm = margin_api.VmCalculator(csa).calculate(
 print("VM initial and controlled +50k mark move:")
 vm_comparison = pd.concat([initial_vm.to_pandas(), next_vm.to_pandas()], ignore_index=True)
 vm_comparison.index = ["initial", "after +50k"]
-print(vm_comparison.to_string())
+tables.show(vm_comparison)
 ```
 {/* /notebook-block */}
 
@@ -787,11 +790,8 @@ for removed in netting_ids:
         "remaining_im_usd": remaining,
         "drop_one_change_usd": netting_im.amount.amount - remaining,
     })
-print(
-    pd
-    .DataFrame(drop_rows)
-    .sort_values("drop_one_change_usd", ascending=False)
-    .to_string(index=False)
+tables.show(
+    pd.DataFrame(drop_rows).sort_values("drop_one_change_usd", ascending=False), index=False
 )
 print(
     "Drop-one changes are marginal decisions and need not sum to total IM; diversification can make a removal increase IM."
@@ -824,7 +824,7 @@ for threshold, mta in [(0.0, 0.0), (50_000.0, 10_000.0), (95_000.0, 10_000.0)]:
         "post_usd": result.post_amount.amount,
         "collect_usd": result.collect_amount.amount,
     })
-print(pd.DataFrame(vm_rows).to_string(index=False))
+tables.show(pd.DataFrame(vm_rows), index=False)
 ```
 {/* /notebook-block */}
 

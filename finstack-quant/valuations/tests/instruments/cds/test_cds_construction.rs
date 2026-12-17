@@ -89,7 +89,6 @@ fn test_convention_eu_mappings() {
         conv.get_spec().expect("CDS registry").frequency,
         Tenor::quarterly()
     );
-    // EU settlement changed from T+3 to T+1 on June 20, 2009 (ISDA Big Bang)
     assert_eq!(conv.get_spec().expect("CDS registry").settlement_days, 1);
 }
 
@@ -169,6 +168,7 @@ fn test_builder_pattern() {
     assert_eq!(cds.id.as_str(), "BUILDER_TEST");
     assert_eq!(cds.premium_leg.coupon_bp, Decimal::from(200));
     assert_eq!(cds.protection_leg.recovery_rate, 0.40);
+    assert_eq!(cds.protection_leg.settlement_delay, 3);
 }
 
 #[test]
@@ -317,5 +317,5 @@ fn test_protection_leg_spec_fields() {
 
     assert_eq!(cds.protection_leg.credit_curve_id.as_str(), "CORP-CREDIT");
     assert_eq!(cds.protection_leg.recovery_rate, 0.40);
-    assert_eq!(cds.protection_leg.settlement_delay, 3);
+    assert_eq!(cds.protection_leg.settlement_delay, 0);
 }

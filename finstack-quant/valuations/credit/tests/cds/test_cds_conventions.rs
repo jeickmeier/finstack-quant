@@ -60,42 +60,19 @@ fn test_cds_convention_calendars_resolve() {
     );
 }
 
-/// Verify settlement delays match ISDA standards.
-///
-/// - North America: T+3
-/// - Europe: T+1 (post-2009 Big Bang protocol)
-/// - Asia: T+3
+/// The regional records are separate from the clean CDS protection and cash clocks.
 #[test]
-fn test_cds_settlement_delays_isda_standard() {
-    // North American: T+3
-    assert_eq!(
-        CdsConvention::IsdaNa
-            .get_spec()
-            .expect("CDS registry")
-            .settlement_days,
-        3,
-        "North American CDS should have T+3 settlement"
-    );
-
-    // European: T+1 (post-2009 Big Bang)
-    assert_eq!(
-        CdsConvention::IsdaEu
-            .get_spec()
-            .expect("CDS registry")
-            .settlement_days,
-        1,
-        "European CDS should have T+1 settlement (post-2009 Big Bang protocol)"
-    );
-
-    // Asian: T+3
-    assert_eq!(
-        CdsConvention::IsdaAs
-            .get_spec()
-            .expect("CDS registry")
-            .settlement_days,
-        3,
-        "Asian CDS should have T+3 settlement"
-    );
+fn test_cds_registry_settlement_days() {
+    for (family, days) in [
+        (CdsConvention::IsdaNa, 3),
+        (CdsConvention::IsdaEu, 1),
+        (CdsConvention::IsdaAs, 3),
+    ] {
+        assert_eq!(
+            family.get_spec().expect("CDS registry").settlement_days,
+            days
+        );
+    }
 }
 
 /// Verify day count conventions match ISDA standards.
@@ -319,10 +296,9 @@ fn test_cds_convention_currency_detection() {
     assert_eq!(detect(Currency::SGD), CdsConvention::IsdaAs);
 }
 
-/// `CreditDefaultSwap::from_convention` builds both legs from the convention's
-/// own registry record, whatever the currency of the notional.
+/// Standard CDS use the trade currency within the selected regional family.
 #[test]
-fn test_from_convention_reads_the_conventions_own_record() {
+fn test_from_convention_resolves_currency_and_pays_protection_at_default() {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::BusinessDayConvention;
     use finstack_quant_core::money::Money;
@@ -352,49 +328,51 @@ fn test_from_convention_reads_the_conventions_own_record() {
         .expect("the convention constructor builds a valid CDS")
     };
 
-    // (convention, notional currency, calendar, rule, settlement lag)
+    // (convention, notional currency, calendar, rule)
     let cases = [
         (
             CdsConvention::IsdaNa,
             Currency::USD,
             "usny",
             BusinessDayConvention::Following,
-            3,
         ),
         (
             CdsConvention::IsdaEu,
             Currency::EUR,
             "target2",
             BusinessDayConvention::ModifiedFollowing,
-            1,
         ),
         (
             CdsConvention::IsdaAs,
             Currency::JPY,
             "jpto",
             BusinessDayConvention::ModifiedFollowing,
-            3,
         ),
-        // The Asian family's own record is Tokyo. The registry's AUD record
-        // (`auce`) is reached only by the currency-aware lookup, not here.
         (
             CdsConvention::IsdaAs,
             Currency::AUD,
-            "jpto",
+            "auce",
             BusinessDayConvention::ModifiedFollowing,
-            3,
         ),
         (
             CdsConvention::Custom,
             Currency::USD,
             "nyse",
             BusinessDayConvention::ModifiedFollowing,
-            3,
         ),
     ];
-    for (convention, currency, calendar, rule, lag) in cases {
+    for (convention, currency, calendar, rule) in cases {
         let cds = build(convention, currency);
-        let spec = convention.get_spec().expect("CDS registry");
+        use finstack_quant_valuations_core::market::conventions::{
+            ConventionRegistry, ids::CdsConventionKey,
+        };
+        let spec = ConventionRegistry::try_global()
+            .expect("CDS registry")
+            .resolve_cds(&CdsConventionKey {
+                currency,
+                doc_clause: convention.as_doc_clause(),
+            })
+            .expect("CDS conventions");
 
         assert_eq!(cds.convention, convention);
         assert_eq!(cds.premium_leg.date_regime, CdsDateRegime::Standard);
@@ -407,7 +385,7 @@ fn test_from_convention_reads_the_conventions_own_record() {
         assert_eq!(cds.premium_leg.frequency, spec.frequency);
         assert_eq!(cds.premium_leg.stub, spec.stub);
         assert_eq!(cds.premium_leg.coupon_bp, Decimal::from(100));
-        assert_eq!(cds.protection_leg.settlement_delay, lag);
+        assert_eq!(cds.protection_leg.settlement_delay, 0);
         assert_eq!(cds.upfront, None);
         assert_eq!(cds.doc_clause, None);
         assert_eq!(cds.protection_effective_date, None);

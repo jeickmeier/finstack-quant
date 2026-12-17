@@ -9,28 +9,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 
 #[test]
-fn test_settlement_explicit_date() {
-    let settlement = d(2025, 1, 17);
-    let fx = FxSpot {
-        settlement_date: Some(settlement),
-        ..eurusd_with_notional(1_000_000.0, 1.20)
-    };
-    let market = MarketContext::new();
-
-    let cashflows = fx.dated_cashflows(&market, test_date()).unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    assert_eq!(cashflows[0].0, settlement);
-    approx_eq(
-        cashflows[0].1.amount(),
-        1_200_000.0,
-        EPSILON,
-        "Cashflow amount",
-    );
-    assert_eq!(cashflows[0].1.currency(), Currency::USD);
-}
-
-#[test]
 fn test_full_schedule_marks_settlement_as_notional() {
     let settlement = d(2025, 1, 17);
     let fx = FxSpot {
@@ -210,6 +188,7 @@ fn test_multiple_instruments_independent_settlement() {
     assert_eq!(cf2.len(), 1);
     assert_eq!(cf1[0].0, d(2025, 1, 17));
     assert_eq!(cf2[0].0, d(2025, 1, 20));
+    assert_eq!(cf1[0].1.currency(), Currency::USD);
     approx_eq(cf1[0].1.amount(), 1_200_000.0, EPSILON, "FX1 amount");
     approx_eq(cf2[0].1.amount(), 2_440_000.0, EPSILON, "FX2 amount");
 }

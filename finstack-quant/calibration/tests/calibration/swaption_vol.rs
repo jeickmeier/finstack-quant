@@ -23,7 +23,6 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
@@ -691,18 +690,39 @@ fn swaption_cube_expiry_clock_is_independent_of_fixed_leg_day_count() {
 
 #[test]
 fn swaption_cube_forward_honors_single_curve_floating_payment_lag() {
+    use finstack_quant_valuations_core::instruments::{Instrument, PayReceive, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_rates::irs::{ConventionSwapParams, InterestRateSwap};
+
     let context = calibrate_flat_normal_cube(DayCount::Act360, 1);
     let cube = context.get_vol_cube("DATED-NORMAL").expect("normal cube");
-    let discount = context.get_discount("USD-OIS").expect("discount curve");
-    let start = Date::from_calendar_date(2025, Month::July, 4).expect("swap start");
-    let end = Date::from_calendar_date(2026, Month::July, 4).expect("swap end");
-    let accrual = DayCount::Act360
-        .year_fraction(start, end, DayCountContext::default())
-        .expect("contractual accrual");
-    // Both annual legs have the same delayed payment, so its discount factor
-    // cancels in the forward. The floating growth still ends at accrual end.
-    let expected =
-        (1.0 / discount.df_between_dates(start, end).expect("period DF") - 1.0) / accrual;
+    let as_of = Date::from_calendar_date(2025, Month::January, 3).expect("base date");
+    let mut swap = InterestRateSwap::from_conventions(ConventionSwapParams {
+        id: "CUBE-UNDERLYING".into(),
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        side: PayReceive::Pay,
+        fixed_rate: 0.05,
+        start_date: Date::from_calendar_date(2025, Month::July, 4).expect("swap start"),
+        maturity: Date::from_calendar_date(2026, Month::July, 4).expect("swap end"),
+        index_id: "USD-SOFR-OIS".into(),
+        discount_curve_id: "USD-OIS".into(),
+        forward_curve_id: "USD-OIS".into(),
+    })
+    .expect("underlying OIS");
+    // Match the cube's calendar and leave the Saturday roll to the swap engine.
+    swap.fixed_leg.calendar_id = Some("weekends_only".into());
+    swap.float_leg.calendar_id = Some("weekends_only".into());
+    swap.float_leg.fixing_calendar_id = Some("weekends_only".into());
+    assert_eq!(swap.float_leg.payment_lag_days, 2);
+    let expected = swap
+        .price_with_metrics(
+            &context,
+            as_of,
+            &[MetricId::ParRate],
+            PricingOptions::default(),
+        )
+        .expect("underlying OIS par rate")
+        .measures["par_rate"];
     assert!(
         (cube.forwards()[0] - expected).abs() < 1e-12,
         "published cube forward {} differs from the underlying's par rate {expected}",

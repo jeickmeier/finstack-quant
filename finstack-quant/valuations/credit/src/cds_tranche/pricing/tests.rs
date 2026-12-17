@@ -121,16 +121,6 @@ fn test_model_creation() {
 }
 
 #[test]
-fn with_copula_rejects_invalid_student_t_degrees_of_freedom() {
-    let error = CdsTranchePricer::with_copula(CopulaSpec::StudentT {
-        degrees_of_freedom: 2.0,
-    })
-    .err()
-    .expect("invalid Student-t df must fail");
-    assert!(error.to_string().contains("degrees of freedom"));
-}
-
-#[test]
 fn upfront_uses_protection_side_and_survives_wipeout() {
     let market = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");

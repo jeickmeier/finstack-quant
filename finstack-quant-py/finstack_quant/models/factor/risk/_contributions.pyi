@@ -866,7 +866,15 @@ class RiskDecomposition(_FactoryOnly):
 
         Examples
         --------
-        >>> table = result.to_arrow()  # doctest: +SKIP
+        >>> from finstack_quant.models.factor import FactorCovarianceMatrix, SensitivityMatrix
+        >>> from finstack_quant.models.factor.risk import decompose_factors
+        >>> matrix = SensitivityMatrix.from_json(
+        ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["Rates"],"data":[[2.0]]}'
+        ... )
+        >>> result = decompose_factors(matrix, FactorCovarianceMatrix(["Rates"], [[0.04]]))
+        >>> table = result.to_arrow().to_dict()
+        >>> table["factor_id"], table["absolute_risk"], table["relative_risk"]
+        (['Rates'], [0.16], [1.0])
         """
         ...
 

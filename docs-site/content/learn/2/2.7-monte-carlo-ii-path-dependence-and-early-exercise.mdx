@@ -364,6 +364,8 @@ The fitted put policy compares immediate exercise with continuation on each grid
 ```python exec id=lsmc-policy-schematic role=build
 import pandas as pd
 
+from finstack_quant.reporting import tables
+
 # The put of the hold-out check, fitted on 40 exercise dates with a strike-centered cubic basis.
 result = LsmcPricer({
     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 40},
@@ -411,7 +413,7 @@ plt.close(fig)
 if get_ipython() is not None:
     display(Image(filename="lsmc-exercise-boundary.png"))
 
-print(boundary.tail().to_string(index=False))
+tables.show(boundary.tail(), index=False)
 ```
 {/* /notebook-block */}
 

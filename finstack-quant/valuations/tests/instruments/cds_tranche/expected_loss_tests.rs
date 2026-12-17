@@ -14,7 +14,7 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::Cds
 
 #[test]
 fn test_expected_loss_is_non_negative() {
-    // Arrange
+    // Homogeneous Gaussian copula with a common hazard curve and recovery rate.
     let pricer = CdsTranchePricer::new();
     let tranche = mezzanine_tranche();
     let market = standard_market_context();
@@ -24,43 +24,9 @@ fn test_expected_loss_is_non_negative() {
 
     // Assert
     assert_finite_non_negative(el, "Expected loss");
-}
-
-#[test]
-fn test_expected_loss_bounded_by_notional() {
-    // Arrange
-    let pricer = CdsTranchePricer::new();
-    let tranche = mezzanine_tranche();
-    let market = standard_market_context();
-
-    // Act
-    let el = pricer.calculate_expected_loss(&tranche, &market).unwrap();
-
-    // Assert
     assert!(
         el <= tranche.notional.amount(),
         "Expected loss should not exceed tranche notional"
-    );
-}
-
-#[test]
-fn test_expected_loss_equity_vs_senior() {
-    // Arrange
-    let pricer = CdsTranchePricer::new();
-    let market = standard_market_context();
-
-    let equity = equity_tranche();
-    let senior = senior_tranche();
-
-    // Act
-    let el_equity = pricer.calculate_expected_loss(&equity, &market).unwrap();
-    let el_senior = pricer.calculate_expected_loss(&senior, &market).unwrap();
-
-    // Assert
-    // Equity tranche takes first loss, so EL should be higher
-    assert!(
-        el_equity >= el_senior,
-        "Equity expected loss should be >= senior expected loss"
     );
 }
 
@@ -107,23 +73,8 @@ fn test_expected_loss_scales_with_notional() {
 // ==================== Homogeneous vs Heterogeneous Tests ====================
 
 #[test]
-fn test_homogeneous_expected_loss() {
-    // Arrange
-    let pricer = CdsTranchePricer::new();
-    let tranche = mezzanine_tranche();
-    let market = standard_market_context(); // No issuer curves
-
-    // Act
-    let result = pricer.calculate_expected_loss(&tranche, &market);
-
-    // Assert
-    assert!(result.is_ok());
-    assert_finite_non_negative(result.unwrap(), "Homogeneous EL");
-}
-
-#[test]
 fn test_heterogeneous_exact_convolution_expected_loss() {
-    // Arrange
+    // Issuer-specific hazard curves. See Hull & White (2004) for background.
     let pricer = CdsTranchePricer::new();
     let tranche = mezzanine_tranche();
 
@@ -220,6 +171,10 @@ fn test_el_ordering_by_subordination() {
     let el_mezz = pricer.calculate_expected_loss(&mezzanine, &market).unwrap();
     let el_senior = pricer.calculate_expected_loss(&senior, &market).unwrap();
 
+    assert!(
+        el_equity >= el_senior,
+        "Equity expected loss {el_equity} should be at least senior expected loss {el_senior}"
+    );
     // Assert: EL should decrease with seniority
     // (as fraction of tranche notional, equity loses most)
     let el_frac_equity = el_equity / equity.notional.amount();

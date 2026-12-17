@@ -8,14 +8,6 @@ use finstack_quant_covenants::{
 };
 
 #[test]
-fn test_covenant_report_smoke() {
-    let report = CovenantReport::failed("Debt/EBITDA <= 4.00")
-        .with_actual(5.0)
-        .with_threshold(4.0);
-    assert!(!report.passed);
-}
-
-#[test]
 fn covenant_report_passed_with_all_fields() {
     let report = CovenantReport::passed("Interest Coverage >= 1.50x")
         .with_actual(2.5)
@@ -34,11 +26,13 @@ fn covenant_report_passed_with_all_fields() {
 fn covenant_report_failed_with_negative_headroom() {
     let report = CovenantReport::failed("Debt/EBITDA <= 5.00x")
         .with_actual(5.5)
-        .with_threshold(5.0)
-        .with_headroom(-0.10);
-
+        .with_threshold(5.0);
     assert!(!report.passed);
-    assert!(report.headroom.unwrap() < 0.0);
+    assert_eq!(report.headroom, None);
+
+    let report = report.with_headroom(-0.10);
+    assert!(!report.passed);
+    assert_eq!(report.headroom, Some(-0.10));
 }
 
 #[test]

@@ -319,6 +319,8 @@ Inspect DF and forward changes together. The remaining quotes still fit, but the
 ```python exec id=exercise-missing-quote role=exercise
 import pandas as pd
 
+from finstack_quant.reporting import tables
+
 complete = ois_envelope()
 reduced = complete.without_quote("USD-OIS-SWAP-5Y")
 first, second = [calibrate(x) for x in (complete, reduced)]
@@ -334,7 +336,7 @@ rows = [
     for t in (1, 2, 3, 5, 7, 9)
 ]
 
-print(pd.DataFrame(rows).to_string(index=False))
+tables.show(pd.DataFrame(rows), index=False)
 ```
 {/* /notebook-block */}
 

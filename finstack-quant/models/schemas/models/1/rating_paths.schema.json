@@ -78,6 +78,36 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Batch of simulated rating migration paths produced by MigrationSimulator::simulate.",
+  "examples": [
+    {
+      "paths": [
+        {
+          "horizon": 1.0,
+          "scale": {
+            "default_state": 1,
+            "index_map": {
+              "B": 0,
+              "D": 1
+            },
+            "labels": [
+              "B",
+              "D"
+            ]
+          },
+          "transitions": [
+            [
+              0.0,
+              0
+            ],
+            [
+              0.75,
+              1
+            ]
+          ]
+        }
+      ]
+    }
+  ],
   "properties": {
     "paths": {
       "description": "Simulated rating paths in simulation order.",

@@ -12,68 +12,33 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_valuations_fixed_income::convertible::price_convertible_bond;
 
 #[test]
-fn test_conversion_value_itm() {
+fn test_itm_convertible_price_bounds() {
     let bond = create_standard_convertible();
     let market = create_market_context();
-
     let price =
         price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
+
+    assert_eq!(price.currency(), Currency::USD);
+    let amount = price.amount();
+    assert!(
+        (800.0..=3_000.0).contains(&amount),
+        "Expected the convertible price between USD 800 and USD 3,000, got {amount}"
+    );
 
     let conversion_value =
         theoretical_conversion_value(market_params::SPOT_PRICE, bond_params::CONVERSION_RATIO);
-
-    // Convertible should be worth at least conversion value
+    // Allow for discretization below conversion value and time value above it.
     assert!(
-        price.amount() >= conversion_value * 0.99, // Small tolerance for discretization
-        "Price {} should be at least conversion value {}",
-        price.amount(),
-        conversion_value
+        (conversion_value * 0.99..conversion_value * 1.2).contains(&amount),
+        "Price {amount} outside the ITM bounds for conversion value {conversion_value}"
     );
-}
 
-#[test]
-fn test_pricing_exceeds_bond_floor() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Bond floor approximation (straight bond value)
-    // With 5% coupon and 3% risk-free rate, bond trades above par
-    let approx_bond_floor = calculate_bond_floor(
-        bond_params::COUPON_RATE,
-        5.0, // 5 years
-        market_params::RISK_FREE_RATE,
-    ) * bond_params::NOTIONAL;
-
-    // Convertible should be worth at least the bond floor
+    let approx_bond_floor =
+        calculate_bond_floor(bond_params::COUPON_RATE, 5.0, market_params::RISK_FREE_RATE)
+            * bond_params::NOTIONAL;
     assert!(
-        price.amount() >= approx_bond_floor * 0.95, // Allow for approximation
-        "Price {} should exceed bond floor {}",
-        price.amount(),
-        approx_bond_floor
-    );
-}
-
-#[test]
-fn test_pricing_respects_max_value() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // For ITM convertible, value should be close to max(bond_floor, conversion_value)
-    let conversion_value =
-        theoretical_conversion_value(market_params::SPOT_PRICE, bond_params::CONVERSION_RATIO);
-
-    // Price should be in a reasonable range (conversion value + some time/volatility value)
-    assert!(
-        price.amount() < conversion_value * 1.2,
-        "Price {} should not vastly exceed conversion value {}",
-        price.amount(),
-        conversion_value
+        amount >= approx_bond_floor * 0.95,
+        "Price {amount} below the approximate bond floor {approx_bond_floor} by more than 5%"
     );
 }
 
@@ -196,38 +161,5 @@ fn test_deep_otm_convertible() {
     assert!(
         distance_to_floor < distance_to_conversion,
         "OTM convertible should be closer to bond floor than conversion value"
-    );
-}
-
-#[test]
-fn test_currency_consistency() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    assert_eq!(
-        price.currency(),
-        Currency::USD,
-        "Price currency should match bond currency"
-    );
-}
-
-#[test]
-fn test_reasonable_price_range() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Price should be in a reasonable range
-    // Min: ~bond floor or conversion value
-    // Max: ~conversion value + significant time/volatility premium
-    assert!(
-        price.amount() >= 800.0 && price.amount() <= 3000.0,
-        "Price {} should be in reasonable range",
-        price.amount()
     );
 }

@@ -116,10 +116,12 @@
 //!
 //! # Implementation Notes
 //!
-//! - Protection and accrual-on-default legs use analytical piecewise-constant
-//!   integration over a grid containing hazard- and discount-curve knots plus
-//!   configured intra-knot substeps. Default cashflows are discounted to
-//!   settlement dates resolved from the protection-leg delay and calendar.
+//! - Standard clean single-name and index CDS share [`IsdaCdsSchedule`].
+//!   Protection pays at default. T+3 business days applies to the spot
+//!   upfront and accrued rebate. Explicit contractual payment delays and
+//!   booked upfront dates remain independent.
+//! - Default accrual uses the original period start. The ACT/360 half-day
+//!   adjustment only affects the default integrand.
 //! - Valuation consumes deterministic hazard, discount, and recovery inputs;
 //!   stochastic credit/recovery, default correlation, and CDS
 //!   quanto/currency-basis effects are not modeled.
@@ -136,11 +138,13 @@
 //! - `ProtectionLegSpec` for protection leg configuration
 //! - CDS metrics module for CDS risk metrics (CS01, DV01, recovery sensitivity)
 
+pub(crate) mod isda_schedule;
 pub(crate) mod marginable;
 pub(crate) mod metrics;
 pub(crate) mod pricing;
 mod types;
 
+pub use isda_schedule::IsdaCdsSchedule;
 pub use pricing::PreparedCds;
 pub use types::CdsTradeParams;
 pub use types::CreditDefaultSwap;

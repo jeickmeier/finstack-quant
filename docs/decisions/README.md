@@ -83,7 +83,7 @@ live in `standards/`.
 | [0036](standards/0036-safe-rust-and-recoverable-failures.md) | Forbid unsafe project library and binding code; return meaningful errors for recoverable input and computation failures. |
 | [0037](standards/0037-simple-modular-implementation-and-reuse.md) | Choose simple, modular implementations, reuse established capabilities, and deliver working increments toward the intended design. |
 | [0038](standards/0038-substantive-api-documentation.md) | Document public API contracts substantively, maintain executable examples, and verify semantic accuracy across hosts. |
-| [0039](standards/0039-behavior-and-invariant-tests.md) | Protect observable behavior and invariants with meaningful, deterministic tests and defect-detecting regressions. |
+| [0039](standards/0039-behavior-and-invariant-tests.md) | Protect production behavior and invariants with deterministic, defect-detecting tests free of shortcuts, test-local business logic and methodology overrides. |
 | [0040](standards/0040-measured-performance-decisions.md) | Justify performance-driven complexity with representative measurements, preserve contracts, and scope regression budgets explicitly. |
 | [0041](standards/0041-type-invariants-and-validation-boundaries.md) | Preserve declared type invariants through construction and mutation, with explicit validation boundaries for raw inputs and contextual conditions. |
 | [0042](standards/0042-numerical-accumulation-and-comparisons.md) | Use compensated floating-point totals and appropriate statistical primitives, validate accumulation inputs, and distinguish tolerance, exact numerical and bitwise comparisons. |

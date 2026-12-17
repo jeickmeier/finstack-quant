@@ -236,6 +236,7 @@ The first calculation reconciles dollar PV to the reported expected variance. Th
 {/* notebook-block notebook="02_pricing/instruments/vix_and_variance.ipynb" cell="v2-workflow-4" role="build" */}
 ```python exec id=v2-workflow-4 role=build
 from finstack_quant.core.math import stats
+from finstack_quant.reporting import tables
 
 observations = tracks.ohlc_observations()
 arrays = {key: np.array([value for _, value in rows]) for key, rows in observations.items()}
@@ -250,7 +251,7 @@ for method in ["parkinson", "garman_klass", "rogers_satchell", "yang_zhang"]:
         annualization_factor=252.0,
         previous_close=arrays["SPX-CLOSE"][0] if method == "yang_zhang" else None,
     )
-print(
+tables.show(
     pd.DataFrame({
         "variance": estimates,
         "vol_percent": {k: 100 * math.sqrt(v) for k, v in estimates.items()},
@@ -371,7 +372,7 @@ print(
 vol_levels = np.array([0.20, 0.21, 0.30])
 exact_pnl = 1_000_000 * df * (vol_levels**2 - 0.20**2)
 linear_pnl = 1_000_000 * df * 2 * 0.20 * (vol_levels - 0.20)
-print(
+tables.show(
     pd.DataFrame({
         "vol_percent": 100 * vol_levels,
         "exact_usd": exact_pnl,
@@ -478,7 +479,7 @@ for horizon in [0.0, 0.25, 0.5, 1.0]:
         "one_month_rolled_level_if_curve_unchanged": rolled_level,
         "curve_roll_points": rolled_level - level,
     })
-print(pd.DataFrame(term_rows))
+tables.show(pd.DataFrame(term_rows))
 print(
     "This fixed-curve roll is a scenario, not a forecast of the future VIX settlement. A long future's P&L also responds to changes in the entire forward curve."
 )

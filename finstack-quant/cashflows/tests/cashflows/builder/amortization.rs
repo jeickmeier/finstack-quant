@@ -593,6 +593,19 @@ mod computation {
             total_amort,
             init.amount()
         );
+
+        let redemption_sum: f64 = schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_amount().amount() > 0.0)
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        let total_principal = total_amort + redemption_sum;
+        assert!(
+            (total_principal - init.amount()).abs() < 100.0,
+            "Expected total principal of {}, got {total_principal} including {redemption_sum} redemption",
+            init.amount()
+        );
     }
 
     #[test]
@@ -640,72 +653,6 @@ mod computation {
         );
     }
 
-    /// Golden value test: Percent-per-period amortization
-    ///
-    /// For 25% per period on $1M:
-    /// - Period 1: pay $250K, remaining = $750K
-    /// - Period 2: pay $187.5K (25% of $750K), remaining = $562.5K
-    /// - etc.
-    #[test]
-    fn percent_per_period_amortization_golden_values() {
-        let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-        let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
-
-        let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
-
-        let mut builder = CashFlowSchedule::builder();
-        let _ = builder
-            .principal(init, issue, maturity)
-            .amortization(AmortizationSpec::PercentOfOriginalPerPeriod {
-                fraction: Decimal::new(25, 2),
-            })
-            .fixed_cf(standard_fixed_spec());
-
-        let schedule = builder.build(None).unwrap();
-        let path = schedule.outstanding_by_date().unwrap();
-
-        // Filter to get outstanding after each amortization event
-        let amort_flows: Vec<_> = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Amortization)
-            .collect();
-
-        // First amortization: 25% of 1M = $250K, remaining = $750K
-        if !amort_flows.is_empty() {
-            let first_payment = amort_flows[0].get_amount().amount();
-            assert!(
-                (first_payment - 250_000.0).abs() < 100.0,
-                "First payment should be ~$250K, got ${:.2}",
-                first_payment
-            );
-        }
-
-        // Outstanding should decrease each period
-        let outstanding_values: Vec<f64> = path
-            .iter()
-            .filter(|(_, _)| true)
-            .map(|(_, m)| m.amount())
-            .collect();
-
-        // Verify monotonically decreasing (ignoring PIK effects if any)
-        for window in outstanding_values.windows(2) {
-            // Allow for small increases due to PIK if present
-            if window[1] > window[0] + 1000.0 {
-                // Only fail if significant increase without PIK
-                let has_pik = schedule
-                    .get_flows()
-                    .iter()
-                    .any(|cf| cf.get_kind() == CFKind::Pik);
-                assert!(
-                    has_pik,
-                    "Outstanding should decrease: ${:.2} -> ${:.2}",
-                    window[0], window[1]
-                )
-            }
-        }
-    }
-
     /// Golden value test: Percent-per-period outstanding path
     ///
     /// For 25% per period on $1M (of original notional), remaining balances after each quarter:
@@ -730,6 +677,26 @@ mod computation {
 
         let schedule = builder.build(None).unwrap();
         let outstanding = schedule.outstanding_by_date().unwrap();
+
+        let first_payment = schedule
+            .get_flows()
+            .iter()
+            .find(|cf| cf.get_kind() == CFKind::Amortization)
+            .expect("expected a quarterly amortization")
+            .get_amount()
+            .amount();
+        assert!(
+            (first_payment - 250_000.0).abs() < 100.0,
+            "Expected a first payment of $250,000, got {first_payment}"
+        );
+        for pair in outstanding.windows(2) {
+            assert!(
+                pair[1].1.amount() <= pair[0].1.amount(),
+                "Outstanding increased between {:?} and {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
 
         let expected_remaining = [(q1, 750_000.0), (q2, 500_000.0), (q3, 250_000.0)];
 
@@ -758,64 +725,6 @@ mod computation {
             maturity_outstanding.abs() < 0.01,
             "Outstanding at maturity should be 0 after redemption, got {}",
             maturity_outstanding
-        );
-    }
-
-    /// Invariant test: Sum of all principal-related flows equals initial notional
-    ///
-    /// For a fully amortizing loan (linear to zero), all principal is returned
-    /// via amortization flows. For partial amortization, the remaining balance
-    /// is returned at maturity via a positive notional flow.
-    #[test]
-    fn amortization_sum_invariant() {
-        let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-        let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
-
-        let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
-
-        // Test with full amortization to zero
-        let mut builder = CashFlowSchedule::builder();
-        let _ = builder
-            .principal(init, issue, maturity)
-            .amortization(AmortizationSpec::LinearTo {
-                final_notional: Money::new(0.0, Currency::USD).expect("valid money fixture"),
-            })
-            .fixed_cf(standard_fixed_spec());
-
-        let schedule = builder.build(None).unwrap();
-
-        // Sum of amortization flows
-        let amort_sum: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Amortization)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-
-        // Sum of redemption flows (positive notional flows at maturity)
-        let redemption_sum: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_amount().amount() > 0.0)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-
-        // Invariant: total principal returned (amort + redemption) = initial
-        let total_principal = amort_sum + redemption_sum;
-        assert!(
-            (total_principal - init.amount()).abs() < 100.0,
-            "Total principal returned should equal initial: ${:.0} vs ${:.2}",
-            init.amount(),
-            total_principal
-        );
-
-        // For full amortization to zero, either:
-        // - All principal returned via amortization (redemption = 0), or
-        // - Some via amortization and remainder at maturity
-        // The key invariant is total = initial
-        assert!(
-            amort_sum > 0.0 || redemption_sum > 0.0,
-            "At least some principal must be returned"
         );
     }
 

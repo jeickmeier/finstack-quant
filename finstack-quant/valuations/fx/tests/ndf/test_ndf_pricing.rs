@@ -340,24 +340,6 @@ fn test_ndf_pricing_with_foreign_curve() {
 }
 
 #[test]
-fn test_ndf_instrument_key() {
-    let ndf = Ndf::example().expect("example");
-    assert_eq!(ndf.key(), InstrumentType::Ndf);
-}
-
-#[test]
-fn test_ndf_is_fixed() {
-    let ndf_unfixed = Ndf::example().expect("example");
-    assert!(!ndf_unfixed.observed_fixing.is_some());
-
-    let ndf_fixed = Ndf::example()
-        .expect("example")
-        .with_observed_fixing(7.30)
-        .expect("valid rate");
-    assert!(ndf_fixed.observed_fixing.is_some());
-}
-
-#[test]
 fn test_ndf_serde_roundtrip() {
     let ndf = Ndf::example().expect("example");
 

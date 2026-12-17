@@ -408,60 +408,25 @@ mod tests {
     }
 
     #[test]
-    fn test_valid_2x2_covariance() {
-        let ids = two_factor_ids();
-        let data = vec![0.04, 0.01, 0.01, 0.09];
-        let covariance_result = FactorCovarianceMatrix::new(ids, data);
-        assert!(covariance_result.is_ok());
-        let Ok(covariance) = covariance_result else {
-            return;
-        };
-        assert_eq!(covariance.n_factors(), 2);
-    }
-
-    #[test]
     fn test_variance_accessor() {
-        let ids = two_factor_ids();
-        let data = vec![0.04, 0.01, 0.01, 0.09];
-        let covariance_result = FactorCovarianceMatrix::new(ids, data);
-        assert!(covariance_result.is_ok());
-        let Ok(covariance) = covariance_result else {
-            return;
-        };
-        assert!((covariance.variance(&FactorId::new("Rates")) - 0.04).abs() < 1e-12);
-        assert!((covariance.variance(&FactorId::new("Credit")) - 0.09).abs() < 1e-12);
-        assert_eq!(covariance.index_of(&FactorId::new("Rates")), Some(0));
+        let rates = FactorId::new("Rates");
+        let credit = FactorId::new("Credit");
+        let data = [0.04, 0.01, 0.01, 0.09];
+        let covariance = FactorCovarianceMatrix::new(two_factor_ids(), data.to_vec())
+            .expect("valid two-factor covariance matrix");
+        assert_eq!(covariance.n_factors(), 2);
+        assert_eq!(covariance.as_slice(), &data);
+        assert_eq!(covariance.index_of(&rates), Some(0));
         assert_eq!(covariance.index_of(&FactorId::new("missing")), None);
+
+        assert!((covariance.variance(&rates) - 0.04).abs() < 1e-12);
+        assert!((covariance.variance(&credit) - 0.09).abs() < 1e-12);
         assert!((covariance.variance_at(0) - 0.04).abs() < 1e-12);
         assert!((covariance.variance_at(1) - 0.09).abs() < 1e-12);
-    }
-
-    #[test]
-    fn test_covariance_accessor() {
-        let ids = two_factor_ids();
-        let data = vec![0.04, 0.01, 0.01, 0.09];
-        let covariance_result = FactorCovarianceMatrix::new(ids, data);
-        assert!(covariance_result.is_ok());
-        let Ok(covariance) = covariance_result else {
-            return;
-        };
-        let value = covariance.covariance(&FactorId::new("Rates"), &FactorId::new("Credit"));
-        assert!((value - 0.01).abs() < 1e-12);
+        assert!((covariance.covariance(&rates, &credit) - 0.01).abs() < 1e-12);
         assert!((covariance.covariance_at(0, 1) - 0.01).abs() < 1e-12);
-    }
-
-    #[test]
-    fn test_correlation_accessor() {
-        let ids = two_factor_ids();
-        let data = vec![0.04, 0.01, 0.01, 0.09];
-        let covariance_result = FactorCovarianceMatrix::new(ids, data);
-        assert!(covariance_result.is_ok());
-        let Ok(covariance) = covariance_result else {
-            return;
-        };
-        let correlation = covariance.correlation(&FactorId::new("Rates"), &FactorId::new("Credit"));
-        assert!((correlation - (1.0 / 6.0)).abs() < 1e-10);
-        assert!((covariance.correlation_at(0, 1) - (1.0 / 6.0)).abs() < 1e-10);
+        assert!((covariance.correlation(&rates, &credit) - 1.0 / 6.0).abs() < 1e-10);
+        assert!((covariance.correlation_at(0, 1) - 1.0 / 6.0).abs() < 1e-10);
     }
 
     #[test]
@@ -518,18 +483,6 @@ mod tests {
             return;
         };
         assert!((covariance.variance(&FactorId::new("Only")) - 0.25).abs() < 1e-12);
-    }
-
-    #[test]
-    fn test_as_slice() {
-        let ids = two_factor_ids();
-        let data = vec![0.04, 0.01, 0.01, 0.09];
-        let covariance_result = FactorCovarianceMatrix::new(ids, data.clone());
-        assert!(covariance_result.is_ok());
-        let Ok(covariance) = covariance_result else {
-            return;
-        };
-        assert_eq!(covariance.as_slice(), &data[..]);
     }
 
     #[test]

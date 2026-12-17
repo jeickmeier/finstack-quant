@@ -154,14 +154,14 @@ fn tier1_overnight_all_four_methods_incremental_matches_oneshot() {
 
 #[test]
 fn tier1_registered_overnight_indices_publication_lags_and_aliases() {
-    // Parse RATE_INDEX_CONVENTIONS_JSON to guarantee all 18 entries / 48 aliases are covered.
+    // Check the registry size alongside the overnight and term alias lists.
     let raw: serde_json::Value =
         serde_json::from_str(RATE_INDEX_CONVENTIONS_JSON).expect("valid embedded JSON");
     let entries = raw["entries"].as_array().expect("entries array");
     assert_eq!(
         entries.len(),
-        18,
-        "expected 18 rate index convention entries"
+        19,
+        "expected 19 rate index convention entries"
     );
 
     let t_plus_1_groups: &[(&[&str], &str)] = &[
@@ -201,7 +201,13 @@ fn tier1_registered_overnight_indices_publication_lags_and_aliases() {
         ),
         (&["CAD-CORRA", "CAD-CORRA-OIS", "CORRA"], "cato"),
     ];
-    let t_plus_0_aliases = ["USD-OIS", "CHF-SARON-OIS", "CHF-SARON", "SARON-OIS"];
+    let t_plus_0_aliases = [
+        "USD-OIS",
+        "USD-ISDA-OIS",
+        "CHF-SARON-OIS",
+        "CHF-SARON",
+        "SARON-OIS",
+    ];
 
     let val_date = d(2025, Month::April, 17); // Thursday before Good Friday 2025-04-18
     for (aliases, pub_cal_id) in t_plus_1_groups {

@@ -105,6 +105,8 @@ AS_OF = date(2025, 1, 15)
 <ExecutedOutput lesson="C3" block="c3-workflow-1" />
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-workflow-2" role="build" */}
 ```python exec id=c3-workflow-2 role=build
+from finstack_quant.reporting import tables
+
 INDUSTRIES = ["software", "healthcare", "industrials", "consumer", "services"]
 
 # Class, seniority, face in USD and fixed coupon. Attachment points follow from the faces.
@@ -186,7 +188,7 @@ assets = pd.DataFrame([
     }
     for asset in deal.pool.assets
 ])
-print(assets[["id", "industry", "balance_usd", "rate", "maturity"]])
+tables.show(assets[["id", "industry", "balance_usd", "rate", "maturity"]])
 ```
 {/* /notebook-block */}
 
@@ -212,7 +214,7 @@ for tranche, receipt in receipts.items():
         "native_pv_usd": native.pv,
     })
 
-print(pd.DataFrame(rows))
+tables.show(pd.DataFrame(rows))
 ```
 {/* /notebook-block */}
 
@@ -279,8 +281,8 @@ for kind in ["clo", "abs", "cmbs", "rmbs"]:
         "recovery_lag_months": terms["recovery_spec"]["recovery_lag"],
     })
 
-print(pd.DataFrame(preset_rows))
-print(
+tables.show(pd.DataFrame(preset_rows))
+tables.show(
     pd.DataFrame([
         {
             "months": age,
@@ -320,7 +322,7 @@ for name, variant in [("fees_no_reinvestment", fee_deal), ("fees_reinvest_2y", r
         out = tranche_metrics(variant, tranche, market, AS_OF)
         fee_rows.append({"case": name, "tranche": tranche, "PV": out.pv, "WAL": out.wal})
 
-print(pd.DataFrame(fee_rows))
+tables.show(pd.DataFrame(fee_rows))
 print(
     "Fees are explicit synthetic inputs: $50k trustee, 40bp senior and 20bp subordinate management. Constructor defaults alone do not populate these fees."
 )
@@ -360,7 +362,7 @@ for scenario, variant in [("base", deal), ("OC_130", breach)]:
         })
 
 oc = pd.DataFrame(oc_rows).set_index(["scenario", "tranche"])
-print(oc)
+tables.show(oc)
 ```
 {/* /notebook-block */}
 
@@ -399,7 +401,7 @@ stress_with = next(
     and r["tranche"] == "AAA"
 )
 
-print(pd.DataFrame(loss_oc_rows))
+tables.show(pd.DataFrame(loss_oc_rows))
 print({
     "AAA_WAL_at_8pct_CDR_trigger_off": stress_without["WAL"],
     "AAA_WAL_at_8pct_CDR_trigger_on": stress_with["WAL"],
@@ -467,7 +469,7 @@ from finstack_quant.valuations.instruments import tranche_breakeven_cdr
 
 quoted = tranche_metrics(deal, "BBB", market, AS_OF, market_price_pct=96.5)
 first_loss_cdr = tranche_breakeven_cdr(deal, "BBB", market, AS_OF)
-print(quoted.to_pandas().to_string(index=False))
+tables.show(quoted.to_pandas(), index=False)
 print({"first_principal_writedown_annual_CDR": first_loss_cdr})
 print(
     "Break-even CDR locates first principal writedown. It is not the default rate at which NPV equals the 96.5 purchase price; the quote-conditioned z-spread is a separate calculation."
@@ -481,7 +483,7 @@ print(
 grid = {"cprs": [0.0, 0.15], "cdrs": [0.0, 0.05], "severities": [0.4, 0.6], "recovery_lag": 6}
 table = tranche_scenario_table(deal, "BBB", market, AS_OF, grid)
 scenarios = table.to_pandas()
-print(scenarios)
+tables.show(scenarios)
 ```
 {/* /notebook-block */}
 
@@ -495,7 +497,7 @@ severe = tranche_scenario_table(
     AS_OF,
     {"cprs": [0.0], "cdrs": [0.10], "severities": [0.80], "recovery_lag": 6},
 )
-print(severe.to_pandas())
+tables.show(severe.to_pandas())
 ```
 {/* /notebook-block */}
 
@@ -517,7 +519,7 @@ report = pd.DataFrame([
     {"component": "Remaining credit positions", "pv_usd": priced.total_value - bbb_pv},
     {"component": "Native book total", "pv_usd": priced.total_value},
 ])
-print(report)
+tables.show(report)
 ```
 {/* /notebook-block */}
 
@@ -551,7 +553,7 @@ equity_table["terminal_cash"] = terminal_cash
 equity_table["holding_period_return"] = terminal_cash / 5_000_000 - 1
 equity_table["annualized_IRR"] = (terminal_cash / 5_000_000) ** (365 / 90) - 1
 
-print(equity_table.to_string(index=False))
+tables.show(equity_table, index=False)
 print(
     "At zero terminal cash the total loss is 100% and IRR is -100%. Annualizing a 90-day residual can magnify a one-off payout; it is not a forecast of a repeatable five-year equity return."
 )
@@ -596,7 +598,7 @@ for name, variant in [
             "BBB_WAL": out.wal,
         })
 
-print(pd.DataFrame(enhancement_rows))
+tables.show(pd.DataFrame(enhancement_rows))
 print(
     "Extra equity is funded at closing; excess spread must first be earned and retained. A target is not an upfront reserve balance. Their timing and protection are different even when both headline amounts are $5m."
 )
@@ -630,7 +632,7 @@ for name, variant in [("sequential", rmbs), ("shifting_interest", shifted)]:
     out = tranche_metrics(variant, "AAA", market, AS_OF)
     rmbs_rows.append({"allocation": name, "senior_WAL": out.wal, "senior_PV": out.pv})
 
-print(pd.DataFrame(rmbs_rows))
+tables.show(pd.DataFrame(rmbs_rows))
 print(
     "The native rule allocates all principal by scheduled weights. It is a first-order non-agency treatment, not an agency scheduled-principal/prepayment split."
 )

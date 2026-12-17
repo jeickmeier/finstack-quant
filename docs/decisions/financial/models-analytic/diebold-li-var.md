@@ -342,7 +342,7 @@ discard DataFrame dates on index-parse failure. The existing
 has a fitted spectral radius about 1.241037 in an independent
 regression. The [WASM binding](../../../../finstack-quant-wasm/src/api/models/rates/dtsm.rs)
 documents the derived long-run mean as the intercept. The
-[model schema registry](../../../../finstack-quant/models/src/schema.rs)
+[model schema registry](../../../../finstack-quant/models/src/schema/registry.rs)
 and [dynamic term-structure notebook](../../../../finstack-quant-py/examples/notebooks/01_foundations/market_data/dynamic_term_structure.ipynb)
 carry the same fitted state and forecast concepts.
 

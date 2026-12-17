@@ -25,6 +25,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Serial equal-block Sobol pricing controls.",
+  "examples": [
+    {
+      "construction": "brownian_bridge",
+      "points_per_replicate": 256,
+      "replicates": 4,
+      "seed": "42"
+    }
+  ],
   "properties": {
     "construction": {
       "$ref": "#/$defs/SobolConstruction",

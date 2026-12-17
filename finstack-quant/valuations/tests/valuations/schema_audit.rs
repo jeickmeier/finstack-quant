@@ -122,8 +122,9 @@ mod schema_roundtrip {
 mod generated_schema_contract {
     #![allow(clippy::expect_used)]
 
+    use finstack_quant_core::schema::reachable_resource_ids;
     use serde_json::Value;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
 
     const JSON_SCHEMA_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
@@ -188,56 +189,47 @@ mod generated_schema_contract {
         format!("{COMMON_SCHEMA_HOST}{filename}")
     }
 
-    fn cashflow_schema_uri(filename: &str) -> String {
-        format!("{CASHFLOW_SCHEMA_HOST}{filename}")
-    }
+    type SchemaResources = BTreeMap<String, (PathBuf, jsonschema::Resource)>;
 
-    fn common_schema_resources() -> Vec<(String, jsonschema::Resource)> {
-        COMMON_SCHEMA_FILES
-            .iter()
-            .map(|(_, filename)| {
-                let schema = read_schema(&common_schema_root().join(filename));
-                let resource = jsonschema::Resource::from_contents(schema)
-                    .unwrap_or_else(|err| panic!("build common schema resource {filename}: {err}"));
-                (common_schema_uri(filename), resource)
-            })
-            .collect()
-    }
-
-    fn cashflow_schema_resources() -> Vec<(String, jsonschema::Resource)> {
-        CASHFLOW_SCHEMA_FILES
-            .iter()
-            .map(|(_, filename)| {
-                let schema = read_schema(&cashflow_schema_root().join(filename));
-                let resource = jsonschema::Resource::from_contents(schema).unwrap_or_else(|err| {
-                    panic!("build cashflow schema resource {filename}: {err}")
-                });
-                (cashflow_schema_uri(filename), resource)
-            })
-            .collect()
-    }
-
-    fn schema_resource(schema: Value, context: &str) -> (String, jsonschema::Resource) {
-        let id = schema
-            .get("$id")
-            .and_then(Value::as_str)
-            .unwrap_or_else(|| panic!("{context} is missing $id"))
-            .to_string();
-        let resource = jsonschema::Resource::from_contents(schema)
-            .unwrap_or_else(|err| panic!("build schema resource {context}: {err}"));
-        (id, resource)
-    }
-
-    fn external_schema_resources() -> Vec<(String, jsonschema::Resource)> {
-        let mut resources = common_schema_resources();
-        resources.extend(cashflow_schema_resources());
+    // Audit the checked-in documents independently of the runtime generators.
+    fn external_schema_resources() -> SchemaResources {
         let mut schema_files = Vec::new();
         collect_schema_files(&instrument_schema_root(), &mut schema_files);
+        for (dir, files) in [
+            (common_schema_root(), COMMON_SCHEMA_FILES),
+            (cashflow_schema_root(), CASHFLOW_SCHEMA_FILES),
+        ] {
+            schema_files.extend(files.iter().map(|(_, filename)| dir.join(filename)));
+        }
+
+        let mut resources = SchemaResources::new();
         for path in schema_files {
-            let context = path.display().to_string();
-            resources.push(schema_resource(read_schema(&path), &context));
+            let resource = jsonschema::Resource::from_contents(read_schema(&path))
+                .unwrap_or_else(|err| panic!("build schema resource {}: {err}", path.display()));
+            let id = resource
+                .id()
+                .unwrap_or_else(|| panic!("{} is missing $id", path.display()))
+                .to_owned();
+            let previous = resources.insert(id.clone(), (path, resource));
+            assert!(previous.is_none(), "duplicate schema $id {id}");
         }
         resources
+    }
+
+    fn schema_validator(schema: &Value, resources: &SchemaResources) -> jsonschema::Validator {
+        let reachable = reachable_resource_ids(schema, |id| {
+            Ok(resources.get(id).map(|(_, resource)| resource.contents()))
+        })
+        .expect("resolve external schema references");
+        jsonschema::options()
+            .with_resources(reachable.iter().map(|id| {
+                let (_, resource) = resources
+                    .get(id)
+                    .unwrap_or_else(|| panic!("{} references missing {id}", schema["$id"]));
+                (id.as_str(), resource.clone())
+            }))
+            .build(schema)
+            .unwrap_or_else(|err| panic!("compile {}: {err}", schema["$id"]))
     }
 
     fn generated_standalone_schema_paths() -> Vec<PathBuf> {
@@ -401,46 +393,22 @@ mod generated_schema_contract {
                         path.display()
                     );
                 }
+                let reachable = reachable_local_defs(&schema);
+                let all_defs: BTreeSet<_> = defs.keys().cloned().collect();
+                let unreachable: Vec<_> = all_defs.difference(&reachable).cloned().collect();
+
+                assert!(
+                    unreachable.is_empty(),
+                    "{} has unreachable $defs: {}",
+                    path.display(),
+                    unreachable.join(", ")
+                );
             }
         }
 
         assert!(
             schemas_with_common_refs > 0,
             "no generated schema references the common schema library"
-        );
-    }
-
-    #[test]
-    fn generated_instrument_schemas_use_cashflow_refs_for_moved_defs() {
-        let mut schema_files = Vec::new();
-        collect_schema_files(&instrument_schema_root(), &mut schema_files);
-        let mut schemas_with_cashflow_refs = 0usize;
-
-        for path in schema_files {
-            let schema = read_schema(&path);
-            let mut refs = BTreeSet::new();
-            collect_refs(&schema, &mut refs);
-            if refs
-                .iter()
-                .any(|reference| reference.starts_with(CASHFLOW_SCHEMA_HOST))
-            {
-                schemas_with_cashflow_refs += 1;
-            }
-
-            if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
-                for (def_name, _) in CASHFLOW_SCHEMA_FILES {
-                    assert!(
-                        !defs.contains_key(*def_name),
-                        "{} retains moved cashflow $defs entry {def_name}",
-                        path.display()
-                    );
-                }
-            }
-        }
-
-        assert!(
-            schemas_with_cashflow_refs > 0,
-            "no generated instrument schema references standalone cashflow schemas"
         );
     }
 
@@ -488,10 +456,12 @@ mod generated_schema_contract {
         }
     }
 
+    // One scan checks decimal and date formats, identity, dialect and public version fields.
     #[test]
-    fn decimal_string_properties_use_canonical_pattern() {
+    fn schema_files_follow_canonical_formats_and_metadata() {
         let mut schema_files = Vec::new();
         collect_schema_files(&schema_root(), &mut schema_files);
+        let mut public_schema_version_paths = Vec::new();
 
         for path in schema_files {
             let schema = read_schema(&path);
@@ -504,7 +474,44 @@ mod generated_schema_contract {
                 path.display(),
                 noncanonical.join(", ")
             );
+
+            let mut missing = Vec::new();
+            collect_missing_date_formats(&schema, "", &mut missing);
+
+            assert!(
+                missing.is_empty(),
+                "{} has date-like string properties without format=date: {}",
+                path.display(),
+                missing.join(", ")
+            );
+
+            if let Some(id) = schema.get("$id").and_then(Value::as_str) {
+                assert!(
+                    id.starts_with(SCHEMA_ID_HOST),
+                    "{} has non-canonical $id host: {id}",
+                    path.display()
+                );
+            }
+            if contains_key(&schema, "$defs") || contains_key(&schema, "prefixItems") {
+                assert_eq!(
+                    schema.get("$schema").and_then(Value::as_str),
+                    Some(JSON_SCHEMA_2020_12),
+                    "{} uses modern JSON Schema keywords but declares the wrong dialect",
+                    path.display()
+                );
+            }
+            if schema.pointer("/properties/schema_version").is_some()
+                && !path.ends_with("results/1/valuation_result.schema.json")
+            {
+                public_schema_version_paths.push(path.display().to_string());
+            }
         }
+
+        assert!(
+            public_schema_version_paths.is_empty(),
+            "unexpected public schema_version fields: {}",
+            public_schema_version_paths.join(", ")
+        );
     }
 
     fn collect_missing_date_formats(value: &Value, path: &str, out: &mut Vec<String>) {
@@ -535,43 +542,6 @@ mod generated_schema_contract {
                 }
             }
             _ => {}
-        }
-    }
-
-    #[test]
-    fn date_like_string_properties_declare_date_format() {
-        let mut schema_files = Vec::new();
-        collect_schema_files(&schema_root(), &mut schema_files);
-
-        for path in schema_files {
-            let schema = read_schema(&path);
-            let mut missing = Vec::new();
-            collect_missing_date_formats(&schema, "", &mut missing);
-
-            assert!(
-                missing.is_empty(),
-                "{} has date-like string properties without format=date: {}",
-                path.display(),
-                missing.join(", ")
-            );
-        }
-    }
-
-    #[test]
-    fn schemas_use_canonical_id_host() {
-        let mut schema_files = Vec::new();
-        collect_schema_files(&schema_root(), &mut schema_files);
-
-        for path in schema_files {
-            let schema = read_schema(&path);
-            let Some(id) = schema.get("$id").and_then(Value::as_str) else {
-                continue;
-            };
-            assert!(
-                id.starts_with(SCHEMA_ID_HOST),
-                "{} has non-canonical $id host: {id}",
-                path.display()
-            );
         }
     }
 
@@ -629,54 +599,32 @@ mod generated_schema_contract {
     }
 
     #[test]
-    fn generated_schemas_do_not_emit_unreachable_defs() {
-        let mut schema_files = Vec::new();
-        collect_schema_files(&instrument_schema_root(), &mut schema_files);
-        schema_files.extend(generated_standalone_schema_paths());
-
-        for path in schema_files {
-            let schema = read_schema(&path);
-            let Some(defs) = schema.get("$defs").and_then(Value::as_object) else {
-                continue;
-            };
-            let reachable = reachable_local_defs(&schema);
-            let all_defs: BTreeSet<_> = defs.keys().cloned().collect();
-            let unreachable: Vec<_> = all_defs.difference(&reachable).cloned().collect();
-
-            assert!(
-                unreachable.is_empty(),
-                "{} has unreachable $defs: {}",
-                path.display(),
-                unreachable.join(", ")
-            );
-        }
-    }
-
-    #[test]
-    fn generated_schemas_declare_2020_12_when_using_modern_keywords() {
-        let mut schema_files = Vec::new();
-        collect_schema_files(&schema_root(), &mut schema_files);
-
-        for path in schema_files {
-            let schema = read_schema(&path);
-            if contains_key(&schema, "$defs") || contains_key(&schema, "prefixItems") {
-                assert_eq!(
-                    schema.get("$schema").and_then(Value::as_str),
-                    Some(JSON_SCHEMA_2020_12),
-                    "{} uses modern JSON Schema keywords but declares the wrong dialect",
-                    path.display()
-                );
-            }
-        }
-    }
-
-    #[test]
     fn generated_instrument_schemas_are_typed() {
         let mut schema_files = Vec::new();
         collect_schema_files(&instrument_schema_root(), &mut schema_files);
+        let mut schemas_with_cashflow_refs = 0usize;
 
         for path in schema_files {
             let schema = read_schema(&path);
+            let mut refs = BTreeSet::new();
+            collect_refs(&schema, &mut refs);
+            if refs
+                .iter()
+                .any(|reference| reference.starts_with(CASHFLOW_SCHEMA_HOST))
+            {
+                schemas_with_cashflow_refs += 1;
+            }
+
+            if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
+                for (def_name, _) in CASHFLOW_SCHEMA_FILES {
+                    assert!(
+                        !defs.contains_key(*def_name),
+                        "{} retains moved cashflow $defs entry {def_name}",
+                        path.display()
+                    );
+                }
+            }
+
             let marker = resolve_local_ref(&schema, &schema["properties"]["schema"]);
             // A one-variant marker enum has its `oneOf` wrapper collapsed, so
             // the `const` sits on the definition itself.
@@ -715,6 +663,11 @@ mod generated_schema_contract {
                 );
             }
         }
+
+        assert!(
+            schemas_with_cashflow_refs > 0,
+            "no generated instrument schema references standalone cashflow schemas"
+        );
     }
 
     #[test]
@@ -744,28 +697,6 @@ mod generated_schema_contract {
     }
 
     #[test]
-    fn schema_version_is_only_used_for_internal_payload_schemas() {
-        let mut schema_files = Vec::new();
-        collect_schema_files(&schema_root(), &mut schema_files);
-
-        let mut public_schema_version_paths = Vec::new();
-        for path in schema_files {
-            let schema = read_schema(&path);
-            if schema.pointer("/properties/schema_version").is_some()
-                && !path.ends_with("results/1/valuation_result.schema.json")
-            {
-                public_schema_version_paths.push(path.display().to_string());
-            }
-        }
-
-        assert!(
-            public_schema_version_paths.is_empty(),
-            "unexpected public schema_version fields: {}",
-            public_schema_version_paths.join(", ")
-        );
-    }
-
-    #[test]
     fn generated_instrument_union_refs_all_typed_schemas() {
         let schema = read_schema(&instrument_schema_root().join("instrument.schema.json"));
         let instrument = resolve_local_ref(&schema, &schema["properties"]["instrument"]);
@@ -788,12 +719,10 @@ mod generated_schema_contract {
     }
 
     #[test]
-    fn instrument_union_rejects_invalid_typed_spec_directly() {
+    fn instrument_contract_rejects_malformed_specs_and_fields() {
         let schema = read_schema(&instrument_schema_root().join("instrument.schema.json"));
-        let validator = jsonschema::options()
-            .with_resources(external_schema_resources().into_iter())
-            .build(&schema)
-            .expect("compile instrument union schema");
+        let validator = schema_validator(&schema, &external_schema_resources());
+
         let invalid = serde_json::json!({
             "schema": "finstack_quant.instrument/1",
             "instrument": {
@@ -806,15 +735,18 @@ mod generated_schema_contract {
             validator.validate(&invalid).is_err(),
             "instrument union should reject invalid specs for a known discriminator"
         );
-    }
 
-    #[test]
-    fn instrument_contract_rejects_unknown_nested_fields() {
-        let schema = read_schema(&instrument_schema_root().join("instrument.schema.json"));
-        let validator = jsonschema::options()
-            .with_resources(external_schema_resources().into_iter())
-            .build(&schema)
-            .expect("compile instrument union schema");
+        let assert_rejected = |invalid: Value, reason: String| {
+            use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
+            assert!(
+                validator.validate(&invalid).is_err(),
+                "generated schema accepted {reason}"
+            );
+            assert!(
+                serde_json::from_value::<InstrumentEnvelope>(invalid).is_err(),
+                "runtime serde accepted {reason}"
+            );
+        };
 
         for (fixture, pointer) in [
             ("interest_rate_swap", "/instrument/spec/fixed_leg"),
@@ -831,27 +763,8 @@ mod generated_schema_contract {
                 .unwrap_or_else(|| panic!("{fixture} is missing object {pointer}"))
                 .insert("unexpected_field".to_string(), Value::Bool(true));
 
-            assert!(
-                serde_json::from_value::<
-                    finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope,
-                >(invalid.clone())
-                .is_err(),
-                "runtime serde accepted unknown field at {fixture}{pointer}"
-            );
-            assert!(
-                validator.validate(&invalid).is_err(),
-                "generated schema accepted unknown field at {fixture}{pointer}"
-            );
+            assert_rejected(invalid, format!("unknown field at {fixture}{pointer}"));
         }
-    }
-
-    #[test]
-    fn instrument_contract_rejects_null_pricing_override_maps() {
-        let schema = read_schema(&instrument_schema_root().join("instrument.schema.json"));
-        let validator = jsonschema::options()
-            .with_resources(external_schema_resources().into_iter())
-            .build(&schema)
-            .expect("compile instrument union schema");
 
         for field in [
             "instrument_pricing_overrides",
@@ -861,27 +774,8 @@ mod generated_schema_contract {
             let mut invalid = instrument_example("bond");
             invalid["instrument"]["spec"][field] = Value::Null;
 
-            assert!(
-                serde_json::from_value::<
-                    finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope,
-                >(invalid.clone())
-                .is_err(),
-                "runtime serde accepted null {field}"
-            );
-            assert!(
-                validator.validate(&invalid).is_err(),
-                "generated schema accepted null {field}"
-            );
+            assert_rejected(invalid, format!("null {field}"));
         }
-    }
-
-    #[test]
-    fn commodity_contract_rejects_out_of_range_numeric_inputs() {
-        let schema = read_schema(&instrument_schema_root().join("instrument.schema.json"));
-        let validator = jsonschema::options()
-            .with_resources(external_schema_resources().into_iter())
-            .build(&schema)
-            .expect("compile instrument union schema");
 
         for (fixture, pointer, invalid_value) in [
             ("commodity_forward", "/instrument/spec/quantity", 0.0),
@@ -898,41 +792,37 @@ mod generated_schema_contract {
                 .unwrap_or_else(|| panic!("{fixture} is missing {pointer}")) =
                 serde_json::json!(invalid_value);
 
-            assert!(
-                serde_json::from_value::<
-                    finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope,
-                >(invalid.clone())
-                .is_err(),
-                "runtime serde accepted {invalid_value} at {fixture}{pointer}"
-            );
-            assert!(
-                validator.validate(&invalid).is_err(),
-                "generated schema accepted {invalid_value} at {fixture}{pointer}"
-            );
+            assert_rejected(invalid, format!("{invalid_value} at {fixture}{pointer}"));
         }
     }
 
     #[test]
     fn generated_instrument_schema_examples_validate() {
-        let mut schema_files = Vec::new();
-        collect_schema_files(&instrument_schema_root(), &mut schema_files);
-
-        for path in schema_files {
-            let schema = read_schema(&path);
-            let validator = jsonschema::options()
-                .with_resources(external_schema_resources().into_iter())
-                .build(&schema)
-                .unwrap_or_else(|err| panic!("compile {}: {err}", path.display()));
-            let Some(examples) = schema.get("examples").and_then(Value::as_array) else {
-                continue;
-            };
+        let root = instrument_schema_root();
+        let resources = external_schema_resources();
+        let mut validated = 0;
+        for (path, resource) in resources
+            .values()
+            .filter(|(path, _)| path.starts_with(&root))
+        {
+            let schema = resource.contents();
+            let validator = schema_validator(schema, &resources);
+            let examples = schema["examples"]
+                .as_array()
+                .filter(|examples| !examples.is_empty())
+                .unwrap_or_else(|| panic!("{} has no examples", path.display()));
 
             for example in examples {
                 if let Err(error) = validator.validate(example) {
                     panic!("example in {} failed validation: {error}", path.display());
                 }
             }
+            validated += 1;
         }
+        assert_eq!(
+            validated,
+            finstack_quant_valuations::schema::instrument_types().len()
+        );
     }
 }
 

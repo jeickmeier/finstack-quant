@@ -49,6 +49,7 @@ Start from what the company reported. The first block holds the four reported qu
 ```python exec id=borrower-lines role=build
 import pandas as pd
 
+from finstack_quant.reporting import tables
 from finstack_quant.statements import ForecastSpec, ModelBuilder
 
 # The four reported quarters of 2024, one row per line. Amounts are USD; the two rates are decimals.
@@ -95,7 +96,7 @@ def borrower_lines(actual_through: str = "2024Q4", sales_growth: float = 0.02) -
     return builder
 
 
-print(REPORTED.to_string(float_format="{:,.10g}".format))
+tables.show(REPORTED, float_format="{:,.10g}".format)
 ```
 {/* /notebook-block */}
 
@@ -177,7 +178,7 @@ statement = evaluation.to_pandas(orient="wide").T
 
 columns = ["revenue", "ebitda", "cash_end", "debt_end", "net_leverage", "dscr", "balance_check"]
 usd = dict.fromkeys(["revenue", "ebitda", "cash_end", "debt_end"], "{:,.2f}".format)
-print(statement[columns].to_string(formatters=usd))
+tables.show(statement[columns], formatters=usd)
 
 # The model as it stood a quarter earlier: 2024Q4 is not yet reported, and sales were
 # forecast to grow 1% a quarter.
@@ -305,7 +306,7 @@ corkscrew = CorkscrewExtension(CorkscrewConfig(accounts, tolerance=0.01)).execut
     checked_model, checked_result
 )
 
-print(corkscrew.to_validations_table().to_pandas().to_string(index=False))
+tables.show(corkscrew.to_validations_table().to_pandas(), index=False)
 ```
 {/* /notebook-block */}
 
@@ -370,7 +371,7 @@ report = CorkscrewExtension(
     ])
 ).execute(wc_model, wc_result)
 
-print(wc_result.to_pandas().to_string())
+tables.show(wc_result.to_pandas())
 print(
     "One-account roll-forward only; aggregate-balance warning is expected because this toy is not a complete balance sheet:",
     report.warnings,
@@ -404,7 +405,7 @@ comparison = pd.DataFrame({
     "ebitda_change_usd": margin.loc["ebitda", forecast] - growth.loc["ebitda", forecast],
 })
 
-print(comparison.to_string(float_format="{:,.2f}".format))
+tables.show(comparison, float_format="{:,.2f}".format)
 print(DependencyTracer(margin_model).dependency_tree_text("opex"))
 ```
 {/* /notebook-block */}

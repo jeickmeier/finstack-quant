@@ -117,37 +117,6 @@ fn test_deposit_rate_convention_act360() {
 }
 
 #[test]
-fn test_par_rate_relationship_to_discount_factors() {
-    // Setup
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base).maturity(date(2025, 7, 1)).build();
-
-    // Execute
-    let metrics = compute_metrics(
-        &dep,
-        &ctx,
-        base,
-        &[
-            MetricId::DfStart,
-            MetricId::DfEnd,
-            MetricId::Yf,
-            MetricId::ParRate,
-        ],
-    );
-
-    let df_s = metrics[&MetricId::DfStart];
-    let df_e = metrics[&MetricId::DfEnd];
-    let yf = metrics[&MetricId::Yf];
-    let par = metrics[&MetricId::ParRate];
-
-    // Validate - par = (DF(s)/DF(e) - 1) / yf
-    let expected_par = (df_s / df_e - 1.0) / yf;
-    assert!((par - expected_par).abs() < RATE_TOLERANCE);
-}
-
-#[test]
 fn test_dv01_magnitude_check() {
     // Setup - $10mm 6M deposit should have DV01 magnitude ~$500
     let base = date(2025, 1, 1);
@@ -191,45 +160,25 @@ fn test_simple_interest_calculation() {
 
 #[test]
 fn test_multi_currency_portfolio() {
-    // Setup - test deposits in multiple currencies
     let base = date(2025, 1, 1);
-    let ctx_usd = ctx_with_standard_disc(base, "USD-OIS");
-    let ctx_eur = ctx_with_standard_disc(base, "EUR-OIS");
-    let ctx_gbp = ctx_with_standard_disc(base, "GBP-OIS");
-
-    let dep_usd = DepositBuilder::new(base)
-        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.03)
-        .discount_curve_id("USD-OIS")
-        .build();
-
-    let dep_eur = DepositBuilder::new(base)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.02)
-        .discount_curve_id("EUR-OIS")
-        .build();
-
-    let dep_gbp = DepositBuilder::new(base)
-        .notional(Money::new(1_000_000.0, Currency::GBP).expect("valid money fixture"))
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.025)
-        .discount_curve_id("GBP-OIS")
-        .build();
-
-    // Execute
-    let pv_usd = dep_usd.value(&ctx_usd, base).unwrap();
-    let pv_eur = dep_eur.value(&ctx_eur, base).unwrap();
-    let pv_gbp = dep_gbp.value(&ctx_gbp, base).unwrap();
-
-    // Validate - each should price correctly in its own currency
-    assert_eq!(pv_usd.currency(), Currency::USD);
-    assert_eq!(pv_eur.currency(), Currency::EUR);
-    assert_eq!(pv_gbp.currency(), Currency::GBP);
-    assert!(pv_usd.amount().is_finite());
-    assert!(pv_eur.amount().is_finite());
-    assert!(pv_gbp.amount().is_finite());
+    for (currency, curve_id, rates) in [
+        (Currency::USD, "USD-OIS", &[0.03][..]),
+        (Currency::EUR, "EUR-OIS", &[0.02, 0.03][..]),
+        (Currency::GBP, "GBP-OIS", &[0.025][..]),
+    ] {
+        let ctx = ctx_with_standard_disc(base, curve_id);
+        for &rate in rates {
+            let dep = DepositBuilder::new(base)
+                .notional(Money::new(1_000_000.0, currency).expect("valid money fixture"))
+                .maturity(date(2025, 7, 1))
+                .fixed_rate(rate)
+                .discount_curve_id(curve_id)
+                .build();
+            let pv = dep.value(&ctx, base).unwrap();
+            assert_eq!(pv.currency(), currency, "{curve_id} rate {rate}");
+            assert!(pv.amount().is_finite(), "{curve_id} rate {rate}: {pv:?}");
+        }
+    }
 }
 
 #[test]

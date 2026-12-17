@@ -14,6 +14,7 @@ from finstack_quant.calibration import (
     CalibrationEnvelopeError,
     CalibrationPlan,
     CalibrationStep,
+    CalibrationValidationReport,
     DiscountCurveParams,
     ParametricCurveParams,
     RateQuote,
@@ -67,11 +68,13 @@ def test_parametric_step_rejects_removed_separate_discount_option() -> None:
         )
 
 
-def test_dry_run_returns_json_report() -> None:
+def test_dry_run_returns_typed_report() -> None:
     report = dry_run(_empty_envelope())
+    assert isinstance(report, CalibrationValidationReport)
     assert report.errors == []
     assert report.is_valid
     assert "dependency_graph" in json.loads(report.to_json())
+    assert CalibrationValidationReport.from_json(report.to_json()).dependency_graph == report.dependency_graph
 
 
 def test_calibration_result_pickles_through_top_level_module() -> None:

@@ -5,12 +5,10 @@
 //!
 //! ## Hazard Curve Recalibration
 //!
-//! Mirrors the single-name CDS Recovery01 methodology: the quoted spreads are
-//! held constant and the bumped recovery is propagated through a full
-//! re-bootstrap of each survival curve from its stored `hazard_calibration`
-//! recipe. This captures the indirect `h ≈ S/(1-R)` effect that dominates the
-//! recovery sensitivity. A curve with no recipe (a hand-built knot curve) has
-//! no quotes to hold, so the request is an error.
+//! Refit the index hazard curve at fixed quoted or implied spreads under
+//! each recovery shock. In constituent mode each surviving curve keeps
+//! its own calibration quotes. A curve without a recipe has no quotes
+//! to hold, so the request is an error.
 
 use crate::cds::metrics::market_doc_clause;
 use crate::cds_index::{CdsIndex, IndexPricing};
@@ -36,6 +34,8 @@ impl MetricCalculator for Recovery01Calculator {
         // names are settled and outside both PV and market dependencies.
         let by_constituent = index.pricing == IndexPricing::Constituents;
         let synthetic = index.to_synthetic_cds()?;
+        let risk_market =
+            super::replay::spread_risk_market(context, index, &synthetic, "recovery01")?;
         let terms = RecoveryReplayTerms {
             discount_curve_id: index.premium_leg.discount_curve_id.clone(),
             doc_clause: Some(market_doc_clause(&synthetic)),
@@ -79,7 +79,7 @@ impl MetricCalculator for Recovery01Calculator {
         // Re-express every hazard curve the bumped index will price against
         // at its bumped recovery (re-bootstrap when par quotes are stored).
         let market_for = |bumped: &CdsIndex| -> Result<Arc<MarketContext>> {
-            let mut market = Arc::clone(&context.curves);
+            let mut market = Arc::clone(&risk_market);
             let mut rebuild = |curve_id: &str, recovery: f64| -> Result<()> {
                 market = Arc::new(market_with_recovery(
                     context,

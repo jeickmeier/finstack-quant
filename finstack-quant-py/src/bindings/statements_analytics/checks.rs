@@ -8,7 +8,7 @@
 //! point takes the typed object or its dict; JSON text is loaded with the
 //! class's `from_json`.
 
-use crate::bindings::json_bridge::extract_typed_or_serde;
+use crate::bindings::json_bridge::{extract_typed_or_serde, fields_from_py};
 use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::statements::checks::{PyCheckReport, PyCheckSuiteSpec};
 use crate::bindings::statements::evaluator::PyStatementResult;
@@ -17,6 +17,26 @@ use crate::errors::statements_to_py;
 use finstack_quant_statements::checks::{CheckReport, CheckSuite, CheckSuiteSpec};
 use finstack_quant_statements_analytics::analysis::{CreditPolicy, ThreeStatementPolicy};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+/// In these two constructors, Python `config=None` requests the Rust default.
+/// Serde applies that default to an absent field and rejects an explicit JSON null.
+fn policy_from_keywords<T: serde::de::DeserializeOwned + Send>(
+    py: Python<'_>,
+    fields: Option<&Bound<'_, PyDict>>,
+    label: &str,
+) -> PyResult<T> {
+    if let Some(fields) = fields
+        && fields
+            .get_item("config")?
+            .is_some_and(|value| value.is_none())
+    {
+        let normalized = fields.copy()?;
+        normalized.del_item("config")?;
+        return fields_from_py(py, Some(&normalized), label);
+    }
+    fields_from_py(py, fields, label)
+}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementPolicy")]
 #[pyclass(
@@ -39,10 +59,10 @@ impl PyThreeStatementPolicy {
         signature = (**fields),
         text_signature = "(*, opening_cash=None, opening_retained_earnings=None, config=None)"
     )]
-    fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
-        let inner: ThreeStatementPolicy =
-            crate::bindings::json_bridge::fields_from_py(py, fields, "ThreeStatementPolicy")?;
-        Ok(Self { inner })
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        Ok(Self {
+            inner: policy_from_keywords(py, fields, "ThreeStatementPolicy")?,
+        })
     }
 }
 
@@ -90,10 +110,10 @@ impl PyCreditPolicy {
         signature = (**fields),
         text_signature = "(*, leverage_warn=None, coverage_min_warn=None, config=None)"
     )]
-    fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
-        let inner: CreditPolicy =
-            crate::bindings::json_bridge::fields_from_py(py, fields, "CreditPolicy")?;
-        Ok(Self { inner })
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        Ok(Self {
+            inner: policy_from_keywords(py, fields, "CreditPolicy")?,
+        })
     }
 }
 

@@ -5,18 +5,6 @@ use finstack_quant_core::dates::{HolidayCalendar, available_calendars, calendar_
 use finstack_quant_core::types::CalendarId;
 
 #[test]
-fn resolves_all_built_in_calendars() {
-    let ids = available_calendars();
-    assert!(!ids.is_empty());
-    for &id in ids {
-        assert!(
-            calendar_by_id_strict(id).is_ok(),
-            "Calendar '{id}' should resolve"
-        );
-    }
-}
-
-#[test]
 fn resolution_is_case_insensitive_and_unknown_is_none() {
     assert!(calendar_by_id_strict("gblo").is_ok());
     assert!(calendar_by_id_strict("GBLO").is_ok());

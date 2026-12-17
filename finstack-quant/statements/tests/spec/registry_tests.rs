@@ -12,18 +12,6 @@ fn corporate() -> Taxonomy {
     Taxonomy::load("corporate").unwrap()
 }
 
-#[test]
-fn test_load_builtins() {
-    let mut registry = Registry::new();
-    registry.load_builtins().unwrap();
-
-    // Should have loaded metrics from all four files
-    assert!(!registry.is_empty());
-
-    // Check that fin namespace exists
-    assert!(registry.all_metrics().any(|(id, _)| id.starts_with("fin.")));
-}
-
 /// STATEMENTS-CONTRACTS-007: the accepted six-row earnings table is the
 /// taxonomy's derivations; the four margins and two cost ratios are metrics
 /// over them.
@@ -410,6 +398,9 @@ fn test_builtin_leverage_metrics() {
     let mut registry = Registry::new();
     registry.load_builtins().unwrap();
 
+    assert!(!registry.is_empty());
+    assert!(registry.all_metrics().any(|(id, _)| id.starts_with("fin.")));
+
     // Test leverage metrics
     assert!(registry.has("fin.debt_to_equity"));
     assert!(registry.has("fin.debt_to_ebitda"));
@@ -464,57 +455,6 @@ fn test_load_from_json_str() {
 }
 
 #[test]
-fn test_namespace_listing() {
-    let json = r#"{
-        "namespace": "test",
-        "schema_version": 1,
-        "metrics": [
-            {
-                "id": "metric1",
-                "name": "Metric 1",
-                "formula": "a + b"
-            },
-            {
-                "id": "metric2",
-                "name": "Metric 2",
-                "formula": "c - d"
-            }
-        ]
-    }"#;
-
-    let mut registry = Registry::new();
-    registry.load_from_json_str(json).unwrap();
-
-    let test_metrics: Vec<_> = registry
-        .metric_ids()
-        .filter(|id| id.starts_with("test."))
-        .collect();
-    assert_eq!(test_metrics.len(), 2);
-}
-
-#[test]
-fn test_duplicate_metric_error() {
-    let json = r#"{
-        "namespace": "test",
-        "schema_version": 1,
-        "metrics": [
-            {
-                "id": "gross_margin",
-                "name": "Gross Margin",
-                "formula": "gross_profit / revenue"
-            }
-        ]
-    }"#;
-
-    let mut registry = Registry::new();
-    registry.load_from_json_str(json).unwrap();
-
-    // Try to load again
-    let result = registry.load_from_json_str(json);
-    assert!(result.is_err());
-}
-
-#[test]
 fn test_invalid_formula_error() {
     let json = r#"{
         "namespace": "test",
@@ -550,40 +490,6 @@ fn test_compile_time_formula_error() {
     let mut registry = Registry::new();
     let result = registry.load_from_json_str(json);
     assert!(result.is_err());
-}
-
-#[test]
-fn test_multiple_namespaces() {
-    let json1 = r#"{
-        "namespace": "test1",
-        "schema_version": 1,
-        "metrics": [
-            {"id": "m1", "name": "M1", "formula": "a + b"}
-        ]
-    }"#;
-
-    let json2 = r#"{
-        "namespace": "test2",
-        "schema_version": 1,
-        "metrics": [
-            {"id": "m2", "name": "M2", "formula": "c - d"}
-        ]
-    }"#;
-
-    let mut registry = Registry::new();
-    registry.load_from_json_str(json1).unwrap();
-    registry.load_from_json_str(json2).unwrap();
-
-    assert!(
-        registry
-            .all_metrics()
-            .any(|(id, _)| id.starts_with("test1."))
-    );
-    assert!(
-        registry
-            .all_metrics()
-            .any(|(id, _)| id.starts_with("test2."))
-    );
 }
 
 #[test]
@@ -684,6 +590,14 @@ fn test_evaluate_model_with_select_metrics() {
         model_builder.build().unwrap()
     };
 
+    // Revenue, cogs, the derived gross profit and the requested metric.
+    assert!(model.has_node("revenue"));
+    assert!(model.has_node("cogs"));
+    assert!(model.has_node("gross_profit"));
+    assert!(model.has_node("fin.gross_margin"));
+    assert!(!model.has_node("operating_income")); // Not derivable: no opex
+    assert!(!model.has_node("fin.operating_margin")); // Not added
+
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
@@ -720,56 +634,6 @@ fn test_evaluate_model_with_select_metrics() {
         )
         .unwrap();
     assert!((q2_gross_margin - 0.4).abs() < 0.0001); // 44,000 / 110,000 = 0.4
-}
-
-#[test]
-fn test_add_metric_from_registry() {
-    let mut registry = Registry::new();
-    registry.load_builtins().unwrap();
-
-    let model = {
-        let mut model_builder = ModelBuilder::new("test");
-        model_builder.periods("2025Q1..Q2", None).unwrap();
-        model_builder.value(
-            "revenue",
-            &[
-                (
-                    PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                    AmountOrScalar::scalar(100_000.0),
-                ),
-                (
-                    PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                    AmountOrScalar::scalar(110_000.0),
-                ),
-            ],
-        );
-        model_builder.value(
-            "cogs",
-            &[
-                (
-                    PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                    AmountOrScalar::scalar(60_000.0),
-                ),
-                (
-                    PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                    AmountOrScalar::scalar(66_000.0),
-                ),
-            ],
-        );
-        model_builder.taxonomy(corporate()).unwrap();
-        model_builder
-            .add_metric_from_registry("fin.gross_margin", &registry)
-            .unwrap();
-        model_builder.build().unwrap()
-    };
-
-    // Revenue, cogs, the derived gross profit and the requested metric.
-    assert!(model.has_node("revenue"));
-    assert!(model.has_node("cogs"));
-    assert!(model.has_node("gross_profit"));
-    assert!(model.has_node("fin.gross_margin"));
-    assert!(!model.has_node("operating_income")); // Not derivable: no opex
-    assert!(!model.has_node("fin.operating_margin")); // Not added
 }
 
 #[test]

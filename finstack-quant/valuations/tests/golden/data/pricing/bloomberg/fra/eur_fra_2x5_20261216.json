@@ -1,0 +1,345 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "eur_fra_2x5_20261216",
+    "domain": "rates.fra",
+    "description": "Bloomberg SWPM EUR 2M x 5M sell/lend FRA at 3.008377% fixed.",
+    "valuation_date": "2026-12-18",
+    "source": "bloomberg-screen",
+    "source_detail": "Both ticket selectors use EUR curve 201. The solved six-decimal rate refines the displayed 3.00838% reset. The 514 ESTR tab is auxiliary. See fra/RECONCILIATION.md for market reconstruction and quote and curve risk units.",
+    "captured_by": "jeickmeier",
+    "captured_on": "2026-12-16",
+    "last_reviewed_by": "Codex",
+    "last_reviewed_on": "2026-12-16",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync pytest finstack-quant-py/tests/golden/test_pricing.py -k fra",
+    "screenshots": [
+      {
+        "path": "screenshots/eur_fra_2x5_20261216__main.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "EUR FRA at the solved rate with both selectors set to 201"
+      },
+      {
+        "path": "screenshots/eur_fra_2x5_20261216__cashflows.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "EUR 89-day settlement and discount factor"
+      },
+      {
+        "path": "screenshots/eur_fra_20261216__curve_201.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "EURIBOR cash and futures quotes"
+      },
+      {
+        "path": "screenshots/eur_fra_20261216__curve_514.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "Auxiliary ESTR curve tab and EUR valuation results"
+      }
+    ]
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "market": {
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "type": "discount",
+          "id": "EUR-201",
+          "base": "2026-12-16",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.25205479452054796,
+              0.9925399558763797
+            ],
+            [
+              0.3452054794520548,
+              0.9897558886161566
+            ],
+            [
+              0.42191780821917807,
+              0.987380150080254
+            ],
+            [
+              0.4986301369863014,
+              0.9849667142236821
+            ],
+            [
+              0.5945205479452055,
+              0.9820875482570225
+            ],
+            [
+              0.6712328767123288,
+              0.9796942173562666
+            ],
+            [
+              0.7479452054794521,
+              0.9772269944491581
+            ],
+            [
+              0.9972602739726028,
+              0.9696004948316715
+            ],
+            [
+              1.2465753424657535,
+              0.9621830603648186
+            ],
+            [
+              1.515068493150685,
+              0.9543962547891046
+            ],
+            [
+              1.7643835616438357,
+              0.9473218791947893
+            ],
+            [
+              2.0136986301369864,
+              0.9403429056904818
+            ],
+            [
+              2.263013698630137,
+              0.9334237782555123
+            ]
+          ],
+          "interp_style": "piecewise_quadratic_forward",
+          "extrapolation": "error"
+        },
+        {
+          "type": "forward",
+          "id": "EUR-EURIBOR-3M",
+          "base": "2026-12-16",
+          "day_count": "act_365f",
+          "index_tenor": {
+            "count": 3,
+            "unit": "months"
+          },
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.25205479452054796,
+              0.9925399558763797
+            ],
+            [
+              0.3452054794520548,
+              0.9897558886161566
+            ],
+            [
+              0.42191780821917807,
+              0.987380150080254
+            ],
+            [
+              0.4986301369863014,
+              0.9849667142236821
+            ],
+            [
+              0.5945205479452055,
+              0.9820875482570225
+            ],
+            [
+              0.6712328767123288,
+              0.9796942173562666
+            ],
+            [
+              0.7479452054794521,
+              0.9772269944491581
+            ],
+            [
+              0.9972602739726028,
+              0.9696004948316715
+            ],
+            [
+              1.2465753424657535,
+              0.9621830603648186
+            ],
+            [
+              1.515068493150685,
+              0.9543962547891046
+            ],
+            [
+              1.7643835616438357,
+              0.9473218791947893
+            ],
+            [
+              2.0136986301369864,
+              0.9403429056904818
+            ],
+            [
+              2.263013698630137,
+              0.9334237782555123
+            ]
+          ],
+          "interp_style": "piecewise_quadratic_forward",
+          "extrapolation": "error",
+          "short_rate_quotes": {
+            "discount_curve_id": "EUR-201",
+            "currency": "EUR",
+            "periods": [
+              {
+                "start": "2026-12-18",
+                "end": "2027-03-18",
+                "rate": 0.02941
+              },
+              {
+                "start": "2027-01-20",
+                "end": "2027-04-21",
+                "rate": 0.029598
+              },
+              {
+                "start": "2027-02-17",
+                "end": "2027-05-19",
+                "rate": 0.0300959
+              },
+              {
+                "start": "2027-03-17",
+                "end": "2027-06-16",
+                "rate": 0.0307433
+              },
+              {
+                "start": "2027-04-21",
+                "end": "2027-07-21",
+                "rate": 0.0308896
+              },
+              {
+                "start": "2027-05-19",
+                "end": "2027-08-18",
+                "rate": 0.0310361
+              },
+              {
+                "start": "2027-06-16",
+                "end": "2027-09-15",
+                "rate": 0.0313322
+              },
+              {
+                "start": "2027-09-15",
+                "end": "2027-12-15",
+                "rate": 0.0311167
+              },
+              {
+                "start": "2027-12-15",
+                "end": "2028-03-15",
+                "rate": 0.030497
+              },
+              {
+                "start": "2028-03-15",
+                "end": "2028-06-21",
+                "rate": 0.0299714
+              },
+              {
+                "start": "2028-06-21",
+                "end": "2028-09-20",
+                "rate": 0.0295428
+              },
+              {
+                "start": "2028-09-20",
+                "end": "2028-12-20",
+                "rate": 0.0293607
+              },
+              {
+                "start": "2028-12-20",
+                "end": "2029-03-21",
+                "rate": 0.0293247
+              }
+            ]
+          }
+        }
+      ],
+      "fx": null,
+      "surfaces": [],
+      "prices": {},
+      "series": [],
+      "inflation_indices": [],
+      "dividends": [],
+      "credit_indices": [],
+      "fx_delta_vol_surfaces": [],
+      "vol_cubes": [],
+      "hierarchy": null
+    }
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "forward_rate_agreement",
+      "spec": {
+        "id": "EUR-FRA-2X5-20261216",
+        "notional": {
+          "amount": "10000000",
+          "currency": "EUR"
+        },
+        "fixing_date": "2027-02-16",
+        "start_date": "2027-02-18",
+        "maturity": "2027-05-18",
+        "fixed_rate": "0.03008377",
+        "day_count": "act_360",
+        "reset_lag_days": 2,
+        "fixing_calendar_id": "target2",
+        "fixing_business_day_convention": "modified_following",
+        "discount_curve_id": "EUR-201",
+        "forward_curve_id": "EUR-EURIBOR-3M",
+        "side": "receive",
+        "attributes": {
+          "tags": [
+            "golden",
+            "bloomberg",
+            "swpm"
+          ],
+          "meta": {
+            "bloomberg_screen": "SWPM",
+            "bloomberg_side": "Sell (Lend)",
+            "curve_number_discount": "201",
+            "curve_name_discount": "EUR (vs. 3M EURIBOR)",
+            "curve_number_forward": "201",
+            "curve_name_forward": "EUR (vs. 3M EURIBOR)",
+            "fra_type": "2M x 5M",
+            "calendar": "TE"
+          }
+        },
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "rate_bump_bp": 10.0
+          }
+        }
+      }
+    }
+  },
+  "expected": {
+    "npv": 0,
+    "par_rate": 0.03008377,
+    "pv01": -242.6096109829,
+    "forward_pv01": -242.6096109829,
+    "dv01": 244.12,
+    "gamma": 0.02
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 0.14,
+      "tolerance_reason": "Rounded cash and futures quotes can move EUR settlement by 0.134 plus half a cent of display rounding."
+    },
+    "par_rate": {
+      "abs": 5e-08
+    },
+    "pv01": {
+      "abs": 0.00014
+    },
+    "forward_pv01": {
+      "abs": 0.00014
+    },
+    "dv01": {
+      "abs": 0.005
+    },
+    "gamma": {
+      "abs": 0.005
+    }
+  }
+}

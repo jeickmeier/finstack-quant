@@ -158,10 +158,6 @@ class TestInterestRateSwapTyped:
         assert payload["instrument"]["type"] == "interest_rate_swap"
         assert payload["instrument"]["spec"]["id"] == "IRS-1"
 
-    def test_from_json_round_trip(self) -> None:
-        original = _payer_swap().to_json()
-        assert json.loads(InterestRateSwap.from_json(original).to_json()) == json.loads(original)
-
     def test_from_json_rejects_wrong_type(self) -> None:
         with pytest.raises(ValueError, match="interest_rate_swap"):
             InterestRateSwap.from_json(TermLoan.example().to_json())

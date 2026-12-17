@@ -9,24 +9,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 
 #[test]
-fn test_quote_amount_basic() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-    let result = fx
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    // Quote amount is the PV in result.value
-    let amount = result.value.amount();
-    approx_eq(amount, 1_200_000.0, EPSILON, "Quote amount");
-}
-
-#[test]
 fn test_quote_amount_equals_npv() {
     let fx = eurusd_with_notional(2_000_000.0, 1.22);
     let market = MarketContext::new();
@@ -40,8 +22,19 @@ fn test_quote_amount_equals_npv() {
         .unwrap();
     let direct_npv = fx.value(&market, test_date()).unwrap();
 
-    let quote_amt = result.value.amount();
-    approx_eq(quote_amt, direct_npv.amount(), EPSILON, "Equals NPV");
+    assert_eq!(direct_npv.currency(), Currency::USD);
+    approx_eq(
+        direct_npv.amount(),
+        2_440_000.0,
+        EPSILON,
+        "EUR/USD direct NPV",
+    );
+    approx_eq(
+        result.value.amount(),
+        direct_npv.amount(),
+        EPSILON,
+        "Equals NPV",
+    );
 }
 
 #[test]

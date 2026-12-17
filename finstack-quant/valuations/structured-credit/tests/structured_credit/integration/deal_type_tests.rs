@@ -46,57 +46,6 @@ fn create_minimal_tranches() -> TrancheStructure {
 // CLO-specific Tests
 
 #[test]
-fn test_clo_default_payment_frequency() {
-    // Arrange & Act
-    let clo = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_CLO".into(),
-            pool: create_minimal_pool(DealType::Clo),
-            tranches: create_minimal_tranches(),
-            closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
-            maturity: maturity_date(),
-            discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates");
-
-    // Assert: CLO should default to quarterly payments
-    assert_eq!(clo.frequency, Tenor::quarterly());
-}
-
-#[test]
-fn test_clo_default_prepayment_model() {
-    // Arrange & Act
-    let clo = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_CLO".into(),
-            pool: create_minimal_pool(DealType::Clo),
-            tranches: create_minimal_tranches(),
-            closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
-            maturity: maturity_date(),
-            discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates");
-
-    // Assert: CLO should use constant CPR
-    assert!(
-        (clo.credit_model.prepayment_spec.smm(36).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.20).unwrap())
-        .abs()
-            < 1e-12
-    ); // 20% CPR standard
-    assert!(matches!(
-        clo.credit_model.prepayment_spec,
-        PrepaymentModelSpec::Constant { .. }
-    ));
-}
-
-#[test]
 fn test_clo_default_assumptions() {
     // Arrange & Act
     let clo = StructuredCredit::new_standard(
@@ -113,7 +62,7 @@ fn test_clo_default_assumptions() {
     )
     .expect("valid structured-credit dates");
 
-    // Assert: CLO standard assumptions
+    assert_eq!(clo.frequency, Tenor::quarterly());
     assert!(
         (clo.credit_model.default_spec.mdr(36).unwrap()
             - finstack_quant_cashflows::builder::annual_to_monthly(0.02).unwrap())
@@ -121,6 +70,10 @@ fn test_clo_default_assumptions() {
             < 1e-12
     ); // 2% CDR
     assert_eq!(clo.credit_model.recovery_spec.rate, 0.60); // 60% recovery
+    assert!(matches!(
+        clo.credit_model.prepayment_spec,
+        PrepaymentModelSpec::Constant { .. }
+    ));
     assert!(
         (clo.credit_model.prepayment_spec.smm(36).unwrap()
             - finstack_quant_cashflows::builder::annual_to_monthly(0.20).unwrap())
@@ -130,27 +83,6 @@ fn test_clo_default_assumptions() {
 }
 
 // ABS-specific Tests
-
-#[test]
-fn test_abs_default_payment_frequency() {
-    // Arrange & Act
-    let abs = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_ABS".into(),
-            pool: create_minimal_pool(DealType::Abs),
-            tranches: create_minimal_tranches(),
-            closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
-            maturity: maturity_date(),
-            discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates");
-
-    // Assert: ABS should default to monthly payments
-    assert_eq!(abs.frequency, Tenor::monthly());
-}
 
 #[test]
 fn test_abs_default_assumptions() {
@@ -169,7 +101,7 @@ fn test_abs_default_assumptions() {
     )
     .expect("valid structured-credit dates");
 
-    // Assert: Auto ABS standard assumptions
+    assert_eq!(abs.frequency, Tenor::monthly());
     assert!(
         (abs.credit_model.default_spec.mdr(36).unwrap()
             - finstack_quant_cashflows::builder::annual_to_monthly(0.02).unwrap())
@@ -191,59 +123,6 @@ fn test_abs_default_assumptions() {
 // RMBS-specific Tests
 
 #[test]
-fn test_rmbs_default_payment_frequency() {
-    // Arrange & Act
-    let rmbs = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Rmbs,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_RMBS".into(),
-            pool: create_minimal_pool(DealType::Rmbs),
-            tranches: create_minimal_tranches(),
-            closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
-            maturity: maturity_date(),
-            discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates");
-
-    // Assert: RMBS should default to monthly payments
-    assert_eq!(rmbs.frequency, Tenor::monthly());
-}
-
-#[test]
-fn test_rmbs_default_prepayment_model() {
-    // Arrange & Act
-    let rmbs = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Rmbs,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_RMBS".into(),
-            pool: create_minimal_pool(DealType::Rmbs),
-            tranches: create_minimal_tranches(),
-            closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
-            maturity: maturity_date(),
-            discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates");
-
-    // Assert: RMBS should use PSA model
-    assert!(
-        (rmbs.credit_model.prepayment_spec.smm(36).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.06).unwrap())
-        .abs()
-            < 1e-12
-    ); // 100% PSA terminal = 6% CPR
-    match rmbs.credit_model.prepayment_spec {
-        PrepaymentModelSpec::Psa { speed_multiplier } => {
-            assert_eq!(speed_multiplier, 1.0); // 100% PSA
-        }
-        _ => panic!("Expected PSA curve for RMBS"),
-    }
-}
-
-#[test]
 fn test_rmbs_default_assumptions() {
     // Arrange & Act
     let rmbs = StructuredCredit::new_standard(
@@ -260,7 +139,7 @@ fn test_rmbs_default_assumptions() {
     )
     .expect("valid structured-credit dates");
 
-    // Assert: RMBS standard assumptions
+    assert_eq!(rmbs.frequency, Tenor::monthly());
     assert!(
         (rmbs.credit_model.default_spec.mdr(36).unwrap()
             - finstack_quant_cashflows::builder::annual_to_monthly(0.006).unwrap())
@@ -270,32 +149,20 @@ fn test_rmbs_default_assumptions() {
     assert_eq!(rmbs.credit_model.recovery_spec.rate, 0.60); // 60% recovery
     assert_eq!(
         rmbs.credit_model.prepayment_spec,
-        PrepaymentModelSpec::psa(1.0)
-    ); // 100% PSA
+        PrepaymentModelSpec::Psa {
+            speed_multiplier: 1.0
+        }
+    );
+    assert!(
+        (rmbs.credit_model.prepayment_spec.smm(36).unwrap()
+            - finstack_quant_cashflows::builder::annual_to_monthly(0.06).unwrap())
+        .abs()
+            < 1e-12,
+        "100% PSA should reach 6% CPR by month 36"
+    );
 }
 
 // CMBS-specific Tests
-
-#[test]
-fn test_cmbs_default_payment_frequency() {
-    // Arrange & Act
-    let cmbs = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Cmbs,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_CMBS".into(),
-            pool: create_minimal_pool(DealType::Cmbs),
-            tranches: create_minimal_tranches(),
-            closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
-            maturity: maturity_date(),
-            discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates");
-
-    // Assert: CMBS should default to monthly payments
-    assert_eq!(cmbs.frequency, Tenor::monthly());
-}
 
 #[test]
 fn test_cmbs_default_assumptions() {
@@ -314,7 +181,7 @@ fn test_cmbs_default_assumptions() {
     )
     .expect("valid structured-credit dates");
 
-    // Assert: CMBS standard assumptions
+    assert_eq!(cmbs.frequency, Tenor::monthly());
     assert!(
         (cmbs.credit_model.default_spec.mdr(36).unwrap()
             - finstack_quant_cashflows::builder::annual_to_monthly(0.005).unwrap())

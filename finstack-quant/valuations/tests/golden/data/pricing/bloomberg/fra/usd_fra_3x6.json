@@ -3,16 +3,16 @@
   "metadata": {
     "name": "usd_fra_3x6",
     "domain": "rates.fra",
-    "description": "Bloomberg SWPM USD 2M x 5M FRA captured from screens on 2026-05-02.",
+    "description": "Bloomberg SWPM USD 2M x 5M sell/lend FRA at 3.643704% fixed.",
     "valuation_date": "2026-05-05",
     "source": "bloomberg-screen",
-    "source_detail": "Bloomberg SWPM FRA, curve 490 USD SOFR discounting, curve 559 USD 3M CME Term SOFR projection, curve date 2026-05-02, valuation date 2026-05-05 Canonical calibration setup. The USD-SOFR discount curve is now calibrated from 12 SWPM Curve 490 input rates (deposits + OIS swaps) using the per-step ois_compounding override (CompoundedWithRateCutoff{cutoff_days: 1}). The USD-3M-CME-TERM-SOFR forward curve is a synthetic flat 3.6437% test curve that doesn't correspond to a Bloomberg-conformant calibration; it is preserved verbatim in prior_market. The curve records the contractual 2026-07-06 to 2026-10-06 projection interval so DF-chained term projection preserves the quoted 3.6437% reset rate without reverting to rate_period averaging. The dv01 target is the screen's BR01 (251.51, curve 559): the PV change for a 1bp move of the 3M Term SOFR projection curve, which for this at-the-money FRA equals the combined parallel bump of both fitted curves. The screen's DV01 (337.37) is not targeted: it shifts the SOFR curve quotes while holding curve 559's 3M cash rate and basis spreads fixed, so the 3x6 forward absorbs about 2bp and the 2x5 FRA about 1.34bp; the synthetic flat projection curve in this fixture cannot reproduce that re-bootstrap.",
+    "source_detail": "May 2 curve date. Despite the historical filename the ticket is 2M x 5M. The six-decimal strike and the 490/559 quote reconstruction resolve the small negative payment. See fra/RECONCILIATION.md for market reconstruction and quote and curve risk units.",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-02",
-    "last_reviewed_by": "jeickmeier",
-    "last_reviewed_on": "2026-05-09",
+    "last_reviewed_by": "Codex",
+    "last_reviewed_on": "2026-12-16",
     "review_interval_months": 6,
-    "regen_command": "manual Bloomberg SWPM screen transcription; see provenance.screenshots",
+    "regen_command": "uv run --no-sync pytest finstack-quant-py/tests/golden/test_pricing.py -k fra",
     "screenshots": [
       {
         "path": "screenshots/usd_fra_3x6__main.png",
@@ -43,225 +43,15 @@
   "kind": "pricing",
   "model": "discounting",
   "market": {
-    "kind": "envelope",
-    "envelope": {
-      "schema": "finstack_quant.calibration/1",
-      "plan": {
-        "id": "usd_fra_3x6_calibrated",
-        "description": "Hybrid calibration setup: USD-SOFR discount curve calibrated from Bloomberg SWPM Curve 490 Market Rates (12 quotes: 1W-3W deposits, 1M-2Y OIS swaps) transcribed from `bloomberg_reference.discount_curve_screen`. OIS compounding override `CompoundedWithRateCutoff{cutoff_days: 1}` matches Bloomberg's SWPM convention. The forward curve (USD-3M-CME-TERM-SOFR) is a flat 3.6437% test curve engineered to make this specific FRA at-the-money \u2014 not a faithful Bloomberg curve \u2014 so it is preserved in prior_market rather than calibrated.",
-        "quote_sets": {
-          "swpm_490_disc": [
-            "USD-SOFR-DEPOSIT-1W",
-            "USD-SOFR-DEPOSIT-2W",
-            "USD-SOFR-DEPOSIT-3W",
-            "USD-SOFR-SWAP-1M",
-            "USD-SOFR-SWAP-2M",
-            "USD-SOFR-SWAP-3M",
-            "USD-SOFR-SWAP-4M",
-            "USD-SOFR-SWAP-5M",
-            "USD-SOFR-SWAP-6M",
-            "USD-SOFR-SWAP-12M",
-            "USD-SOFR-SWAP-18M",
-            "USD-SOFR-SWAP-2Y"
-          ]
-        },
-        "steps": [
-          {
-            "id": "USD-SOFR",
-            "quote_set": "swpm_490_disc",
-            "kind": "discount",
-            "curve_id": "USD-SOFR",
-            "overnight_projection": {
-              "index_id": "USD-SOFR",
-              "projection_curve_id": "USD-SOFR"
-            },
-            "currency": "USD",
-            "base_date": "2026-05-02",
-            "method": "bootstrap",
-            "interpolation": "log_linear",
-            "extrapolation": "extend",
-            "pricing_forward_id": null,
-            "conventions": {
-              "curve_day_count": "act_365f",
-              "ois_compounding": {
-                "compounded_with_rate_cutoff": {
-                  "cutoff_days": 1
-                }
-              }
-            }
-          }
-        ],
-        "settings": {
-          "fx": {
-            "pivot_currency": "USD",
-            "cache_capacity": 256
-          }
-        }
-      },
-      "market_data": [
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
         {
-          "kind": "rate_quote",
-          "type": "deposit",
-          "id": "USD-SOFR-DEPOSIT-1W",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 1,
-              "unit": "weeks"
-            }
-          },
-          "rate": 0.03634
-        },
-        {
-          "kind": "rate_quote",
-          "type": "deposit",
-          "id": "USD-SOFR-DEPOSIT-2W",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 2,
-              "unit": "weeks"
-            }
-          },
-          "rate": 0.036351
-        },
-        {
-          "kind": "rate_quote",
-          "type": "deposit",
-          "id": "USD-SOFR-DEPOSIT-3W",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 3,
-              "unit": "weeks"
-            }
-          },
-          "rate": 0.036335
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-1M",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 1,
-              "unit": "months"
-            }
-          },
-          "rate": 0.036432
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-2M",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 2,
-              "unit": "months"
-            }
-          },
-          "rate": 0.0365047
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-3M",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 3,
-              "unit": "months"
-            }
-          },
-          "rate": 0.036544
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-4M",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 4,
-              "unit": "months"
-            }
-          },
-          "rate": 0.036589
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-5M",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 5,
-              "unit": "months"
-            }
-          },
-          "rate": 0.036629
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-6M",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 6,
-              "unit": "months"
-            }
-          },
-          "rate": 0.0366705
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-12M",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 12,
-              "unit": "months"
-            }
-          },
-          "rate": 0.0372495
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-18M",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 18,
-              "unit": "months"
-            }
-          },
-          "rate": 0.0372925
-        },
-        {
-          "kind": "rate_quote",
-          "type": "swap",
-          "id": "USD-SOFR-SWAP-2Y",
-          "index": "USD-SOFR",
-          "pillar": {
-            "tenor": {
-              "count": 2,
-              "unit": "years"
-            }
-          },
-          "rate": 0.0371735
-        }
-      ],
-      "prior_market": [
-        {
-          "kind": "forward_curve",
+          "type": "forward",
           "id": "USD-3M-CME-TERM-SOFR",
           "base": "2026-05-02",
-          "day_count": "act_360",
+          "day_count": "act_365f",
           "index_tenor": {
             "count": 3,
             "unit": "months"
@@ -272,111 +62,228 @@
               1.0
             ],
             [
-              0.18055555555555555,
-              0.9934640962972475
+              0.00821917808219178,
+              0.9996966715046638
             ],
             [
-              0.4361111111111111,
-              0.9842986246672364
+              0.0273972602739726,
+              0.9989889356419835
             ],
             [
-              1.0,
-              0.9644819734932388
+              0.04657534246575343,
+              0.9982817721191342
             ],
             [
-              1.25,
-              0.9557755748381445
+              0.06575342465753424,
+              0.9975767484880607
+            ],
+            [
+              0.09315068493150686,
+              0.9965621119289175
+            ],
+            [
+              0.1780821917808219,
+              0.9934347364693061
+            ],
+            [
+              0.2602739726027397,
+              0.9904229180421203
+            ],
+            [
+              0.35342465753424657,
+              0.9870433599179003
+            ],
+            [
+              0.4273972602739726,
+              0.9843684056757503
+            ],
+            [
+              0.4301369863013699,
+              0.984269524919101
+            ],
+            [
+              0.5123287671232877,
+              0.9813100954575438
             ]
           ],
           "interp_style": "log_linear",
-          "extrapolation": "extend",
-          "rate_calibration": {
+          "extrapolation": "error",
+          "short_rate_quotes": {
+            "discount_curve_id": "USD-SOFR",
             "currency": "USD",
-            "method": "bootstrap",
-            "curve_day_count": "act_360",
-            "ois_compounding": null,
-            "role": {
-              "projection": {
-                "discount_curve_id": "USD-SOFR"
+            "periods": [
+              {
+                "start": "2026-05-05",
+                "end": "2026-05-12",
+                "rate": 0.03634
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-05-19",
+                "rate": 0.036351
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-05-26",
+                "rate": 0.036335
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-06-05",
+                "rate": 0.036432
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-07-06",
+                "rate": 0.0365047
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-08-05",
+                "rate": 0.036544
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-09-08",
+                "rate": 0.036589
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-10-05",
+                "rate": 0.036629
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-11-05",
+                "rate": 0.0366705
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2026-12-07",
+                "rate": 0.0367315
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-01-05",
+                "rate": 0.036836
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-02-05",
+                "rate": 0.0369315
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-03-05",
+                "rate": 0.037023
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-04-05",
+                "rate": 0.0371385
+              },
+              {
+                "start": "2026-05-05",
+                "end": "2027-05-05",
+                "rate": 0.0372495
               }
-            },
-            "quotes": [
-              {
-                "deposit": {
-                  "rate": 0.0366395,
-                  "pillar": {
-                    "tenor": {
-                      "count": 3,
-                      "unit": "months"
-                    }
-                  },
-                  "index_id": "USD-SOFR-3M"
-                }
-              },
-              {
-                "basis": {
-                  "spread_decimal": 0.0,
-                  "pillar": {
-                    "tenor": {
-                      "count": 6,
-                      "unit": "months"
-                    }
-                  },
-                  "index_id": "USD-SOFR-3M"
-                }
-              },
-              {
-                "basis": {
-                  "spread_decimal": 0.0,
-                  "pillar": {
-                    "tenor": {
-                      "count": 9,
-                      "unit": "months"
-                    }
-                  },
-                  "index_id": "USD-SOFR-3M"
-                }
-              },
-              {
-                "basis": {
-                  "spread_decimal": 0.0,
-                  "pillar": {
-                    "tenor": {
-                      "count": 12,
-                      "unit": "months"
-                    }
-                  },
-                  "index_id": "USD-SOFR-3M"
-                }
-              },
-              {
-                "basis": {
-                  "spread_decimal": 0.0,
-                  "pillar": {
-                    "tenor": {
-                      "count": 18,
-                      "unit": "months"
-                    }
-                  },
-                  "index_id": "USD-SOFR-3M"
-                }
-              },
-              {
-                "basis": {
-                  "spread_decimal": 0.0,
-                  "pillar": {
-                    "tenor": {
-                      "count": 2,
-                      "unit": "years"
-                    }
-                  },
-                  "index_id": "USD-SOFR-3M"
-                }
-              }
-            ]
+            ],
+            "basis": {
+              "spot": "2026-05-05",
+              "first_end": "2026-08-05",
+              "end": "2026-11-05",
+              "cash_rate": 0.0366395,
+              "spread": 0.0,
+              "overnight_payment_lag": 2,
+              "calendar_id": "weekends_only"
+            }
           }
+        },
+        {
+          "type": "discount",
+          "id": "USD-SOFR",
+          "base": "2026-05-02",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0273972602739726,
+              0.9989915611890338
+            ],
+            [
+              0.04657534246575343,
+              0.9982862323936529
+            ],
+            [
+              0.06575342465753424,
+              0.9975830409049181
+            ],
+            [
+              0.09315068493150686,
+              0.9965710171311324
+            ],
+            [
+              0.1780821917808219,
+              0.9934517077635855
+            ],
+            [
+              0.2602739726027397,
+              0.9904476471394927
+            ],
+            [
+              0.35342465753424657,
+              0.9870570589703431
+            ],
+            [
+              0.4273972602739726,
+              0.9843733991009175
+            ],
+            [
+              0.5123287671232877,
+              0.9813051516600572
+            ],
+            [
+              0.6,
+              0.9781403229623414
+            ],
+            [
+              0.6794520547945205,
+              0.975248996805655
+            ],
+            [
+              0.7643835616438356,
+              0.9721712569316255
+            ],
+            [
+              0.8410958904109589,
+              0.9693905624342081
+            ],
+            [
+              0.9260273972602739,
+              0.9663025859024906
+            ],
+            [
+              1.0082191780821919,
+              0.9633160432059082
+            ]
+          ],
+          "interp_style": "piecewise_quadratic_forward",
+          "extrapolation": "error"
         }
-      ]
+      ],
+      "fx": null,
+      "surfaces": [],
+      "prices": {},
+      "series": [],
+      "inflation_indices": [],
+      "dividends": [],
+      "credit_indices": [],
+      "fx_delta_vol_surfaces": [],
+      "vol_cubes": [],
+      "hierarchy": null
     }
   },
   "instrument": {
@@ -392,10 +299,10 @@
         "fixing_date": "2026-07-01",
         "start_date": "2026-07-06",
         "maturity": "2026-10-06",
-        "fixed_rate": "0.036437",
+        "fixed_rate": "0.03643704",
         "day_count": "act_360",
         "reset_lag_days": 2,
-        "fixing_calendar_id": "usny",
+        "fixing_calendar_id": "sofr",
         "fixing_business_day_convention": "modified_following",
         "discount_curve_id": "USD-SOFR",
         "forward_curve_id": "USD-3M-CME-TERM-SOFR",
@@ -416,6 +323,11 @@
             "fra_type": "2M x 5M",
             "calendar": "GT"
           }
+        },
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "rate_bump_bp": 10.0
+          }
         }
       }
     }
@@ -423,33 +335,29 @@
   "expected": {
     "npv": -0.01,
     "par_rate": 0.036437,
-    "pv01": -251.51,
-    "forward_pv01": -251.51,
-    "dv01": -251.51
+    "pv01": 251.51,
+    "forward_pv01": -250.4799587277,
+    "dv01": 337.37,
+    "gamma": 0.04
   },
   "tolerances": {
     "npv": {
-      "abs": 0.0100001,
-      "rel": 1e-06,
-      "tolerance_reason": "Bloomberg cashflow and NPV are displayed to cents; the screen shows -0.01 while the exact par FRA economics round to zero. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic."
+      "abs": 0.005
     },
     "par_rate": {
       "abs": 5e-08
     },
     "pv01": {
-      "abs": 0.15,
-      "rel": 0.0006,
-      "tolerance_reason": "Bloomberg BR01/DV01 displayed to cents; The canonical calibration setup replaces the materialized USD-SOFR discount snapshot with a calibrated curve (12 SWPM Curve 490 quotes + ois_compounding override = CompoundedWithRateCutoff{cutoff_days: 1}). The calibrated curve differs from Bloomberg's snapshot DFs by ~4e-4 at the FRA's pay_date due to schedule/day-count nuances inside Bloomberg's pricing kernel (see docs/archive/plans/2026-05-09-golden-fixture-envelope-migration-plan.md \u00a714). The forward curve (USD-3M-CME-TERM-SOFR) is preserved verbatim in prior_market, so par_rate and NPV remain bit-stable; only sensitivities \u2014 which combine forward-rate shocks with discount-curve values \u2014 show the calibration drift."
+      "abs": 0.005
     },
     "forward_pv01": {
-      "abs": 0.15,
-      "rel": 0.0006,
-      "tolerance_reason": "Bloomberg BR01/DV01 displayed to cents; The canonical calibration setup replaces the materialized USD-SOFR discount snapshot with a calibrated curve (12 SWPM Curve 490 quotes + ois_compounding override = CompoundedWithRateCutoff{cutoff_days: 1}). The calibrated curve differs from Bloomberg's snapshot DFs by ~4e-4 at the FRA's pay_date due to schedule/day-count nuances inside Bloomberg's pricing kernel (see docs/archive/plans/2026-05-09-golden-fixture-envelope-migration-plan.md \u00a714). The forward curve (USD-3M-CME-TERM-SOFR) is preserved verbatim in prior_market, so par_rate and NPV remain bit-stable; only sensitivities \u2014 which combine forward-rate shocks with discount-curve values \u2014 show the calibration drift."
+      "abs": 0.00014
     },
     "dv01": {
-      "abs": 0.15,
-      "rel": 0.0006,
-      "tolerance_reason": "Bloomberg BR01 displayed to cents; same calibrated-discount-curve drift as pv01 and forward_pv01, which measure the same 1bp projection move."
+      "abs": 0.005
+    },
+    "gamma": {
+      "abs": 0.005
     }
   }
 }

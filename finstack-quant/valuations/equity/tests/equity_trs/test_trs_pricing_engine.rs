@@ -11,31 +11,6 @@ use finstack_quant_valuations_core::instruments::TrsEngine;
 // Financing Leg PV Tests
 
 #[test]
-fn test_financing_leg_pv_with_zero_spread() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let trs = TestEquityTrsBuilder::new().spread_bp(0.0).build();
-
-    // Act
-    let fin_pv = TrsEngine::pv_financing_leg(
-        &trs.financing_leg,
-        &trs.schedule,
-        trs.notional,
-        &market,
-        as_of,
-    )
-    .unwrap();
-
-    // Assert - With zero spread, financing leg PV = PV of forward rates only
-    assert_eq!(fin_pv.currency(), USD);
-    assert!(
-        fin_pv.amount() > 0.0,
-        "Financing leg should have positive PV"
-    );
-}
-
-#[test]
 fn test_financing_leg_pv_increases_with_spread() {
     // Arrange
     let market = create_market_context();
@@ -152,27 +127,6 @@ fn test_financing_leg_pv_increases_with_tenor() {
 // Financing Annuity Tests
 
 #[test]
-fn test_financing_annuity_positive() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let trs = TestEquityTrsBuilder::new().build();
-
-    // Act
-    let annuity = TrsEngine::financing_annuity(
-        &trs.financing_leg,
-        &trs.schedule,
-        trs.notional,
-        &market,
-        as_of,
-    )
-    .unwrap();
-
-    // Assert
-    assert!(annuity > 0.0, "Financing annuity should be positive");
-}
-
-#[test]
 fn test_financing_annuity_scales_with_notional() {
     // Arrange
     let market = create_market_context();
@@ -205,7 +159,7 @@ fn test_financing_annuity_scales_with_notional() {
     )
     .unwrap();
 
-    // Assert
+    assert!(annuity_10m > 0.0, "Financing annuity should be positive");
     approx_eq(
         annuity_10m / annuity_1m,
         10.0,
@@ -292,41 +246,17 @@ fn test_financing_annuity_increases_with_tenor() {
     )
     .unwrap();
 
+    let notional = trs_12m.notional.amount();
+    assert_eq!(notional, 10_000_000.0);
+    assert!(
+        annuity_12m > 0.0 && annuity_12m <= notional * 1.05,
+        "One-year annuity {annuity_12m} should be in (0, {}]",
+        notional * 1.05
+    );
+
     // Assert - Should be monotonically increasing with tenor
     assert!(annuity_12m > annuity_3m);
     assert!(annuity_36m > annuity_12m);
-}
-
-#[test]
-fn test_financing_annuity_bounded() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let notional = 10_000_000.0;
-    let tenor_years = 1.0;
-
-    let trs = TestEquityTrsBuilder::new()
-        .notional(Money::new(notional, USD).expect("valid money fixture"))
-        .tenor_months(12)
-        .build();
-
-    // Act
-    let annuity = TrsEngine::financing_annuity(
-        &trs.financing_leg,
-        &trs.schedule,
-        trs.notional,
-        &market,
-        as_of,
-    )
-    .unwrap();
-
-    // Assert - Annuity should be less than notional * tenor (with margin for discounting)
-    assert!(
-        annuity > 0.0 && annuity <= notional * tenor_years * 1.05,
-        "Annuity {} should be in range [0, {}]",
-        annuity,
-        notional * tenor_years
-    );
 }
 
 // Relationship Tests: Annuity and Financing Leg PV
@@ -370,6 +300,12 @@ fn test_financing_leg_pv_equals_annuity_times_rate_plus_spread() {
         as_of,
     )
     .unwrap();
+
+    assert_eq!(fin_pv_zero.currency(), USD);
+    assert!(
+        fin_pv_zero.amount() > 0.0,
+        "Zero-spread financing leg should have positive PV"
+    );
 
     // Assert - Spread contribution should approximately equal annuity * spread
     let spread_contribution = fin_pv.amount() - fin_pv_zero.amount();

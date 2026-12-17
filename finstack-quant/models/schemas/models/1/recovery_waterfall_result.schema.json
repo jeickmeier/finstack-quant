@@ -65,6 +65,37 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/recovery_waterfall_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Result of allocating a distributable estate across claims.",
+  "examples": [
+    {
+      "allocations": [
+        {
+          "collateral_recovery": 48.0,
+          "deficiency": 0.0,
+          "general_recovery": 34.0,
+          "id": "term-loan",
+          "priority": 1,
+          "recovery_rate": 1.0,
+          "seniority": "secured",
+          "total_claim": 82.0,
+          "total_recovery": 82.0
+        },
+        {
+          "collateral_recovery": 0.0,
+          "deficiency": 22.0,
+          "general_recovery": 18.0,
+          "id": "notes",
+          "priority": 2,
+          "recovery_rate": 0.45,
+          "seniority": "unsecured",
+          "total_claim": 40.0,
+          "total_recovery": 18.0
+        }
+      ],
+      "apr_satisfied": true,
+      "total_distributed": 100.0,
+      "undistributed_estate": 0.0
+    }
+  ],
   "properties": {
     "allocations": {
       "description": "Per-claim allocations ordered by priority, then original input order.",

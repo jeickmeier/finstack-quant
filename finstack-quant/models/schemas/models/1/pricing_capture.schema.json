@@ -3324,6 +3324,105 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Complete base-price diagnostics or capture failure.",
+  "examples": [
+    {
+      "error": null,
+      "events": [],
+      "paths": {
+        "chunk_start": null,
+        "correlation": null,
+        "currency": "USD",
+        "distribution": {
+          "count": 2,
+          "currency": "USD",
+          "max": 10.0,
+          "median": 5.0,
+          "min": 0.0,
+          "percentile_25": 2.5,
+          "percentile_75": 7.5,
+          "population": "retained_paths"
+        },
+        "factors": [
+          {
+            "name": "spot",
+            "unit": "model_native"
+          }
+        ],
+        "model": "gbm",
+        "num_paths_total": 2,
+        "parameters": {},
+        "paths": [
+          {
+            "antithetic": null,
+            "bank_discounts": null,
+            "cashflows": [],
+            "control": null,
+            "dates": [],
+            "draw_option_cost": null,
+            "events": [],
+            "group": 0,
+            "outcomes": {},
+            "partner": null,
+            "path_id": 0,
+            "payoffs": [],
+            "point_index": null,
+            "pv": 0.0,
+            "replicate": null,
+            "schedule": null,
+            "settlement": null,
+            "states": [
+              100.0,
+              90.0
+            ],
+            "times": [
+              0.0,
+              1.0
+            ]
+          },
+          {
+            "antithetic": null,
+            "bank_discounts": null,
+            "cashflows": [],
+            "control": null,
+            "dates": [],
+            "draw_option_cost": null,
+            "events": [],
+            "group": 1,
+            "outcomes": {},
+            "partner": null,
+            "path_id": 1,
+            "payoffs": [],
+            "point_index": null,
+            "pv": 10.0,
+            "replicate": null,
+            "schedule": null,
+            "settlement": null,
+            "states": [
+              100.0,
+              110.0
+            ],
+            "times": [
+              0.0,
+              1.0
+            ]
+          }
+        ],
+        "points_per_replicate": null,
+        "request": {
+          "cashflows": true,
+          "count": 2,
+          "events": true,
+          "mode": "sample",
+          "payoffs": false,
+          "seed": "42",
+          "states": true
+        },
+        "run": null
+      },
+      "streamed_paths": 0,
+      "tree": null
+    }
+  ],
   "properties": {
     "error": {
       "description": "Diagnostic failure, independent of the validity of the financial price.",

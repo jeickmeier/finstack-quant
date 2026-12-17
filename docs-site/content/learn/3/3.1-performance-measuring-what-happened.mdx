@@ -61,6 +61,7 @@ import pandas as pd
 
 from finstack_quant.calibration import calibrate
 from finstack_quant.core.market_data import FxMatrix
+from finstack_quant.reporting import tables
 
 # The dated records: three periods, the quotes on their four dates, then the external flows
 # and the trades. A rate shift is a decimal rate; a credit shift is in basis points.
@@ -74,7 +75,7 @@ flows = ledger.loc[ledger.type == "external_flow", ["date", "amount"]]
 trades = ledger.loc[ledger.type == "trade", ["date", "instrument_id", "quantity_change"]]
 
 for table in (periods, dated_quotes, flows, trades):
-    print(table.to_string(index=False))
+    tables.show(table, index=False)
 
 # One dated market in view, 15 April 2025: the base quotes of lesson 2.5 solved on that date,
 # with every OIS quote 25 bp lower and every ACME CDS quote 20 bp wider.
@@ -108,7 +109,7 @@ levels = pd.DataFrame({
         "acme_5y_survival": dated_market.get_hazard("ACME-HZD").sp(5.0),
     },
 })
-print(levels)
+tables.show(levels)
 ```
 {/* /notebook-block */}
 
@@ -271,15 +272,16 @@ except ValueError as error:
 
 print("Expected XIRR validation error:", xirr_error)
 print("Dated native valuations and settled USD cash")
-print(pd.DataFrame(nav_rows).to_string(index=False))
+tables.show(pd.DataFrame(nav_rows), index=False)
 print("Valuations immediately around each external flow")
-print(pd.DataFrame(flow_rows).to_string(index=False))
-print(
+tables.show(pd.DataFrame(flow_rows), index=False)
+tables.show(
     pd.DataFrame({
         "period_end": history_dates[1:],
         "linked_subperiod_return": returns,
         "modified_dietz": dietz_returns,
-    }).to_string(index=False)
+    }),
+    index=False,
 )
 print({
     "linked_return": linked.cumulative,
@@ -350,7 +352,7 @@ print({
 print(
     "Illustrative benchmark; only three observed book periods; frequency-based annualization, zero risk-free rate"
 )
-print(metrics_table.to_string())
+tables.show(metrics_table)
 print("Book drawdown episodes:", book_performance.drawdown_details(0, n=3))
 
 wealth = pd.concat([
@@ -395,7 +397,7 @@ comparison = pd.DataFrame({
     for m in ["sharpe", "sortino", "calmar", "max_drawdown", "cagr"]
 })
 
-print(comparison.to_string())
+tables.show(comparison)
 print(
     "Same sample mean and variance do not imply the same downside distribution or compounded drawdown."
 )

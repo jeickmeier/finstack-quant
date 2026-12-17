@@ -9,21 +9,19 @@
 //!
 //! # Usage
 //!
-//! ```rust,ignore
+//! ```rust
+//! use finstack_quant_core::dates::DayCount;
 //! use finstack_quant_valuations_test_support::test_helpers::*;
+//! use finstack_quant_valuations_test_support::tolerances;
 //!
-//! // Use standard test dates
 //! let as_of = dates::TODAY;
 //! let maturity = dates::five_years_hence();
+//! let curve = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act365F);
 //!
-//! // Build curves with default day count
-//! let disc = flat_discount_curve(0.05, as_of, "USD-OIS");
-//!
-//! // Build curves with custom day count
-//! let disc = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act365F);
-//!
-//! // Use tolerance presets from the crate's `tolerances` module
-//! approx_eq(actual, expected, tolerances::NUMERICAL, "test");
+//! // ACT/365F includes the leap days in 2024 and 2028.
+//! let expected = (-0.05_f64 * (5.0 + 2.0 / 365.0)).exp();
+//! approx_eq(curve.df_on_date(maturity)?, expected, tolerances::TIGHT, "five-year discount");
+//! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 
 use finstack_quant_core::currency::Currency;
@@ -51,11 +49,12 @@ use time::macros::date;
 ///
 /// # Examples
 ///
-/// ```rust,ignore
+/// ```rust
 /// use finstack_quant_valuations_test_support::test_helpers::dates;
 ///
 /// let as_of = dates::TODAY;
 /// let maturity = dates::five_years_hence();
+/// assert_eq!((maturity - as_of).whole_days(), 5 * 365 + 2);
 /// ```
 pub mod dates {
     use super::*;
@@ -116,8 +115,12 @@ pub fn scaled_tolerance(base_tol: f64, value: f64, min_abs: f64) -> f64 {
 ///
 /// # Examples
 ///
-/// ```rust,ignore
+/// ```rust
+/// use finstack_quant_core::dates::DayCount;
+/// use finstack_quant_valuations_test_support::test_helpers::{dates, flat_discount_curve};
+///
 /// let curve = flat_discount_curve(0.05, dates::TODAY, "USD-OIS");
+/// assert_eq!(curve.day_count(), DayCount::Act360);
 /// ```
 pub fn flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
     flat_discount_curve_with_day_count(rate, base_date, curve_id, DayCount::Act360)
@@ -139,12 +142,16 @@ pub fn flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> Discou
 ///
 /// # Examples
 ///
-/// ```rust,ignore
-/// // Standard USD curve with ACT/360
-/// let usd_curve = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act360);
+/// ```rust
+/// use finstack_quant_core::dates::DayCount;
+/// use finstack_quant_valuations_test_support::test_helpers::{dates, flat_discount_curve_with_day_count};
 ///
-/// // EUR curve with ACT/365F
-/// let eur_curve = flat_discount_curve_with_day_count(0.03, as_of, "EUR-OIS", DayCount::Act365F);
+/// let as_of = dates::TODAY;
+/// let end = dates::one_year_hence();
+/// let act360 = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act360);
+/// let act365 = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act365F);
+/// assert!(act360.df_on_date(end)? < act365.df_on_date(end)?);
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn flat_discount_curve_with_day_count(
     rate: f64,
@@ -182,8 +189,12 @@ pub fn flat_discount_curve_with_day_count(
 ///
 /// # Examples
 ///
-/// ```rust,ignore
+/// ```rust
+/// use finstack_quant_core::dates::Tenor;
+/// use finstack_quant_valuations_test_support::test_helpers::{dates, flat_forward_curve};
+///
 /// let fwd_curve = flat_forward_curve(0.05, dates::TODAY, "USD-SOFR-3M");
+/// assert_eq!(fwd_curve.index_tenor(), Some(Tenor::quarterly()));
 /// ```
 pub fn flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> ForwardCurve {
     flat_forward_curve_with_tenor(rate, base_date, curve_id, 0.25, DayCount::Act360)
@@ -201,12 +212,14 @@ pub fn flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forward
 ///
 /// # Examples
 ///
-/// ```rust,ignore
-/// // 3M SOFR curve
-/// let sofr_3m = flat_forward_curve_with_tenor(0.05, as_of, "USD-SOFR-3M", 0.25, DayCount::Act360);
+/// ```rust
+/// use finstack_quant_core::dates::DayCount;
+/// use finstack_quant_valuations_test_support::test_helpers::{approx_eq, dates, flat_forward_curve_with_tenor};
+/// use finstack_quant_valuations_test_support::tolerances;
 ///
-/// // 6M EURIBOR curve
-/// let euribor_6m = flat_forward_curve_with_tenor(0.03, as_of, "EUR-EURIBOR-6M", 0.5, DayCount::Act360);
+/// let euribor = flat_forward_curve_with_tenor(0.03, dates::TODAY, "EUR-EURIBOR-6M", 0.5, DayCount::Act360);
+/// approx_eq(euribor.rate_between(1.0, 1.5, 0.5)?, 0.03, tolerances::TIGHT, "six-month rate");
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn flat_forward_curve_with_tenor(
     rate: f64,
@@ -258,8 +271,13 @@ pub fn flat_forward_curve_with_tenor(
 ///
 /// # Examples
 ///
-/// ```rust,ignore
+/// ```rust
+/// use finstack_quant_valuations_test_support::test_helpers::{approx_eq, dates, flat_hazard_curve};
+/// use finstack_quant_valuations_test_support::tolerances;
+///
 /// let hazard = flat_hazard_curve(0.01, 0.40, dates::TODAY, "CREDIT");
+/// approx_eq(hazard.sp(5.0)?, (-0.05_f64).exp(), tolerances::TIGHT, "five-year survival");
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn flat_hazard_curve(
     hazard_rate: f64,

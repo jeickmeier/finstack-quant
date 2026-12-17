@@ -31,26 +31,16 @@ fn test_cdx_na_ig_standard_conventions() {
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
 
-    let idx = CdsIndex::from_preset(
-        &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
-        finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
-            id: finstack_quant_core::types::InstrumentId::new("CDX.NA.IG.42"),
-            notional: Money::new(TEST_NOTIONAL, Currency::USD).expect("valid money fixture"),
-            side: PayReceive::Pay,
-            include_valuation_date_cashflows: false,
-            start,
-            end,
-            recovery_rate: TEST_RECOVERY,
-            discount_curve_id: finstack_quant_core::types::CurveId::new("USD-OIS"),
-            credit_curve_id: finstack_quant_core::types::CurveId::new("HZ-INDEX"),
-        },
-    )
-    .expect("valid test parameters");
+    let idx = standard_single_curve_index("CDX.NA.IG.42", start, end, TEST_NOTIONAL);
 
     assert_eq!(idx.convention, CdsConvention::IsdaNa);
     assert_eq!(idx.premium_leg.frequency, Tenor::quarterly());
     assert_eq!(idx.premium_leg.day_count, DayCount::Act360);
     assert_eq!(idx.premium_leg.calendar_id.as_deref(), Some("usny"));
+    assert_eq!(idx.premium_leg.coupon_bp, rust_decimal::Decimal::from(100));
+    assert_eq!(idx.index_factor, 1.0);
+    assert_eq!(idx.protection_leg.recovery_rate, TEST_RECOVERY);
+    assert_eq!(idx.protection_leg.settlement_delay, 0);
 }
 
 #[test]
@@ -77,19 +67,19 @@ fn test_cdx_na_hy_standard_conventions() {
 
     assert_eq!(idx.convention, CdsConvention::IsdaNa);
     assert_eq!(idx.premium_leg.frequency, Tenor::quarterly());
+    assert_eq!(idx.protection_leg.settlement_delay, 0);
 }
 
 #[test]
 fn test_itraxx_europe_standard_conventions() {
-    // Market Standard: iTraxx Europe uses ISDA European conventions
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
+    let start = date!(2025 - 03 - 20);
+    let end = date!(2030 - 06 - 20);
 
     let idx = CdsIndex::from_preset(
         &CdsIndexParams::itraxx_europe(41, 1, 25.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("iTraxx.Europe.41"),
-            notional: Money::new(TEST_NOTIONAL, Currency::USD).expect("valid money fixture"),
+            notional: Money::new(TEST_NOTIONAL, Currency::EUR).expect("valid money fixture"),
             side: PayReceive::Pay,
             include_valuation_date_cashflows: false,
             start,
@@ -103,14 +93,22 @@ fn test_itraxx_europe_standard_conventions() {
 
     assert_eq!(idx.convention, CdsConvention::IsdaEu);
     assert_eq!(idx.premium_leg.calendar_id.as_deref(), Some("target2"));
-}
+    assert_eq!(idx.protection_leg.settlement_delay, 0);
 
-#[test]
-fn test_cdx_ig_standard_coupon() {
-    // Market Standard: CDX IG standard coupon is 100 bp
-    let params = CdsIndexParams::cdx_na_ig(42, 1, 100.0);
-
-    assert_eq!(params.coupon_bp, 100.0);
+    // TARGET closes on Good Friday and Easter Monday. The third business day is Thursday.
+    let trade = date!(2025 - 04 - 17);
+    assert_spot_settlement(&idx, trade, date!(2025 - 04 - 24));
+    let ctx = standard_market_context(trade)
+        .insert(flat_discount_curve("EUR-OIS", trade, 0.03))
+        .unwrap();
+    // Flat-curve EUR reference including the April 24 rebate.
+    let npv = idx.value(&ctx, trade).unwrap().amount();
+    approx_eq(
+        npv,
+        schedule_reference("index_eur")["npv"],
+        1e-6,
+        "iTraxx clean EUR PV",
+    );
 }
 
 #[test]
@@ -119,36 +117,6 @@ fn test_cdx_hy_standard_coupon() {
     let params = CdsIndexParams::cdx_na_hy(39, 1, 500.0);
 
     assert_eq!(params.coupon_bp, 500.0);
-}
-
-#[test]
-fn test_itraxx_standard_coupon() {
-    // Market Standard: iTraxx standard coupon is typically 25 bp
-    let params = CdsIndexParams::itraxx_europe(41, 1, 25.0);
-
-    assert_eq!(params.coupon_bp, 25.0);
-}
-
-#[test]
-fn test_quarterly_payment_frequency() {
-    // Market Standard: CDS indices pay quarterly
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    let idx = standard_single_curve_index("CDX-FREQ", start, end, 10_000_000.0);
-
-    assert_eq!(idx.premium_leg.frequency, Tenor::quarterly());
-}
-
-#[test]
-fn test_act_360_day_count() {
-    // Market Standard: NA CDS use Act/360 day count
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    let idx = standard_single_curve_index("CDX-DC", start, end, 10_000_000.0);
-
-    assert_eq!(idx.premium_leg.day_count, DayCount::Act360);
 }
 
 #[test]
@@ -171,26 +139,6 @@ fn test_standard_maturity_dates() {
 
         assert!(idx.premium_leg.end == *end);
     }
-}
-
-#[test]
-fn test_cdx_series_numbering() {
-    // Test: Series and version numbering
-    let params = CdsIndexParams::cdx_na_ig(42, 1, 100.0);
-
-    assert_eq!(params.series, 42);
-    assert_eq!(params.version, 1);
-}
-
-#[test]
-fn test_index_factor_default() {
-    // Market Standard: Index factor defaults to 1.0 (no defaults)
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    let idx = standard_single_curve_index("CDX-FACTOR", start, end, 10_000_000.0);
-
-    assert_eq!(idx.index_factor, 1.0);
 }
 
 #[test]
@@ -219,18 +167,6 @@ fn test_index_factor_application() {
     .with_index_factor(factor);
 
     assert_eq!(idx.index_factor, factor);
-}
-
-#[test]
-fn test_recovery_rate_standard() {
-    // Market Standard: Senior unsecured recovery typically 40%
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    let idx = standard_single_curve_index("CDX-REC", start, end, 10_000_000.0);
-
-    // Recovery should be standard senior unsecured
-    assert_eq!(idx.protection_leg.recovery_rate, 0.40);
 }
 
 #[test]
@@ -319,18 +255,6 @@ fn test_pricing_with_standard_conventions() {
 }
 
 #[test]
-fn test_settlement_delay_standard() {
-    // Market Standard: CDS indices typically have T+3 settlement
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    let idx = standard_single_curve_index("CDX-SETTLE", start, end, 10_000_000.0);
-
-    // Settlement delay from convention
-    assert_eq!(idx.protection_leg.settlement_delay, 3);
-}
-
-#[test]
 fn test_upfront_affects_dirty_npv_not_leg_pvs() {
     let start = date!(2025 - 03 - 20);
     let end = date!(2030 - 03 - 20);
@@ -380,31 +304,4 @@ fn test_upfront_affects_dirty_npv_not_leg_pvs() {
             .abs()
             < 1e-8
     );
-}
-
-#[test]
-fn test_fixed_coupon_in_premium_leg() {
-    // Test: Fixed coupon flows to premium leg
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    let fixed_coupon = 100.0; // 100 bp
-
-    let idx = CdsIndex::from_preset(
-        &CdsIndexParams::cdx_na_ig(42, 1, fixed_coupon),
-        finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
-            id: finstack_quant_core::types::InstrumentId::new("CDX-COUPON"),
-            notional: Money::new(TEST_NOTIONAL, Currency::USD).expect("valid money fixture"),
-            side: PayReceive::Pay,
-            include_valuation_date_cashflows: false,
-            start,
-            end,
-            recovery_rate: TEST_RECOVERY,
-            discount_curve_id: finstack_quant_core::types::CurveId::new("USD-OIS"),
-            credit_curve_id: finstack_quant_core::types::CurveId::new("HZ-INDEX"),
-        },
-    )
-    .expect("valid test parameters");
-
-    assert_eq!(idx.premium_leg.coupon_bp, rust_decimal::Decimal::from(100));
 }

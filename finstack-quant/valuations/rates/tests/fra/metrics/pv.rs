@@ -23,6 +23,11 @@ fn test_pv_result_matches_value() {
         .unwrap();
 
     let result_pv = result.value.amount();
+    assert_positive(
+        direct_pv.amount(),
+        "Direct PV of above-market receive-fixed FRA",
+    );
+    assert_positive(result_pv, "Reported PV of above-market receive-fixed FRA");
 
     approx_eq(
         result_pv,
@@ -49,28 +54,6 @@ fn test_pv_at_market() {
     let pv = result.value.amount();
 
     approx_eq(pv, 0.0, 1000.0, "At-market FRA PV should be near zero");
-}
-
-#[test]
-fn test_pv_off_market_positive() {
-    let market = standard_market();
-    let fra = TestFraBuilder::new()
-        .fixed_rate(0.06) // above market
-        .receive_fixed(true) // true = receive fixed
-        .build();
-
-    let result = fra
-        .price_with_metrics(
-            &market,
-            BASE_DATE,
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let pv = result.value.amount();
-
-    assert_positive(pv, "Above-market receive-fixed should have positive PV");
 }
 
 #[test]

@@ -216,7 +216,3 @@ class TestCompsBindings:
                     }
                 ],
             )
-
-    def test_none_metric_treated_as_missing(self) -> None:
-        metrics = CompanyMetrics("subject", {"enterprise_value": 8_500.0, "ebitda": 1_000.0, "revenue": None})
-        assert compute_multiple(metrics, "ev_ebitda") == pytest.approx(8.5)

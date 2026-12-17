@@ -16,73 +16,6 @@ use time::macros::date;
 use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
 
 #[test]
-fn test_ytm_par_loan() {
-    // Arrange
-    let as_of = date!(2025 - 01 - 01);
-    let loan = TermLoan::builder()
-        .id("TL-YTM-PAR".into())
-        .currency(Currency::USD)
-        .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-        .issue_date(as_of)
-        .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
-        .frequency(Tenor::semi_annual())
-        .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
-        .day_count(DayCount::Act360)
-        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-        .business_day_convention(BusinessDayConvention::ModifiedFollowing)
-        .calendar_id_opt(None)
-        .stub(StubKind::None)
-        .discount_curve_id(CurveId::from("USD-OIS"))
-        .amortization(AmortizationSpec::None)
-        .coupon_type(CouponType::Cash)
-        .upfront_fee_opt(None)
-        .ddtl_opt(None)
-        .covenants_opt(None)
-        .attributes(Default::default())
-        .build()
-        .unwrap();
-
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve");
-
-    // Act
-    let result = loan.price_with_metrics(
-        &market,
-        as_of,
-        &[MetricId::Ytm],
-        finstack_quant_valuations_core::instruments::PricingOptions::default(),
-    );
-
-    // Assert
-    assert!(result.is_ok());
-    let result = result.unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
-
-    // YTM for par loan should approximately match coupon rate (5%)
-    //
-    // Sources of difference between YTM and coupon rate:
-    // 1. Compounding convention mismatch:
-    //    - Discount curve uses continuous compounding: DF = exp(-r*t)
-    //    - XIRR uses annual compounding: DF = (1+r)^(-t)
-    //    - For 5% rate: e^0.05 - 1 = 5.127% vs 5.0% → ~13bp difference
-    //
-    // 2. Act/360 day count effect:
-    //    - Year fractions slightly exceed 1.0 for full years (365/360 ≈ 1.014)
-    //    - This adds ~7bp to effective rate
-    //
-    // Total expected difference: ~20-30bp from par coupon rate
-    assert!(ytm.is_finite() && ytm > 0.0);
-    assert!(
-        (ytm - 0.05).abs() < 0.003, // 30bp tolerance for documented compounding + day count effects
-        "YTM {} should be close to coupon 0.05 (within 30bp)",
-        ytm
-    );
-}
-
-#[test]
 fn test_ytm_discount_loan() {
     // Arrange
     let as_of = date!(2025 - 01 - 01);
@@ -173,6 +106,13 @@ fn test_ytm_uses_quoted_clean_price_pct_when_present() {
         )
         .unwrap();
     let ytm_base = *base.measures.get("ytm").unwrap();
+    // Allow 30 bp for the compounding and day-count differences between
+    // the 5% discount curve and the loan's Act/360 yield convention.
+    assert!(ytm_base.is_finite() && ytm_base > 0.0);
+    assert!(
+        (ytm_base - 0.05).abs() < 0.003,
+        "unquoted loan YTM {ytm_base} should be within 30 bp of the 5% coupon"
+    );
 
     loan.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(95.0);

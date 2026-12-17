@@ -64,18 +64,6 @@ fn diagnostic_types_publish_json_schemas() {
 }
 
 #[test]
-fn validation_report_wire_fields_remain_unchanged() {
-    let limits = LoadLimits::default().with_max_diagnostics(0);
-    let mut report = ValidationReport::default();
-    report.push_bounded(&limits, diagnostic("error/one", Severity::Error));
-
-    assert_eq!(
-        serde_json::to_value(report).unwrap(),
-        json!({"diagnostics": [], "truncated": true})
-    );
-}
-
-#[test]
 fn parse_error_diagnostic_preserves_location_and_pointer() {
     let error = serde_json::from_str::<serde_json::Value>("{\n  \"value\":\n}").unwrap_err();
     let diagnostic = Diagnostic::from_parse_error(&error, Some("/value".to_string()));
@@ -141,6 +129,10 @@ fn zero_diagnostic_limit_fails_closed_across_json_roundtrip() {
 
     assert!(report.diagnostics.is_empty());
     assert!(report.truncated);
+    assert_eq!(
+        serde_json::to_value(&report).unwrap(),
+        json!({"diagnostics": [], "truncated": true})
+    );
     let restored = json_roundtrip(&report);
     assert!(restored.has_errors());
     assert_eq!(

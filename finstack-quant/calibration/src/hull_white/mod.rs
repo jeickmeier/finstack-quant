@@ -72,8 +72,6 @@ pub(crate) use swaption::{
 };
 
 #[cfg(test)]
-pub(crate) use contractual_swaption::price as contractual_swaption_price;
-#[cfg(test)]
 pub(crate) use pricing::{scheduled_cap_floor_implied_normal_vol, scheduled_cap_floor_price};
 #[cfg(test)]
 use swaption::{compute_swap_annuity_and_rate, hw1f_swaption_price};

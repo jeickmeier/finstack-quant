@@ -34,6 +34,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Hull-White parameters with piecewise-constant short-rate volatility.",
+  "examples": [
+    {
+      "kappa": 0.03,
+      "volatility": {
+        "times": [
+          0.0
+        ],
+        "values": [
+          0.01
+        ]
+      }
+    }
+  ],
   "properties": {
     "kappa": {
       "format": "double",

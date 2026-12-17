@@ -239,6 +239,12 @@ fn shock_only_has_no_horizon_and_zero_carry() -> Result<()> {
         result.attribution.rates_curves_pnl.amount().abs() > 1e-6,
         "shock-only: rates P&L should be non-zero"
     );
+
+    let expected_pct = result.attribution.total_pnl.amount() / result.initial_value.amount();
+    assert!(
+        (result.total_return() - expected_pct).abs() < 1e-12,
+        "total_return() should match manual calculation"
+    );
     Ok(())
 }
 
@@ -267,36 +273,6 @@ fn instrument_scoped_shocks_are_rejected_in_horizon_analysis() -> Result<()> {
         err.to_string().contains("instrument_price_pct_by_type")
             && err.to_string().contains("not supported by HorizonAnalysis"),
         "unexpected error: {err}"
-    );
-    Ok(())
-}
-
-#[test]
-fn total_return_matches_pnl_over_initial() -> Result<()> {
-    let as_of = date!(2025 - 01 - 15);
-    let instrument = test_bond(as_of)?;
-    let market = test_market(as_of)?;
-
-    let scenario = ScenarioSpec {
-        id: "rate_shock".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::CurveParallelBp {
-            curve_kind: CurveKind::Discount,
-            curve_id: "USD-OIS".into(),
-            discount_curve_id: None,
-            bp: 50.0,
-        }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
-
-    let expected_pct = result.attribution.total_pnl.amount() / result.initial_value.amount();
-    assert!(
-        (result.total_return() - expected_pct).abs() < 1e-12,
-        "total_return() should match manual calculation"
     );
     Ok(())
 }

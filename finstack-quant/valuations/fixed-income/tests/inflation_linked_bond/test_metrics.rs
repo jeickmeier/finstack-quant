@@ -29,87 +29,14 @@ fn test_price_with_metrics_real_yield() {
         .unwrap();
 
     // Assert
+    assert!(
+        result.value.amount() > 0.0,
+        "TIPS present value must be positive"
+    );
     assert!(result.measures.contains_key(MetricId::RealYield.as_str()));
     let real_yield = result.measures[MetricId::RealYield.as_str()];
     assert!(real_yield.is_finite());
     assert!(real_yield > -1.0 && real_yield < 1.0); // Reasonable range
-}
-
-#[test]
-fn test_price_with_metrics_index_ratio() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let result = ilb
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::IndexRatio],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    // Assert
-    assert!(result.measures.contains_key(MetricId::IndexRatio.as_str()));
-    let ratio = result.measures[MetricId::IndexRatio.as_str()];
-    assert!(ratio > 0.0);
-}
-
-#[test]
-fn test_price_with_metrics_real_duration() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let result = ilb
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::RealDuration],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    // Assert
-    assert!(
-        result
-            .measures
-            .contains_key(MetricId::RealDuration.as_str())
-    );
-    let duration = result.measures[MetricId::RealDuration.as_str()];
-    assert!(duration > 0.0);
-}
-
-#[test]
-fn test_price_with_metrics_breakeven_inflation() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let result = ilb
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::BreakevenInflation],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    // Assert
-    assert!(
-        result
-            .measures
-            .contains_key(MetricId::BreakevenInflation.as_str())
-    );
-    let breakeven = result.measures[MetricId::BreakevenInflation.as_str()];
-    assert!(breakeven.is_finite());
 }
 
 #[test]
@@ -198,27 +125,6 @@ fn test_price_with_multiple_metrics() {
 }
 
 #[test]
-fn test_price_with_metrics_includes_base_value() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let result = ilb
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::RealYield],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    // Assert - result should include the base present value
-    assert!(result.value.amount() > 0.0);
-}
-
-#[test]
 fn test_price_with_no_metrics() {
     // Arrange
     let ilb = sample_tips();
@@ -257,9 +163,17 @@ fn test_metrics_consistency_with_direct_calls() {
         )
         .unwrap();
     let duration_via_framework = result.measures[MetricId::RealDuration.as_str()];
+    assert!(
+        duration_via_framework > 0.0,
+        "expected positive duration, got {duration_via_framework}"
+    );
 
     // Calculate via direct method
     let duration_direct = ilb.real_duration(as_of, 1.0).unwrap();
+    assert!(
+        duration_direct > 0.0,
+        "expected positive direct duration, got {duration_direct}"
+    );
 
     // Assert - should be identical
     relative_eq(
@@ -325,6 +239,10 @@ fn test_metrics_index_ratio_consistency() {
         )
         .unwrap();
     let ratio_via_framework = result.measures[MetricId::IndexRatio.as_str()];
+    assert!(
+        ratio_via_framework > 0.0,
+        "expected positive index ratio, got {ratio_via_framework}"
+    );
 
     // Calculate via direct method
     let ratio_direct = ilb.index_ratio_from_market(as_of, &ctx).unwrap();

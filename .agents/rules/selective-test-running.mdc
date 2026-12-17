@@ -5,6 +5,8 @@ alwaysApply: true
 
 # Selective Test Running
 
+Selecting fewer tests never changes how they run. Apply [ADR 0039](../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code) to every test and helper. Never take shortcuts, add pricing or business logic, or override production methodology. Assert unmodified production outputs against fixed references.
+
 - During an implementation plan, run the smallest checks that directly cover the code changed in the task just completed.
 - Prefer targeted unit tests, individual test files or filters, crate-specific tests, package-specific tests, and focused lint/type checks while iterating.
 - Do not run workspace-wide or otherwise full test suites between plan tasks unless the user explicitly requests it or targeted checks would be misleading.

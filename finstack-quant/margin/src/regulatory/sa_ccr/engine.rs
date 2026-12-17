@@ -211,12 +211,6 @@ mod tests {
     // Constructor tests
 
     #[test]
-    fn builder_default() {
-        let engine = SaCcrEngine::default();
-        assert!((engine.alpha - 1.4).abs() < 1e-10);
-    }
-
-    #[test]
     fn builder_custom_alpha() {
         let engine = SaCcrEngine::with_alpha(1.5).expect("custom alpha");
         assert!((engine.alpha - 1.5).abs() < 1e-10);
@@ -261,20 +255,6 @@ mod tests {
     }
 
     // Replacement cost: unmargined
-
-    #[test]
-    fn rc_unmargined_positive_mtm_no_collateral() {
-        let engine = SaCcrEngine::default();
-        let config = unmargined_config(0.0);
-        let trade = simple_ir_trade("T1", 100_000_000.0, 1.0, 2_500_000.0);
-        let result = engine.calculate_ead(&[trade], &config).expect("calculate");
-        // RC = max(V - C, 0) = max(2.5M - 0, 0) = 2.5M.
-        assert!(
-            (result.rc - 2_500_000.0).abs() < 1.0,
-            "RC unmargined: expected 2.5M, got {}",
-            result.rc
-        );
-    }
 
     #[test]
     fn rc_unmargined_over_collateralized() {
@@ -415,9 +395,18 @@ mod tests {
     #[test]
     fn ead_alpha_factor() {
         let engine = SaCcrEngine::default();
+        assert!((engine.alpha - 1.4).abs() < 1e-10);
         let config = unmargined_config(0.0);
         let trade = simple_ir_trade("T1", 100_000_000.0, 1.0, 2_500_000.0);
         let result = engine.calculate_ead(&[trade], &config).expect("calculate");
+        // RC = max(V - C, 0) = max(2.5M - 0, 0) = 2.5M.
+        assert!(
+            (result.rc - 2_500_000.0).abs() < 1.0,
+            "RC unmargined: expected 2.5M, got {}",
+            result.rc
+        );
+        assert!(result.ead > 0.0, "EAD should be positive");
+        assert!(result.pfe > 0.0, "PFE should be positive");
         assert!((result.alpha - 1.4).abs() < 1e-10);
         // EAD = 1.4 * (RC + PFE).
         let expected_ead = 1.4 * (result.rc + result.pfe);
@@ -426,16 +415,6 @@ mod tests {
             "EAD = alpha*(RC+PFE): expected {expected_ead}, got {}",
             result.ead
         );
-    }
-
-    #[test]
-    fn ead_positive_for_single_trade() {
-        let engine = SaCcrEngine::default();
-        let config = unmargined_config(0.0);
-        let trade = simple_ir_trade("T1", 100_000_000.0, 1.0, 2_500_000.0);
-        let result = engine.calculate_ead(&[trade], &config).expect("calculate");
-        assert!(result.ead > 0.0, "EAD should be positive");
-        assert!(result.pfe > 0.0, "PFE should be positive");
     }
 
     // Margined vs. unmargined comparison

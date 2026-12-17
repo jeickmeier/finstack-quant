@@ -11,25 +11,6 @@ use finstack_quant_valuations_test_support::assertions::assert_finite;
 use time::macros::date;
 
 #[test]
-fn test_theta_standard_fra() {
-    let market = standard_market();
-    let fra = create_standard_fra();
-
-    let result = fra
-        .price_with_metrics(
-            &market,
-            BASE_DATE,
-            &[MetricId::Theta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let theta = *result.measures.get("theta").unwrap();
-
-    assert_finite(theta, "Theta should be finite");
-}
-
-#[test]
 fn test_theta_at_market_fra_near_zero() {
     // At-market FRA should have near-zero theta (no value, no decay)
     let market = standard_market();
@@ -55,26 +36,6 @@ fn test_theta_at_market_fra_near_zero() {
 }
 
 #[test]
-fn test_theta_off_market_fra() {
-    // Off-market FRA should have non-zero theta
-    let market = standard_market();
-    let fra = TestFraBuilder::new().fixed_rate(0.06).build();
-
-    let result = fra
-        .price_with_metrics(
-            &market,
-            BASE_DATE,
-            &[MetricId::Theta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let theta = *result.measures.get("theta").unwrap();
-
-    assert_finite(theta, "Off-market FRA should have finite theta");
-}
-
-#[test]
 fn test_theta_scales_with_notional() {
     let market = standard_market();
 
@@ -97,6 +58,7 @@ fn test_theta_scales_with_notional() {
         )
         .unwrap();
     let theta_1m = *result_1m.measures.get("theta").unwrap();
+    assert_finite(theta_1m, "Off-market FRA should have finite theta");
 
     let result_10m = fra_10m
         .price_with_metrics(

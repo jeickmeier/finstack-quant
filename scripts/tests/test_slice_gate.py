@@ -46,7 +46,6 @@ def test_every_stage_task_exists() -> None:
         ("finstack-quant-py/parity_contract.toml", PYTHON),
         ("finstack-quant-py/examples/notebooks/03_analytics/return_contribution.ipynb", PYTHON),
         ("finstack-quant-py/tests/test_notebook_style.py", ["lint", "python-test"]),
-        ("finstack-quant-py/tests/test_core_parity.py", ["lint", "python-test"]),
         ("finstack-quant-py/tests/data/core_wasm_parity.json", ["lint", "wasm-test", "python-test"]),
         ("finstack-quant-py/wire_host_types.toml", ["lint", "gen-check", "python-test"]),
         ("finstack-quant-wasm/exports/core.js", ["lint", "wasm-test", "gen-check", "python-test"]),

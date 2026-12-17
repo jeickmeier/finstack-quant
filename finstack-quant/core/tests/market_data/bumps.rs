@@ -248,9 +248,6 @@ fn discount_curve_rebuild_paths_preserve_fx_policy() {
         .condition(sample_base_date() + time::Duration::days(183))
         .unwrap();
     assert_eq!(rolled.fx_policy(), Some("triangulate_via_usd"));
-
-    let via_trait = curve.apply_bump(BumpSpec::parallel_bp(10.0)).unwrap();
-    assert_eq!(via_trait.fx_policy(), Some("triangulate_via_usd"));
 }
 
 #[test]
@@ -282,9 +279,6 @@ fn forward_curve_rebuild_paths_preserve_fx_policy() {
         .condition(sample_base_date() + time::Duration::days(183))
         .unwrap();
     assert_eq!(rolled.fx_policy(), Some("triangulate_via_usd"));
-
-    let via_trait = curve.apply_bump(BumpSpec::parallel_bp(10.0)).unwrap();
-    assert_eq!(via_trait.fx_policy(), Some("triangulate_via_usd"));
 
     assert!(curve.apply_bump(BumpSpec::multiplier(1.1)).is_err());
 }

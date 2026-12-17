@@ -1,6 +1,4 @@
 //! Integration tests for [`finstack_quant_factor::credit::calibration`].
-//!
-//! Implements the seven required PR-4 tests from the design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -199,10 +197,8 @@ fn calibration_is_bit_identical_for_same_inputs() {
     model_a.validate().expect("validate model A");
 }
 
-// PR-4 Test 2: GloballyOff sets all betas to 1.0
-
 #[test]
-fn globally_off_sets_all_betas_to_one() {
+fn globally_off_singletons_have_unit_betas_histories_and_default_adder_vols() {
     let cfg = CreditCalibrationConfig {
         min_bucket_size_per_level: BucketSizeThresholds {
             per_level: vec![1, 1],
@@ -217,7 +213,7 @@ fn globally_off_sets_all_betas_to_one() {
         .calibrate(inputs)
         .expect("calibration succeeds");
 
-    assert!(!model.issuer_betas.is_empty());
+    assert_eq!(model.issuer_betas.len(), 6);
     for row in &model.issuer_betas {
         assert!(
             matches!(row.mode, IssuerBetaMode::BucketOnly),
@@ -235,7 +231,54 @@ fn globally_off_sets_all_betas_to_one() {
             );
         }
         assert!(row.fit_quality.is_none());
+
+        // Each rating × region bucket has one member, so the last peel
+        // leaves neither a usable residual history nor any peers.
+        assert!(
+            matches!(row.adder_vol_source, AdderVolSource::Default),
+            "identically-zero singleton residuals must fall through to the \
+             Default source (no usable history, no peers anywhere); \
+             got {:?} for {:?}",
+            row.adder_vol_source,
+            row.issuer_id.as_str()
+        );
+        assert!(
+            row.adder_vol_annualized.abs() < 1e-9,
+            "with no from-history vols anywhere the Default fallback is 0.0; \
+             got {} for {:?}",
+            row.adder_vol_annualized,
+            row.issuer_id.as_str()
+        );
     }
+
+    model.validate().expect("validate succeeds");
+    let fh = model.factor_histories.as_ref().expect("factor histories");
+    assert!(
+        fh.values
+            .contains_key(&finstack_quant_factor::FactorId::new("credit::generic"))
+    );
+    assert!(!model.vol_state.factors.is_empty());
+
+    // M-4: verify tag_taxonomy for a two-level Rating × Region hierarchy.
+    let taxonomy = &model.diagnostics.tag_taxonomy;
+    assert!(
+        taxonomy.contains_key("rating"),
+        "tag_taxonomy must contain dimension key 'rating'"
+    );
+    assert!(
+        taxonomy.contains_key("region"),
+        "tag_taxonomy must contain dimension key 'region'"
+    );
+    assert_eq!(
+        taxonomy["rating"],
+        BTreeSet::from(["IG".to_owned(), "HY".to_owned()]),
+        "rating dimension must observe exactly IG and HY"
+    );
+    assert_eq!(
+        taxonomy["region"],
+        BTreeSet::from(["EU".to_owned(), "NA".to_owned(), "APAC".to_owned()]),
+        "region dimension must observe exactly EU, NA, and APAC"
+    );
 }
 
 // PR-4 Test 3: Dynamic policy classifies short history as BucketOnly
@@ -421,72 +464,10 @@ fn single_level_hierarchy_builds_expected_factor_ids() {
     );
 }
 
-// PR-4 Test 7: All-BucketOnly calibration succeeds
-
-#[test]
-fn all_bucket_only_calibration_succeeds() {
-    let cfg = CreditCalibrationConfig {
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..config_with(
-            IssuerBetaPolicy::GloballyOff,
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-        )
-    };
-    let inputs = fixture_panel().into_inputs();
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(inputs)
-        .expect("calibration succeeds");
-
-    // Every issuer is BucketOnly.
-    for row in &model.issuer_betas {
-        assert!(matches!(row.mode, IssuerBetaMode::BucketOnly));
-    }
-
-    // The bucket factor at level 0 (Rating) must equal the cross-sectional
-    // mean of issuer residuals after PC peel — since all PC betas = 1.0, the
-    // residual is `r_i = ΔS_i - Δgeneric` per period, and the bucket factor
-    // series equals the simple average.
-    // We don't recompute it numerically here, but ensure validate() holds and
-    // each surviving bucket factor has a sample-variance entry.
-    model.validate().expect("validate succeeds");
-    assert!(model.factor_histories.is_some());
-    let fh = model.factor_histories.as_ref().unwrap();
-    assert!(
-        fh.values
-            .contains_key(&finstack_quant_factor::FactorId::new("credit::generic"))
-    );
-    assert!(!model.vol_state.factors.is_empty());
-
-    // M-4: verify tag_taxonomy for a two-level Rating × Region hierarchy.
-    let taxonomy = &model.diagnostics.tag_taxonomy;
-    assert!(
-        taxonomy.contains_key("rating"),
-        "tag_taxonomy must contain dimension key 'rating'"
-    );
-    assert!(
-        taxonomy.contains_key("region"),
-        "tag_taxonomy must contain dimension key 'region'"
-    );
-    assert_eq!(
-        taxonomy["rating"],
-        BTreeSet::from(["IG".to_owned(), "HY".to_owned()]),
-        "rating dimension must observe exactly IG and HY"
-    );
-    assert_eq!(
-        taxonomy["region"],
-        BTreeSet::from(["EU".to_owned(), "NA".to_owned(), "APAC".to_owned()]),
-        "region dimension must observe exactly EU, NA, and APAC"
-    );
-}
-
-// I-2: sparse bucket emits None for empty dates (factor variance excludes gap)
-
 /// A panel with a `None` hole is rejected: calibration requires a fully
 /// aligned grid (no missing issuer observations).
 #[test]
-fn sparse_bucket_emits_none_for_empty_dates() {
+fn calibration_rejects_missing_observation_and_names_the_issuer() {
     let n = 12usize; // 12-month panel
     let as_of = d(2024, Month::December, 31);
     let dates = monthly_dates(n, as_of);
@@ -546,7 +527,6 @@ fn sparse_bucket_emits_none_for_empty_dates() {
         spread_durations: BTreeMap::new(),
     };
 
-    // Use GloballyOff so betas=1 and the IG factor series = issuer's residual mean.
     let cfg = CreditCalibrationConfig {
         min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![1] },
         ..config_with(
@@ -560,7 +540,7 @@ fn sparse_bucket_emits_none_for_empty_dates() {
         .expect_err("a None hole must be rejected");
     let msg = err.to_string();
     assert!(
-        msg.contains("missing an observation") && msg.contains("ISSUER-IG"),
+        msg.contains("missing an observation at index 5") && msg.contains("ISSUER-IG"),
         "rejection must name the hole, got {msg}"
     );
 }
@@ -688,98 +668,8 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
     }
 }
 
-/// Ledoit-Wolf covariance strategy calibrates end-to-end: positive diagonal,
-/// Cauchy-Schwarz-consistent off-diagonals, and a PSD matrix (enforced by
-/// FactorCovarianceMatrix::new inside the calibrator).
-#[test]
-fn ledoit_wolf_covariance_accepted() {
-    let cfg = CreditCalibrationConfig {
-        covariance_strategy: CovarianceStrategy::LedoitWolf,
-        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![1] },
-        ..config_with(
-            IssuerBetaPolicy::GloballyOff,
-            vec![HierarchyDimension::Rating],
-        )
-    };
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(fixture_panel().into_inputs())
-        .expect("Ledoit-Wolf calibration succeeds");
-
-    let cov = &model.config.covariance;
-    let ids = cov.factor_ids().to_vec();
-    assert!(
-        ids.len() >= 2,
-        "expected generic + bucket factors, got {}",
-        ids.len()
-    );
-    for i in &ids {
-        assert!(cov.variance(i) > 0.0, "diagonal must be positive for {i}");
-    }
-    for i in &ids {
-        for j in &ids {
-            let bound = (cov.variance(i) * cov.variance(j)).sqrt();
-            assert!(
-                cov.covariance(i, j).abs() <= bound + 1e-12,
-                "|Σ({i},{j})| must satisfy the Cauchy-Schwarz bound"
-            );
-        }
-    }
-}
-
-/// Pins the Ewma vol_model + LedoitWolf covariance_strategy composition: both
-/// settings are independently supported, but this is the only test exercising
-/// them together end-to-end. Asserts vol_state persists the Ewma variant and
-/// the LedoitWolf covariance still satisfies the Cauchy-Schwarz bound.
-#[test]
-fn ewma_vol_model_composes_with_ledoit_wolf_covariance() {
-    let cfg = CreditCalibrationConfig {
-        vol_model: VolModelChoice::Ewma { lambda: 0.94 },
-        covariance_strategy: CovarianceStrategy::LedoitWolf,
-        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![1] },
-        ..config_with(
-            IssuerBetaPolicy::GloballyOff,
-            vec![HierarchyDimension::Rating],
-        )
-    };
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(fixture_panel().into_inputs())
-        .expect("Ewma + LedoitWolf calibration succeeds");
-
-    assert!(!model.vol_state.factors.is_empty());
-    for (fid, vol_model) in &model.vol_state.factors {
-        let VolModel::Ewma { variance } = vol_model else {
-            panic!("factor {fid} must persist the Ewma variant, got {vol_model:?}");
-        };
-        assert!(variance.is_finite() && *variance >= 0.0);
-    }
-
-    let cov = &model.config.covariance;
-    let ids = cov.factor_ids().to_vec();
-    assert!(
-        ids.len() >= 2,
-        "expected generic + bucket factors, got {}",
-        ids.len()
-    );
-    for i in &ids {
-        for j in &ids {
-            let bound = (cov.variance(i) * cov.variance(j)).sqrt();
-            assert!(
-                cov.covariance(i, j).abs() <= bound + 1e-12,
-                "|Σ({i},{j})| must satisfy the Cauchy-Schwarz bound"
-            );
-        }
-    }
-}
-
-/// The LedoitWolf covariance is estimated from the factor-return panel alone, so
-/// it must be bit-identical whether the vols come from the `Sample` or `Ewma`
-/// estimator. This pins that independence directly: the Cauchy-Schwarz bound in
-/// [`ewma_vol_model_composes_with_ledoit_wolf_covariance`] holds for *any* PSD
-/// matrix and so would not catch vol-model state leaking into the stored `Σ`.
-///
-/// The final assertion is the anti-vacuity guard: it proves the fixture actually
-/// distinguishes the two estimators, so "the covariances match" is a real
-/// invariant rather than an artifact of both paths producing the same vols.
+/// Ledoit-Wolf uses factor returns directly. Switching the volatility
+/// estimator must change the stored variances without changing covariance.
 #[test]
 fn ledoit_wolf_covariance_is_independent_of_vol_model() {
     let base = || CreditCalibrationConfig {
@@ -806,35 +696,54 @@ fn ledoit_wolf_covariance_is_independent_of_vol_model() {
 
     let sample_cov = &sample_model.config.covariance;
     let ewma_cov = &ewma_model.config.covariance;
-    let ids = sample_cov.factor_ids().to_vec();
+    let ids = sample_cov.factor_ids();
     assert_eq!(
         ids,
-        ewma_cov.factor_ids().to_vec(),
+        ewma_cov.factor_ids(),
         "both calibrations must produce the same factor set"
     );
     assert!(ids.len() >= 2, "expected generic + bucket factors");
 
-    for i in &ids {
-        for j in &ids {
+    for i in ids {
+        assert!(
+            sample_cov.variance(i) > 0.0,
+            "Ledoit-Wolf diagonal must be positive for {i}"
+        );
+        for j in ids {
+            let covariance = sample_cov.covariance(i, j);
             assert_eq!(
-                sample_cov.covariance(i, j),
+                covariance,
                 ewma_cov.covariance(i, j),
-                "Σ({i},{j}) must not depend on the vol model under LedoitWolf"
+                "Ledoit-Wolf covariance for ({i},{j}) changed with volatility estimator"
+            );
+            // The bound applies to both estimators since the entries agree exactly.
+            let bound = (sample_cov.variance(i) * sample_cov.variance(j)).sqrt();
+            assert!(
+                covariance.abs() <= bound + 1e-12,
+                "Ledoit-Wolf covariance {covariance} for ({i},{j}) exceeds the Cauchy-Schwarz bound {bound}"
             );
         }
     }
 
-    let vols_differ = ids.iter().any(|fid| {
-        let sample_var = match sample_model.vol_state.factors.get(fid) {
-            Some(VolModel::Sample { variance }) => *variance,
-            other => panic!("factor {fid} must persist the Sample variant, got {other:?}"),
+    assert_eq!(ewma_model.vol_state.factors.len(), ids.len());
+    let mut vols_differ = false;
+    for fid in ids {
+        let Some(VolModel::Sample {
+            variance: sample_var,
+        }) = sample_model.vol_state.factors.get(fid)
+        else {
+            panic!("factor {fid} must persist the sample estimator")
         };
-        let ewma_var = match ewma_model.vol_state.factors.get(fid) {
-            Some(VolModel::Ewma { variance, .. }) => *variance,
-            other => panic!("factor {fid} must persist the Ewma variant, got {other:?}"),
+        let Some(VolModel::Ewma { variance: ewma_var }) = ewma_model.vol_state.factors.get(fid)
+        else {
+            panic!("factor {fid} must persist the EWMA estimator")
         };
-        (sample_var - ewma_var).abs() > 1e-12
-    });
+        assert!(
+            ewma_var.is_finite() && *ewma_var >= 0.0,
+            "invalid EWMA variance {ewma_var} for {fid}"
+        );
+        vols_differ |= (sample_var - ewma_var).abs() > 1e-12;
+    }
     assert!(
         vols_differ,
         "fixture must distinguish the Sample and Ewma estimators, otherwise the \
@@ -1434,58 +1343,6 @@ fn peer_proxy_cascade_falls_back_to_global() {
         "adder_vol_source must be Default (global fallback); got {:?}",
         row_x.adder_vol_source
     );
-}
-
-// PR-5a Test 6: GloballyOff issuers get FromHistory adder vols
-
-/// Under `GloballyOff` every issuer is `BucketOnly`, but adder vols are still
-/// estimated from each issuer's own residual history (quant-review M3: the
-/// old IssuerBeta-only gate silently zeroed every idiosyncratic vol under the
-/// default policy). In this fixture every issuer is alone in its deepest
-/// (rating × region) bucket, so the final-level peel absorbs the residual
-/// completely and the residual series is identically zero. A self-mean
-/// carries no information about idiosyncratic risk, so such series are
-/// excluded from `FromHistory`; with *every* issuer a singleton there are no
-/// peers to proxy from either, and the cascade lands on the honest
-/// `Default` 0.0 ("no data"), not a `FromHistory` "estimate" of 0.0.
-#[test]
-fn globally_off_issuers_get_from_history_adder_vols() {
-    let cfg = CreditCalibrationConfig {
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..config_with(
-            IssuerBetaPolicy::GloballyOff,
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-        )
-    };
-
-    let inputs = fixture_panel().into_inputs();
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(inputs)
-        .expect("calibration succeeds");
-
-    for row in &model.issuer_betas {
-        assert!(
-            matches!(row.mode, IssuerBetaMode::BucketOnly),
-            "mode must be BucketOnly"
-        );
-        assert!(
-            matches!(row.adder_vol_source, AdderVolSource::Default),
-            "identically-zero singleton residuals must fall through to the \
-             Default source (no usable history, no peers anywhere); \
-             got {:?} for {:?}",
-            row.adder_vol_source,
-            row.issuer_id.as_str()
-        );
-        assert!(
-            row.adder_vol_annualized.abs() < 1e-9,
-            "with no from-history vols anywhere the Default fallback is 0.0; \
-             got {} for {:?}",
-            row.adder_vol_annualized,
-            row.issuer_id.as_str()
-        );
-    }
 }
 
 /// The `Default` 0.0 fallback now only applies when no issuer anywhere has

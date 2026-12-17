@@ -3,8 +3,9 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
 /**
  * Every JSON Schema the workspace publishes, across all domains.
  *
- * The per-crate `schema` namespaces list one crate each; this one merges them
- * and labels each `index()` row with its `domain`.
+ * Each `index()` row names its `domain`. Use this registry for `models`
+ * contracts such as `almgren_chriss_model.schema.json`. The nested
+ * `models.factor.schema` namespace covers the separate `factor_model` domain.
  * @example
  * ```typescript
  * import init, { schema } from "finstack-quant-wasm";

@@ -7,6 +7,8 @@ description: Maintains finstack documentation across API docs, README/spec/chang
 
 Use this skill to make documentation accurate, concise, source-backed, and useful to maintainers or API users.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Test guidance and doctests must call production code directly. Replace examples that calculate target values, add business logic or override production methodology with fixed, sourced comparisons.
+
 ## Modes
 
 ### API Documentation

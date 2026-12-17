@@ -359,6 +359,9 @@ fn test_rate_ordering_simple_gt_annual_gt_continuous() {
     let r_ann = Compounding::Periodic(std::num::NonZeroU32::MIN)
         .rate_from_df(df, t)
         .expect("valid rate");
+    let r_semi = Compounding::SEMI_ANNUAL
+        .rate_from_df(df, t)
+        .expect("valid rate");
     let r_simple = Compounding::Simple.rate_from_df(df, t).expect("valid rate");
 
     assert!(
@@ -368,6 +371,14 @@ fn test_rate_ordering_simple_gt_annual_gt_continuous() {
     assert!(
         r_ann > r_cont,
         "r_annual ({r_ann}) should be > r_continuous ({r_cont})",
+    );
+    assert!(
+        r_ann > r_semi,
+        "r_annual ({r_ann}) should be > r_semi ({r_semi})",
+    );
+    assert!(
+        r_semi > r_cont,
+        "r_semi ({r_semi}) should be > r_continuous ({r_cont})",
     );
 }
 
@@ -383,30 +394,6 @@ fn test_rate_from_df_errors_for_invalid_discount_factors() {
             );
         }
     }
-}
-
-#[test]
-fn test_rate_ordering_periodic_between_annual_and_continuous() {
-    let df = 0.90;
-    let t = 2.0;
-    let r_cont = Compounding::Continuous
-        .rate_from_df(df, t)
-        .expect("valid rate");
-    let r_semi = Compounding::SEMI_ANNUAL
-        .rate_from_df(df, t)
-        .expect("valid rate");
-    let r_ann = Compounding::Periodic(std::num::NonZeroU32::MIN)
-        .rate_from_df(df, t)
-        .expect("valid rate");
-
-    assert!(
-        r_ann > r_semi,
-        "r_annual ({r_ann}) should be > r_semi ({r_semi})",
-    );
-    assert!(
-        r_semi > r_cont,
-        "r_semi ({r_semi}) should be > r_continuous ({r_cont})",
-    );
 }
 
 #[test]

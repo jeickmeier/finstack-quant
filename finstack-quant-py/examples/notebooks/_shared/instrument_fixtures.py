@@ -30,6 +30,7 @@ from finstack_quant.valuations.instruments import (
     AssetPool,
     Bond,
     CdsIndex,
+    CdsIndexParams,
     CdsOption,
     CdsTranche,
     ConversionSpec,
@@ -43,8 +44,6 @@ from finstack_quant.valuations.instruments import (
     InterestRateSwap,
     ListedFutureTerms,
     PoolAsset,
-    PremiumLegSpec,
-    ProtectionLegSpec,
     RevolvingCredit,
     StructuredCredit,
     Swaption,
@@ -218,40 +217,27 @@ def revolver(index: int, suffix: str = "") -> tuple[RevolvingCredit, str]:
     return facility, f"Revolver {_years(maturity_year)}Y 10/50M"
 
 
-def _quarterly_premium(end: date, coupon_bp: int, calendar_id: str | None) -> PremiumLegSpec:
-    """A standard quarterly ACT/360 premium leg from 20 March 2025, discounted on USD-OIS."""
-    return PremiumLegSpec(
-        start=date(2025, 3, 20),
-        end=end,
-        frequency=Tenor.quarterly(),
-        day_count=DayCount.ACT_360,
-        coupon_bp=Decimal(coupon_bp),
-        discount_curve_id="USD-OIS",
-        date_regime="standard",
-        stub="short_front",
-        business_day_convention="following",
-        calendar_id=calendar_id,
-    )
-
-
 def cds(index: int, suffix: str = "") -> tuple[CreditDefaultSwap, str]:
     """A USD 10m single-name CDS at 80 to 160 bp to March 2028 to 2032; even indices buy protection."""
     spread = 80 + 20 * (index % 5)
     side = "pay" if index % 2 == 0 else "receive"
     maturity_year = 2028 + (index % 5)
-    swap = (
-        CreditDefaultSwap
-        .builder()
-        .id(f"CDS-{index}{suffix}")
-        .notional(Money(10_000_000, "USD"))
-        .side(side)
-        .convention("isda_na")
-        .premium_leg(_quarterly_premium(date(maturity_year, 3, 20), spread, "usny"))
-        .protection_leg(ProtectionLegSpec("CORP-HAZARD", recovery_rate=0.4, settlement_delay=3))
-        .include_valuation_date_cashflows(False)
-        .attributes({"tags": ["credit"], "meta": {}})
-        .build()
+    swap = CreditDefaultSwap.from_convention(
+        "isda_na",
+        spread,
+        {
+            "id": f"CDS-{index}{suffix}",
+            "notional": Money(10_000_000, "USD"),
+            "side": side,
+            "start": date(2025, 3, 20),
+            "end": date(maturity_year, 3, 20),
+            "recovery_rate": 0.4,
+            "discount_curve_id": "USD-OIS",
+            "credit_curve_id": "CORP-HAZARD",
+            "include_valuation_date_cashflows": False,
+        },
     )
+    swap = swap.to_builder().attributes({"tags": ["credit"], "meta": {}}).build()
     return swap, f"CDS {side[:3].title()} {_years(maturity_year)}Y {spread}bp"
 
 
@@ -260,25 +246,22 @@ def cds_index(index: int, suffix: str = "") -> tuple[CdsIndex, str]:
     spread = 50 + 10 * (index % 5)
     side = "pay" if index % 2 == 0 else "receive"
     maturity_year = 2029 + (index % 3)
-    swap = (
-        CdsIndex
-        .builder()
-        .id(f"CDX-IDX-{index}{suffix}")
-        .index_name("CDX.NA.IG")
-        .series(42)
-        .version(1)
-        .num_constituents(125)
-        .notional(Money(10_000_000, "USD"))
-        .index_factor(1.0)
-        .side(side)
-        .convention("isda_na")
-        .premium_leg(_quarterly_premium(date(maturity_year, 12, 20), spread, None))
-        .protection_leg(ProtectionLegSpec("CDX-HAZ", recovery_rate=0.4, settlement_delay=3))
-        .pricing("single_curve")
-        .include_valuation_date_cashflows(False)
-        .attributes({"tags": ["credit-index"], "meta": {}})
-        .build()
+    preset = CdsIndexParams.cdx_na_ig(42, 1, spread)
+    swap = CdsIndex.from_preset(
+        preset,
+        {
+            "id": f"CDX-IDX-{index}{suffix}",
+            "notional": Money(10_000_000, "USD"),
+            "side": side,
+            "start": date(2025, 3, 20),
+            "end": date(maturity_year, 12, 20),
+            "recovery_rate": 0.4,
+            "discount_curve_id": "USD-OIS",
+            "credit_curve_id": "CDX-HAZ",
+            "include_valuation_date_cashflows": False,
+        },
     )
+    swap = swap.to_builder().attributes({"tags": ["credit-index"], "meta": {}}).build()
     return swap, f"CDX IG {side[:3].title()} {_years(maturity_year)}Y {spread}bp"
 
 

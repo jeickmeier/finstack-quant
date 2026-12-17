@@ -41,17 +41,6 @@ test('Student-t calibration propagates an unresolved tranche marginal', () => {
   assert.throws(() => calibration.calibrate(envelope), /marginal quadrature unresolved/);
 });
 
-test('Student-t two-name upfront matches the bivariate-t reference at 32 degrees of freedom', () => {
-  const envelope = studentTFixture('student_t_two_name_calibration.json');
-  const { result } = calibration.calibrate(envelope);
-  assert.equal(result.final_market.student_t_fits.length, 1);
-  const [fit] = result.final_market.student_t_fits;
-  assert.equal(fit.id, 'TR1-DF');
-  assert.equal(fit.quote_id, 'TR1');
-  assert.ok(Math.abs(fit.degrees_of_freedom - 32) < 1e-6);
-  assert.ok(result.step_reports.T.max_residual < 1e-10);
-});
-
 const BASE = '2026-05-08';
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const close = (actual, expected, rel, label) =>
@@ -1023,6 +1012,13 @@ test('restored Student-t fit reprices the actual cash settlement', () => {
   const quote = envelope.market_data.find((row) => row.kind === 'cds_tranche_quote');
   const result = calibration.calibrate(envelope).result;
   assert.equal(result.report.success, true);
+  assert.equal(result.final_market.student_t_fits.length, 1);
+  const [rawFit] = result.final_market.student_t_fits;
+  assert.equal(rawFit.id, 'TR1-DF');
+  assert.equal(rawFit.quote_id, 'TR1');
+  assert.ok(Math.abs(rawFit.degrees_of_freedom - 32) < 1e-6);
+  assert.ok(result.step_reports.T.max_residual < 1e-10);
+
   const market = core.MarketContext.fromJson(JSON.stringify(result.final_market));
   try {
     const state = JSON.parse(market.toJson());

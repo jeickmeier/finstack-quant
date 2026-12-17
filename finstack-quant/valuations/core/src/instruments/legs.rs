@@ -179,7 +179,25 @@ mod tests {
         assert_eq!(PayReceive::Receive.to_string(), "receive");
         assert_eq!("pay".parse::<PayReceive>(), Ok(PayReceive::Pay));
         assert_eq!("receive".parse::<PayReceive>(), Ok(PayReceive::Receive));
-        assert!("other".parse::<PayReceive>().is_err());
+        for invalid in [
+            "pay_fixed",
+            "receive_fixed",
+            "PAY-FIXED",
+            "payer",
+            "short",
+            "receiver",
+            "long",
+            "LONG",
+            "invalid",
+            "",
+            "nonsense",
+            "other",
+        ] {
+            assert!(
+                invalid.parse::<PayReceive>().is_err(),
+                "unexpectedly accepted {invalid:?}"
+            );
+        }
     }
 
     #[test]

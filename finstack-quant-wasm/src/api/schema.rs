@@ -8,10 +8,10 @@
 //! wasm-bindgen exports share one flat namespace, so per-crate
 //! `index` / `get` / `validate` share three domain-parameterized Rust exports
 //! (`domainSchemaIndex`, `domainSchemaGet`, `domainSchemaValidate`) and the JS
-//! facade curries each crate's domain name through `exports/domainSchema.js`
-//! into `<domain>.schema.{index,get,validate}`, mirroring Python
-//! `finstack_quant.<domain>.schema`. Python returns JSON text from these
-//! accessors; WASM returns the same documents as plain objects.
+//! facade sets the domain in `exports/domainSchema.js` for each dedicated
+//! schema namespace. All domains, including `models`, are available through
+//! the root `schema` namespace. Python returns JSON text and WASM returns
+//! the same documents as plain objects.
 
 use crate::utils::input::{from_js_json, js_opt_string, js_string};
 use crate::utils::{to_js_err, to_js_value};

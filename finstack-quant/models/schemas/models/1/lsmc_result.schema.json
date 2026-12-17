@@ -3682,6 +3682,32 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
+  "examples": [
+    {
+      "basis_degree": 2,
+      "deterministic_step": 0,
+      "estimate": {
+        "ci_95": null,
+        "mean": {
+          "amount": "10",
+          "currency": "USD"
+        },
+        "num_paths": 0,
+        "num_simulated_paths": 0,
+        "sampling": {
+          "type": "deterministic"
+        },
+        "std_dev": null,
+        "stderr": null
+      },
+      "exercise_boundary": [],
+      "exercised_at_start": true,
+      "pricing_start": null,
+      "rank_tolerance": 1e-10,
+      "training_groups": 0,
+      "training_simulated_paths": 0
+    }
+  ],
   "properties": {
     "basis_degree": {
       "description": "Highest power requested by the holder.",

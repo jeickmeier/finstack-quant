@@ -253,6 +253,10 @@ mod inflation_swap_inflation01_tests {
             .get("inflation01")
             .expect("inflation01 measure");
 
+        assert!(
+            reported > 0.0,
+            "Pay-fixed Inflation01 should be positive, got {reported}"
+        );
         // Must match the per-1bp value.
         assert!(
             (reported - expected_per_1bp).abs() < 1e-8 * expected_per_1bp.abs().max(1.0),
@@ -262,33 +266,6 @@ mod inflation_swap_inflation01_tests {
         assert!(
             (reported - buggy_per_unit).abs() > expected_per_1bp.abs() * 100.0,
             "Inflation01 {reported} must NOT equal the per-unit (10 000×-inflated) value {buggy_per_unit}"
-        );
-    }
-
-    /// Inflation01 sign: a pay-fixed inflation swap benefits from rising
-    /// inflation, so Inflation01 must be positive.
-    #[test]
-    fn inflation01_sign_positive_for_pay_fixed() {
-        let as_of = date!(2023 - 07 - 01);
-        let swap = sample_swap();
-        let market = market(as_of);
-
-        let result = swap
-            .price_with_metrics(
-                &market,
-                as_of,
-                &[MetricId::Inflation01],
-                PricingOptions::default(),
-            )
-            .expect("price with metrics");
-        let reported = *result
-            .measures
-            .get("inflation01")
-            .expect("inflation01 measure");
-
-        assert!(
-            reported > 0.0,
-            "Pay-fixed Inflation01 should be positive (higher inflation → higher PV), got {reported}"
         );
     }
 }

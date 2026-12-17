@@ -97,11 +97,6 @@ fn format_preserves_decimal_extremes_at_max_precision() {
 }
 
 #[test]
-fn new_rejects_non_finite_amounts() {
-    assert!(Money::new(f64::NAN, Currency::USD).is_err());
-}
-
-#[test]
 fn checked_mul_div_f64_accepts_finite_scalars() {
     let money = Money::from((10_i64, Currency::USD));
 

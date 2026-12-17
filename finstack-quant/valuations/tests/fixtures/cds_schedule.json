@@ -1,0 +1,61 @@
+{
+  "spot_protection": {
+    "description": "Flat-intensity integral through legal maturity, 2025-07-02 to 2026-06-20. Face 3700000, recovery 35%, hazard 4.5% ACT/365F and discount 7.2% ACT/360. Protection pays at default.",
+    "expected": {
+      "pv": 98915.446518792
+    }
+  },
+  "pending_coupon": {
+    "description": "USD 10m at 100 bp, 13 ACT/360 days through 2029-01-01 inclusive. The final premium pays one day later at 3% continuous ACT/360.",
+    "expected": {
+      "npv": -3610.8101977234173
+    }
+  },
+  "coupon_roll": {
+    "description": "USD 10m at 100 bp ACT/360 with no discount or default. The 2026 coupons cover 94 and 91 days, with one day rebated at each opening. The first coupon is earned on June 21 and payable June 22.",
+    "expected": {
+      "opening_accrual": 0.002777777777777778,
+      "premium_pv": 51388.88888888889,
+      "opening_npv": -51111.11111111111,
+      "eve_npv": -51388.88888888889,
+      "ex_coupon_npv": -25000.0,
+      "cum_coupon_npv": -51111.11111111111
+    }
+  },
+  "final_act_360": {
+    "description": "USD 10m at 100 bp with no discount or default. March 20 through June 20, 2025 includes 93 calendar days. Payment is signed for the protection buyer.",
+    "expected": {
+      "accrual": 0.25833333333333336,
+      "payment": -25833.333333333332,
+      "premium_pv": 25833.333333333332
+    }
+  },
+  "final_act_365f": {
+    "description": "USD 10m at 100 bp with no discount or default. March 20 through June 20, 2025 includes 93 calendar days. Payment is signed for the protection buyer.",
+    "expected": {
+      "accrual": 0.2547945205479452,
+      "payment": -25479.45205479452,
+      "premium_pv": 25479.45205479452
+    }
+  },
+  "index_eur": {
+    "description": "iTraxx Europe, flat 3% ACT/360 discount and 1.5% ACT/365F intensity. The 2025-04-17 quote settles on April 24 after the TARGET holidays.",
+    "expected": {
+      "npv": 298780.70471949
+    }
+  },
+  "index_opening": {
+    "description": "USD index at the opening close on 2025-01-02 with one rebated day, flat 3% ACT/360 discount and 1.5% ACT/365F intensity.",
+    "expected": {
+      "npv": -49235.7289519
+    }
+  },
+  "index_usd": {
+    "description": "USD 2.75m index on 2025-11-26 with immediate protection and December 2 rebate. Flat 3% ACT/360 discount and 1.5% ACT/365F intensity.",
+    "expected": {
+      "protection_leg_pv": 112053.78006537,
+      "premium_leg_pv": 130782.99745764,
+      "npv": -13690.07092883
+    }
+  }
+}

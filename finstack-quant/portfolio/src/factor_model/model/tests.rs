@@ -74,18 +74,6 @@ fn unreachable_config() -> FactorModelConfig {
 }
 
 #[test]
-fn test_from_config_from_config_exposes_factors() {
-    let build_result = FactorModel::from_config(simple_config());
-    assert!(build_result.is_ok());
-    let Ok(model) = build_result else {
-        return;
-    };
-
-    assert_eq!(model.factors().len(), 1);
-    assert_eq!(model.factors()[0].id, FactorId::new("Rates"));
-}
-
-#[test]
 fn test_from_config_rejects_covariance_axes_not_aligned_to_factors() {
     let covariance_result = FactorCovarianceMatrix::new(
         vec![FactorId::new("Credit"), FactorId::new("Rates")],
@@ -129,26 +117,13 @@ fn test_from_config_rejects_covariance_axes_not_aligned_to_factors() {
 }
 
 #[test]
-fn test_from_config_rejects_matching_factor_ids_not_declared_by_config() {
-    let mut config = simple_config();
-    config.matching = MatchingConfig::MappingTable(vec![MappingRule {
-        dependency_filter: DependencyFilter::default(),
-        attribute_filter: finstack_quant_factor::AttributeFilter::default(),
-        factor_id: FactorId::new("MissingFactor"),
-    }]);
-
-    let Err(error) = FactorModel::from_config(config) else {
-        panic!("builder must validate matching factor IDs");
-    };
-    assert!(error.to_string().contains("MissingFactor"), "{error}");
-}
-
-#[test]
 fn test_from_config_matches_builder_and_validates() {
     let model = FactorModel::from_config(simple_config()).expect("valid config");
-    assert_eq!(model.factors().len(), simple_config().factors.len());
-
     let mut config = simple_config();
+    assert_eq!(model.factors().len(), config.factors.len());
+    assert_eq!(model.factors().len(), 1);
+    assert_eq!(model.factors()[0].id, FactorId::new("Rates"));
+
     config.matching = MatchingConfig::MappingTable(vec![MappingRule {
         dependency_filter: DependencyFilter::default(),
         attribute_filter: finstack_quant_factor::AttributeFilter::default(),

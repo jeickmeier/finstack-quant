@@ -55,6 +55,20 @@ impl RecalibrationProvider for CachedRecalibrationProvider {
         request: &RateMarketRecalibrationRequest,
     ) -> finstack_quant_core::Result<Arc<MarketContext>> {
         match request {
+            RateMarketRecalibrationRequest::ShortRate {
+                market,
+                discount_curve_id,
+                forward_curve_id,
+                axis,
+                bump_bp,
+            } => super::rates::bump_short_rate_market(
+                &self.rate,
+                market,
+                discount_curve_id,
+                forward_curve_id,
+                *axis,
+                *bump_bp,
+            ),
             RateMarketRecalibrationRequest::LinkedDiscountForward {
                 market,
                 discount_curve_id,

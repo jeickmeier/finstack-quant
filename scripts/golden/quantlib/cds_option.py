@@ -2,9 +2,8 @@
 
 QuantLib's ``BlackCdsOptionEngine`` is Black on the forward spread with a frozen
 risky annuity, plus front-end protection when the option does not knock out.
-Finstack prices CDS options with the Bloomberg CDSO quadrature, whose forward
-annuity excludes accrual on default and whose delivered protection runs one
-day past maturity, so the two agree on the option value only to about 1e-3.
+Finstack reprices the CDS at every spread and fits expected cash to the
+delivered CDS, so a general Black premium uses a different model.
 The one value both compute identically is the front-end protection a
 no-knockout single-name payer receives for a default before expiry:
 ``(1 - R) * N * P(default before expiry) * DF(expiry)``. This fixture prices a
@@ -111,11 +110,11 @@ def build_single_name_front_end_protection() -> dict[str, Any]:
                 "flat 1% Actual/365F hazard and flat 2% continuous Actual/365F discount curve. Strike and "
                 "running coupon 100bp against a forward near 59bp, so the Black value is zero and the price "
                 "is the front-end protection. Finstack's option value away from this limit follows the "
-                "Bloomberg CDSO model and is not comparable to QuantLib's frozen-annuity Black."
+                "dated spread quadrature model and is not comparable to QuantLib's frozen-annuity Black."
             ),
         ),
         "kind": "pricing",
-        "model": "bloomberg_cdso",
+        "model": "cds_spread_quadrature",
         "market": market,
         "instrument": {
             "schema": "finstack_quant.instrument/1",

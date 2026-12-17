@@ -31,7 +31,19 @@ test('transformPanel returns the Python transform_panel columns as an object', (
   const result = features.transformPanel(GOLDEN.spec);
   assert.deepEqual(result, GOLDEN.expected);
   assert.deepEqual(features.transformPanel(JSON.stringify(GOLDEN.spec)), GOLDEN.expected);
-  assert.deepEqual(result, JSON.parse(features.transformPanelJson(GOLDEN.spec)));
+  const text = features.transformPanelJson(GOLDEN.spec);
+  assert.deepEqual(result, JSON.parse(text));
+
+  for (const [name, values] of Object.entries(GOLDEN.columns)) {
+    assert.deepEqual(features.panelTransformResultGetColumn(result, name), values, name);
+    assert.deepEqual(features.panelTransformResultGetColumn(text, name), values, name);
+  }
+  // Python raises KeyError for a missing column.
+  assert.equal(GOLDEN.missing_column_error.exception, 'KeyError');
+  assert.throws(
+    () => features.panelTransformResultGetColumn(result, 'nope'),
+    (error) => error.kind === 'not_found' && /nope/.test(error.message)
+  );
 });
 
 test('transformPanel rejects what Python transform_panel rejects', () => {
@@ -50,23 +62,6 @@ test('transformPanel rejects what Python transform_panel rejects', () => {
     (error) => error.kind === 'validation'
   );
   assert.throws(() => features.transformPanel(5), TypeError);
-});
-
-test('panelTransformResultGetColumn matches Python PanelTransformResult.get_column', () => {
-  const result = features.transformPanel(GOLDEN.spec);
-  for (const [name, values] of Object.entries(GOLDEN.columns)) {
-    assert.deepEqual(features.panelTransformResultGetColumn(result, name), values);
-    assert.deepEqual(
-      features.panelTransformResultGetColumn(features.transformPanelJson(GOLDEN.spec), name),
-      values
-    );
-  }
-  // Python raises KeyError for a missing column.
-  assert.equal(GOLDEN.missing_column_error.exception, 'KeyError');
-  assert.throws(
-    () => features.panelTransformResultGetColumn(result, 'nope'),
-    (error) => error.kind === 'not_found' && /nope/.test(error.message)
-  );
 });
 
 for (const [type, golden] of Object.entries(GOLDEN.ops)) {

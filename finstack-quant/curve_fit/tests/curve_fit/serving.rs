@@ -182,6 +182,14 @@ fn a_named_level_adds_its_effect_and_an_empty_query_reads_the_base_curve() {
             .value
     };
     assert!((spread_of("GBP") - spread_of("EUR") - 17.0).abs() < 2.0);
+
+    // Under the zero policy, an unseen level contributes no spread.
+    assert_eq!(
+        published
+            .value(&query("ALL", 5.0, &[("ccy", "JPY")]))
+            .expect("value"),
+        published.value(&query("ALL", 5.0, &[])).expect("base")
+    );
 }
 
 #[test]
@@ -401,18 +409,6 @@ fn value_reports_what_the_curve_does_not_hold_as_not_found() {
         assert_eq!(error.kind(), ErrorKind::NotFound, "{what}: {error}");
         assert!(error.to_string().contains(named), "{what}: {error}");
     }
-}
-
-#[test]
-fn value_reads_an_unseen_level_as_the_base_curve_under_the_zero_policy() {
-    let x = spread(60, 1.0, 10.0);
-    let published = fitted(&x, "zero").publish(as_of());
-    assert_eq!(
-        published
-            .value(&query("ALL", 5.0, &[("ccy", "JPY")]))
-            .expect("value"),
-        published.value(&query("ALL", 5.0, &[])).expect("base")
-    );
 }
 
 #[test]

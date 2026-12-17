@@ -7,6 +7,8 @@ description: Use when reviewing existing Rust crates, Rust libraries, Rust appli
 
 Review existing Rust code as an architect, not as a style linter. The goal is to decide whether the current structure is correct, idiomatic, maintainable, and safe to extend without hiding production risks behind vague approval.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Inspect test-support crates, macros and `#[cfg(test)]` paths. Reject shortcuts, parallel pricing or business logic and overrides that let tests bypass the production owner.
+
 ## Core Standard
 
 Good Rust architecture has:

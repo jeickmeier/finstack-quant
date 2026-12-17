@@ -269,6 +269,7 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         "forward_points" => FxRate,
         // Yields, rates, spreads and probabilities as decimals.
         "ytm"
+        | "option_free_ytm"
         | "ytw"
         | "japanese_simple_yield"
         | "moosmuller_ytm"

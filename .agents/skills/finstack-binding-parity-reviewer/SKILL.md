@@ -27,6 +27,8 @@ Rust owns domain behavior. Bindings perform type conversion, wrapper constructio
 
 Logic in Python or WASM bindings is a parity bug unless it is strictly host-language ergonomics.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Compare the unmodified results of each public binding to the same fixed case. Reject test-side pricing, business rules and overrides that conceal differences between hosts.
+
 ## Review Workflow
 
 1. Identify the canonical Rust item: crate, module, type, function, error, serde shape, and tests.

@@ -66,13 +66,12 @@ def test_direct_hazard_shock_and_retired_mode_rejection() -> None:
     with pytest.raises(ValueError, match=r"(?i)calibration|recipe"):
         apply_scenario(ScenarioSpec.from_json(json.dumps(par_cds)), market, fixture["as_of"])
 
-    with pytest.raises((ValueError, RuntimeError), match=r"(?i)calibration|recipe"):
-        price_instrument(
-            fixture["instrument"],
-            market,
-            fixture["as_of"],
-            metrics=["cs01"],
-        )
+    # Quote risk and both clean-forward hedge measures need the original par quotes.
+    for metric in ("cs01", "delta", "gamma"):
+        with pytest.raises(
+            RuntimeError, match=rf"Metric '{metric}'.*calibration recipe for hazard curve '{hazard['id']}'"
+        ):
+            price_instrument(fixture["instrument"], market, fixture["as_of"], metrics=[metric])
 
 
 def test_frn_time_roll_preserves_raw_index_excluding_coupon_spread() -> None:

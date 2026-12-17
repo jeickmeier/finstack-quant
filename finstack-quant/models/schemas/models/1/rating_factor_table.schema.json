@@ -2,6 +2,38 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/rating_factor_table.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Rating factor table for a specific rating-agency methodology.",
+  "examples": [
+    {
+      "agency": "Moody's",
+      "default_factor": 3650.0,
+      "factors": {
+        "A": 120.0,
+        "A+": 70.0,
+        "A-": 180.0,
+        "AA": 20.0,
+        "AA+": 10.0,
+        "AA-": 40.0,
+        "AAA": 1.0,
+        "B": 2720.0,
+        "B+": 2220.0,
+        "B-": 3490.0,
+        "BB": 1350.0,
+        "BB+": 940.0,
+        "BB-": 1766.0,
+        "BBB": 360.0,
+        "BBB+": 260.0,
+        "BBB-": 610.0,
+        "C": 10000.0,
+        "CC": 10000.0,
+        "CCC": 6500.0,
+        "CCC+": 4770.0,
+        "CCC-": 8070.0,
+        "D": 10000.0,
+        "NR": 3650.0
+      },
+      "methodology": "IDEALIZED DEFAULT RATES"
+    }
+  ],
   "properties": {
     "agency": {
       "type": "string"

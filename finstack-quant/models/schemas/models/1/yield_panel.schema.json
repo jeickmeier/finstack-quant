@@ -9,6 +9,29 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/yield_panel.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "A panel of yield observations: rows = dates, columns = tenors.",
+  "examples": [
+    {
+      "dates": null,
+      "tenors": [
+        1.0,
+        5.0
+      ],
+      "yields": [
+        [
+          0.03125,
+          0.03125,
+          0.03515625,
+          0.03125,
+          0.04,
+          0.04,
+          0.04,
+          0.04
+        ],
+        4,
+        2
+      ]
+    }
+  ],
   "properties": {
     "dates": {
       "description": "Observation dates (optional, for labeling). Length T if provided.",

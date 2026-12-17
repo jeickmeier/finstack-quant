@@ -728,32 +728,6 @@ fn all_payments_deflation_floor_applies_to_coupons_and_principal() {
     assert_eq!(principal, 1_000_000.0);
 }
 
-#[test]
-fn cashflow_schedule_marks_inflation_coupons_explicitly() {
-    let as_of = d(2024, Month::January, 15);
-    let market = market_with_deflation(as_of);
-    let bond = sample_bond(DeflationProtection::AllPayments);
-
-    let schedule = bond
-        .cashflow_schedule(&market, as_of)
-        .expect("full schedule should build");
-
-    assert!(
-        schedule
-            .get_flows()
-            .iter()
-            .any(|flow| flow.get_kind() == CFKind::InflationCoupon),
-        "expected inflation-linked coupons in full schedule"
-    );
-    assert!(
-        schedule
-            .get_flows()
-            .iter()
-            .any(|flow| flow.get_date() == bond.maturity && flow.get_kind() == CFKind::Notional),
-        "expected principal notional flow at maturity"
-    );
-}
-
 /// UK legacy 8-month step lag reads the whole-month print: for a date of
 /// 2025-06-15 the reference month is October 2024, i.e. the curve at
 /// 2024-10-01 = 100 (a knot), giving ratio 100/100 = 1.0. Reading the

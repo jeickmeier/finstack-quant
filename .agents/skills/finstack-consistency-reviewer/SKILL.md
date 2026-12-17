@@ -7,6 +7,8 @@ description: Reviews finstack-quant code for cross-module consistency: naming co
 
 Reviews code for consistency across the codebase. Unlike other reviewers that focus on correctness, performance, or simplicity, this skill ensures **similar things are done the same way everywhere**.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Check tests and shared helpers for parallel implementations of pricing or business rules. Every suite must exercise the same production methodology without shortcuts or overrides.
+
 ## Quick Start
 
 When asked to review for consistency, produce output in this format:

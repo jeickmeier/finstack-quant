@@ -81,6 +81,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Result of comparing actual risk decomposition against a risk budget.",
+  "examples": [
+    {
+      "has_breach": true,
+      "positions": [
+        {
+          "actual_component_var": -3.0,
+          "breach": true,
+          "excess": 1.0,
+          "position_id": "ACME",
+          "target_component_var": 2.0,
+          "utilization": 1.5
+        },
+        {
+          "actual_component_var": -1.0,
+          "breach": false,
+          "excess": -1.0,
+          "position_id": "BOREAS",
+          "target_component_var": 2.0,
+          "utilization": 0.5
+        }
+      ],
+      "total_overbudget": 1.0
+    }
+  ],
   "properties": {
     "has_breach": {
       "description": "Whether any position exceeds its utilization threshold.",

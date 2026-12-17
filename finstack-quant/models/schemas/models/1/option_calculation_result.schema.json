@@ -98,6 +98,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Price, volatility and Greeks of one closed-form option calculation.",
+  "examples": [
+    {
+      "greeks": {
+        "delta": 0.592749098207,
+        "gamma": 0.0191410352378,
+        "kind": "black_scholes",
+        "rho_q": -0.592749098207,
+        "rho_r": 0.499551713655,
+        "theta": -0.0143388076821,
+        "vega": 0.382820704757
+      },
+      "price": 9.3197384552,
+      "vol": 0.2
+    }
+  ],
   "properties": {
     "greeks": {
       "anyOf": [

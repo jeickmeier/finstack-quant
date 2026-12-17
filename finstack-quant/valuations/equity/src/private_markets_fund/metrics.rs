@@ -577,66 +577,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_tvpi_calculation() {
-        // 100% LP promote tier so the full distribution reaches the LP and
-        // the ledger-basis TVPI  equals the naive 2x.
-        let spec = PeFundWaterfallSpec {
-            tranches: smallvec::smallvec![
-                crate::private_markets_fund::waterfall::PeFundWaterfallTranche::ReturnOfCapital,
-                crate::private_markets_fund::waterfall::PeFundWaterfallTranche::PromoteTier {
-                    hurdle_irr: 0.0,
-                    lp_share: 1.0,
-                    gp_share: 0.0,
-                },
-            ],
-            ..Default::default()
-        };
-        spec.validate().expect("should succeed");
-
-        let events = vec![
-            FundEvent::contribution(
-                test_date(2020, 1, 1),
-                Money::from((1000000_i64, test_currency())),
-            ),
-            FundEvent::distribution(
-                test_date(2025, 1, 1),
-                Money::from((2000000_i64, test_currency())),
-            ),
-        ];
-
-        let pe =
-            PrivateMarketsFund::new("TEST", test_currency(), spec, events).expect("valid fund");
-
-        let curves = finstack_quant_core::market_data::context::MarketContext::new();
-        // Fully realized fund: holder-view residual value is ~0, so the net
-        // LP TVPI is realized distributions / paid-in = 2x.
-        let base_value = Money::from((0_i64, test_currency()));
-        let mut context = MetricContext::new(
-            std::sync::Arc::new(pe),
-            std::sync::Arc::new(curves),
-            test_date(2025, 1, 1),
-            base_value,
-            MetricContext::default_config(),
-        );
-
-        let tvpi = TvpiLpCalculator
-            .calculate(&mut context)
-            .expect("should succeed");
-        assert!((tvpi - 2.0).abs() < 1e-6); // 2x multiple
-
-        // TVPI also includes residual value:
-        // (2.0M realized + 0.5M residual) / 1.0M paid-in = 2.5x.
-        context.set_base_value(Money::from((500_000_i64, test_currency())));
-        let tvpi_with_residual = TvpiLpCalculator
-            .calculate(&mut context)
-            .expect("should succeed");
-        assert!((tvpi_with_residual - 2.5).abs() < 1e-6);
-    }
-
-    /// Holder-view PV : a fully realized fund has
-    /// base_value ≈ 0, so TVPI collapses to DPI and LpIrr equals the
-    /// realized IRR.
+    /// Fully realized TVPI equals DPI. Residual NAV adds to the LP multiple.
     #[test]
     fn fully_realized_fund_tvpi_equals_dpi_and_lp_irr_is_realized() {
         let spec = PeFundWaterfallSpec {
@@ -680,6 +621,10 @@ mod tests {
         let tvpi = TvpiLpCalculator
             .calculate(&mut context)
             .expect("should succeed");
+        assert!(
+            (tvpi - 2.0).abs() < 1e-6,
+            "Expected a 2x LP multiple, got {tvpi}"
+        );
         let dpi = DpiLpCalculator
             .calculate(&mut context)
             .expect("should succeed");
@@ -695,6 +640,16 @@ mod tests {
         assert!(
             (lp_irr - 0.1487).abs() < 0.01,
             "LpIrr should equal the realized IRR, got {lp_irr}"
+        );
+
+        // Adding 500,000 of residual NAV to 2 million distributed on 1 million paid in.
+        context.set_base_value(Money::from((500_000_i64, test_currency())));
+        let tvpi_with_residual = TvpiLpCalculator
+            .calculate(&mut context)
+            .expect("TVPI with residual NAV");
+        assert!(
+            (tvpi_with_residual - 2.5).abs() < 1e-6,
+            "Expected a 2.5x LP multiple with residual NAV, got {tvpi_with_residual}"
         );
     }
 

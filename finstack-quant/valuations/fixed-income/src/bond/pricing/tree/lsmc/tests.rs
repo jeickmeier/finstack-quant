@@ -11,7 +11,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::monte_carlo::pricer::polynomial::PolynomialDegree;
 use finstack_quant_models::trees::two_factor_rates_credit::{
-    RatesCreditPathCheckpoint, RatesCreditPathState, RatesCreditTree,
+    RatesCreditPathCheckpoint, RatesCreditTree,
 };
 use time::Duration;
 
@@ -1109,25 +1109,6 @@ fn stochastic_test_tree(days: usize) -> RatesCreditTree {
     tree
 }
 
-fn path_state(
-    step: usize,
-    short_rate: f64,
-    hazard_rate: f64,
-    discount_to_next: f64,
-) -> RatesCreditPathState {
-    RatesCreditPathState {
-        step,
-        time: step as f64,
-        rate_node: 0,
-        hazard_node: 0,
-        short_rate,
-        hazard_rate,
-        discount_to_next,
-        survival_to_next: (-hazard_rate).exp(),
-        default_to_next: 1.0 - (-hazard_rate).exp(),
-    }
-}
-
 #[test]
 fn quadratic_interaction_policy_recovers_surface() {
     let mut features = Vec::new();
@@ -2130,37 +2111,102 @@ fn return_floor_subtracts_partial_accrual_before_adding_it_once() {
 
 #[test]
 fn make_whole_reference_target_uses_rates_but_not_hazard_or_oas() {
-    let basis = MakeWholeBasis {
-        interval_adjustments: vec![1.0, 1.0],
+    use time::macros::date;
+
+    let as_of = date!(2025 - 01 - 01);
+    let coupons = CashflowSpec::step_up(
+        0.10,
+        vec![(date!(2026 - 01 - 01), 0.0)],
+        Tenor::annual(),
+        DayCount::Act365F,
+    )
+    .expect("step-down coupon");
+    let exercise = CallPutSchedule {
+        calls: vec![CallPut {
+            start: as_of,
+            end: as_of,
+            price_pct_of_par: 100.0,
+            make_whole: Some(crate::bond::MakeWholeSpec {
+                reference_curve_id: CurveId::new("USD-OIS"),
+                spread_bp: 0.0,
+            }),
+        }],
+        puts: Vec::new(),
     };
-    let cash = [0.0, 10.0, 100.0];
-    let low_hazard = [
-        path_state(0, 0.02, 0.01, 0.9),
-        path_state(1, 0.02, 0.01, 0.8),
-        path_state(2, 0.02, 0.01, 1.0),
-    ];
-    let high_hazard = [
-        path_state(0, 0.02, 0.50, 0.9),
-        path_state(1, 0.02, 0.50, 0.8),
-        path_state(2, 0.02, 0.50, 1.0),
-    ];
-    let lower_rates = [
-        path_state(0, 0.01, 0.01, 0.95),
-        path_state(1, 0.01, 0.01, 0.9),
-        path_state(2, 0.01, 0.01, 1.0),
-    ];
-    let base = basis
-        .realized_reference_value(0, &low_hazard, &cash)
-        .expect("reference target");
-    let hazard_changed = basis
-        .realized_reference_value(0, &high_hazard, &cash)
-        .expect("reference target");
-    let rate_changed = basis
-        .realized_reference_value(0, &lower_rates, &cash)
-        .expect("reference target");
-    assert!((base - 81.0).abs() < 1.0e-12);
-    assert_eq!(base, hazard_changed);
-    assert!(rate_changed > base);
+    let bond = Bond::builder()
+        .id("MAKE-WHOLE-REFERENCE".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(as_of)
+        .maturity(date!(2027 - 01 - 01))
+        .cashflow_spec(coupons)
+        .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
+            std::num::NonZeroU32::MIN,
+        ))
+        .discount_curve_id("USD-OIS".into())
+        .call_put(exercise)
+        .attributes(Attributes::new())
+        .build()
+        .expect("make-whole bond");
+
+    // Hand-valued USD reference cash before the contractual call floor.
+    // The 10 coupon and 100 redemption contribute 9 and 72 at the base
+    // discounts, and 9.50 and 85.50 at the lower rates. Each antithetic
+    // pair visits both equally likely year-one rate nodes, so the tolerance
+    // covers floating-point roundoff in calibration and the intercept fit.
+    for (df1, df2, survival, oas_bp, expected) in [
+        (0.90, 0.72, [1.0, 0.99, 0.98], 0.0, 81.0),
+        (0.90, 0.72, [1.0, 0.60, 0.36], 0.0, 81.0),
+        (0.90, 0.72, [1.0, 0.99, 0.98], 300.0, 81.0),
+        (0.95, 0.855, [1.0, 0.99, 0.98], 0.0, 95.0),
+    ] {
+        let discount = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, df1), (2.0, df2)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("reference curve");
+        let market = MarketContext::new().insert(discount).expect("market");
+        let mut tree = RatesCreditTree::new(RatesCreditConfig {
+            steps: 2,
+            rate_vol: 0.02,
+            ..Default::default()
+        });
+        tree.calibrate(&RatesCreditCalibrationTargets {
+            times: vec![0.0, 1.0, 2.0],
+            discount_factors: vec![1.0, df1, df2],
+            survival_probabilities: survival.to_vec(),
+            recovery_rate: 0.4,
+        })
+        .expect("rates-credit calibration");
+        let template = replay_template(&tree, &bond, &market, as_of).expect("template");
+        let config = BondLsmcConfig {
+            paths: 4,
+            antithetic: true,
+            seed: 77,
+            oas_bp,
+            target_ci_half_width: None,
+        };
+        let run = TrainingRun {
+            tree: &tree,
+            bond: &bond,
+            config: &config,
+            seed: config.seed,
+            terms: &ReplayTerms::new(&template, &tree, &bond, &config).expect("terms"),
+        };
+        let paths = simulated_path_count(config.paths, config.antithetic).expect("paths");
+        let policies = fit_make_whole_policies(run, &template, paths).expect("policies");
+        assert_eq!(policies.len(), 1);
+        let rate = tree.rate_at_node(0, 0).expect("initial rate");
+        let actual = policies[0]
+            .predict(&[rate, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+            .expect("reference value");
+        assert!(
+            (actual - expected).abs() < 1.0e-12,
+            "discounts={df1},{df2}, survival={survival:?}, oas_bp={oas_bp}: {actual} vs {expected}"
+        );
+    }
 }
 
 #[test]

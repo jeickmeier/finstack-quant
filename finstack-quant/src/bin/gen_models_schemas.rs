@@ -11,25 +11,18 @@
 
 use std::path::Path;
 
-use finstack_quant_core::schema::{SchemaArtifact, SchemaGenerationCommand, run_schema_generator};
+use finstack_quant::schema::domain_registry;
+use finstack_quant_core::schema::{SchemaGenerationCommand, run_schema_generator};
 
-fn main() {
-    let command = SchemaGenerationCommand::from_env()
-        .unwrap_or_else(|error| panic!("parse schema generator arguments: {error}"));
+fn main() -> finstack_quant_core::Result<()> {
+    let command = SchemaGenerationCommand::from_env()?;
     let models_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("models");
-    let factor = finstack_quant_factor::schema::ARTIFACTS;
-    let models: Vec<SchemaArtifact> = finstack_quant_models::schema::ARTIFACTS
-        .iter()
-        .chain(finstack_quant_factor::schema::MODELS_ARTIFACTS)
-        .copied()
-        .collect();
-    let all: Vec<SchemaArtifact> = factor.iter().chain(&models).copied().collect();
+    let all = [domain_registry("factor_model")?, domain_registry("models")?].concat();
     run_schema_generator(
         &models_dir,
         &["schemas/factor_model", "schemas/models"],
         &all,
-        Some(std::path::Path::new("schemas/index.json")),
+        Some(Path::new("schemas/index.json")),
         &command,
     )
-    .unwrap_or_else(|error| panic!("generate models schemas: {error}"));
 }

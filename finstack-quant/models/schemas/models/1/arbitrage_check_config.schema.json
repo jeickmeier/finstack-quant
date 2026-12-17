@@ -3,6 +3,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for the arbitrage detection suite.",
+  "examples": [
+    {
+      "check_butterfly": false,
+      "check_local_vol_density": false,
+      "forward_prices": null,
+      "max_volatility": 1.0,
+      "price_abs_tol": null,
+      "total_variance_abs_tol": null
+    }
+  ],
   "properties": {
     "check_butterfly": {
       "default": false,

@@ -91,6 +91,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Specification for endogenous (leverage-dependent) hazard rate.",
+  "examples": [
+    {
+      "base_hazard_rate": 0.02,
+      "base_leverage": 0.6,
+      "leverage_hazard_map": {
+        "power_law": {
+          "exponent": 2.0
+        }
+      }
+    }
+  ],
   "properties": {
     "base_hazard_rate": {
       "description": "Base (reference) hazard rate `lambda_0`.",

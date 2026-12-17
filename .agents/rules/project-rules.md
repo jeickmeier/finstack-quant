@@ -3,6 +3,8 @@ trigger: always_on
 description:
 globs:
 ---
+- **Tests must never take shortcuts, add pricing or business logic, or override the standard production methodology.** Follow [ADR 0039](../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code) across languages and suites, including helpers, runners, mocks and test-only source paths. Set up inputs, call production code and assert its unmodified output or error against fixed, independently justified references. Keep reference calculations outside test execution.
+
 - For rust code changes, run scoped checks for the affected crate(s) after each set of changes:
   - Lint: `mise run rust-lint-crate -- <package>` (add `--all-features` when touching feature-gated code)
   - Tests: `mise run rust-test-crate`, `rust-test-integration`, or `rust-test-filter` for the same package

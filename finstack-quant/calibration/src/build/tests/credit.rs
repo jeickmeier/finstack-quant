@@ -9,11 +9,14 @@ use crate::quotes::CdsTrancheQuote;
 use crate::quotes::Pillar;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 use finstack_quant_valuations_core::market::conventions::{CdsConvention, CdsValuationConvention};
+use finstack_quant_valuations_credit::cds::IsdaCdsSchedule;
 use rust_decimal::Decimal;
+use time::macros::date;
 
 #[test]
 fn test_build_cds_par_spread() {
@@ -49,6 +52,7 @@ fn test_build_cds_par_spread() {
         assert_eq!(cds.notional.currency(), Currency::USD);
         assert_eq!(cds.premium_leg.coupon_bp, Decimal::from(120));
         assert_eq!(cds.protection_leg.recovery_rate, 0.40);
+        assert_eq!(cds.protection_leg.settlement_delay, 0);
         assert_eq!(cds.convention, CdsConvention::IsdaNa);
         assert_eq!(cds.doc_clause, Some(CdsDocClause::IsdaNa));
         // Verify discount/credit curve ids come from BuildCtx role mappings
@@ -87,12 +91,12 @@ fn test_build_cds_upfront() {
     {
         let cds = instrument;
         assert_eq!(cds.premium_leg.coupon_bp, Decimal::from(100)); // Running
-        assert!(cds.upfront.is_some());
+        assert_eq!(cds.protection_leg.settlement_delay, 0);
         assert_eq!(cds.convention, CdsConvention::IsdaNa);
         assert_eq!(cds.doc_clause, Some(CdsDocClause::IsdaNa));
-        if let Some((_dt, amount)) = cds.upfront {
-            assert_eq!(amount.amount(), 20_000.0); // 2% clean of 1M matches BloombergCdswClean
-        }
+        let (settlement, amount) = cds.upfront.unwrap();
+        assert_eq!(settlement, date!(2025 - 01 - 15));
+        assert_eq!(amount.amount(), 20_000.0);
         assert_eq!(cds.premium_leg.discount_curve_id.as_str(), "USD-OIS");
         assert_eq!(cds.protection_leg.credit_curve_id.as_str(), "XYZ-CREDIT");
     }
@@ -114,22 +118,81 @@ fn test_build_cds_upfront() {
 }
 
 #[test]
-fn credit_coupon_anchors_follow_trade_date_across_all_quarterly_rolls() {
+fn clean_upfront_settles_at_t_plus_three_on_the_quote_calendar() {
+    // TARGET closes for Good Friday and Easter Monday. Only the dirty
+    // convention takes the regional one-day lag from the EUR registry.
+    let ctx = BuildCtx::new(
+        date!(2025 - 04 - 17),
+        1_000_000.0,
+        [
+            ("discount".into(), "EUR-OIS".into()),
+            ("credit".into(), "XYZ-EUR".into()),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let quote = CdsQuote::CdsUpfront {
+        id: "CDS-EUR".into(),
+        entity: "XYZ-EUR".into(),
+        convention: CdsConventionKey {
+            currency: Currency::EUR,
+            doc_clause: CdsDocClause::IsdaEu,
+        },
+        pillar: Pillar::Date(date!(2030 - 06 - 20)),
+        coupon_bp: 100.0,
+        upfront_fraction: 0.02,
+        upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
+        recovery_rate: 0.40,
+    };
+    let clean = build_cds_instrument(&quote, &ctx).unwrap();
+    assert_eq!(clean.protection_leg.settlement_delay, 0);
+    assert_eq!(clean.upfront.unwrap().0, date!(2025 - 04 - 24));
+    let dirty_ctx = ctx.with_cds_valuation_convention(Some(CdsValuationConvention::IsdaDirty));
+    let dirty = build_cds_instrument(&quote, &dirty_ctx).unwrap();
+    assert_eq!(dirty.protection_leg.settlement_delay, 1);
+    assert_eq!(dirty.upfront.unwrap().0, date!(2025 - 04 - 22));
+}
+
+#[test]
+fn clean_cds_anchors_follow_adjusted_step_in_and_tranches_keep_trade_date_rolls() {
     use time::Month::{December, June, March, September};
 
-    // June, September, and December 2026 have weekend roll dates. Exercise
-    // both sides of every roll, including trades whose T+3 cash crosses it.
-    for ((year, month), (prior_year, prior_month)) in [
-        ((2026, March), (2025, December)),
-        ((2026, June), (2026, March)),
-        ((2026, September), (2026, June)),
-        ((2026, December), (2026, September)),
+    // Trade windows and expected anchors on either side of every 2026 roll.
+    // The CDS and tranche roll on different trade dates in March and June.
+    for (month, days, cds_start, tranche_start) in [
+        (March, 15..=18, date!(2025 - 12 - 22), date!(2025 - 12 - 20)),
+        (March, 19..=19, date!(2026 - 03 - 20), date!(2025 - 12 - 20)),
+        (March, 20..=25, date!(2026 - 03 - 20), date!(2026 - 03 - 20)),
+        (June, 15..=19, date!(2026 - 03 - 20), date!(2026 - 03 - 20)),
+        (June, 20..=20, date!(2026 - 03 - 20), date!(2026 - 06 - 20)),
+        (June, 21..=25, date!(2026 - 06 - 22), date!(2026 - 06 - 20)),
+        (
+            September,
+            15..=19,
+            date!(2026 - 06 - 22),
+            date!(2026 - 06 - 20),
+        ),
+        (
+            September,
+            20..=25,
+            date!(2026 - 09 - 21),
+            date!(2026 - 09 - 20),
+        ),
+        (
+            December,
+            15..=19,
+            date!(2026 - 09 - 21),
+            date!(2026 - 09 - 20),
+        ),
+        (
+            December,
+            20..=25,
+            date!(2026 - 12 - 21),
+            date!(2026 - 12 - 20),
+        ),
     ] {
-        let roll = Date::from_calendar_date(year, month, 20).unwrap();
-        let prior = Date::from_calendar_date(prior_year, prior_month, 20).unwrap();
-        for offset in -5..=5 {
-            let trade = roll.add_days(offset).unwrap();
-            let expected_start = if offset < 0 { prior } else { roll };
+        for day in days {
+            let trade = Date::from_calendar_date(2026, month, day).unwrap();
             let mut curve_ids = FxHashMap::default();
             curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
             curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
@@ -148,16 +211,23 @@ fn credit_coupon_anchors_follow_trade_date_across_all_quarterly_rolls() {
                 upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
                 recovery_rate: 0.40,
             };
-            let cds_instrument = build_cds_instrument(&cds_quote, &ctx).unwrap();
-            let cds = cds_instrument;
-            assert_eq!(cds.premium_leg.start, expected_start, "CDS trade {trade}");
-            assert!(cds.protection_start() <= trade, "CDS trade {trade}");
-            assert!(cds.upfront.unwrap().0 > trade, "CDS trade {trade}");
+            let cds = build_cds_instrument(&cds_quote, &ctx).unwrap();
+            assert_eq!(cds.premium_leg.start, cds_start, "CDS trade {trade}");
+            assert_eq!(cds.protection_start(), cds_start, "CDS trade {trade}");
+            let settlement = cds.upfront.unwrap().0;
+            assert!(settlement > trade, "CDS trade {trade}");
+            let discount = DiscountCurve::flat("USD-OIS", trade, 0.0, DayCount::Act365F).unwrap();
+            let schedule = IsdaCdsSchedule::new(&cds, &discount, trade, settlement).unwrap();
+            assert_eq!(
+                cds.clean_quote_accrual(trade).unwrap(),
+                schedule.accrued(),
+                "CDS trade {trade}"
+            );
 
             let tranche_quote = CdsTrancheQuote {
                 fit_tolerance: 1e-3,
                 upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
-                settlement_date: cds.upfront.unwrap().0,
+                settlement_date: settlement,
                 credit_events: Vec::new(),
                 id: "TRANCHE-ROLL".into(),
                 index: "CDX.NA.IG".to_string(),
@@ -170,7 +240,7 @@ fn credit_coupon_anchors_follow_trade_date_across_all_quarterly_rolls() {
                 coupon_bp: 100.0,
                 convention,
             };
-            let tranche_instrument = build_cds_tranche_instrument(
+            let tranche = build_cds_tranche_instrument(
                 &tranche_quote,
                 &ctx,
                 &CdsTrancheBuildOverrides::for_regime(
@@ -178,15 +248,14 @@ fn credit_coupon_anchors_follow_trade_date_across_all_quarterly_rolls() {
                 ),
             )
             .unwrap();
-            let tranche = tranche_instrument;
             assert_eq!(
                 tranche.start_date,
-                Some(expected_start),
+                Some(tranche_start),
                 "tranche trade {trade}"
             );
             assert_eq!(
                 tranche.upfront.unwrap().0,
-                cds.upfront.unwrap().0,
+                settlement,
                 "shared cash settlement for trade {trade}"
             );
         }
@@ -215,12 +284,20 @@ fn cds_coupon_anchor_cash_settlement_and_protection_step_in_remain_distinct() {
         upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
         recovery_rate: 0.40,
     };
-    for (convention, expected_step_in) in [
-        (CdsValuationConvention::BloombergCdswClean, trade),
-        (CdsValuationConvention::QuantLibIsdaParity, trade),
+    for (convention, expected_step_in, start_day, protection_delay) in [
+        (CdsValuationConvention::BloombergCdswClean, trade, 22, 0),
+        (
+            CdsValuationConvention::BloombergCdswCleanFullPremium,
+            trade,
+            22,
+            0,
+        ),
+        (CdsValuationConvention::QuantLibIsdaParity, trade, 20, 3),
         (
             CdsValuationConvention::IsdaDirty,
             Date::from_calendar_date(2026, March, 19).unwrap(),
+            20,
+            3,
         ),
     ] {
         let ctx = ctx.clone().with_cds_valuation_convention(Some(convention));
@@ -228,8 +305,9 @@ fn cds_coupon_anchor_cash_settlement_and_protection_step_in_remain_distinct() {
         let cds = instrument;
         assert_eq!(
             cds.premium_leg.start,
-            Date::from_calendar_date(2025, December, 20).unwrap()
+            Date::from_calendar_date(2025, December, start_day).unwrap()
         );
+        assert_eq!(cds.protection_leg.settlement_delay, protection_delay);
         assert_eq!(
             cds.upfront.unwrap().0,
             Date::from_calendar_date(2026, March, 23).unwrap()

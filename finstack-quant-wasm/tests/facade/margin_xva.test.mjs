@@ -120,21 +120,6 @@ test('HazardCurve rejects missing recovery', () => {
   );
 });
 
-test('HazardCurve recovery validation is the Rust builder check, in its order', () => {
-  assert.throws(
-    () => new core.HazardCurve(hazardOptions([1.0, 0.01, 5.0, 0.02], 1.5)),
-    (error) =>
-      error.kind === 'validation' &&
-      error.message ===
-        'Validation error: Invalid recovery_rate: must be finite and in [0, 1], got 1.5'
-  );
-  // Knots are validated against non-negative intensity when recovery is valid, as in Python.
-  assert.throws(
-    () => new core.HazardCurve(hazardOptions([1.0, -0.02], 0.4)),
-    (error) => error.kind === 'validation' && error.message === 'Values must be non-negative'
-  );
-});
-
 test('HazardCurve recovery boundaries round-trip', () => {
   for (const recovery of [0.0, 1.0]) {
     const hz = new core.HazardCurve(

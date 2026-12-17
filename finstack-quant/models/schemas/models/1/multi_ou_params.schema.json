@@ -3,6 +3,28 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Parameters for a multi-dimensional Ornstein-Uhlenbeck process.",
+  "examples": [
+    {
+      "correlation": [
+        1.0,
+        0.25,
+        0.25,
+        1.0
+      ],
+      "kappas": [
+        0.5,
+        1.0
+      ],
+      "sigmas": [
+        0.01,
+        0.02
+      ],
+      "thetas": [
+        0.03,
+        0.04
+      ]
+    }
+  ],
   "properties": {
     "correlation": {
       "description": "Optional row-major `n x n` correlation matrix.",

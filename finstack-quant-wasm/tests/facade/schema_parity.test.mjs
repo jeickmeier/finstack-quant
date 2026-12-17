@@ -65,17 +65,20 @@ const indexSummary = (index) => ({
   ),
 });
 
-/** Every golden case, computed through the WASM binding. */
-function cases() {
+/** Collect plain results for the golden comparison and detailed diagnostics. */
+function readCases() {
+  const indices = {};
+  const bond = facade.valuations.schema.get(REGISTRIES.valuations);
   const registries = Object.fromEntries(
     Object.entries(REGISTRIES).map(([path, selector]) => {
       const schema = schemaAt(path);
+      indices[path] = schema.index();
       return [
         path,
         {
           selector,
-          index: indexSummary(schema.index()),
-          canonical: summary(schema.get(selector)),
+          index: indexSummary(indices[path]),
+          canonical: summary(path === 'valuations' ? bond : schema.get(selector)),
           llm: summary(schema.get(selector, 'llm')),
           report: schema.validate(selector, INVALID_PAYLOAD),
         },
@@ -83,14 +86,14 @@ function cases() {
     })
   );
   const { schema } = facade.valuations;
-  const json = JSON.stringify(schema.get('bond.schema.json').examples[0]);
+  const json = JSON.stringify(bond.examples[0]);
   const cashflows = facade.cashflows.schema;
-  return {
+  const actual = {
     invalid_payload: INVALID_PAYLOAD,
     registries,
     domains: facade.schema.domains(),
     cashflows_resources: Object.fromEntries(
-      cashflows.index().artifacts.map(({ $id }) => [$id, summary(cashflows.get($id))])
+      indices.cashflows.artifacts.map(({ $id }) => [$id, summary(cashflows.get($id))])
     ),
     instrument: {
       json,
@@ -98,12 +101,17 @@ function cases() {
       typed: schema.validate('bond.schema.json', json),
     },
   };
+  return { actual, indices, bond };
 }
+
+// Run the expensive registry scan inside the first selected test, once per file.
+let results;
+const cases = () => (results ??= readCases());
 
 if (process.env.UPDATE_SCHEMA_PARITY_GOLDEN === '1') {
   const { format, resolveConfig } = await import('prettier');
   const filepath = fileURLToPath(GOLDEN);
-  const formatted = await format(JSON.stringify(cases(), null, 2), {
+  const formatted = await format(JSON.stringify(cases().actual, null, 2), {
     ...(await resolveConfig(filepath)),
     filepath,
   });
@@ -118,7 +126,7 @@ if (process.env.UPDATE_SCHEMA_PARITY_GOLDEN === '1') {
 const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
 
 test('WASM matches the cross-host golden', () => {
-  assert.deepEqual(cases(), golden);
+  assert.deepEqual(cases().actual, golden);
 });
 
 for (const [path, expected] of Object.entries(golden.registries)) {
@@ -126,13 +134,10 @@ for (const [path, expected] of Object.entries(golden.registries)) {
   test(`${label} index/get/validate return the Python documents`, () => {
     const schema = schemaAt(path);
     const { selector } = expected;
-    const index = schema.index();
-    assert.equal(Object.getPrototypeOf(index), Object.prototype);
-    assert.deepEqual(indexSummary(index), expected.index);
-    assert.deepEqual(summary(schema.get(selector)), expected.canonical);
+    const { actual, indices } = cases();
+    assert.equal(Object.getPrototypeOf(indices[path]), Object.prototype);
+    assert.deepEqual(actual.registries[path], expected);
     assert.deepEqual(summary(schema.get(selector, 'canonical')), expected.canonical);
-    assert.deepEqual(summary(schema.get(selector, 'llm')), expected.llm);
-    assert.deepEqual(schema.validate(selector, golden.invalid_payload), expected.report);
     assert.deepEqual(
       schema.validate(selector, JSON.parse(golden.invalid_payload)),
       expected.report
@@ -170,23 +175,40 @@ for (const [path, expected] of Object.entries(golden.registries)) {
 }
 
 test('a schema example validates against its own schema', () => {
-  const document = facade.valuations.schema.get('bond.schema.json');
-  assert.deepEqual(facade.valuations.schema.validate('bond.schema.json', document.examples[0]), []);
-  assert.deepEqual(facade.schema.validate('bond.schema.json', document.examples[0]), []);
+  const { bond } = cases();
+  assert.deepEqual(facade.valuations.schema.validate('bond.schema.json', bond.examples[0]), []);
+  assert.deepEqual(facade.schema.validate('bond.schema.json', bond.examples[0]), []);
 });
 
 test('schema.domains lists the domains of the workspace index', () => {
-  assert.deepEqual(facade.schema.domains(), golden.domains);
-  const domains = new Set(facade.schema.index().artifacts.map((row) => row.domain));
+  const { actual, indices } = cases();
+  assert.deepEqual(actual.domains, golden.domains);
+  const { artifacts } = indices[''];
+  const domains = new Set(artifacts.map((row) => row.domain));
   assert.deepEqual([...domains].sort(), golden.domains);
+
+  // The models and factor crates both contribute to the models domain.
+  for (const name of ['almgren_chriss_model', 'position_risk_request']) {
+    const path = `schemas/models/1/${name}.schema.json`;
+    const row = artifacts.find((entry) => entry.path === path);
+    assert.equal(row?.domain, 'models', path);
+    assert.equal(facade.schema.get(row.$id).$id, row.$id);
+  }
+
+  const selector = 'almgren_chriss_model.schema.json';
+  const params = { gamma: 0, eta: 1e-5, delta: 1 };
+  assert.deepEqual(facade.schema.validate(selector, params), []);
+  const failures = facade.schema.validate(selector, { ...params, delta: 0 });
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].pointer, '/delta');
 });
 
 test('the cashflow schema registry resolves every indexed URI', () => {
-  const schema = facade.cashflows.schema;
-  const ids = schema.index().artifacts.map(({ $id }) => $id);
+  const { actual, indices } = cases();
+  const ids = indices.cashflows.artifacts.map(({ $id }) => $id);
   assert.deepEqual(ids.sort(), Object.keys(golden.cashflows_resources).sort());
   for (const [uri, expected] of Object.entries(golden.cashflows_resources)) {
-    assert.deepEqual(summary(schema.get(uri)), expected, uri);
+    assert.deepEqual(actual.cashflows_resources[uri], expected, uri);
   }
 });
 
@@ -195,7 +217,7 @@ test('instrument schema validation accepts the published example and reports fie
   const { json, envelope, typed } = golden.instrument;
   assert.deepEqual(envelope, []);
   assert.deepEqual(typed, []);
-  assert.deepEqual(schema.validate('instrument.schema.json', json), envelope);
+  assert.deepEqual(cases().actual.instrument.envelope, envelope);
   assert.deepEqual(schema.validate('bond.schema.json', JSON.parse(json)), typed);
 
   const broken = JSON.parse(json);

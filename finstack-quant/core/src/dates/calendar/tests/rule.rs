@@ -103,33 +103,29 @@ fn rule_fixed_fri_if_sat_mon_if_sun() {
         observed: Observed::FriIfSatMonIfSun,
     };
 
-    // 2026: July 4 is Saturday, observed on Friday July 3
-    assert!(
-        rule.applies(make_date(2026, 7, 3))
-            .expect("rule evaluation")
-    );
-    assert!(
-        !rule
-            .applies(make_date(2026, 7, 4))
-            .expect("rule evaluation")
-    );
-
-    // 2027: July 4 is Sunday, observed on Monday July 5
-    assert!(
-        !rule
-            .applies(make_date(2027, 7, 4))
-            .expect("rule evaluation")
-    );
-    assert!(
-        rule.applies(make_date(2027, 7, 5))
-            .expect("rule evaluation")
-    );
-
-    // 2025: July 4 is Friday, observed same day
-    assert!(
-        rule.applies(make_date(2025, 7, 4))
-            .expect("rule evaluation")
-    );
+    for (year, day, observed) in [
+        // Saturday moves to Friday, never to the following Monday.
+        (2020, 3, true),
+        (2020, 4, false),
+        (2020, 6, false),
+        (2026, 3, true),
+        (2026, 4, false),
+        // Sunday moves to Monday, never to the preceding Friday.
+        (2021, 2, false),
+        (2021, 4, false),
+        (2021, 5, true),
+        (2027, 4, false),
+        (2027, 5, true),
+        // A weekday stays on July 4.
+        (2025, 4, true),
+    ] {
+        let date = make_date(year, 7, day);
+        assert_eq!(
+            rule.applies(date).expect("rule evaluation"),
+            observed,
+            "{date}"
+        );
+    }
 }
 
 #[test]
@@ -422,38 +418,6 @@ fn rule_weekday_shift_before_materialize() {
     assert!(out[0] <= make_date(2025, 6, 15));
 }
 
-#[test]
-fn direction_after_finds_same_day() {
-    // If reference is already the target weekday, After should find it
-    let rule = Rule::WeekdayShift {
-        weekday: Weekday::Wednesday,
-        month: Month::January,
-        day: 1, // 2025: Jan 1 is Wednesday
-        dir: Direction::After,
-    };
-
-    assert!(
-        rule.applies(make_date(2025, 1, 1))
-            .expect("rule evaluation")
-    );
-}
-
-#[test]
-fn direction_before_finds_same_day() {
-    // If reference is already the target weekday, Before should find it
-    let rule = Rule::WeekdayShift {
-        weekday: Weekday::Wednesday,
-        month: Month::January,
-        day: 1, // 2025: Jan 1 is Wednesday
-        dir: Direction::Before,
-    };
-
-    assert!(
-        rule.applies(make_date(2025, 1, 1))
-            .expect("rule evaluation")
-    );
-}
-
 // Easter-Based Rules
 
 #[test]
@@ -522,72 +486,31 @@ fn rule_easter_known_dates_2020_2030() {
 
 #[test]
 fn rule_good_friday_is_3_days_before_easter_monday() {
-    let good_friday = Rule::EasterOffset(-3);
-    let easter_monday = Rule::EasterOffset(0);
-
     for year in 2020..=2030 {
-        let mut gf_out = SmallVec::<[Date; 1]>::new();
-        let mut em_out = SmallVec::<[Date; 1]>::new();
-
-        gf_out.extend(
-            good_friday
+        let occurrence = |offset| {
+            let dates = Rule::EasterOffset(offset)
                 .materialize_nominal(year)
-                .expect("rule evaluation"),
-        );
-        em_out.extend(
-            easter_monday
-                .materialize_nominal(year)
-                .expect("rule evaluation"),
-        );
-
-        assert_eq!(gf_out.len(), 1);
-        assert_eq!(em_out.len(), 1);
-
-        let diff = (em_out[0] - gf_out[0]).whole_days();
+                .expect("rule evaluation");
+            assert_eq!(dates.len(), 1, "Easter offset {offset} in {year}");
+            dates[0]
+        };
+        let good_friday = occurrence(-3);
+        let easter_sunday = occurrence(-1);
+        let easter_monday = occurrence(0);
         assert_eq!(
-            diff, 3,
-            "Good Friday should be 3 days before Easter Monday in {}",
-            year
+            (easter_monday - good_friday).whole_days(),
+            3,
+            "Good Friday in {year}"
         );
-    }
-}
-
-#[test]
-fn rule_easter_sunday_is_1_day_before_easter_monday() {
-    let easter_sunday = Rule::EasterOffset(-1);
-    let easter_monday = Rule::EasterOffset(0);
-
-    for year in 2020..=2030 {
-        let mut sun_out = SmallVec::<[Date; 1]>::new();
-        let mut mon_out = SmallVec::<[Date; 1]>::new();
-
-        sun_out.extend(
-            easter_sunday
-                .materialize_nominal(year)
-                .expect("rule evaluation"),
-        );
-        mon_out.extend(
-            easter_monday
-                .materialize_nominal(year)
-                .expect("rule evaluation"),
-        );
-
-        assert_eq!(sun_out.len(), 1);
-        assert_eq!(mon_out.len(), 1);
-
-        let diff = (mon_out[0] - sun_out[0]).whole_days();
         assert_eq!(
-            diff, 1,
-            "Easter Sunday should be 1 day before Easter Monday in {}",
-            year
+            (easter_monday - easter_sunday).whole_days(),
+            1,
+            "Easter Sunday in {year}"
         );
-
-        // Easter Sunday should always be a Sunday
         assert_eq!(
-            sun_out[0].weekday(),
+            easter_sunday.weekday(),
             time::Weekday::Sunday,
-            "Easter {} should fall on Sunday",
-            year
+            "Easter in {year}"
         );
     }
 }
@@ -627,15 +550,6 @@ fn rule_vernal_equinox_jp() {
         assert_eq!(date.month(), Month::March);
         assert!(date.day() >= 19 && date.day() <= 21);
     }
-}
-
-#[test]
-fn rule_vernal_equinox_jp_applies() {
-    // 2024: March 20
-    assert_eq!(
-        algo::vernal_equinox_jp_date(2024),
-        Some(make_date(2024, 3, 20))
-    );
 }
 
 // Span Rules (Multi-Day Holidays)
@@ -684,58 +598,6 @@ fn span_len3_cross_year() {
 // Observed Edge Cases
 
 #[test]
-fn rule_observed_friday_for_saturday() {
-    let rule = Rule::Fixed {
-        month: Month::July,
-        day: 4,
-        observed: Observed::FriIfSatMonIfSun,
-    };
-
-    // 2020: July 4 is Saturday
-    // Observed on Friday July 3
-    assert!(
-        rule.applies(make_date(2020, 7, 3))
-            .expect("rule evaluation")
-    );
-    assert!(
-        !rule
-            .applies(make_date(2020, 7, 4))
-            .expect("rule evaluation")
-    );
-    assert!(
-        !rule
-            .applies(make_date(2020, 7, 6))
-            .expect("rule evaluation")
-    );
-}
-
-#[test]
-fn rule_observed_monday_for_sunday() {
-    let rule = Rule::Fixed {
-        month: Month::July,
-        day: 4,
-        observed: Observed::FriIfSatMonIfSun,
-    };
-
-    // 2021: July 4 is Sunday
-    // Observed on Monday July 5
-    assert!(
-        rule.applies(make_date(2021, 7, 5))
-            .expect("rule evaluation")
-    );
-    assert!(
-        !rule
-            .applies(make_date(2021, 7, 4))
-            .expect("rule evaluation")
-    );
-    assert!(
-        !rule
-            .applies(make_date(2021, 7, 2))
-            .expect("rule evaluation")
-    );
-}
-
-#[test]
 fn rule_observed_next_monday_saturday() {
     let rule = Rule::Fixed {
         month: Month::December,
@@ -743,38 +605,18 @@ fn rule_observed_next_monday_saturday() {
         observed: Observed::NextMonday,
     };
 
-    // 2021: Dec 25 is Saturday
-    // UK style: observed on Monday Dec 27
-    assert!(
-        rule.applies(make_date(2021, 12, 27))
-            .expect("rule evaluation")
-    );
-    assert!(
-        !rule
-            .applies(make_date(2021, 12, 25))
-            .expect("rule evaluation")
-    );
-}
-
-#[test]
-fn rule_observed_next_monday_sunday() {
-    let rule = Rule::Fixed {
-        month: Month::December,
-        day: 25,
-        observed: Observed::NextMonday,
-    };
-
-    // 2022: Dec 25 is Sunday
-    // UK style: observed on Monday Dec 26
-    assert!(
-        rule.applies(make_date(2022, 12, 26))
-            .expect("rule evaluation")
-    );
-    assert!(
-        !rule
-            .applies(make_date(2022, 12, 25))
-            .expect("rule evaluation")
-    );
+    for (year, monday) in [(2021, 27), (2022, 26)] {
+        let nominal = make_date(year, 12, 25);
+        let observed = make_date(year, 12, monday);
+        assert!(
+            !rule.applies(nominal).expect("rule evaluation"),
+            "{nominal}"
+        );
+        assert!(
+            rule.applies(observed).expect("rule evaluation"),
+            "{observed}"
+        );
+    }
 }
 
 // Rule Combinations

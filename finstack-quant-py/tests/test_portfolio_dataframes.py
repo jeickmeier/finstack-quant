@@ -422,23 +422,13 @@ def test_portfolio_attribution_to_dataframe_is_single_row() -> None:
     assert all(nullable for _, _, nullable in report.to_arrow().schema())
     # Money is flattened: a float column plus one shared currency column,
     # never a nested dict.
-    assert df.iloc[0]["currency"] == "USD"
-    assert bool(df.iloc[0]["result_invalid"]) is False
-
-
-def test_portfolio_attribution_columns_carry_their_own_factor() -> None:
-    """Each ``Money`` column reads back the accessor it claims to render.
-
-    This is the column-mapping guard: with distinct values on the movers, a
-    frame that shuffled two of these columns fails here.
-    """
-    result, df = _moving_attribution()
     row = df.iloc[0]
-
+    assert row["currency"] == "USD"
+    assert bool(row["result_invalid"]) is False
     for column in ATTRIBUTION_COLUMNS:
         if column in {"currency", "result_invalid"}:
             continue
-        assert row[column] == pytest.approx(getattr(result, column).amount), column
+        assert row[column] == pytest.approx(getattr(report, column).amount), column
 
 
 def test_portfolio_attribution_movers_are_mutually_distinct() -> None:
@@ -1055,8 +1045,13 @@ def _optimization_result() -> PortfolioOptimizationResult:
     return optimize_portfolio(spec, _market())
 
 
-def test_portfolio_optimization_result_to_dataframe_joins_weight_maps() -> None:
-    """The four position-keyed maps join into one frame indexed by position."""
+def test_portfolio_optimization_result_dataframe_cells_track_their_map() -> None:
+    """Every cell equals the map it claims to render, at a distinct value.
+
+    Maximising PV under value weighting concentrates the book into the larger
+    deposit, so the eight cells take five different numbers: a frame that
+    transposed two columns, or repeated one row, fails here.
+    """
     result = _optimization_result()
     df = result.to_pandas()
 
@@ -1071,17 +1066,6 @@ def test_portfolio_optimization_result_to_dataframe_joins_weight_maps() -> None:
     expected |= set(result.weight_deltas) | set(result.implied_quantities)
     assert set(df.index) == expected == {"USD-POS", "USD-POS-SMALL"}
     assert len(df) == len(expected)
-
-
-def test_portfolio_optimization_result_dataframe_cells_track_their_map() -> None:
-    """Every cell equals the map it claims to render, at a distinct value.
-
-    Maximising PV under value weighting concentrates the book into the larger
-    deposit, so the eight cells take five different numbers: a frame that
-    transposed two columns, or repeated one row, fails here.
-    """
-    result = _optimization_result()
-    df = result.to_pandas()
 
     for column, mapping in (
         ("current_weight", result.current_weights),
@@ -1118,11 +1102,7 @@ def test_portfolio_optimization_result_to_trade_dataframe() -> None:
     assert list(df["position_id"]) == [trade.position_id for trade in trades]
     assert list(df["delta_quantity"]) == pytest.approx([trade.delta_quantity for trade in trades])
 
-
-def test_portfolio_optimization_trade_dataframe_renders_each_trade() -> None:
-    """The two trades are a close-out and a top-up, and read back distinctly."""
-    df = _optimization_result().to_trade_table().to_pandas().set_index("position_id")
-
+    df = df.set_index("position_id")
     closed = df.loc["USD-POS-SMALL"]
     assert closed["instrument_id"] == "USD-DEP-SMALL"
     assert closed["trade_type"] == "close_out"

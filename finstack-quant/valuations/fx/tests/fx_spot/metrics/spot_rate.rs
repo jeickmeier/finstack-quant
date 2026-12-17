@@ -25,15 +25,6 @@ fn create_context(fx: FxSpot, as_of: Date) -> MetricContext {
 }
 
 #[test]
-fn test_spot_rate_basic() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let mut ctx = create_context(fx, test_date());
-
-    let rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
-    approx_eq(rate, 1.20, EPSILON, "Spot rate");
-}
-
-#[test]
 fn test_spot_rate_derived_from_pv() {
     // spot_rate = quote_amount / base_amount = PV / notional
     let fx = eurusd_with_notional(2_000_000.0, 1.22);

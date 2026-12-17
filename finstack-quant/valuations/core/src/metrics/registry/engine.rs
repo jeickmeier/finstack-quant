@@ -138,6 +138,11 @@ pub enum ShockBasis {
     PerCurveRate,
     /// One basis point on input rate quotes, with a rebuilt curve.
     RateQuote,
+    /// Downward primary quote shift with dependent projection curves refitted.
+    /// This has the opposite orientation to upward quote P&L.
+    PrimaryQuoteDown,
+    /// Downward shift of term cash and basis quotes at fixed overnight rates.
+    BasisQuoteDown,
     /// One basis point on the yield to the selected workout.
     WorkoutYield,
     /// One basis point on rates with the bond's option-adjusted spread fixed.

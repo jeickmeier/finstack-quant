@@ -216,6 +216,7 @@ from finstack_quant.cashflows.builder import (
 )
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
+from finstack_quant.reporting import tables
 from finstack_quant.valuations.instruments import (
     AssetPool,
     PoolAsset,
@@ -247,7 +248,7 @@ def first_lien_loan(number: int, balance: float, maturity: date) -> PoolAsset:
 # Two loans of USD 50m that repay on the first payment date, so the deal pays once.
 two_loans = [first_lien_loan(number, 50_000_000, FIRST_PAYMENT) for number in (1, 2)]
 
-print(
+tables.show(
     pd.DataFrame([
         {
             "loan": loan.id,
@@ -257,7 +258,8 @@ print(
             "industry": loan.industry,
         }
         for loan in two_loans
-    ]).to_string(index=False)
+    ]),
+    index=False,
 )
 ```
 {/* /notebook-block */}
@@ -295,7 +297,7 @@ def fixed_note(name: str, seniority: str, face: float, coupon: float, maturity: 
 # The three notes of the one-payment deal, most senior first.
 one_payment_notes = [fixed_note(*terms, FIRST_PAYMENT) for terms in CAPITAL_STRUCTURE]
 
-print(
+tables.show(
     pd.DataFrame([
         {
             "class": note.id,
@@ -305,7 +307,8 @@ print(
             "maturity": note.maturity,
         }
         for note in one_payment_notes
-    ]).to_string(index=False)
+    ]),
+    index=False,
 )
 ```
 {/* /notebook-block */}
@@ -344,7 +347,7 @@ def clo_deal(loans: list[PoolAsset], maturity: date) -> StructuredCredit:
 lesson28_deal = clo_deal(two_loans, FIRST_PAYMENT)
 
 # The notes declare no attachment points: the library derives them from the faces.
-print(
+tables.show(
     pd.DataFrame([
         {
             "class": note.id,
@@ -353,7 +356,8 @@ print(
             "detach_pct": note.detach_pct,
         }
         for note in lesson28_deal.tranches.tranches
-    ]).to_string(index=False)
+    ]),
+    index=False,
 )
 ```
 {/* /notebook-block */}
@@ -387,7 +391,7 @@ for tranche, receipt in receipts.items():
         "native_pv_usd": native.pv,
     })
 
-print(pd.DataFrame(waterfall_rows).to_string(index=False))
+tables.show(pd.DataFrame(waterfall_rows), index=False)
 ```
 {/* /notebook-block */}
 
@@ -414,6 +418,7 @@ from finstack_quant.models.correlation import (
     PortfolioLossConfig,
     simulate_portfolio_loss,
 )
+from finstack_quant.reporting import tables
 
 # A descriptor of a factor process. The loss simulation below does not take it as an engine.
 latent = LatentSingleFactor(volatility=0.15, mean_reversion=0.5)
@@ -451,7 +456,7 @@ for rho in (0.1, 0.5):
         })
 
 correlation_table = pd.DataFrame(correlation_rows)
-print(correlation_table.to_string(index=False))
+tables.show(correlation_table, index=False)
 
 # The same expected loss, spread over very different outcomes.
 fig, ax = plt.subplots(figsize=(8, 3.6))
@@ -650,7 +655,7 @@ for rho in (0.15, 0.25, 0.40):
         "protection_pv_usd": repriced.value.amount,
     })
 
-print(pd.DataFrame(base_correlation_rows).to_string(index=False))
+tables.show(pd.DataFrame(base_correlation_rows), index=False)
 ```
 {/* /notebook-block */}
 
@@ -718,8 +723,8 @@ except ValueError as error:
     discount_margin_error = str(error)
 
 print("Fixed-coupon discount-margin rejection:", discount_margin_error)
-print(mezzanine.to_pandas().T.to_string(header=False))
-print(scenarios.to_string(index=False))
+tables.show(mezzanine.to_pandas().T, header=False)
+tables.show(scenarios, index=False)
 print(f"First-writedown CDR: {breakeven:.4%}; model-price OAS: {oas.oas * 10_000:.6f} bp")
 ```
 {/* /notebook-block */}

@@ -28,6 +28,7 @@ from finstack_quant.core.market_data import (
     DiscountCurve,
     FxMatrix,
     FxPairConvention,
+    HazardCurve,
     MarketContext,
     VolSurface,
 )
@@ -162,11 +163,15 @@ class TestCreditDefaultSwap:
     def test_example_prices_and_exposes_typed_getters(self) -> None:
         cds = CreditDefaultSwap.example()
         assert cds.id == "CDS-CORP-5Y"
+        assert repr(cds).startswith(f'CreditDefaultSwap(id="{cds.id}",')
         assert cds.side == "pay"
         assert cds.convention == "isda_na"
         assert isinstance(cds.notional, Money)
         assert isinstance(cds.premium_leg, PremiumLegSpec)
+        assert cds.premium_leg.coupon_bp == 100
+        assert cds.premium_leg.end == datetime.date(2029, 3, 20)
         assert isinstance(cds.protection_leg, ProtectionLegSpec)
+        assert cds.protection_leg.settlement_delay == 0
         assert cds.upfront is None
         assert cds.doc_clause is None
         assert cds.doc_clause_effective == "xr14"
@@ -201,6 +206,7 @@ class TestCreditDefaultSwap:
             .build()
         )
         date, amount = cds.upfront
+        assert cds.protection_leg.settlement_delay == 3
         assert date == upfront_date
         assert amount.amount == pytest.approx(-250_000.0)
         assert cds.attributes.get_meta("desk") == "credit"
@@ -211,6 +217,34 @@ class TestCreditDefaultSwap:
         assert any(key.startswith("cs01") for key in keys), keys
         cs01 = price_instrument(cds, _credit_market(), "2024-06-20", "hazard_rate", metrics=["cs01"])["cs01"]
         assert math.isfinite(cs01)
+
+    def test_clean_spot_rebate_and_booked_upfront_use_separate_dates(self) -> None:
+        trade = datetime.date(2024, 7, 3)
+        # The 4 July holiday and the weekend push T+3 to Tuesday.
+        settlement = datetime.date(2024, 7, 9)
+        payment = datetime.date(2024, 7, 11)
+        market = MarketContext()
+        market.insert(DiscountCurve.flat("USD-OIS", trade, 0.05, "act_365f"))
+        market.insert(HazardCurve.flat("CORP-HAZARD", trade, 0.0, 0.4, "act_365f"))
+        params = _cds_trade_params()
+        params.update(notional=Money(36_000_000, USD), start="2024-06-20", end=payment)
+
+        # With no defaults the booked receipt offsets the only coupon on July 11.
+        # The remaining trade is a receipt of the accrued rebate on July 9.
+        cds = CreditDefaultSwap.from_convention("isda_na", 100.0, params)
+        booked = cds.to_builder().upfront((payment, Money(-22_000.0, USD))).build()
+        cash = CreditDefaultSwap.from_convention("isda_na", 0.0, params)
+        rebate = cash.to_builder().upfront((settlement, Money(-14_000.0, USD))).build()
+        expected = price_instrument(rebate, market, trade).price
+        assert price_instrument(booked, market, trade).price == pytest.approx(expected, abs=1e-6, rel=0)
+
+    def test_clean_par_spread_reprices_to_zero(self) -> None:
+        trade = datetime.date(2024, 7, 3)
+        market = _credit_market()
+        cds = CreditDefaultSwap.from_convention("isda_na", 100.0, _cds_trade_params())
+        result = price_instrument(cds, market, trade, metrics=["par_spread"])
+        par = CreditDefaultSwap.from_convention("isda_na", result["par_spread"], _cds_trade_params())
+        assert price_instrument(par, market, trade).price == pytest.approx(0.0, abs=1e-6)
 
     def test_par_spread_is_close_to_flat_hazard_spread(self) -> None:
         cds = CreditDefaultSwap.example()
@@ -259,7 +293,7 @@ class TestCreditDefaultSwap:
                     calendar_id="usny",
                 )
             )
-            .protection_leg(ProtectionLegSpec("CORP-HAZARD", 0.4, 3))
+            .protection_leg(ProtectionLegSpec("CORP-HAZARD", 0.4, 0))
             .build()
         )
         assert cds.to_json() == typed.to_json()
@@ -269,18 +303,17 @@ class TestCreditDefaultSwap:
         assert 90.0 < result["par_spread"] < 150.0
 
     @pytest.mark.parametrize(
-        ("convention", "currency", "calendar", "rule", "lag"),
+        ("convention", "currency", "calendar", "rule"),
         [
-            ("isda_na", "USD", "usny", "following", 3),
-            ("isda_eu", "EUR", "target2", "modified_following", 1),
-            ("isda_as", "JPY", "jpto", "modified_following", 3),
-            # The Asian family's own record is Tokyo, whatever the notional's currency.
-            ("isda_as", "AUD", "jpto", "modified_following", 3),
-            ("custom", "USD", "nyse", "modified_following", 3),
+            ("isda_na", "USD", "usny", "following"),
+            ("isda_eu", "EUR", "target2", "modified_following"),
+            ("isda_as", "JPY", "jpto", "modified_following"),
+            ("isda_as", "AUD", "auce", "modified_following"),
+            ("custom", "USD", "nyse", "modified_following"),
         ],
     )
-    def test_from_convention_reads_the_conventions_own_record(
-        self, convention: str, currency: str, calendar: str, rule: str, lag: int
+    def test_from_convention_resolves_calendar_by_family_and_currency(
+        self, convention: str, currency: str, calendar: str, rule: str
     ) -> None:
         params = _cds_trade_params()
         params["notional"] = Money(10_000_000.0, Currency(currency))
@@ -288,7 +321,7 @@ class TestCreditDefaultSwap:
         assert cds.convention == convention
         assert cds.premium_leg.calendar_id == calendar
         assert cds.premium_leg.business_day_convention == rule
-        assert cds.protection_leg.settlement_delay == lag
+        assert cds.protection_leg.settlement_delay == 0
 
     def test_from_convention_rejects_bad_inputs(self) -> None:
         params = _cds_trade_params()
@@ -310,13 +343,6 @@ class TestCreditDefaultSwap:
     def test_builder_repr_reports_consumption(self) -> None:
         builder = CreditDefaultSwap.builder().id("CDS-R").notional(Money(1_000_000.0, USD)).side("pay")
         assert repr(builder) == "CreditDefaultSwapBuilder(consumed=False)"
-
-    def test_instrument_repr_identifies_the_swap(self) -> None:
-        swap = CreditDefaultSwap.example()
-        assert repr(swap).startswith(f'CreditDefaultSwap(id="{swap.id}",')
-        assert swap.side == "pay"
-        assert swap.premium_leg.coupon_bp == 100
-        assert swap.premium_leg.end == datetime.date(2029, 3, 20)
 
     def test_iso_string_dates_and_margin_spec_dict(self) -> None:
         premium, protection = _cds_legs()
@@ -803,7 +829,7 @@ class TestFxForward:
         assert 1.10 < forward < 1.13
 
     def test_from_trade_date_and_forward_points(self) -> None:
-        fwd = FxForward.from_trade_date({
+        params = {
             "id": "EURUSD-3M",
             "base_currency": "EUR",
             "quote_currency": "USD",
@@ -817,9 +843,15 @@ class TestFxForward:
             "settlement_days": 2,
             "business_day_convention": "modified_following",
             "preserve_business_eom": False,
-        })
+        }
+        fwd = FxForward.from_trade_date(params)
         assert fwd.contract_rate is None
-        assert fwd.maturity > datetime.date(2025, 4, 10)
+        assert fwd.maturity == datetime.date(2025, 4, 17)
+        for key in ("settlement_days", "base_calendar_id", "business_day_convention", "preserve_business_eom"):
+            missing = {name: value for name, value in params.items() if name != key}
+            with pytest.raises(ValueError, match=key):
+                FxForward.from_trade_date(missing)
+
         with_points = fwd.with_forward_points(1.10, 0.0025)
         assert with_points.contract_rate == pytest.approx(1.1025)
         with_pips = fwd.with_forward_pips(1.10, 25.0, FxPairConvention("EUR", "USD", 0.0001))

@@ -424,6 +424,9 @@ fn bucket_path_full_tags_all_levels() {
     assert_eq!(spec.bucket_path(&tags, 1), Some("IG.EU".to_owned()));
     // Level 2: full path
     assert_eq!(spec.bucket_path(&tags, 2), Some("IG.EU.FIN".to_owned()));
+    // k == levels.len() is out of bounds.
+    assert_eq!(spec.bucket_path(&tags, 3), None);
+    assert_eq!(spec.bucket_path(&tags, 99), None);
 }
 
 #[test]
@@ -456,15 +459,6 @@ fn bucket_path_custom_dimension_uses_verbatim_key() {
     let tags = IssuerTags(m);
     assert_eq!(spec.bucket_path(&tags, 0), Some("HY".to_owned()));
     assert_eq!(spec.bucket_path(&tags, 1), Some("HY.USD".to_owned()));
-}
-
-#[test]
-fn bucket_path_k_beyond_levels_returns_none() {
-    let spec = spec_rating_region_sector();
-    let tags = tags_rrs("IG", "EU", "FIN");
-    // k == levels.len() is out of bounds.
-    assert_eq!(spec.bucket_path(&tags, 3), None);
-    assert_eq!(spec.bucket_path(&tags, 99), None);
 }
 
 #[test]

@@ -191,20 +191,6 @@ mod tests {
         assert!((x[0] - 0.0).abs() < 1e-10);
         // Y should drift: Y(1) = 4.5 + 0.02 * 1 = 4.52
         assert!((x[1] - 4.52).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_exact_schwartz_smith_spot_computation() {
-        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5).unwrap();
-        let process = SchwartzSmithProcess::new(params, 0.0, 4.5);
-        let disc = ExactSchwartzSmith::new();
-
-        let mut x = [0.0, 4.5];
-        let z = [0.0, 0.0];
-        let mut work = vec![];
-
-        disc.step(&process, 0.0, 1.0, &mut x, &z, &mut work)
-            .expect("valid simulation step");
 
         let spot = process.spot_from_state(&x);
         // S = exp(X + Y) = exp(0 + 4.52) ≈ 91.8

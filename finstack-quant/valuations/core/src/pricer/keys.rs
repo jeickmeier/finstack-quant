@@ -525,22 +525,10 @@ pub enum ModelKey {
     /// directional tridiagonal sweeps with explicit cross-derivative.
     #[serde(rename = "pde_adi_2d")]
     PdeAdi2D = 51,
-    /// Bloomberg CDSO numerical-quadrature model for credit-default-swap
-    /// options.
-    ///
-    /// Reference: Bloomberg L.P. Quantitative Analytics, *Pricing Credit
-    /// Index Options*, March 2012 (DOCS 2055833 ⟨GO⟩). The model
-    /// preserves the lognormal-spread assumption of the original
-    /// Black-on-spreads model but solves `O = P(t_e) · E[(V_te + H(K) +
-    /// D)+]` by numerical integration over the lognormal density. The
-    /// lognormal mean `m` is calibrated by Brent root finding so that
-    /// `F_0 = E[V_te]` (the no-knockout clean forward value); `H(K)` is
-    /// the strike-adjustment term `ξN(c − K)A(K)`; `D` is the realized
-    /// loss settlement. The closed-form Black-on-spreads model was
-    /// decommissioned on the Bloomberg CDSO terminal in 2010.
-    ///
-    /// Used for: CDS options (`InstrumentType::CdsOption`).
-    BloombergCdso = 52,
+    /// CDS option quadrature on lognormal spreads with dated CDS legs repriced
+    /// at each spread. Expected cash matches the clean delivered CDS and any
+    /// expected index front-end loss in exercise settlement units.
+    CdsSpreadQuadrature = 52,
     /// Tsiveriotis-Fernandes convertible model on a binomial equity lattice.
     ///
     /// The cash-only part of the bond is discounted at the risk-free rate plus
@@ -584,7 +572,7 @@ impl_key_strings!(
     RoughHestonFourier => "rough_heston_fourier",
     PdeCrankNicolson1D => "pde_crank_nicolson_1d",
     PdeAdi2D => "pde_adi_2d",
-    BloombergCdso => "bloomberg_cdso",
+    CdsSpreadQuadrature => "cds_spread_quadrature",
     TsiveriotisFernandes => "tsiveriotis_fernandes",
 );
 

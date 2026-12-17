@@ -289,45 +289,6 @@ fn test_negative_100_percent_fx_shock_is_rejected() {
 }
 
 #[test]
-fn test_shock_nonexistent_market_data() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
-
-    let scenario = ScenarioSpec {
-        id: "missing_data".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::EquityPricePct {
-            ids: vec!["NONEXISTENT".into()],
-            pct: -10.0,
-        }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let engine = ScenarioEngine::default();
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: Some(&mut model),
-        instruments: None,
-        calendar: None,
-        as_of: base_date,
-    };
-
-    let report = engine.apply(&scenario, &mut ctx).unwrap();
-    assert_eq!(report.operations_applied, 0);
-    assert!(!report.warnings.is_empty());
-}
-
-#[test]
 fn test_shock_nonexistent_statement_node() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();

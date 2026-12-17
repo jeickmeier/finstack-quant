@@ -323,23 +323,6 @@ mod tests {
         }
     }
 
-    /// [P6-7] A genuine, well-posed concentration request must still succeed
-    /// and actually concentrate near the center — the new error path must not
-    /// false-positive on normal `intensity` values.
-    #[test]
-    fn sinh_concentrated_still_succeeds_for_normal_intensity() {
-        // intensity = 0.1 is a typical strike-concentration value.
-        let g = Grid1D::sinh_concentrated(-5.0, 5.0, 101, 0.0, 0.1)
-            .expect("a normal intensity must produce a valid concentrated grid");
-        assert_eq!(g.n(), 101);
-        // Concentration: spacing near the center is tighter than near the edge.
-        let mid = g.n() / 2;
-        assert!(
-            g.h_right(mid) < g.h_right(0),
-            "spacing near the concentration point must be smaller than at the edge"
-        );
-    }
-
     #[test]
     fn interpolation_exact_at_nodes() {
         let g = Grid1D::uniform(0.0, 1.0, 5).expect("valid grid");

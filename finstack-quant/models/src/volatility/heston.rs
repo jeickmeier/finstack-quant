@@ -453,32 +453,6 @@ mod tests {
     }
 
     #[test]
-    fn call_price_positive_and_bounded() {
-        let p = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).expect("valid");
-        let call = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
-            };
-            crate::closed_form::heston_price(
-                &crate::types::OptionContractParams {
-                    spot: 100.0,
-                    strike: 100.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: 1.0,
-                    option_type: crate::types::OptionType::Call,
-                },
-                &dynamics.model,
-            )
-        }
-        .expect("checked Heston price");
-        assert!(call > 0.0, "Call should be positive, got {call}");
-        assert!(call < 100.0, "Call should be < spot, got {call}");
-    }
-
-    #[test]
     fn put_call_parity() {
         let model = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).unwrap();
         let contract = crate::types::OptionContractParams {
@@ -505,65 +479,23 @@ mod tests {
 
     #[test]
     fn moneyness_ordering() {
-        let p = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).expect("valid");
-        let itm = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
-            };
+        let model = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).expect("valid");
+        let [itm, atm, otm] = [90.0, 100.0, 110.0].map(|strike| {
             crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
-                    strike: 90.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
+                    strike,
+                    rate: 0.05,
+                    dividend_yield: 0.0,
                     time_to_expiry: 1.0,
                     option_type: crate::types::OptionType::Call,
                 },
-                &dynamics.model,
+                &model,
             )
-        }
-        .expect("checked Heston price");
-        let atm = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
-            };
-            crate::closed_form::heston_price(
-                &crate::types::OptionContractParams {
-                    spot: 100.0,
-                    strike: 100.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: 1.0,
-                    option_type: crate::types::OptionType::Call,
-                },
-                &dynamics.model,
-            )
-        }
-        .expect("checked Heston price");
-        let otm = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
-            };
-            crate::closed_form::heston_price(
-                &crate::types::OptionContractParams {
-                    spot: 100.0,
-                    strike: 110.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: 1.0,
-                    option_type: crate::types::OptionType::Call,
-                },
-                &dynamics.model,
-            )
-        }
-        .expect("checked Heston price");
-
+            .expect("checked Heston price")
+        });
+        assert!(atm > 0.0, "Call should be positive, got {atm}");
+        assert!(atm < 100.0, "Call should be < spot, got {atm}");
         assert!(itm > atm, "ITM > ATM: {itm:.4} vs {atm:.4}");
         assert!(atm > otm, "ATM > OTM: {atm:.4} vs {otm:.4}");
     }

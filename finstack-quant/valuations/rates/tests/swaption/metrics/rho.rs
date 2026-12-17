@@ -6,57 +6,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 
 #[test]
-fn test_rho_finite_and_reasonable() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-    let market = create_flat_market(as_of, 0.05, 0.30);
-
-    let result = swaption
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Rho],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let rho = *result.measures.get("rho").unwrap();
-
-    assert!(rho.is_finite(), "Rho should be finite");
-    // Rho can be positive or negative for swaptions depending on maturity structure.
-    // For a 1M notional, 1Y-5Y swaption, rho per 1bp should be in the range of $10-$1000.
-    // See test_rho_parallel_bump_validation for the tighter magnitude check.
-    assert_reasonable(rho.abs(), 1.0, 10_000.0, "Rho magnitude");
-}
-
-#[test]
-fn test_rho_parallel_bump_validation() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-    let market = create_flat_market(as_of, 0.05, 0.30);
-
-    // Analytical rho (per 1bp)
-    let result = swaption
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Rho],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let rho_analytical = *result.measures.get("rho").unwrap();
-
-    // Rho should be finite and reasonable for ATM swaption.
-    // Swaption Rho is the sensitivity to the DISCOUNT curve only (the forward
-    // swap rate is held fixed).  For a 1M notional, 1Y-5Y payer swaption the
-    // discount-only rho is a small positive number — much smaller than the
-    // delta-dominated DV01 — and falls well below the old dual-curve figure.
-    assert!(rho_analytical.is_finite(), "Rho should be finite");
-    // Discount-only rho per 1bp for 1M notional 1Y into 5Y swaption.
-    assert_reasonable(rho_analytical.abs(), 0.1, 500.0, "Rho magnitude");
-}
-
-#[test]
 fn test_rho_sign_depends_on_moneyness() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let market = create_flat_market(as_of, 0.05, 0.30);
@@ -227,6 +176,7 @@ fn test_rho_is_discount_curve_only_not_dual_curve() {
         )
         .unwrap();
     let rho_metric = *result.measures.get("rho").unwrap();
+    assert_reasonable(rho_metric.abs(), 1.0, 500.0, "Discount-only rho magnitude");
 
     // The wired Rho must match the discount-only central-difference reference.
     // Both use the same ±1bp symmetric scheme so they should agree to within

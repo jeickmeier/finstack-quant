@@ -35,28 +35,9 @@ fn test_par_rate_matches_forward_curve() {
         0.001,
         "Par rate should match flat forward curve",
     );
-}
-
-#[test]
-fn test_par_rate_at_market_fra_is_fixed_rate() {
-    // For at-market FRA, par rate should equal the fixed rate
-    let market = standard_market(); // 5% flat
-    let fra = TestFraBuilder::new().fixed_rate(0.05).build();
-
-    let result = fra
-        .price_with_metrics(
-            &market,
-            BASE_DATE,
-            &[MetricId::ParRate],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let par_rate = *result.measures.get("par_rate").unwrap();
-
     approx_eq(
         par_rate,
-        fra.fixed_rate.to_f64().unwrap_or_default(),
+        fra.fixed_rate.to_f64().expect("valid fixed rate"),
         0.001,
         "At-market FRA par rate should equal fixed rate",
     );

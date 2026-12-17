@@ -55,16 +55,13 @@ def test_a_quote_as_text_is_refused_and_its_loaded_dict_equals_the_dict() -> Non
         compute_quotes(bond, MARKET, AS_OF, '{"ytm": 0.05}')
 
 
-def test_a_price_returns_from_its_yield() -> None:
+def test_what_does_not_apply_is_none_and_round_trips() -> None:
     bond = Bond.example()
     quotes = compute_quotes(bond, MARKET, AS_OF, {"clean_price_pct": 98.5})
     back = compute_quotes(bond, MARKET, AS_OF, {"ytm": quotes.ytm})
-    # YTM_TOLERANCE is 1e-12 on the yield axis: about duration times that, in percent.
+    # YTM_TOLERANCE is 1e-12 on the yield axis. Allow for conversion to a percentage price.
     assert back.clean_price_pct == pytest.approx(98.5, abs=1e-9)
 
-
-def test_what_does_not_apply_is_none_and_round_trips() -> None:
-    quotes = compute_quotes(Bond.example(), MARKET, AS_OF, {"clean_price_pct": 98.5})
     assert quotes.discount_margin is None
     assert json.loads(quotes.to_json())["discount_margin"] is None
     assert json.loads(BondQuoteSet.from_json(quotes.to_json()).to_json()) == json.loads(quotes.to_json())

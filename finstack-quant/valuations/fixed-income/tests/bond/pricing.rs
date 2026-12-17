@@ -48,40 +48,6 @@ fn create_flat_curve(rate: f64, base_date: Date, id: &str) -> DiscountCurve {
 }
 
 #[test]
-fn test_bond_basic_pricing() {
-    let as_of = date!(2025 - 01 - 01);
-    let maturity = date!(2030 - 01 - 01);
-
-    let bond = Bond::fixed(
-        "PRICE_TEST",
-        Money::new(1000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .unwrap();
-
-    let disc_curve = create_flat_curve(0.05, as_of, "USD-OIS");
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve");
-
-    let pv = bond.value(&market, as_of).unwrap();
-
-    // At 5% curve with 5% coupon, should be near par.
-    // See PAR_BOND_COMPOUNDING_DEVIATION for explanation of expected deviation.
-    assert!(
-        (pv.amount() - 1000.0).abs() < PAR_BOND_COMPOUNDING_DEVIATION,
-        "Par bond should price near par, got {} (expected deviation < {:.1})",
-        pv.amount(),
-        PAR_BOND_COMPOUNDING_DEVIATION
-    );
-    assert_eq!(pv.currency(), Currency::USD);
-}
-
-#[test]
 fn test_bond_price_vs_yield() {
     let as_of = date!(2025 - 01 - 01);
     let maturity = date!(2030 - 01 - 01);
@@ -448,6 +414,13 @@ fn test_bond_curve_parallel_shift() {
         .insert(curve_base)
         .expect("insert market curve");
     let pv_base = bond.value(&market_base, as_of).unwrap();
+    assert_eq!(pv_base.currency(), Currency::USD);
+    assert!(
+        (pv_base.amount() - 1000.0).abs() < PAR_BOND_COMPOUNDING_DEVIATION,
+        "Par bond should price near par, got {} (expected deviation < {:.1})",
+        pv_base.amount(),
+        PAR_BOND_COMPOUNDING_DEVIATION
+    );
 
     // Curve shifted down 100bp to 4%
     let curve_down = create_flat_curve(0.04, as_of, "USD-OIS");

@@ -1,43 +1,13 @@
-//! FRA DV01 metric tests.
-//!
-//! DV01 (Dollar Value of 01 basis point) measures the sensitivity
-//! of FRA value to a 1bp parallel shift in both discount and forward curves.
-//!
-//! Note: Uses GenericParallelDv01 which bumps all referenced curves.
+//! Direct curve sensitivity tests for FRAs without a short-rate quote strip.
+//! The SWPM fixtures exercise the market quote convention.
 
 use crate::fra::common::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_test_support::assertions::{assert_finite, assert_positive};
+use finstack_quant_valuations_test_support::assertions::assert_finite;
 use time::macros::date;
-
-#[test]
-fn test_dv01_standard_fra() {
-    let market = standard_market();
-    let fra = create_standard_fra();
-
-    let result = fra
-        .price_with_metrics(
-            &market,
-            BASE_DATE,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    assert_finite(dv01, "DV01 should be finite");
-    // 3M FRA on $1MM should have reasonable DV01 (10-500 range)
-    in_range(
-        dv01.abs(),
-        10.0,
-        500.0,
-        "DV01 should be in reasonable range",
-    );
-}
 
 #[test]
 fn test_dv01_scales_with_notional() {
@@ -131,47 +101,7 @@ fn test_dv01_scales_with_tenor() {
 }
 
 #[test]
-fn test_dv01_receive_fixed_negative() {
-    let market = standard_market();
-    let fra = TestFraBuilder::new().receive_fixed(true).build(); // true = receive fixed
-
-    let result = fra
-        .price_with_metrics(
-            &market,
-            BASE_DATE,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // Receive fixed: when rates rise, you lose value (negative DV01)
-    assert_negative(dv01, "Receive-fixed FRA should have negative DV01");
-}
-
-#[test]
-fn test_dv01_pay_fixed_positive() {
-    let market = standard_market();
-    let fra = TestFraBuilder::new().receive_fixed(false).build(); // false = pay fixed
-
-    let result = fra
-        .price_with_metrics(
-            &market,
-            BASE_DATE,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // Pay fixed: when rates rise, you gain value (positive DV01)
-    assert_positive(dv01, "Pay-fixed FRA should have positive DV01");
-}
-
-#[test]
-fn test_fra_pv01_matches_forward_pv01_br01() {
+fn test_fra_pv01_matches_forward_pv01() {
     let market = standard_market();
     let fra = create_standard_fra();
 
@@ -215,7 +145,7 @@ fn test_fra_dv01_is_not_pv01_for_off_market_fra() {
 
     assert!(
         (dv01 - pv01).abs() > 1e-6,
-        "FRA dv01 should include total rate-curve risk, not just forward BR01"
+        "FRA dv01 should include total rate-curve risk, including discount risk"
     );
 }
 
@@ -331,7 +261,7 @@ fn test_dv01_different_day_counts() {
 }
 
 #[test]
-fn test_pv01_alias() {
+fn test_pv01_standalone() {
     let market = standard_market();
     let fra = create_standard_fra();
 
@@ -346,5 +276,5 @@ fn test_pv01_alias() {
 
     let pv01 = *result.measures.get("pv01").unwrap();
 
-    assert_finite(pv01, "PV01 (DV01 alias) should work");
+    assert_finite(pv01, "Standalone projection PV01 should be finite");
 }

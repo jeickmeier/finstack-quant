@@ -1,10 +1,12 @@
 //! Fluent forward-curve builder and construction validation.
 
+use super::super::ShortRateQuotes;
 use super::super::common::factor::{FactorBuildInput, FactorCore, FactorTransform};
 use super::ForwardCurve;
 use crate::dates::{Date, DayCount, Tenor};
 use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
 use crate::types::CurveId;
+use std::sync::Arc;
 
 /// Fluent builder for [`ForwardCurve`].
 ///
@@ -39,6 +41,7 @@ pub struct ForwardCurveBuilder {
     pub(super) style: Option<InterpStyle>,
     pub(super) extrapolation: Option<ExtrapolationPolicy>,
     pub(super) rate_calibration: Option<super::super::RateCalibrationRecipe>,
+    pub(super) short_rate_quotes: Option<Arc<ShortRateQuotes>>,
     pub(super) fx_policy: Option<String>,
     pub(super) transform: Option<FactorTransform>,
 }
@@ -142,6 +145,27 @@ impl ForwardCurveBuilder {
         self
     }
 
+    /// Attach market quotes for short-end curve reconstruction.
+    ///
+    /// # Arguments
+    ///
+    /// * `quotes` - Adjusted ACT/360 periods and decimal market rates, with
+    ///   optional term basis inputs. Mutually exclusive with [`Self::rate_calibration`].
+    pub fn short_rate_quotes(self, quotes: ShortRateQuotes) -> Self {
+        self.short_rate_quotes_opt(Some(quotes))
+    }
+
+    /// Set or remove the inputs for short-end quote risk.
+    ///
+    /// # Arguments
+    ///
+    /// * `quotes` - Dated ACT/360 observations as in [`Self::short_rate_quotes`],
+    ///   or `None` to clear previously attached observations.
+    pub fn short_rate_quotes_opt(mut self, quotes: Option<ShortRateQuotes>) -> Self {
+        self.short_rate_quotes = quotes.map(Arc::new);
+        self
+    }
+
     /// Stamp an opaque FX policy on the curve.
     pub fn fx_policy(mut self, policy: impl Into<String>) -> Self {
         self.fx_policy = Some(policy.into());
@@ -166,7 +190,8 @@ impl ForwardCurveBuilder {
     /// `interp`, `extrapolation`) is missing, the day-count clock is unsupported
     /// or lacks its `Bus/252` calendar, pillars are not strictly increasing or
     /// contain non-finite / non-positive factors, or fewer than two points remain
-    /// after normalization.
+    /// after normalization. Also rejects invalid short-end quotes, or quotes
+    /// attached to a transformed curve or alongside a generic calibration recipe.
     pub fn build(self) -> crate::Result<ForwardCurve> {
         let core = FactorCore::build(
             "ForwardCurve",
@@ -182,11 +207,22 @@ impl ForwardCurveBuilder {
             },
         )?;
 
+        if let Some(quotes) = &self.short_rate_quotes {
+            if self.rate_calibration.is_some() || core.transform.is_some() {
+                return Err(crate::Error::Validation(
+                    "short_rate_quotes cannot coexist with rate_calibration or a curve transform"
+                        .into(),
+                ));
+            }
+            quotes.validate(core.base, &self.id)?;
+        }
+
         Ok(ForwardCurve {
             id: self.id,
             core,
             index_tenor: self.index_tenor,
             rate_calibration: self.rate_calibration,
+            short_rate_quotes: self.short_rate_quotes,
             fx_policy: self.fx_policy,
         })
     }

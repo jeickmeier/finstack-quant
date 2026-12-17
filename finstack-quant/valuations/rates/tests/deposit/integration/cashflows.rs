@@ -6,43 +6,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 
 #[test]
-fn test_cashflow_generation_separates_principal_and_interest() {
-    // Setup
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base)
-        .start_date(base)
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.03)
-        .build();
-
-    // Execute
-    let flows = dep.dated_cashflows(&ctx, base).unwrap();
-
-    // Initial principal, maturity interest, and maturity principal.
-    assert_eq!(flows.len(), 3, "Expected classified maturity cashflows");
-
-    // First flow (payment at start)
-    assert_eq!(flows[0].0, base);
-    assert_eq!(flows[0].1.currency(), Currency::USD);
-    assert!(
-        flows[0].1.amount() < 0.0,
-        "First flow should be negative (payment)"
-    );
-
-    // Maturity interest precedes principal in the canonical schedule order.
-    assert_eq!(flows[1].0, date(2025, 7, 1));
-    assert_eq!(flows[1].1.currency(), Currency::USD);
-    assert!(
-        flows[1].1.amount() > 0.0,
-        "Second flow should be positive (receipt)"
-    );
-    assert_eq!(flows[2].0, date(2025, 7, 1));
-    assert_eq!(flows[2].1, dep.notional);
-}
-
-#[test]
 fn test_cashflow_redemption_amount() {
     // Setup
     let base = date(2025, 1, 1);
@@ -93,6 +56,28 @@ fn test_cashflow_conservation_of_value() {
     // holder-view `value` excludes flows on `as_of` and would differ by the
     // initial notional.
     let flows = dep.dated_cashflows(&ctx, base).unwrap();
+
+    // Initial principal, maturity interest, and maturity principal.
+    assert_eq!(flows.len(), 3, "Expected classified maturity cashflows");
+
+    // First flow (payment at start)
+    assert_eq!(flows[0].0, base);
+    assert_eq!(flows[0].1.currency(), Currency::USD);
+    assert!(
+        flows[0].1.amount() < 0.0,
+        "First flow should be negative (payment)"
+    );
+
+    // Maturity interest precedes principal in the canonical schedule order.
+    assert_eq!(flows[1].0, date(2025, 7, 1));
+    assert_eq!(flows[1].1.currency(), Currency::USD);
+    assert!(
+        flows[1].1.amount() > 0.0,
+        "Second flow should be positive (receipt)"
+    );
+    assert_eq!(flows[2].0, date(2025, 7, 1));
+    assert_eq!(flows[2].1, dep.notional);
+
     let npv = dep.npv_raw(&ctx, base).unwrap();
 
     // Manually discount flows

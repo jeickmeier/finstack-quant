@@ -66,45 +66,6 @@ fn create_test_market() -> MarketContext {
 }
 
 #[test]
-fn test_commodity_swap_pricing() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let market = create_test_market();
-
-    let swap = CommoditySwap::builder()
-        .id(InstrumentId::new("NG-TEST"))
-        .underlying(CommodityUnderlyingParams::new(
-            "Energy",
-            "NG",
-            "MMBTU",
-            Currency::USD,
-        ))
-        .quantity(10000.0)
-        .fixed_price(3.50) // Same as spot
-        .forward_curve_id(CurveId::new("NG-SPOT-AVG"))
-        .side(PayReceive::Pay)
-        .start_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
-        .maturity(Date::from_calendar_date(2025, Month::June, 30).unwrap())
-        .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
-        .discount_curve_id(CurveId::new("USD-OIS"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("should build");
-
-    let npv = swap.value(&market, as_of).expect("should price");
-
-    // Verify basic properties
-    assert_eq!(npv.currency(), Currency::USD);
-
-    // In contango (forward > spot), pay-fixed swap should have positive NPV
-    // because the floating leg receives higher forward prices
-    assert!(
-        npv.amount() > 0.0,
-        "Pay-fixed swap in contango should have positive NPV, got {}",
-        npv.amount()
-    );
-}
-
-#[test]
 fn test_commodity_swap_payment_schedule() {
     let start = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let end = Date::from_calendar_date(2025, Month::December, 31).unwrap();
@@ -192,6 +153,13 @@ fn test_commodity_swap_receive_fixed() {
 
     let npv_pay = pay_fixed.value(&market, as_of).expect("should price");
     let npv_recv = receive_fixed.value(&market, as_of).expect("should price");
+
+    assert_eq!(npv_pay.currency(), Currency::USD);
+    assert!(
+        npv_pay.amount() > 0.0,
+        "Pay-fixed swap in contango should have positive NPV, got {}",
+        npv_pay.amount()
+    );
 
     // NPVs should be opposite (within floating point tolerance)
     let diff = (npv_pay.amount() + npv_recv.amount()).abs();

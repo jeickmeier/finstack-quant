@@ -5170,7 +5170,7 @@ Testing policy is maintained in the governing decisions:
 
 | Policy | Authority |
 | --- | --- |
-| Behavior and invariant coverage; regressions that fail without the fix and identify the failure mode | [ADR 0039](docs/decisions/standards/0039-behavior-and-invariant-tests.md) |
+| Test production behavior directly without shortcuts, additional pricing or business logic, or methodology overrides. Regressions fail without the fix and identify the failure mode. | [ADR 0039](docs/decisions/standards/0039-behavior-and-invariant-tests.md) |
 | Independently justified expected values and protected tolerances | [ADR 0014](docs/decisions/project/0014-financial-reference-evidence.md) |
 | Evidence for every promised execution mode and thread-count class; tolerance tests do not prove bit identity | [ADR 0021](docs/decisions/standards/0021-reproducibility-guarantees.md) |
 | Shared definitions for scoped and full verification | [ADR 0034](docs/decisions/standards/0034-code-standards-authority.md) |

@@ -5,23 +5,6 @@ use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations_core::metrics::MetricId;
 
 #[test]
-fn test_yf_act360_6_months() {
-    // Setup
-    let base = date(2025, 1, 1);
-    let dep = DepositBuilder::new(base)
-        .maturity(date(2025, 7, 1))
-        .day_count(DayCount::Act360)
-        .build();
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    // Execute
-    let yf = compute_metric(&dep, &ctx, base, MetricId::Yf);
-
-    // Validate - approximately 0.5 years for 6 months
-    assert!(yf > 0.48 && yf < 0.52, "YF: {}", yf);
-}
-
-#[test]
 fn test_yf_act365_one_year() {
     // Setup
     let base = date(2025, 1, 1);
@@ -77,6 +60,10 @@ fn test_yf_different_conventions_give_different_results() {
     let yf_365 = compute_metric(&dep_365, &ctx, base, MetricId::Yf);
 
     // Validate
+    assert!(
+        yf_360 > 0.48 && yf_360 < 0.52,
+        "Six-month ACT/360 fraction: {yf_360}"
+    );
     assert_ne!(yf_360, yf_365);
     assert!(yf_360 > yf_365); // Act/360 > Act/365 for same period
 }
@@ -101,10 +88,9 @@ fn test_yf_scales_with_period_length() {
 }
 
 #[test]
-fn test_yf_zero_period() {
-    // Setup - same start and end date is invalid
+fn deposit_builder_rejects_equal_start_and_maturity_without_rate() {
     let base = date(2025, 1, 1);
-    let result = finstack_quant_valuations_rates::deposit::Deposit::builder()
+    let err = finstack_quant_valuations_rates::deposit::Deposit::builder()
         .id(finstack_quant_core::types::InstrumentId::new("DEP-ZERO-YF"))
         .notional(
             finstack_quant_core::money::Money::new(
@@ -115,12 +101,14 @@ fn test_yf_zero_period() {
         )
         .start_date(base)
         .maturity(base)
-        .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .day_count(DayCount::Act360)
         .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-        .build();
+        .build()
+        .expect_err("Zero period deposit should fail construction");
 
     assert!(
-        result.is_err(),
-        "Zero period deposit should fail construction"
+        matches!(&err, finstack_quant_core::Error::Validation(message)
+            if message.contains("must be after start date")),
+        "expected a date-ordering error, got {err}"
     );
 }

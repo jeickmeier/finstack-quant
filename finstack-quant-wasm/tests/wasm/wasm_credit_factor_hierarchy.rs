@@ -116,17 +116,14 @@ fn credit_factor_model_round_trips_through_json() {
     );
 }
 
-/// Calibrate a minimal model, serialize it, and verify the JSON contains
-/// the canonical namespaced `schema` marker.
+/// Level indices are strict whole numbers: `1.5` and `-1` throw instead of
+/// truncating or wrapping to another hierarchy level.
 #[wasm_bindgen_test]
-fn calibrate_then_decompose_round_trip() {
-    let config_json = minimal_config_json();
-    let inputs_json = minimal_inputs_json();
-
-    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(&config_json)))
+fn level_values_reject_non_integer_indices() {
+    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(&minimal_config_json())))
         .expect("JsCreditCalibrator::new must succeed");
     let model = calibrator
-        .calibrate(JsValue::from(&inputs_json))
+        .calibrate(JsValue::from(&minimal_inputs_json()))
         .expect("calibrate must succeed on minimal inputs");
     let model_json = model.to_json().expect("to_json must succeed");
 
@@ -137,17 +134,7 @@ fn calibrate_then_decompose_round_trip() {
         "schema must match the canonical v1 marker"
     );
     assert_eq!(model.schema(), "finstack_quant.credit_factor_model/1");
-}
 
-/// Level indices are strict whole numbers: `1.5` and `-1` throw instead of
-/// truncating or wrapping to another hierarchy level.
-#[wasm_bindgen_test]
-fn level_values_reject_non_integer_indices() {
-    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(&minimal_config_json())))
-        .expect("JsCreditCalibrator::new must succeed");
-    let model = calibrator
-        .calibrate(JsValue::from(&minimal_inputs_json()))
-        .expect("calibrate must succeed on minimal inputs");
     let spreads = r#"{"ISSUER-A": 0.0150, "ISSUER-B": 0.0175, "ISSUER-C": 0.0200}"#;
     let levels = finstack_quant_wasm::api::models::factor::credit::decompose_levels(
         &model,

@@ -2,7 +2,7 @@
 
 - ID: VALUATIONS-RATES-02-FRA
 - Decision status: **Accepted — complete checked FRA fixing, settlement and risk package, 2026-11-14**.
-- Implementation status: Runtime and caller reconciliation pending. Observed behavior below describes the current implementation.
+- Implementation status: The December 2026 update below describes the implemented regular FRA and the change to risk selection in item 6. Other conventions remain subject to reconciliation.
 - Validation status: Source, published references and independent arithmetic reviewed. Runtime, calibration, reporting and host qualification pending.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
@@ -129,7 +129,30 @@
    [accepted FRA quote materialization](../calibration-framework/04-deposit-fra-materialization.md#accepted-decision-for-deposit-and-fra-materialization-and-prepared-clocks)
    and [forward calibration](../calibration-targets/04-forward-calibration.md).
 
-## Observed behavior
+## December 2026 implementation update
+
+For a regular term FRA, valuation and cashflow export now use the same
+advance settlement. Projection ends at publication. A supplied fixing
+that conflicts with the exact published series observation is rejected.
+Both accrual and settlement growth must be positive. At or after payment
+the holder has zero PV and no unique par rate.
+
+The implementation retains the existing metric keys. A projection curve
+carrying `short_rate_quotes` selects market quote risk. The calibration
+provider must first reproduce the supplied discount and projection factors.
+For these markets `dv01` reports the gain per bp decline in primary quotes
+after refitting the linked projection. When separate term quotes exist,
+`pv01` reports BR01 for a decline in term cash and basis quotes at fixed
+overnight rates. Without those respective inputs the direct curve measures
+use upward shifts. The market-specific shock basis distinguishes the two
+directions. `gamma` uses the DV01 driver in currency per bp squared.
+`forward_pv01` and `bucketed_dv01` always use direct curve shifts.
+
+The [SWPM reconciliation](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/RECONCILIATION.md)
+records the quote inputs, shock sizes, precision limits and the capture
+that lacks a contemporaneous strip.
+
+## Observed behavior at the November audit
 
 ### Choice, scope and rationale
 
@@ -154,7 +177,7 @@ Fixed rate and observed rates are decimal; reset lag is business days; quote-ris
 - [Pricing](../../../../finstack-quant/valuations/rates/tests/fra/pricing.rs), [cashflows](../../../../finstack-quant/valuations/rates/tests/fra/cashflows.rs), [QuantLib parity](../../../../finstack-quant/valuations/rates/tests/fra/quantlib_parity.rs), [DV01](../../../../finstack-quant/valuations/rates/tests/fra/metrics/dv01.rs): formula, lifecycle, external-reference and risk evidence with the scope encoded by each fixture; not executed in this audit.
 - [Hull](../../../REFERENCES.md#hull-options-futures), [ISDA conventions](../../../REFERENCES.md#isda-2006-definitions).
 
-## Evidence limits
+## Evidence limits at the November audit
 
 `market_dependencies` omits the forward curve and fixing series whenever `observed_fixing` exists, although today's/future-fixing pricing still prefers an available forward curve. This can hide a real curve dependency from generic sensitivity/risk tooling.
 
@@ -183,7 +206,7 @@ Fixed rate and observed rates are decimal; reset lag is business days; quote-ris
 These independently calculated cases cover selected dates, formula,
 cash cuts and direct risk. Existing FRA pricing and risk tests,
 the [QuantLib fixture generator](../../../../scripts/golden/quantlib/rates.py)
-and [Python golden route](../../../../finstack-quant-py/tests/golden/test_pricing_fra.py)
+and [Python golden route](../../../../finstack-quant-py/tests/golden/test_pricing.py)
 provide implementation qualification entry points.
 
 ## Follow-up tracking

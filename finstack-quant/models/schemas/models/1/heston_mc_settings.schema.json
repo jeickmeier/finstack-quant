@@ -944,6 +944,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Monte Carlo run settings of the Heston European pricer.",
+  "examples": [
+    {
+      "currency": "USD",
+      "num_paths": 2048,
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 52,
+        "type": "uniform"
+      }
+    }
+  ],
   "properties": {
     "capture": {
       "anyOf": [

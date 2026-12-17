@@ -31,7 +31,7 @@ pub struct HazardCalibrationInput {
 pub struct HazardCalibrationRecipe {
     /// Exact serialized `HazardCurveParams` used for the original solve.
     hazard_params: serde_json::Value,
-    /// Original par-spread or upfront inputs used to calibrate the curve.
+    /// Original par-spread, conventional quoted-spread or upfront inputs.
     calibration_inputs: Vec<HazardCalibrationInput>,
     /// Par-spread-only inputs used for quote-space spread risk.
     spread_risk_inputs: Vec<HazardCalibrationInput>,
@@ -67,7 +67,7 @@ impl HazardCalibrationRecipe {
     /// # Arguments
     ///
     /// * `hazard_params` - Exact serialized hazard-curve calibration parameters.
-    /// * `calibration_inputs` - Original par-spread or upfront quote bindings.
+    /// * `calibration_inputs` - Original par-spread, conventional quoted-spread or upfront quote bindings.
     /// * `spread_risk_inputs` - Par-spread quote bindings used for spread shocks.
     /// * `calibration_config` - Exact serialized solver and validation policy.
     ///
@@ -98,10 +98,18 @@ impl HazardCalibrationRecipe {
         &self.hazard_params
     }
 
-    /// Original par-spread or upfront inputs used to calibrate the curve.
+    /// Original par-spread, conventional quoted-spread or upfront inputs.
     #[inline]
     pub fn calibration_inputs(&self) -> &[HazardCalibrationInput] {
         &self.calibration_inputs
+    }
+
+    /// Whether any original pillar was quoted as upfront plus running coupon.
+    /// A conventional spread with a fixed coupon is still a spread quote.
+    pub fn has_upfront_quotes(&self) -> bool {
+        self.calibration_inputs
+            .iter()
+            .any(|input| input.quote["type"] == "cds_upfront")
     }
 
     /// Par-spread-only inputs used for quote-space spread risk.
@@ -197,7 +205,10 @@ fn validate_inputs(
             .get("type")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("");
-        if quote_type != "cds_par_spread" && quote_type != "cds_upfront" {
+        if !matches!(
+            quote_type,
+            "cds_par_spread" | "cds_quoted_spread" | "cds_upfront"
+        ) {
             return Err(crate::Error::Validation(format!(
                 "hazard {input_kind} replay quote '{id}' has unsupported type '{quote_type}'"
             )));
@@ -392,33 +403,34 @@ mod tests {
     }
 
     #[test]
-    fn hazard_calibration_recipe_rejects_upfront_spread_risk_input() {
-        let malformed = serde_json::json!({
-            "hazard_params": {"curve_id": "ACME-HZD"},
-            "calibration_inputs": [{
-                "quote": {
-                    "id": "CDS-5Y",
-                    "type": "cds_upfront",
-                    "pillar": {"date": "2030-03-20"}
-                },
-                "pillar_date": "2030-03-20",
-                "pillar_time": 5.0
-            }],
-            "spread_risk_inputs": [{
-                "quote": {
-                    "id": "CDS-5Y",
-                    "type": "cds_upfront",
-                    "pillar": {"date": "2030-03-20"}
-                },
-                "pillar_date": "2030-03-20",
-                "pillar_time": 5.0
-            }],
-            "calibration_config": {"fail_on_bad_fit": true}
-        });
-
-        assert!(
-            serde_json::from_value::<HazardCalibrationRecipe>(malformed).is_err(),
-            "spread-risk replay inputs must deserialize as par-spread quotes"
-        );
+    fn hazard_calibration_recipe_requires_par_risk_for_fixed_coupon_quotes() {
+        let par = input("CDS-5Y", "2030-03-20", 5.0);
+        let mut quoted = par.clone();
+        quoted.quote["type"] = "cds_quoted_spread".into();
+        quoted.quote["coupon_bp"] = 100.0.into();
+        let mut upfront = quoted.clone();
+        upfront.quote["type"] = "cds_upfront".into();
+        upfront
+            .quote
+            .as_object_mut()
+            .expect("quote")
+            .remove("spread_bp");
+        upfront.quote["upfront_basis"] = "clean".into();
+        upfront.quote["upfront_fraction"] = 0.009.into();
+        for (source, is_upfront) in [(quoted, false), (upfront, true)] {
+            let recipe = |risk: &HazardCalibrationInput| {
+                serde_json::from_value::<HazardCalibrationRecipe>(serde_json::json!({
+                    "hazard_params": {"curve_id": "ACME-HZD"},
+                    "calibration_inputs": [source],
+                    "spread_risk_inputs": [risk],
+                    "calibration_config": {"fail_on_bad_fit": true}
+                }))
+            };
+            let valid = recipe(&par).expect("fixed coupon source and par risk");
+            assert_eq!(valid.calibration_inputs()[0], source);
+            assert_eq!(valid.has_upfront_quotes(), is_upfront);
+            let error = recipe(&source).expect_err("fixed coupon risk");
+            assert!(error.to_string().contains("must be a par-spread"));
+        }
     }
 }

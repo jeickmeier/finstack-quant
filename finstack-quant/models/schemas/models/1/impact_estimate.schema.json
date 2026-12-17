@@ -3,6 +3,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Estimated market-impact execution *costs* from a trade.",
+  "examples": [
+    {
+      "cost_bp": 5.5,
+      "execution_risk": 16329.9316186,
+      "permanent_impact": 50.0,
+      "temporary_impact": 500.0,
+      "total_cost": 550.0
+    }
+  ],
   "properties": {
     "cost_bp": {
       "description": "Basis points of traded notional, null for a zero trade.",

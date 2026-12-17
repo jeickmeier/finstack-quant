@@ -111,6 +111,11 @@ impl std::fmt::Display for ResidualWeightingScheme {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct HazardCurveSolveConfig {
+    /// Use the fixed-coupon ISDA quote converter for every pillar of a clean
+    /// CDS curve. A conventional single-name or index spread activates this
+    /// automatically. The resolved setting persists for par-spread replay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub index_settlement: bool,
     /// Minimum allowed hazard rate (must be non-negative for survival monotonicity).
     pub hazard_hard_min: f64,
     /// Maximum allowed hazard rate.
@@ -137,6 +142,7 @@ pub struct HazardCurveSolveConfig {
 impl Default for HazardCurveSolveConfig {
     fn default() -> Self {
         Self {
+            index_settlement: false,
             hazard_hard_min: 0.0,
             hazard_hard_max: 10.0, // ~99.995% 1Y default probability
             weighting_scheme: ResidualWeightingScheme::default(),
@@ -987,11 +993,16 @@ mod fx_and_hierarchy_settings_tests {
     }
 
     #[test]
-    fn omitted_fx_section_is_no_fx_choice() {
-        let json = r#"{}"#;
-        let cfg: CalibrationConfig = serde_json::from_str(json).expect("empty JSON");
+    fn empty_json_uses_defaults_for_omitted_sections() {
+        let cfg: CalibrationConfig = serde_json::from_str("{}").expect("empty JSON");
         assert_eq!(cfg.fx, None);
         assert!(cfg.hierarchy.is_none());
+        assert!((cfg.vol_surface.validation_tolerance - 1e-3).abs() < 1e-15);
+        assert!((cfg.forward_curve.validation_tolerance - 1e-8).abs() < 1e-15);
+        assert_eq!(
+            cfg.forward_curve.weighting_scheme,
+            ResidualWeightingScheme::default()
+        );
     }
 
     #[test]
@@ -1000,24 +1011,6 @@ mod fx_and_hierarchy_settings_tests {
         assert!((cfg.vol_surface.validation_tolerance - 1e-3).abs() < 1e-15);
         cfg.validate()
             .expect("default vol-surface tolerance must be compatible with the solver");
-    }
-
-    #[test]
-    fn omitted_vol_surface_section_uses_defaults() {
-        let json = r#"{}"#;
-        let cfg: CalibrationConfig = serde_json::from_str(json).expect("empty JSON");
-        assert!((cfg.vol_surface.validation_tolerance - 1e-3).abs() < 1e-15);
-    }
-
-    #[test]
-    fn omitted_forward_curve_section_uses_defaults() {
-        let json = r#"{}"#;
-        let cfg: CalibrationConfig = serde_json::from_str(json).expect("empty JSON");
-        assert!((cfg.forward_curve.validation_tolerance - 1e-8).abs() < 1e-15);
-        assert_eq!(
-            cfg.forward_curve.weighting_scheme,
-            ResidualWeightingScheme::default()
-        );
     }
 
     #[test]

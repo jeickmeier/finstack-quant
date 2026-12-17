@@ -44,10 +44,3 @@ fn test_no_knockout_includes_pre_expiry_default_value() {
 fn test_knockout_default_for_new_instruments_is_false() {
     assert!(!CdsOption::example().unwrap().knockout);
 }
-
-#[test]
-fn test_existing_single_name_fixture_builder_pins_knockout_true() {
-    let as_of = date!(2025 - 01 - 01);
-    let option = CdsOptionBuilder::new().build(as_of);
-    assert!(option.knockout);
-}

@@ -128,33 +128,6 @@ fn test_dv01_formula_consistency() {
 }
 
 #[test]
-fn test_dv01_five_year_swap() {
-    // $1MM 5Y swap should have DV01 around $430
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_standard_swap(as_of, end, PayReceive::Receive);
-    let market = build_market(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    assert!(
-        dv01.abs() > 400.0 && dv01.abs() < 455.0,
-        "$1MM 5Y swap DV01 should be ~$430, got {}",
-        dv01
-    );
-}
-
-#[test]
 fn test_dv01_scales_with_notional() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
@@ -234,10 +207,12 @@ fn test_dv01_receive_vs_pay_opposite_signs() {
         .unwrap();
 
     assert!(
-        dv01_receive * dv01_pay < 0.0,
-        "Receive and pay DV01 should have opposite signs: receive={}, pay={}",
-        dv01_receive,
-        dv01_pay
+        dv01_receive > -455.0 && dv01_receive < -400.0,
+        "Expected receive-fixed DV01 near -$430, got {dv01_receive}"
+    );
+    assert!(
+        dv01_pay > 0.0,
+        "Expected positive pay-fixed DV01, got {dv01_pay}"
     );
 
     // Same swap, opposite direction: DV01 magnitudes must be exactly equal
@@ -365,92 +340,6 @@ fn test_dv01_higher_rates_lower_dv01() {
         "Higher rate should give lower DV01: 7%={}, 3%={}",
         dv01_7pct,
         dv01_3pct
-    );
-}
-
-#[test]
-fn test_dv01_receive_fixed_negative() {
-    // Receive fixed has negative DV01 (QuantLib/market standard)
-    // Rationale: Receiving fixed loses value when rates RISE
-    // (floating leg payments increase while fixed receipts stay constant)
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_standard_swap(as_of, end, PayReceive::Receive);
-    let market = build_market(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    assert!(
-        dv01 < 0.0,
-        "Receive fixed DV01 should be negative (market standard), got {}",
-        dv01
-    );
-}
-
-#[test]
-fn test_dv01_pay_fixed_positive() {
-    // Pay fixed has positive DV01 (QuantLib/market standard)
-    // Rationale: Paying fixed GAINS value when rates RISE
-    // (floating leg receipts increase while fixed payments stay constant)
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_standard_swap(as_of, end, PayReceive::Pay);
-    let market = build_market(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    assert!(
-        dv01 > 0.0,
-        "Pay fixed DV01 should be positive (market standard), got {}",
-        dv01
-    );
-}
-
-#[test]
-fn test_dv01_typical_range() {
-    // Verify DV01 is in reasonable range for typical swap
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_standard_swap(as_of, end, PayReceive::Receive);
-    let market = build_market(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // For $1MM, 5Y swap, DV01 should be in reasonable range
-    assert!(
-        dv01.abs() > 100.0 && dv01.abs() < 1000.0,
-        "DV01 {} outside typical range for $1MM 5Y swap",
-        dv01
     );
 }
 

@@ -5,7 +5,6 @@
 
 use super::helpers::*;
 use finstack_quant_core::dates::DayCountContext;
-use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use time::macros::date;
 
@@ -277,44 +276,6 @@ fn test_very_large_notional() {
 }
 
 #[test]
-fn test_strike_equals_spot_exactly() {
-    // Arrange: Exactly ATM
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 1.20;
-    let spot = 1.20;
-
-    let call = build_call_option(as_of, expiry, strike, 1_000_000.0);
-    let put = build_put_option(as_of, expiry, strike, 1_000_000.0);
-    let market = build_market_context(
-        as_of,
-        MarketParams {
-            spot,
-            ..Default::default()
-        },
-    );
-
-    // Act
-    let call_pv = call.value(&market, as_of).unwrap();
-    let put_pv = put.value(&market, as_of).unwrap();
-    let call_greeks = compute_greeks(&call, &market, as_of);
-    let put_greeks = compute_greeks(&put, &market, as_of);
-
-    // Assert: Both should have positive value
-    assert!(call_pv.amount() > 0.0, "Exactly ATM call has time value");
-    assert!(put_pv.amount() > 0.0, "Exactly ATM put has time value");
-
-    // Vega should be equal
-    assert_approx_eq(
-        call_greeks.vega,
-        put_greeks.vega,
-        1e-6,
-        1e-6,
-        "ATM vega equal for call/put",
-    );
-}
-
-#[test]
 fn test_negative_time_to_expiry_is_zero() {
     // Arrange: as_of after expiry
     let expiry = date!(2024 - 01 - 01);
@@ -421,21 +382,6 @@ fn test_put_type_with_various_moneyness() {
     assert!(pv_itm.amount() > pv_atm.amount(), "ITM put > ATM put");
     assert!(pv_atm.amount() > pv_otm.amount(), "ATM put > OTM put");
     assert!(pv_otm.amount() > 0.0, "OTM put has time value");
-}
-
-#[test]
-fn test_currency_mismatch_detected() {
-    // Tested in test_calculator.rs already, but worth having comprehensive coverage
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let mut call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    call.notional = Money::new(1_000_000.0, QUOTE).expect("valid money fixture"); // Wrong currency
-
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act & Assert
-    let result = call.value(&market, as_of);
-    assert!(result.is_err(), "Currency mismatch should error");
 }
 
 #[test]

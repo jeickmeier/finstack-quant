@@ -114,21 +114,16 @@ generated fixture, or `registry_coverage.rs` fails.
 Every expected number needs documented provenance. Without it a test can pass by
 matching incorrect library behavior, and a later fix looks like a regression.
 
-Acceptable sources, in rough order of preference:
+Follow [ADR 0039](../../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code).
+Build the case, call the production API and compare its unmodified output
+with a fixed reference in the same units. Never add pricing or business logic
+to tests or helpers, take shortcuts or override the production methodology.
 
-```rust
-// Mathematical invariant — no external reference needed.
-// Put-call parity: C - P = S*e^(-qT) - K*e^(-rT)
-let expected_diff = (forward_spot - pv_strike) * contract_size;
-
-// Analytical derivation, spelled out.
-// YTM = (100/80)^(1/5) - 1 for a 5Y zero priced at 80
-let expected_ytm = (100.0_f64 / 80.0).powf(1.0 / 5.0) - 1.0;
-
-// Round-trip self-test — expected is derived from the input.
-// Bootstrap hazard -> reprice the calibrating CDS -> NPV ~ 0
-assert!(npv.amount().abs() < 1.0);
-```
+For a zero-coupon bond, record the independently derived yield and its
+compounding convention in the case. Request the production YTM metric and
+assert it directly. For put–call parity, store the reference difference
+instead of discounting spot and strike in the test. A calibration round trip
+checks consistency only. Keep an independent pricing case for accuracy.
 
 External vendor references (QuantLib, Bloomberg, ISDA) belong in
 [`../golden/`](../golden/README.md), where the fixture schema forces a `source`,

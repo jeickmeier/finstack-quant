@@ -9,6 +9,8 @@ description: Improves existing code structure without changing externally observ
 
 Preserve behavior while making the next change cheaper, safer, and easier to reason about. Prefer the smallest structural change that materially improves local clarity, ownership, or extension cost.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Keep tests on the production path. Never move pricing or business logic into test helpers, keep an old pricer as a test reference, or override methodology to preserve a passing result.
+
 ## Load references selectively
 
 Do not load every reference by default. Open only the file that matches the current refactor.

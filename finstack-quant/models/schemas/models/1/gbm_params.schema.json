@@ -3,6 +3,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Geometric Brownian Motion parameters.",
+  "examples": [
+    {
+      "q": 0.01,
+      "r": 0.03,
+      "sigma": 0.2
+    }
+  ],
   "properties": {
     "q": {
       "description": "Dividend/foreign rate (annual)",

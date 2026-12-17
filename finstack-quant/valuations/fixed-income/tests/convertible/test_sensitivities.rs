@@ -413,7 +413,7 @@ fn test_spot_vol_surface() {
 }
 
 #[test]
-fn test_time_decay_sensitivity() {
+fn test_short_floating_and_long_fixed_convertibles_have_positive_prices() {
     // Compare short-dated vs long-dated convertibles
     let bond_short = create_floating_convertible(); // 1 year
     let bond_long = create_standard_convertible(); // 5 years
@@ -434,12 +434,12 @@ fn test_time_decay_sensitivity() {
     )
     .unwrap();
 
-    // Longer maturity should generally have higher option value
-    // (though this depends on coupon and other factors)
     assert!(
-        price_short.amount() > 0.0 && price_long.amount() > 0.0,
-        "Both maturities should price: short={}, long={}",
-        price_short.amount(),
-        price_long.amount()
+        price_short.amount() > 0.0 && price_short.amount().is_finite(),
+        "expected a positive finite one-year floating price, got {price_short:?}"
+    );
+    assert!(
+        price_long.amount() > 0.0,
+        "expected a positive five-year price, got {price_long:?}"
     );
 }

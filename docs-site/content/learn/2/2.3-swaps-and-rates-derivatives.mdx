@@ -103,6 +103,7 @@ from _shared.analyst_book import build_market
 import pandas as pd
 
 from finstack_quant.core.market_data import ForwardCurve, ScalarTimeSeries, VolSurface
+from finstack_quant.reporting import tables
 
 AS_OF = date(2025, 1, 15)
 
@@ -142,7 +143,7 @@ for surface_id in ("USD-CAP-VOL", "USD-SWPNVOL"):
 
 pillars = pd.DataFrame(rate_pillars, columns=["years", "forward_rate"])
 pillars["projection_factor"] = [factor for _, factor in knots]
-print(pillars.to_string(index=False))
+tables.show(pillars, index=False)
 print({"fixings": len(fixings), "first": str(fixings[0][0]), "last": str(fixings[-1][0])})
 ```
 {/* /notebook-block */}

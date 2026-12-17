@@ -17,12 +17,12 @@ impl MetricId {
     /// Present value of a basis point (PV01).
     ///
     /// Instrument-specific PV change for a one-basis-point move in the quoted
-    /// or primary rate driver documented by that instrument. For FRAs, this is
-    /// the signed projection-curve BR01/PV01; `ForwardPv01` exposes the same
-    /// projection-curve sensitivity under an explicit multi-curve name.
+    /// or primary rate driver documented by that instrument. For an FRA with
+    /// separate term cash and basis quotes this is BR01, the gain per bp
+    /// decline of both quotes at fixed overnight rates. Otherwise FRA PV01
+    /// equals the signed projection zero-rate sensitivity `ForwardPv01`.
     ///
-    /// Units: currency per 1bp. Positive means the position gains value when
-    /// the bumped driver rises; negative means it loses value.
+    /// Units: currency per 1bp. The rate shock basis identifies the direction.
     pub const Pv01: Self = Self(Cow::Borrowed("pv01"));
 
     /// Present value of fixed leg.

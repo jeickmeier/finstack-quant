@@ -3,6 +3,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Input ratios for the original Altman Z-Score (1968).",
+  "examples": [
+    {
+      "ebit_to_total_assets": 0.15,
+      "market_equity_to_total_liabilities": 2.0,
+      "retained_earnings_to_total_assets": 0.2,
+      "sales_to_total_assets": 1.8,
+      "working_capital_to_total_assets": 0.1
+    }
+  ],
   "properties": {
     "ebit_to_total_assets": {
       "description": "X3: EBIT / Total Assets.",

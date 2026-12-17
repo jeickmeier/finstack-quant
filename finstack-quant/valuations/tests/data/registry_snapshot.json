@@ -138,6 +138,7 @@
     "oas",
     "oid_eir_amortization",
     "oid_eir_rate",
+    "option_free_ytm",
     "par_rate",
     "par_spread",
     "parity",
@@ -674,6 +675,7 @@
         "moic_to_worst",
         "moosmuller_ytm",
         "oas",
+        "option_free_ytm",
         "pull_to_par",
         "recovery01",
         "roll_down",
@@ -902,7 +904,7 @@
         "vega"
       ],
       "models": [
-        "bloomberg_cdso"
+        "cds_spread_quadrature"
       ]
     },
     "cds_tranche": {
@@ -1874,6 +1876,7 @@
         "coupon_income": "theta_period_money/none",
         "dv01": "native_money/direct_rate",
         "funding_cost": "theta_period_money/none",
+        "gamma": "position_only/none",
         "pull_to_par": "theta_period_money/none",
         "pv01": "native_money/direct_rate",
         "roll_down": "theta_period_money/none",
@@ -1890,6 +1893,7 @@
         "expected_shortfall",
         "forward_pv01",
         "funding_cost",
+        "gamma",
         "hvar",
         "par_rate",
         "pull_to_par",

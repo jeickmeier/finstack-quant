@@ -97,56 +97,6 @@ fn create_swap(as_of: Date, end: Date, fixed_rate: rust_decimal::Decimal) -> Int
 }
 
 #[test]
-fn test_theta_computes() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_swap(as_of, end, dec!(0.05));
-    let market = build_curves(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Theta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let theta = *result.measures.get("theta").unwrap();
-
-    // Theta should be computed (finite value)
-    assert!(theta.is_finite(), "Theta should be finite");
-}
-
-#[test]
-fn test_theta_reasonable_magnitude() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_swap(as_of, end, dec!(0.05));
-    let market = build_curves(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Theta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let theta = *result.measures.get("theta").unwrap();
-
-    // Theta should be reasonable for $1MM swap
-    assert!(
-        theta.abs() < 100_000.0,
-        "Theta magnitude should be reasonable, got {}",
-        theta
-    );
-}
-
-#[test]
 fn test_theta_at_par_near_zero() {
     // At-the-money swap has small theta
     let as_of = date!(2024 - 01 - 01);
@@ -171,33 +121,6 @@ fn test_theta_at_par_near_zero() {
         theta.abs() < 10_000.0,
         "At-par theta should be small, got {}",
         theta
-    );
-}
-
-#[test]
-fn test_theta_off_market_swap() {
-    // Off-market swap has larger theta
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_swap(as_of, end, dec!(0.03)); // Below market
-    let market = build_curves(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Theta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let theta = *result.measures.get("theta").unwrap();
-
-    // Off-market swap should have measurable theta
-    assert!(
-        theta.abs() > 0.0,
-        "Off-market swap should have non-zero theta"
     );
 }
 

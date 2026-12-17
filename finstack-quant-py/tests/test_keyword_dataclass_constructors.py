@@ -32,7 +32,7 @@ from finstack_quant.margin import SaCcrTrade
 from finstack_quant.models.credit.recovery_waterfall import RecoveryClaim
 from finstack_quant.models.credit.scoring import AltmanZScoreInput, OhlsonOScoreInput
 from finstack_quant.models.liquidity import LiquidityProfile
-from finstack_quant.statements import ForecastSpec, NodeSpec, NodeType
+from finstack_quant.statements import CheckConfig, ForecastSpec, NodeSpec, NodeType
 from finstack_quant.statements_analytics import (
     CreditPolicy,
     Exposure,
@@ -560,6 +560,20 @@ def test_keyword_constructor_matches_the_wire_golden(key: str) -> None:
 
 def test_every_golden_entry_is_pinned() -> None:
     assert set(GOLDEN) - {"_pool", "_tranches"} == set(CASES)
+
+
+@pytest.mark.parametrize("policy", [CreditPolicy, ThreeStatementPolicy])
+def test_policy_config_none_uses_the_constructor_default_only(
+    policy: type[CreditPolicy] | type[ThreeStatementPolicy],
+) -> None:
+    assert policy(config=None).to_json() == policy().to_json()
+    custom = CheckConfig(default_tolerance=0.01)
+    assert policy(config=custom).config == custom
+    assert policy(config={"default_tolerance": 0.01}).config == custom
+    with pytest.raises(ValueError, match=r"unknown field.*typo"):
+        policy(config={"typo": 1})
+    with pytest.raises(ValueError, match=r"null.*CheckConfig"):
+        policy.from_json('{"config":null}')
 
 
 @pytest.mark.parametrize(

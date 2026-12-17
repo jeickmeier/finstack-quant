@@ -4,9 +4,9 @@
 //! - MC standard error decreases as 1/sqrt(N) with more paths
 //! - Higher asset volatility increases spread differential between cash and PIK
 //! - Zero-coupon PIK matches zero-coupon bond
-//! - MC without endogenous hazard/dynamic recovery matches simple MC
-//! - Antithetic variates reduce variance
-//! - Default rate increases with leverage
+//! - PIK prices remain bounded with and without endogenous hazard and dynamic recovery
+//! - Antithetic and plain estimators agree within sampling noise
+//! - Higher leverage increases default rate and expected loss and lowers price
 //! - PIK accrual increases terminal notional
 
 use finstack_quant_models::credit::DynamicRecoverySpec;
@@ -64,8 +64,6 @@ fn merton_with_asset_value(asset_value: f64) -> MertonModel {
     )
     .expect("valid merton model")
 }
-
-// Test 1: MC convergence as paths increase
 
 #[test]
 fn mc_converges_as_paths_increase() {
@@ -135,8 +133,6 @@ fn mc_converges_as_paths_increase() {
         "SE ratio 5k/25k = {ratio_25k_5k}, expected ~{expected_ratio}",
     );
 }
-
-// Test 2: Higher asset vol increases spread differential
 
 #[test]
 fn higher_asset_vol_increases_spread_differential() {
@@ -231,8 +227,6 @@ fn higher_asset_vol_increases_spread_differential() {
     );
 }
 
-// Test 3: Zero-coupon PIK matches zero-coupon bond
-
 #[test]
 fn zero_pik_coupon_matches_zero_coupon_bond() {
     // A full-PIK bond with 0% coupon should behave identically to a
@@ -282,125 +276,26 @@ fn zero_pik_coupon_matches_zero_coupon_bond() {
     );
 }
 
-// Test 4: No endogenous / no dynamic recovery matches standard MC
-
-#[test]
-fn no_endogenous_no_dynamic_recovery_matches_standard() {
-    // MC with no endogenous hazard and no dynamic recovery (just
-    // structural default via barrier) should match a simple run.
-    // We verify by running two identical configs and checking that
-    // adding then removing the optional models gives consistent results.
-    let merton = base_merton();
-
-    let config_plain =
-        MertonMcConfig::new(merton.clone(), 0.40).expect("0.40 recovery should be valid");
-    let config_plain_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-
-    // Config with endogenous hazard and dynamic recovery
-    let endo = EndogenousHazardSpec::power_law(0.06, 0.5, 2.5).expect("valid");
-    let dyn_rec = DynamicRecoverySpec::floored_inverse(0.40, 100.0, 0.10).expect("valid");
-    let config_with_extras = MertonMcConfig::new(merton, 0.40)
-        .expect("0.40 recovery should be valid")
-        .endogenous_hazard(endo)
-        .dynamic_recovery(dyn_rec);
-    let config_with_extras_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-
-    let config_plain = config_plain.pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_with_extras = config_with_extras.pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-
-    let result_plain =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_plain, &config_plain_run, 0.04)
-            .expect("plain ok");
-    let result_extras = MertonMcEngine::price(
-        100.0,
-        0.08,
-        5.0,
-        2,
-        &config_with_extras,
-        &config_with_extras_run,
-        0.04,
-    )
-    .expect("extras ok");
-
-    // The configs are different, so results will differ. But both should
-    // produce valid, reasonable prices. The "extras" config should produce
-    // a lower price (more credit risk from endogenous hazard + dynamic recovery).
-    assert!(
-        result_plain.clean_price_pct > 0.0 && result_plain.clean_price_pct < 200.0,
-        "Plain price should be reasonable: {}",
-        result_plain.clean_price_pct,
-    );
-    assert!(
-        result_extras.clean_price_pct > 0.0 && result_extras.clean_price_pct < 200.0,
-        "Extras price should be reasonable: {}",
-        result_extras.clean_price_pct,
-    );
-
-    // With the toggle model off and PIK=true, the endogenous hazard only
-    // affects toggle decisions (which don't apply when is_pik=true and
-    // toggle_model is None). The dynamic recovery affects the recovery
-    // amount on default. So the difference should be moderate.
-    let diff_pct = (result_plain.clean_price_pct - result_extras.clean_price_pct).abs();
-    assert!(
-        diff_pct < 15.0,
-        "Plain vs extras diff should be moderate: plain={}, extras={}, diff={}",
-        result_plain.clean_price_pct,
-        result_extras.clean_price_pct,
-        diff_pct,
-    );
-}
-
-// Test 5: Antithetic and plain estimators converge to consistent prices
-
 #[test]
 fn antithetic_and_plain_prices_are_consistent() {
-    // Antithetic variates reduce the true variance of the mean estimator
-    // by inducing negative correlation between paired paths. The reported
-    // standard_error treats all paths as independent (doesn't account for
-    // pairing), so we verify antithetic behavior via:
-    // 1. Produces a reasonable price
-    // 2. Prices are consistent across antithetic and non-antithetic runs
-    //    (they should converge to the same true price)
-    let merton = base_merton();
-
-    let config_no_anti =
-        MertonMcConfig::new(merton.clone(), 0.40).expect("0.40 recovery should be valid");
+    // Match 10,000 plain paths with 5,000 antithetic pairs.
+    let config = MertonMcConfig::new(base_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_no_anti_run = MertonMcRun {
         capture: None,
         num_paths: 10_000,
         seed: 42,
         antithetic: false,
     };
-    let config_anti = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let config_anti_run = MertonMcRun {
-        capture: None,
         num_paths: 5000,
-        seed: 42,
         antithetic: true,
+        ..config_no_anti_run
     };
 
-    let r_no = MertonMcEngine::price(
-        100.0,
-        0.08,
-        5.0,
-        2,
-        &config_no_anti,
-        &config_no_anti_run,
-        0.04,
-    )
-    .expect("no anti ok");
-    let r_anti = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_anti, &config_anti_run, 0.04)
-        .expect("anti ok");
+    let r_no = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_no_anti_run, 0.04)
+        .expect("plain price");
+    let r_anti = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_anti_run, 0.04)
+        .expect("antithetic price");
 
     // Both should produce reasonable prices
     assert!(
@@ -408,8 +303,10 @@ fn antithetic_and_plain_prices_are_consistent() {
         "Non-antithetic price unreasonable: {}",
         r_no.clean_price_pct
     );
+    // Discounting an 8% semiannual coupon at a continuous 4% gives
+    // a risk-free price near 118. Allow for Monte Carlo noise.
     assert!(
-        r_anti.clean_price_pct > 50.0 && r_anti.clean_price_pct < 150.0,
+        r_anti.clean_price_pct > 50.0 && r_anti.clean_price_pct < 120.0,
         "Antithetic price unreasonable: {}",
         r_anti.clean_price_pct
     );
@@ -425,8 +322,6 @@ fn antithetic_and_plain_prices_are_consistent() {
     );
 }
 
-// Test 6: Default rate increases with leverage
-
 #[test]
 fn default_rate_increases_with_leverage() {
     // Higher leverage (lower asset value relative to debt barrier)
@@ -436,26 +331,19 @@ fn default_rate_increases_with_leverage() {
 
     let config_low =
         MertonMcConfig::new(merton_low_leverage, 0.40).expect("0.40 recovery should be valid");
-    let config_low_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
     let config_high =
         MertonMcConfig::new(merton_high_leverage, 0.40).expect("0.40 recovery should be valid");
-    let config_high_run = MertonMcRun {
+    let run = MertonMcRun {
         capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
     };
 
-    let result_low = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_low, &config_low_run, 0.04)
-        .expect("low ok");
+    let result_low =
+        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_low, &run, 0.04).expect("low ok");
     let result_high =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_high, &config_high_run, 0.04)
-            .expect("high ok");
+        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_high, &run, 0.04).expect("high ok");
 
     assert!(
         result_high.path_statistics.default_rate > result_low.path_statistics.default_rate,
@@ -464,7 +352,17 @@ fn default_rate_increases_with_leverage() {
         result_low.path_statistics.default_rate,
     );
 
-    // Also check that the highly levered bond has a lower price
+    let loss_low = result_low
+        .expected_loss
+        .expect("low-leverage expected loss");
+    let loss_high = result_high
+        .expected_loss
+        .expect("high-leverage expected loss");
+    assert!(
+        loss_high > loss_low,
+        "Higher leverage expected loss ({loss_high}) should exceed lower leverage ({loss_low})"
+    );
+
     assert!(
         result_high.clean_price_pct < result_low.clean_price_pct,
         "Higher leverage price ({}) should be below lower leverage ({})",
@@ -472,8 +370,6 @@ fn default_rate_increases_with_leverage() {
         result_low.clean_price_pct,
     );
 }
-
-// Test 7: PIK accrual increases terminal notional
 
 #[test]
 fn pik_accrual_increases_terminal_notional() {
@@ -490,17 +386,9 @@ fn pik_accrual_increases_terminal_notional() {
 
     let cash =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("cash ok");
-    let config_pik = MertonMcConfig::new(base_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_pik_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-    let pik = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_pik, &config_pik_run, 0.04)
-        .expect("pik ok");
+    let config_pik = config.pik_schedule(PikSchedule::Uniform(PikMode::Pik));
+    let pik = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_pik, &config_run, 0.04)
+        .expect("PIK price");
 
     assert!(
         pik.path_statistics.avg_terminal_notional > cash.path_statistics.avg_terminal_notional,
@@ -531,94 +419,30 @@ fn pik_accrual_increases_terminal_notional() {
         "Full PIK bond should have PIK fraction = 1.0, got {}",
         pik.average_pik_fraction,
     );
-}
 
-// Test 8: Higher default rate implies higher expected loss
-
-#[test]
-fn higher_default_rate_implies_higher_expected_loss() {
-    // A more leveraged firm should have both a higher default rate
-    // and a higher expected loss.
-    let merton_safe = merton_with_asset_value(300.0);
-    let merton_risky = merton_with_asset_value(120.0);
-
-    let config_safe =
-        MertonMcConfig::new(merton_safe, 0.40).expect("0.40 recovery should be valid");
-    let config_safe_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-    let config_risky =
-        MertonMcConfig::new(merton_risky, 0.40).expect("0.40 recovery should be valid");
-    let config_risky_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-
-    let result_safe =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_safe, &config_safe_run, 0.04)
-            .expect("safe ok");
-    let result_risky =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_risky, &config_risky_run, 0.04)
-            .expect("risky ok");
-
+    let with_credit_models = config_pik
+        .endogenous_hazard(EndogenousHazardSpec::power_law(0.06, 0.5, 2.5).expect("valid hazard"))
+        .dynamic_recovery(
+            DynamicRecoverySpec::floored_inverse(0.40, 100.0, 0.10).expect("valid recovery"),
+        );
+    let adjusted =
+        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &with_credit_models, &config_run, 0.04)
+            .expect("PIK price with endogenous hazard and dynamic recovery");
+    let plain_price = pik.clean_price_pct;
+    let adjusted_price = adjusted.clean_price_pct;
     assert!(
-        result_risky.expected_loss.expect("deterministic benchmark")
-            > result_safe.expected_loss.expect("deterministic benchmark"),
-        "Risky expected loss ({}) should exceed safe ({})",
-        result_risky.expected_loss.expect("deterministic benchmark"),
-        result_safe.expected_loss.expect("deterministic benchmark"),
+        plain_price > 0.0 && plain_price < 200.0,
+        "Unexpected PIK price {plain_price}"
     );
-
-    // Riskier bond should have a lower price
     assert!(
-        result_risky.clean_price_pct < result_safe.clean_price_pct,
-        "Risky price ({}) should be below safe ({})",
-        result_risky.clean_price_pct,
-        result_safe.clean_price_pct,
+        adjusted_price > 0.0 && adjusted_price < 200.0,
+        "Unexpected adjusted PIK price {adjusted_price}"
+    );
+    assert!(
+        (plain_price - adjusted_price).abs() < 15.0,
+        "Adjustment should stay below 15 points of par, got {plain_price} and {adjusted_price}"
     );
 }
-
-// Test 9: Price is bounded between zero and risk-free value
-
-#[test]
-fn price_bounded_between_zero_and_risk_free() {
-    // The MC price should be between 0 and the risk-free bond price.
-    // Risk-free price for 8% coupon, 5Y, semi-annual, r=4% continuously
-    // compounded is approximately:
-    //   sum_{i=1..10} 4 * exp(-0.04 * i/2) + 100 * exp(-0.04 * 5)
-    //   ~ 4 * (sum of DFs) + 100 * 0.8187
-    //   ~ 35.1 + 81.9 = 117.0 (approx)
-    let merton = base_merton();
-    let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
-    let config_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-
-    let result =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
-
-    assert!(
-        result.clean_price_pct > 0.0,
-        "Price should be positive: {}",
-        result.clean_price_pct,
-    );
-    // Risk-free price is approx 117-118% of par; MC price should be <= this
-    assert!(
-        result.clean_price_pct < 120.0,
-        "Price should not exceed risk-free value: {}",
-        result.clean_price_pct,
-    );
-}
-
-// Test 10: Longer maturity increases expected loss (for risky bond)
 
 #[test]
 fn longer_maturity_increases_expected_loss() {

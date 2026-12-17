@@ -897,7 +897,7 @@ test('CDS option exercise payment cannot precede legal expiry', () => {
         JSON.stringify(f.instrument),
         JSON.stringify(f.market),
         f.as_of,
-        'bloomberg_cdso',
+        'cds_spread_quadrature',
         []
       ),
     /exercise_settlement_date.*expiry/

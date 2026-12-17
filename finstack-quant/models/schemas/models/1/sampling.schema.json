@@ -59,6 +59,11 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/sampling.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Estimator units and optional Sobol block diagnostics.",
+  "examples": [
+    {
+      "type": "independent"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

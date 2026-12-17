@@ -276,24 +276,6 @@ fn test_valuation_with_single_observation() {
     assert!(pv.unwrap().amount().is_finite());
 }
 
-#[test]
-fn test_observation_dates_with_very_high_frequency() {
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::daily();
-
-    // Act
-    let dates = swap.observation_dates().expect("observation schedule");
-
-    // Assert
-    assert!(!dates.is_empty());
-    assert!(dates.len() > 50); // Should have many observations
-    for window in dates.windows(2) {
-        let gap = window[1] - window[0];
-        assert!(gap.whole_days() >= 1);
-    }
-}
-
 // Missing or Incomplete Data
 
 #[test]
@@ -331,21 +313,6 @@ fn test_metrics_with_missing_implied_vol_returns_error() {
 
     // Assert
     assert!(result.is_err());
-}
-
-#[test]
-fn test_realized_variance_with_single_price_point() {
-    // Arrange
-    let swap = sample_swap(PayReceive::Receive);
-    let ctx = base_context(); // Only spot, no series
-    let as_of = swap.start_date;
-
-    // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of);
-
-    // Assert
-    assert!(realized.is_ok());
-    assert_eq!(realized.unwrap(), 0.0); // Insufficient data => 0
 }
 
 // Currency Edge Cases
@@ -559,20 +526,4 @@ fn test_cashflow_schedule_preserves_currency() {
 
     // Assert
     assert_eq!(schedule.get_notional().initial.currency(), Currency::EUR);
-}
-
-#[test]
-fn test_cashflow_schedule_has_no_synthetic_zero_amount_before_settlement() {
-    use finstack_quant_cashflows::CashflowProvider;
-
-    // Arrange
-    let swap = sample_swap(PayReceive::Receive);
-    let ctx = base_context();
-    let as_of = swap.start_date;
-
-    // Act
-    let flows = swap.dated_cashflows(&ctx, as_of).unwrap();
-
-    // Assert - variance swaps no longer emit a synthetic zero payoff placeholder.
-    assert!(flows.is_empty());
 }

@@ -160,12 +160,13 @@ def test_run_notebook_rejects_swallowed_assertion_failure(module: ModuleType, tm
 
 
 def test_run_notebook_uses_ipc_transport(module: ModuleType, tmp_path: Path) -> None:
-    """Notebook kernels should communicate over local IPC rather than plaintext TCP."""
+    """Notebook kernels use local IPC and can import the shared example package."""
     notebook = tmp_path / "ipc_transport.ipynb"
     _write_notebook(
         notebook,
         "from ipykernel.connect import get_connection_info\n"
-        "assert get_connection_info(unpack=True)['transport'] == 'ipc'",
+        "assert get_connection_info(unpack=True)['transport'] == 'ipc'\n"
+        "from _shared import DEMO_AS_OF\nassert DEMO_AS_OF.isoformat() == '2025-01-15'",
     )
 
     ok, message, _elapsed = module.run_notebook(notebook, timeout=30)
@@ -290,19 +291,6 @@ def test_optimized_environment_keeps_notebook_assertions(
     ok, message, _ = module.run_notebook(path, timeout=30)
     assert not ok
     assert "AssertionError" in message
-
-
-def test_run_notebook_exposes_shared_helpers(module: ModuleType, tmp_path: Path) -> None:
-    """Notebook kernels should be able to import the example-only shared package."""
-    notebook = tmp_path / "shared_helpers.ipynb"
-    _write_notebook(
-        notebook,
-        "from _shared import DEMO_AS_OF\nassert DEMO_AS_OF.isoformat() == '2025-01-15'",
-    )
-
-    ok, message, _elapsed = module.run_notebook(notebook, timeout=30)
-
-    assert ok is True, message
 
 
 def test_vol_surfaces_notebook_runs_successfully(module: ModuleType) -> None:

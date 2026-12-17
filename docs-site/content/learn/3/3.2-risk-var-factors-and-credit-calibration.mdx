@@ -410,6 +410,8 @@ The two-date comparison covers the last month of the panel: each date's generic 
 
 {/* notebook-block notebook="05_portfolio/credit_factor_hierarchy.ipynb" cell="credit-factor-decomposition" role="build" */}
 ```python exec id=credit-factor-decomposition role=build
+from finstack_quant.reporting import tables
+
 # T0: the second-to-last panel date (2024-02-29). Because the panel is built on
 # a calendar-correct month-end schedule, this is a real observation date.
 # T1: the as-of date, the last panel date (2024-03-31).
@@ -436,12 +438,10 @@ bp = "{:+.4f}".format
 level_moves = period.to_level_table().to_pandas()
 adder_moves = period.to_adder_table().to_pandas()
 
-print(
-    level_moves[["level_index", "dimension", "bucket", "delta"]].to_string(
-        index=False, float_format=bp
-    )
+tables.show(
+    level_moves[["level_index", "dimension", "bucket", "delta"]], index=False, float_format=bp
 )
-print(adder_moves[["issuer_id", "d_adder"]].to_string(index=False, float_format=bp))
+tables.show(adder_moves[["issuer_id", "d_adder"]], index=False, float_format=bp)
 ```
 {/* /notebook-block */}
 

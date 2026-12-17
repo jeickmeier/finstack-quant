@@ -193,6 +193,21 @@ fn cva_positive_for_nonzero_exposure_and_default_risk() {
         result.cva,
         upper_bound
     );
+
+    assert!(
+        (result.effective_epe - 1_000_000.0).abs() < 1e-6,
+        "For uniform EPE, effective EPE should equal 1M, got {}",
+        result.effective_epe
+    );
+    assert!(
+        result.dva.is_none(),
+        "DVA should be None for unilateral CVA"
+    );
+    assert!(
+        result.fva.is_none(),
+        "FVA should be None for unilateral CVA"
+    );
+    assert_eq!(result.total_xva, result.cva);
 }
 
 #[test]
@@ -412,24 +427,6 @@ fn cva_rejects_mismatched_ene_length() {
     assert!(
         compute_cva(&profile, &hazard, &discount, 0.40).is_err(),
         "Should reject profile with mismatched ENE length"
-    );
-}
-
-#[test]
-fn effective_epe_uniform_profile() {
-    // For uniform EPE, first-year Effective EPE average should equal EPE.
-    let hazard = flat_hazard_curve(0.02);
-    let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
-
-    let result =
-        compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
-
-    assert!(
-        (result.effective_epe - 1_000_000.0).abs() < 1e-6,
-        "For uniform EPE, effective EPE should equal 1M, got {}",
-        result.effective_epe
     );
 }
 
@@ -1341,28 +1338,6 @@ fn bilateral_xva_applies_first_to_default_weighting() {
         bilateral_fva,
         standalone_fva
     );
-}
-
-#[test]
-fn unilateral_xva_omits_uncomputed_legs_and_sets_total_to_cva() {
-    let hazard = flat_hazard_curve(0.02);
-    let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
-
-    let result =
-        compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
-
-    assert!(result.cva > 0.0, "CVA should still be positive");
-    assert!(
-        result.dva.is_none(),
-        "DVA should be None for unilateral CVA"
-    );
-    assert!(
-        result.fva.is_none(),
-        "FVA should be None for unilateral CVA"
-    );
-    assert_eq!(result.total_xva, result.cva);
 }
 
 #[test]

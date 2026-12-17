@@ -7,7 +7,8 @@ use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
-use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::Compounding;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -34,32 +35,12 @@ fn flat_price_curve(id: &str, price: f64, as_of: finstack_quant_core::dates::Dat
     PriceCurve::builder(id)
         .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Flat)
         .base_date(as_of)
         .knots([(0.0, price), (1.0, price), (2.0, price)])
         .build()
         .expect("flat price curve")
-}
-
-/// Helper to build a flat discount curve.
-fn flat_discount_curve(
-    id: &str,
-    rate: f64,
-    as_of: finstack_quant_core::dates::Date,
-) -> DiscountCurve {
-    // Build a discount curve from discount factors: DF(t) = exp(-r*t)
-    let df_1y = (-rate * 1.0_f64).exp();
-    let df_2y = (-rate * 2.0_f64).exp();
-    let df_5y = (-rate * 5.0_f64).exp();
-    DiscountCurve::builder(id)
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (1.0, df_1y), (2.0, df_2y), (5.0, df_5y)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat discount curve")
 }
 
 fn make_market(
@@ -74,7 +55,16 @@ fn make_market(
     let leg2_fwd = flat_price_curve("LEG2-FWD", f2, as_of);
     let leg1_vol = flat_vol_surface("LEG1-VOL", vol1);
     let leg2_vol = flat_vol_surface("LEG2-VOL", vol2);
-    let disc = flat_discount_curve("USD-OIS", rate, as_of);
+    let disc = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(1.0, rate), (2.0, rate), (5.0, rate)],
+        Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::MonotoneConvex,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("flat discount curve");
 
     MarketContext::new()
         .insert(leg1_fwd)
@@ -243,8 +233,7 @@ fn perfect_correlation_equal_vols_reduces_effective_vol() {
 }
 
 #[test]
-fn put_call_parity() {
-    // C - P = DF * (F1 - F2 - K)
+fn put_and_call_match_kirk_reference_prices() {
     let as_of = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 1)
         .expect("valid date");
     let expiry = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::July, 1)
@@ -264,48 +253,29 @@ fn put_call_parity() {
     let call_pv = call.value(&market, as_of).expect("call price").amount();
     let put_pv = put.value(&market, as_of).expect("put price").amount();
 
-    // Put-call parity for spread options: C - P = DF * (F1 - F2 - K)
-    // Both call and put are priced directly with Black-76 formulas using
-    // the same sigma_kirk, d1, d2. Black-76 call and put satisfy parity
-    // exactly by construction, so this test verifies the implementation.
-    // Verify with a K=0, zero-vol forward contract to get the exact
-    // discounted spread from the same code path.
+    // Offline Simpson quadrature of each Kirk payoff with adjusted strike 90,
+    // total log standard deviation 0.163049795832 and 5% continuous discounting
+    // over 181 ACT/365F days. Each leg gets half the original 0.1% tolerance
+    // on the USD 9.755103387657 parity spread.
+    let tolerance = 0.004_877_551_693_828_614;
+    assert!(
+        (call_pv - 12.110_145_768_014_494).abs() < tolerance,
+        "call PV={call_pv}"
+    );
+    assert!(
+        (put_pv - 2.355_042_380_357_266).abs() < tolerance,
+        "put PV={put_pv}"
+    );
+
+    // The zero-strike contract pays USD 20 under the same discount convention.
     let fwd_contract = make_spread_option(OptionType::Call, 0.0, rho, expiry);
     let zero_vol_mkt = make_market(as_of, f1, f2, 0.0, 0.0, rate);
     let fwd_spread_pv = fwd_contract
         .value(&zero_vol_mkt, as_of)
         .expect("fwd spread")
         .amount();
-    // fwd_spread_pv = DF * (F1 - F2) from the zero-vol call with K=0
-
-    // The parity relation: C - P should be proportional to (F1-F2-K)/(F1-F2) * fwd_spread_pv
-    // More practically: verify C - P and DF*(F1-F2-K) agree to 0.1% relative
-    let actual_f1 = market
-        .get_price_curve(call.leg1_forward_curve_id.as_str())
-        .expect("leg1 curve")
-        .price_on_date(expiry)
-        .expect("leg1 fwd");
-    let actual_f2 = market
-        .get_price_curve(call.leg2_forward_curve_id.as_str())
-        .expect("leg2 curve")
-        .price_on_date(expiry)
-        .expect("leg2 fwd");
-    let disc = market.get_discount("USD-OIS").expect("discount curve");
-    let df = disc
-        .df_between_dates(as_of, expiry)
-        .expect("discount factor");
-    let parity_rhs = df * (actual_f1 - actual_f2 - k);
-    let _ = fwd_spread_pv;
-
-    let diff = (call_pv - put_pv) - parity_rhs;
-    let rel_err = diff.abs() / parity_rhs.abs();
-    assert!(
-        rel_err < 1e-3,
-        "Put-call parity violated: C-P={}, DF*(F1-F2-K)={}, relative error={}",
-        call_pv - put_pv,
-        parity_rhs,
-        rel_err
-    );
+    let expected_forward = 19.510_206_775_314_455;
+    assert!((fwd_spread_pv - expected_forward).abs() < 1e-3 * expected_forward);
 }
 
 #[test]
@@ -357,32 +327,11 @@ fn zero_vol_returns_intrinsic() {
 
     let pv = opt.value(&market, as_of).expect("zero vol price").amount();
 
-    // With zero vol, the option value should closely approximate the
-    // discounted intrinsic. Small deviations can arise from curve
-    // interpolation between knot points.
-    let actual_f1 = market
-        .get_price_curve(opt.leg1_forward_curve_id.as_str())
-        .expect("leg1 curve")
-        .price_on_date(expiry)
-        .expect("leg1 fwd");
-    let actual_f2 = market
-        .get_price_curve(opt.leg2_forward_curve_id.as_str())
-        .expect("leg2 curve")
-        .price_on_date(expiry)
-        .expect("leg2 fwd");
-    let disc = market.get_discount("USD-OIS").expect("discount curve");
-    let df = disc
-        .df_between_dates(as_of, expiry)
-        .expect("discount factor");
-    let expected = (actual_f1 - actual_f2 - k).max(0.0) * df;
-
-    let rel_err = (pv - expected).abs() / expected.abs();
+    // USD 10 at a continuous 5% for 181 ACT/365F days, allowing 0.1% for interpolation.
+    let expected = 9.755_103_387_657_227;
     assert!(
-        rel_err < 1e-3,
-        "Zero vol price ({}) should approximate discounted intrinsic ({}), rel_err={}",
-        pv,
-        expected,
-        rel_err
+        (pv - expected).abs() < 1e-3 * expected,
+        "Zero-volatility call PV={pv}, expected {expected}"
     );
 }
 
@@ -456,82 +405,26 @@ fn spread_option_is_positive() {
     assert!(pv_put > 0.0, "Put price should be positive, got {}", pv_put);
 }
 
-/// Verify that the direct Black-76 put formula agrees with a 2-D Monte Carlo
-/// reference for a near-ATM spread put.
-///
-/// Both the direct `P = df*(K_adj*N(-d2) - F1*N(-d1))` and a parity-derived
-/// `P = C - df*(F1-F2-K)` are numerically identical (Black-76 satisfies
-/// put-call parity exactly). This test simply confirms the implementation
-/// produces a put price consistent with an independent MC simulation within
-/// Kirk's approximation tolerance (~3%).
 #[test]
 fn put_priced_directly_matches_monte_carlo() {
-    use std::f64::consts::PI;
-
     let as_of = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 1)
         .expect("valid date");
     let expiry =
         finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::January, 1)
             .expect("valid date");
 
-    // Near-ATM parameters: spread = F1-F2 = 10, strike K=10
-    let f1 = 110.0_f64;
-    let f2 = 100.0_f64;
-    let k = 10.0_f64; // near-ATM: F1 - F2 = 10 = K
-    let vol1 = 0.20_f64;
-    let vol2 = 0.20_f64;
-    let rho = 0.5_f64;
-    let rate = 0.05_f64;
-    let t = 1.0_f64;
-
-    let market = make_market(as_of, f1, f2, vol1, vol2, rate);
-    let put = make_spread_option(OptionType::Put, k, rho, expiry);
+    let market = make_market(as_of, 110.0, 100.0, 0.20, 0.20, 0.05);
+    let put = make_spread_option(OptionType::Put, 10.0, 0.5, expiry);
     let kirk_put = put.value(&market, as_of).expect("kirk put").amount();
 
-    // 2-D MC reference: simulate correlated lognormals
-    // F1_T = F1 * exp(-0.5*vol1^2*T + vol1*sqrt(T)*Z1)
-    // F2_T = F2 * exp(-0.5*vol2^2*T + vol2*sqrt(T)*Z2)
-    // where Z2 = rho*Z1 + sqrt(1-rho^2)*Z_indep
-    let n_paths = 500_000_usize;
-    let df = (-rate * t).exp();
-
-    // Use a deterministic Box-Muller sequence (LCG seed) for reproducibility
-    let mut payoff_sum = 0.0_f64;
-    let mut seed: u64 = 12345678901234567;
-    let lcg_a: u64 = 6364136223846793005;
-    let lcg_c: u64 = 1442695040888963407;
-
-    for _ in 0..n_paths {
-        // Generate two independent standard normals via Box-Muller
-        seed = seed.wrapping_mul(lcg_a).wrapping_add(lcg_c);
-        let u1 = (seed >> 11) as f64 / (1u64 << 53) as f64;
-        seed = seed.wrapping_mul(lcg_a).wrapping_add(lcg_c);
-        let u2 = (seed >> 11) as f64 / (1u64 << 53) as f64;
-
-        let u1 = u1.max(1e-300);
-        let u2 = u2.max(1e-300);
-        let z1 = (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos();
-        let z_ind = (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).sin();
-        let z2 = rho * z1 + (1.0 - rho * rho).sqrt() * z_ind;
-
-        let f1_t = f1 * (-0.5 * vol1 * vol1 * t + vol1 * t.sqrt() * z1).exp();
-        let f2_t = f2 * (-0.5 * vol2 * vol2 * t + vol2 * t.sqrt() * z2).exp();
-
-        let spread_t = f1_t - f2_t;
-        payoff_sum += (k - spread_t).max(0.0);
-    }
-
-    let mc_put = df * payoff_sum / n_paths as f64;
-
-    // Kirk is an approximation; MC tolerance is generous at 3%
-    let tol = 0.03 * mc_put;
+    // Offline USD PV from 500,000 correlated lognormal paths (Box–Muller,
+    // LCG seed 12345678901234567), one year at 5% continuous discounting.
+    // Conditional normal quadrature gave 7.983553787, within one MC standard
+    // error (0.016634). The 3% band allows for Kirk's approximation.
+    let mc_put = 7.983_074_703_494_734;
     assert!(
-        (kirk_put - mc_put).abs() < tol,
-        "Kirk put ({:.6}) deviates too much from MC reference ({:.6}), diff={:.6}, tol={:.6}",
-        kirk_put,
-        mc_put,
-        (kirk_put - mc_put).abs(),
-        tol
+        (kirk_put - mc_put).abs() < 0.03 * mc_put,
+        "Kirk put PV={kirk_put}, Monte Carlo reference={mc_put}"
     );
 }
 
@@ -611,11 +504,8 @@ fn large_positive_spread_deep_itm_call() {
 
     let pv = opt.value(&market, as_of).expect("deep ITM call").amount();
 
-    let disc = market.get_discount("USD-OIS").expect("discount curve");
-    let df = disc
-        .df_between_dates(as_of, expiry)
-        .expect("discount factor");
-    let intrinsic = (f1 - f2 - k) * df;
+    // Present value of USD 110 at a continuous 5% for 181 ACT/365F days.
+    let intrinsic = 107.306_137_264_229_5;
 
     // Deep ITM call should be close to but slightly above intrinsic
     assert!(

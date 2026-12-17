@@ -108,15 +108,10 @@ class TestCorrelatedBernoulli:
     """Correlated Bernoulli joint probability computations."""
 
     def test_joint_probabilities_sum_to_one(self) -> None:
-        """Four joint probabilities must sum to exactly 1."""
+        """The joint probabilities sum to one and recover both marginals."""
         cb = CorrelatedBernoulli(0.3, 0.5, 0.2)
         p11, p10, p01, p00 = cb.joint_probabilities()
         assert p11 + p10 + p01 + p00 == pytest.approx(1.0, abs=1e-10)
-
-    def test_marginals_preserved(self) -> None:
-        """Joint probabilities preserve the marginal probabilities."""
-        cb = CorrelatedBernoulli(0.3, 0.5, 0.2)
-        p11, p10, p01, _p00 = cb.joint_probabilities()
         assert p11 + p10 == pytest.approx(0.3, abs=1e-8)
         assert p11 + p01 == pytest.approx(0.5, abs=1e-8)
 

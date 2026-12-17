@@ -912,9 +912,9 @@ mod tests {
     fn scalar_and_scheduled_variance_agree() {
         let scalar = HullWhiteCalibrationParams::new(0.05, 0.01).expect("scalar parameters");
         let model = HullWhiteParams::try_from(scalar).expect("constant model");
-        let expected = scalar.sigma * scalar.sigma * (1.0 - (-0.1_f64).exp()) / 0.1;
+        let expected = 0.01_f64.powi(2) * (1.0 - (-0.1_f64).exp()) / 0.1;
         let actual = model.state_variance(1.0).expect("state variance");
-        assert!((actual - expected).abs() < 1.0e-14);
+        assert!((actual - expected).abs() < 1.0e-15);
     }
 
     #[test]
@@ -1086,9 +1086,13 @@ mod tests {
     fn constant_and_scheduled_bond_vol_agree() {
         let scalar = HullWhiteCalibrationParams::new(0.05, 0.01).expect("scalar parameters");
         let model = HullWhiteParams::try_from(scalar).expect("constant model");
-        let expected = hw_bond_vol(scalar.kappa, scalar.sigma, 0.0, 1.0, 2.0).unwrap();
+        let expected = hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0).expect("scalar vol");
+        assert!(
+            expected > 0.0,
+            "Bond option vol should be positive: {expected}"
+        );
         let actual = model.bond_vol(0.0, 1.0, 2.0).expect("model vol");
-        assert!((actual - expected).abs() < 1.0e-14);
+        assert!((actual - expected).abs() < 1.0e-15);
     }
 
     #[test]

@@ -13,17 +13,33 @@
 //!
 //! # Examples
 //!
-//! ```ignore
+//! ```
+//! # // Only the call containing stringify! should reach Rust's concat!.
+//! # macro_rules! concat {
+//! #     ($($part:literal),+) => { compile_error!("plain_docs did not fold the doc string") };
+//! #     ($($args:tt)*) => { ::core::concat!($($args)*) };
+//! # }
+//! struct JsThing {
+//!     inner: f64,
+//! }
+//!
 //! macro_rules! getter {
 //!     ($(#[$doc:meta])* $name:ident) => {
 //!         #[finstack_quant_wasm_macros::plain_docs]
-//!         #[wasm_bindgen(js_class = Thing)]
 //!         impl JsThing {
 //!             $(#[$doc])*
+//!             #[doc = concat!("Returns ", "the stored value.")]
+//!             #[doc = concat!("Getter name: ", stringify!($name))]
 //!             pub fn $name(&self) -> f64 { self.inner }
 //!         }
 //!     };
 //! }
+//!
+//! getter! {
+//!     /// Read the "value" field.
+//!     get_value
+//! }
+//! assert_eq!(JsThing { inner: 2.5 }.get_value(), 2.5);
 //! ```
 
 use proc_macro::TokenStream;

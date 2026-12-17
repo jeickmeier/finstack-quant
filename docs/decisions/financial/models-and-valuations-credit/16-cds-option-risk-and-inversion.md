@@ -7,18 +7,22 @@
 > [credit sensitivities](../valuations-framework/credit-sensitivities.md).
 
 - Decision status: **Accepted — complete checked CDS option risk and implied volatility package, 2026-11-13**.
-- Implementation status: Accepted target; current behavior differs as recorded below.
+- Amended 2026-12-16 to apply the selected spread model in risk and volatility inversion.
 - Validation status: Source inspected and independent arithmetic probes completed. Production pricing, replay and host parity have not been qualified.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked CDS option risk and implied volatility
 
+The [CDX market conventions](#cdx-market-conventions) apply by default
+to non-knockout indices. Use the dated conventions below for single
+names, knockout contracts and explicit `spread_model = "dated"`.
+
 1. **Use one pricing contract and resolved scenario context.** All
    experiments consume the raw holder PV, branch and sources selected by
    [CREDIT-15](15-cds-option-quadrature.md#accepted-decision-for-checked-cds-option-valuation).
    Freeze notional, legal and payment dates, exercise and settlement
-   terms, strike cash and annuity, factors and historical losses, and
+   terms, model-derived strike cash, factors and historical losses, and
    unrelated market inputs. On spread, rate and recovery shocks hold
    the resolved annual model volatility fixed, including when it was
    obtained from a surface. Rebuild affected dated legs, survival and
@@ -96,13 +100,13 @@
    frozen active hazards or refit of affected hazards to unchanged
    original observations. Respect exact targets and rate geometry,
    source dependencies and conventions. Use the same checked central
-   positive-up rate stencil in currency per bp. Recovery01 requires
-   frozen intensity or original-quote-preserving replay explicitly.
-   Reprice the option in either mode: recovery can change both the
-   dated anchor and the bounded state law. Synchronize future pricing
-   recovery and the affected source view; a frozen intensity view
-   makes no claim to reproduce its old recipe at the new recovery.
-   Leave strike and realized events fixed. Use the CREDIT-13 whole
+   positive-up rate stencil in currency per bp. For Recovery01 hold
+   the credit spread quotes fixed and recalibrate the market hazards.
+   Use the scenario discount curve and recovery in both the delivered
+   forward and the par conversion at every simulated spread. Refit
+   the distribution to the scenario cash target. Keep the base
+   exercise payment and realized events fixed, re-discounting the
+   payment under rate shocks. Use the CREDIT-13 whole
    scenario recovery stencil, with explicit positive decimal step,
    central when both sides admit `[0,1)`, and positive-up one-sided
    only when exactly one whole direction is outside that domain.
@@ -132,18 +136,23 @@
    close, long-option notional and raw settlement and front-end
    basis as CREDIT-15. Use currency-checked monetary inputs.
    Exclude portfolio weights and presentation adjustments. Require
-   no pre-existing volatility or surface. For `T>0`, a mean
-   strictly inside support, nonzero stochastic exposure and a
-   hurdle strictly inside the cash support, the exact model PV is
-   strictly increasing in `σ` for payer and receiver alike.
+   no pre-existing volatility or surface. Refit the spread mean at
+   each trial volatility using the dated par conversion of CREDIT-15.
+   For `T>0`, a strictly increasing mark, a mean strictly inside
+   support, nonzero stochastic exposure and a hurdle strictly
+   inside the attainable cash support, the exact model PV is strictly
+   increasing in `σ` for payer and receiver alike.
    With the mean refit, the two lognormal quantile functions for
    different positive widths cross once. The increasing mark
    preserves the crossing; equal means then give strictly more
    expected positive-part payoff at every interior hurdle for the
    wider distribution. At zero variance the same comparison follows
    from the deterministic mean. Test the single-name hurdle `G`
-   against `[−cH,g]` and the index hurdle `G−L` against
-   `[−fcH,fg]` without dividing by the live factor.
+   against `[W(0),U]` and the index hurdle `G−L` against
+   `[f W(0),f U]`, using the dated cash bounds in CREDIT-15
+   without dividing by the live factor. A hurdle inside these
+   bounds still requires a resolved premium bracket because
+   `U` can exceed the attainable mark.
    At or outside support, at the exact lower mean, or with no
    stochastic exposure, price is independent of volatility. A
    matching flat live premium gives a not-identifiable error,
@@ -152,9 +161,14 @@
    Resolved lifecycle branches have no implied model volatility.
 
 8. **Use the closed interval and independently check the answer.**
-   Evaluate the qualified model at `0` and `5` annual decimal
-   volatility, using exact zero-variance pricing at zero. Reject
-   a target definitely outside the endpoint range. Accept a literal
+   Start at zero with exact deterministic pricing. Expand the bracket
+   in increments of one total log-spread standard deviation up to
+   annual decimal volatility `5`. An interior initial guess can shorten
+   the first increment. Stop at a sign change. This avoids forcing
+   unrelated extreme spreads when the first default payment has a
+   higher discount factor than the rebate and no par solution exists
+   at sufficiently high spreads. Reject a target definitely outside
+   the available range. Accept a literal
    endpoint only when its residual overlaps zero under the
    numerical allowances and meets the repricing gate below;
    otherwise an unresolved endpoint comparison fails. If both
@@ -179,8 +193,8 @@
 9. **Carry numerical qualification through the reported experiments.**
    Use CREDIT-15's support-scaled interior estimator budget and
    omitted-tail allowance plus the observed forward mean-fit
-   residual allowance in each repricing. At fixed volatility,
-   coupling two spread locations with the same normal shock orders
+   residual allowance in each repricing. For an increasing mark at
+   fixed volatility, coupling two spread locations with the same normal shock orders
    their marks pointwise. The change in expected positive-part
    payoff is bounded by the mean change times the live factor
    (one in the single-name inner payoff); apply the same notional,
@@ -216,7 +230,63 @@
     and metric catalog, reporting, attribution, fixtures and
     examples. Hosts only convert values and propagate Rust results.
 
+## CDX market conventions
+
+These risk definitions combine [Bloomberg DOCS 2055833, section 2.5](../../../REFERENCES.md#bloomberg-cdso)
+with observed CDX option pairs and quote changes. They share the
+[CDX pricing assumptions](15-cds-option-quadrature.md#cdx-market-conventions).
+Freeze the base exercise payment `G_e` in expiry cash under every shock. Refit the
+spread mean to the appropriate cash target when repricing, including
+each trial in implied volatility inversion.
+
+- **Displayed forward.** Add the PV of expected protection through
+  expiry and confirmed unpaid losses to the surviving protection PV.
+  Divide by the discounted surviving premium annuity. In CREDIT-15
+  notation the result in bp is
+  `10000 {f [D(z) Q P_z + B] + D(e) L} / [f D(z) Q A_z]`.
+  Here `P_z` and `A_z` are the conditional delivered protection and
+  clean annuity per surviving notional in settlement units. This
+  display leaves the pricing target and exercise losses unchanged.
+- **Delta and gamma.** Estimate the derivative of option PV with
+  respect to loss-adjusted forward PV by a central difference with
+  step `1e−6` of surviving notional. For gamma, move the quoted
+  spot index spread by +5 bp and −5 bp. Apply the resulting spot
+  CDS PV changes to the forward PV and report the upper delta less
+  the lower delta.
+- **Credit and rate risk.** Parallel CS01 uses the signed PV change per
+  bp for an upward shift in equivalent par spreads with hazard
+  recalibration. The default shift is 1 bp.
+  Parallel IR DV01 uses `[V(r + h) − V(r)] / h` in currency per bp
+  with the configured positive rate step `h` in bp, default 1.
+  Reprice both endpoints on the same equivalent par spread basis
+  with strike cash and volatility fixed. The benchmark shift acts
+  on rate quotes for a calibrated curve and directly on rates for
+  a supplied curve without a recipe. Bucketed DV01 stays central.
+  Bloomberg specifies an upward shift but leaves the benchmark rate
+  representation and credit recalibration unspecified in this note.
+- **Volatility and time.** Vega uses an upward move of one annual
+  volatility point (`σ+0.01`) by default. Use a backward difference
+  when that move would exceed the upper boundary. Daily theta shortens
+  the ACT/360 diffusion time by `1/365.25` model years and unwinds
+  the expiry discount for the same fraction of a year. Contract dates
+  remain fixed.
+
+## Implementation update, 2026-12-16
+
+The [risk calculations](../../../../finstack-quant/valuations/credit/src/cds_option/README.md#metrics)
+use matched clean forward hedge ratios in `dated` mode and forward
+cash derivatives in `cdx_market` mode. Rate and recovery shocks
+preserve the base exercise payment in both modes.
+Daily theta refits the distribution after shortening the diffusion clock.
+The reported volatility sensitivity is in currency per model volatility
+point. The full lifecycle and reporting requirements remain separate.
+
+The [CDX comparison](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+records the instrument results and the outstanding Bloomberg inputs.
+
 ## Observed behavior
+
+The following observations describe the November audit revision above.
 
 ### Choice and rationale
 
@@ -252,16 +322,20 @@ Full PV bump Greeks, analytic differentiation through the mean calibration, and 
 
 ## Evidence
 
-Owners: [option metric implementations](../../../../finstack-quant/valuations/credit/src/cds_option/metrics), [pricer.rs](../../../../finstack-quant/valuations/credit/src/cds_option/pricer.rs), [bloomberg_quadrature.rs](../../../../finstack-quant/valuations/credit/src/cds_option/bloomberg_quadrature.rs). pricer.rs lifecycle tests and the metric implementation formulas provide behavioral evidence; [Bloomberg CDSO](../../../REFERENCES.md#bloomberg-cdso) and [Black 1976](../../../REFERENCES.md#black-1976) provide convention/background pointers, not proof of this implementation’s parity.
+Owners: [option metric implementations](../../../../finstack-quant/valuations/credit/src/cds_option/metrics), [pricer.rs](../../../../finstack-quant/valuations/credit/src/cds_option/pricer.rs), [spread quadrature](../../../../finstack-quant/valuations/credit/src/cds_option/spread_quadrature/engine.rs). pricer.rs lifecycle tests and the metric implementation formulas provide behavioral evidence; [Bloomberg CDSO](../../../REFERENCES.md#bloomberg-cdso) and [Black 1976](../../../REFERENCES.md#black-1976) provide convention/background pointers, not proof of this implementation’s parity.
 
 [Direct option methods](../../../../finstack-quant/valuations/credit/src/cds_option/types.rs),
 [generic scalar pricing](../../../../finstack-quant/valuations/src/pricer/json/dispatch.rs)
-and [metric registry](../../../../finstack-quant/valuations/core/src/pricer/registry.rs)
-locate the differing replay and prior PV requirements.
+and [metric registry](../../../../finstack-quant/valuations/core/src/pricer/registry/mod.rs)
+locate the pricing and replay entry points.
 
 ### Independent review evidence
 
-- Refit and integrate the CREDIT-15 unit model independently using split
+The November examples below use the former continuous-premium
+approximation. The [CDX comparison](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+uses the dated model.
+
+- Refit and integrate the November unit model independently using split
   composite Simpson over `[-12,12]` and bisection, with `H=5`,
   `g=.6`, `c=.01`, `T=1`, mean `.04`, `G=.04605548253282`
   and unit `N D Q`. Payer premiums at `σ=0,.2,.4,.8,5` are

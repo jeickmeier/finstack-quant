@@ -73,51 +73,6 @@ fn test_dv01_increases_with_maturity() {
 }
 
 #[test]
-fn test_dv01_zero_for_zero_period() {
-    // Setup - zero period deposit (start == end) is invalid
-    let base = date(2025, 1, 1);
-    let result = finstack_quant_valuations_rates::deposit::Deposit::builder()
-        .id(finstack_quant_core::types::InstrumentId::new(
-            "DEP-ZERO-DV01",
-        ))
-        .notional(
-            finstack_quant_core::money::Money::new(
-                1_000_000.0,
-                finstack_quant_core::currency::Currency::USD,
-            )
-            .expect("valid money fixture"),
-        )
-        .start_date(base)
-        .maturity(base)
-        .day_count(finstack_quant_core::dates::DayCount::Act360)
-        .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-        .build();
-
-    assert!(
-        result.is_err(),
-        "Zero period deposit should fail construction"
-    );
-}
-
-#[test]
-fn test_dv01_reasonable_magnitude() {
-    // Setup - for $1mm notional, 6m deposit, DV01 magnitude should be ~$50
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base)
-        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .maturity(date(2025, 7, 1))
-        .build();
-
-    // Execute
-    let dv01 = compute_metric(&dep, &ctx, base, MetricId::Dv01);
-
-    // Validate - rough magnitude check (about 0.5 yrs * 1M notional * 1bp = ~$50)
-    assert!(dv01.abs() > 40.0 && dv01.abs() < 60.0, "DV01: {}", dv01);
-}
-
-#[test]
 fn test_dv01_with_different_day_counts() {
     // Setup - need non-zero rate to see day count effect on interest accrual
     let base = date(2025, 1, 1);

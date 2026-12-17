@@ -1,9 +1,15 @@
 # CDS Option
 
 European payer/receiver options (credit swaptions) on a single-name CDS or a
-CDS index. The Bloomberg CDSO numerical-quadrature model is the only pricing
-engine: there is no closed-form Black-on-forward-spread alternative, and
-`ModelKey::BloombergCdso` is the sole registration.
+CDS index use the registered `ModelKey::CdsSpreadQuadrature` model.
+The wire name is `cds_spread_quadrature`.
+
+The instrument's `spread_model` selects how each simulated spread maps
+to exercise cash. With the field omitted, non-knockout indices use
+[`cdx_market`](#cdx-market-conventions). Single names and knockout
+contracts use [`dated`](#dated-pricing). Set `"spread_model": "dated"`
+on a non-knockout index to value the full dated CDS at every spread.
+Both modes calculate all annuities internally.
 
 Strikes are quoted either on the forward spread (single-name, CDX IG, iTraxx) or
 on a clean index price (the CDX HY convention), with explicit control over
@@ -20,90 +26,124 @@ Import path:
 |------|---------|
 | `CdsOption` | The instrument. Construct via `CdsOption::builder()` or `CdsOption::example()`. |
 | `CdsOptionStrike` | `Spread(Decimal)` or `CleanPricePct(Decimal)`. |
+| `CdsOptionSpreadModel` | `Dated` or `CdxMarket`. Only non-knockout indices admit `CdxMarket`. |
 | `ProtectionStartConvention` | `Spot` (default) or `Forward`. |
 
-Useful methods on `CdsOption`: `implied_vol(curves, as_of, target_price, initial_guess)`, and Greek metrics (`delta`, `gamma`, `vega`, `theta`) via `Instrument::price_with_metrics` or `MetricId`.
+Use `CdsOption::effective_spread_model()` to inspect the resolved convention.
+Call `implied_vol(curves, as_of, target_price, initial_guess)` for volatility
+inversion and `Instrument::price_with_metrics` for the Greeks.
 
-## Module layout
+## Strike and settlement conventions
 
-```
-cds_option/
-├── mod.rs                    # public re-exports and model overview
-├── types.rs                  # CdsOption, ProtectionStartConvention, validation, example
-├── strike.rs                 # CdsOptionStrike
-├── bloomberg_quadrature.rs   # crate-private DOCS 2055833 quadrature kernel
-├── pricer.rs                 # crate-private pricing primitives
-└── metrics/                  # delta, gamma, vega, theta, dv01, par_spread,
-                              # implied_vol, recovery01
-```
+- `Spread` uses a decimal annual rate. For example, `{"spread":"0.0325"}`
+  means 325 bp. The running coupon is in basis points.
+- `CleanPricePct` uses clean index price points. For example,
+  `{"clean_price_pct":"107.0"}` means 107% of par. This convention requires a
+  non-knockout index.
+- Both index strike types require the original `strike_index_factor` and
+  the running coupon. The current `index_factor` scales the surviving CDS.
+  Confirmed losses belong to the original notional.
 
-The quadrature kernel and synthetic-underlying builder are crate-private.
-Callers enter through `Instrument::value`, `CdsOption` analytics, or registered
-metrics so validation, volatility resolution, and lifecycle policy are applied.
+### Model conversion of a spread strike
 
-Registered as `(InstrumentType::CdsOption, ModelKey::BloombergCdso)` through
-`register_generic!` in [`../family.rs`](../family.rs) (`CREDIT`).
+For each new valuation the model constructs the actual post-expiry CDS
+periods and fits a flat nonnegative intensity that makes clean protection
+equal to strike times clean annuity. The two legs share the discount
+curve, recovery, settlement delay, accrued rebate and coupon dates. The
+strike annuity is a calculation result. Callers supply only the trade
+terms and the market. The live credit curve continues to determine the
+forward, independently of this strike conversion.
 
-## Strike conventions
+For a spread strike `K`, decimal coupon `c` and original factor `f₀`, the
+buyer pays clean cash `G = f₀ (K − c) A(K)` per original notional. A par
+strike has zero clean payment. A price strike instead fixes
+`G = f₀ (1 − price/100)`. Each risk calculation holds this payment fixed
+across shocks. The dated convention fixes settlement cash and the CDX
+market convention fixes expiry cash. Rates move the present value of
+each through the corresponding discount factor.
 
-`CdsOptionStrike` is a typed enum; the pre-enum bare-decimal wire shape is
-rejected with no compatibility fallback.
+### Dated pricing
 
-- **`Spread`** — decimal annual rate. `{"spread": "0.0325"}` means 325 bp.
-  Single-name, CDX IG and iTraxx options quote this way.
-- **`CleanPricePct`** — percentage-price points. `{"clean_price_pct": "107.0"}`
-  means a clean-price fraction `K = 1.07`. CDX HY index options quote this way.
-  A price strike requires an index underlying (`underlying_is_index`),
-  no-knockout terms, an explicit running coupon `coupon_bp` (in bp), the
-  current index factor `f` (`index_factor`, default `1.0`), and the original
-  strike factor `f0`
-  (`strike_index_factor`). `f0` is never inferred from `f` after a default,
-  because settled defaults reduce `f` below `f0`.
+The delivered contract covers the day after expiry close through the
+unadjusted maturity inclusive. It includes scheduled coupons and rebates
+earned premium through expiry. Protection and accrued premium on default
+follow the underlying convention's settlement lag (three business days
+for the USD index contracts). The clean protection `P` and annuity `A`
+are in settlement units conditional on survival. The surviving clean
+value is `F = P − c A`.
 
-## Methodology
+At every lognormal spread `s` in the integration, the model prices the
+same dated CDS as in the strike conversion. It solves for a flat ACT/365F
+intensity that gives `P(s) = s A(s)`. The clean exercise value is
+`W(s) = P(s) − c A(s) = (s − c) A(s)`. At zero spread the model uses
+zero intensity and the discounted clean coupon annuity. At `s = K`, the
+base-market value equals the clean spread-strike payment per unit of
+strike notional. Both spread and price strikes use this state valuation.
 
-The pricer implements Bloomberg DOCS 2055833 Eq. 2.5:
+The model fits the mean spread so that the expected mark matches
+`F` on a survival branch, or `Q F + g (1 − Q)` for a non-knockout index,
+where `Q` is survival to expiry and `g` is loss given default. The latter
+incorporates expected front-end loss once. The index payer receives the
+positive part of `f W − G + L`, where `f` is the surviving factor and `L`
+is confirmed unpaid loss. The receiver gets the positive part of
+`G − L − f W`. The single-name non-knockout payer receives front-end
+protection separately on pre-expiry default.
 
-```text
-O = P(t_settle) · E_0[(ξ · V_te + H(K) + D)+]
-```
+### CDX market conventions
 
-- `V_te` is the random forward CDS value at option expiry. The state variable is
-  the **lognormal forward CDS spread** for both strike conventions — a
-  clean-price strike axis does not change the state variable.
-- `H(K)` is the deterministic strike term, branched by strike kind:
-  - spread strike: `H_spread = ξ · (c − K) · A(K)` (Eq. 2.4);
-  - clean-price strike: `H_price = ξ · (K − 1) · f0 / f`, evaluated inside the
-    outer current-factor scale `f`.
-- `D` settles already-realized index losses: `D = ξ · L / f`.
-  Expected future front-end protection enters the calibrated loss-adjusted
-  forward; it is never also added to `D`.
-- The lognormal mean `m` is calibrated so the process reproduces the
-  forward CDS value plus `(1−R)·(1−q_te)` for a non-knockout index.
-  Delivered-CDS protection starts at expiry and front-end protection stops
-  there. Both annuities use the same coupon schedule and accrued-premium
-  subtraction. The curve anchor uses observed survival; spread states use
-  the model's flat hazard.
+The default for non-knockout indices uses conventions inferred from
+CDX option quotes and matched payer and receiver pairs.
+Bloomberg DOCS 2055833, sections 2.2–2.5, describes the mean fit,
+payoff and upward shocks. The benchmark rate basis and treatment of
+credit quotes during a rate shift remain unverified. The
+[methodology record](../../../../../docs/decisions/financial/models-and-valuations-credit/15-cds-option-quadrature.md#cdx-market-conventions)
+details the cash flows and assumptions.
 
-The native ATM-forward clean-price coordinate follows from payer/receiver parity
-under the same payoff:
+For conventional index spreads use the calibration quote type
+`cds_quoted_spread` with the same fields as `cds_par_spread` and the
+index's running `coupon_bp`. Both `spread_bp` and `coupon_bp` are in
+basis points. Calibration fits a flat intensity separately
+at each maturity, converts the quote to clean upfront cash at that
+coupon, then fits the term curve to those cash amounts. Use
+`cds_par_spread` for actual par quotes. For price-quoted CDX use
+`cds_upfront` with clean upfront fraction `(100 − price)/100` and set
+`plan.settings.hazard_curve.index_settlement = true`. A
+`cds_quoted_spread` selects this settlement convention automatically.
+Pricing consumes the fitted curve.
+For the USD benchmark replay, `USD-ISDA-OIS` selects annual ACT/360
+swaps with T+2 effective dates and no additional payment lag. Discount
+curve conventions are selected separately from `spread_model`.
 
-```text
-K_ATM = 1 − (f·F0 + L) / f0
-```
+The delivered forward and spread-strike payment still use dated CDS
+legs. Protection pays at default, including defaults through expiry.
+The market schedule adds half a day to ACT/360 accrued premium on
+default only. Scheduled coupons and the clean rebate retain their
+actual accrual days. Convert a fitted spread payment from settlement
+to expiry by multiplying by `D(Z)/D(E)` at the base curve. Clean price
+strikes directly specify expiry cash. The mean fit includes expected
+front-end losses once. Confirmed unpaid losses enter the payoff at
+expiry, as in [Bloomberg CDSO (2018), equation 2.8](../../../../../docs/REFERENCES.md#bloomberg-cdso).
 
-exposed in percentage points (`100 · K_ATM`) for moneyness and surface
-selection. In the limit `f = f0 = 1`, `L = 0`, `FEP = 0` it reduces to
-`K_ATM = 1 − F0`.
+The random state uses a discounted continuous premium approximation.
+Let `E`, `M` and `Z` be expiry, maturity and exercise settlement, and
+`D(t)` the discount factor from valuation to `t`. For decimal spread
+`s`, coupon `c` and loss given default `g`, define
+`H = days(E,M)/360`, `x = log(D(E)/D(M)) + s H/g` and
+`φ(x) = (1 − exp(−x))/x`, with `φ(0) = 1`. The settlement value per
+surviving notional is `W(s) = (s − c) H D(E)/D(Z) φ(x)`.
+Fit the lognormal mean so that the discounted expected value matches
+the dated forward including expected front-end losses. The diffusion
+clock is ACT/360, compared with ACT/365F in the dated model.
 
-Underlying CDS mechanics follow Bloomberg CDSW conventions from DOCS 2057273
-where relevant, including the inclusive protection-end adjustment. The
-option's delivered CDS excludes pre-expiry defaults.
+### Integration
 
-Spread variance uses Actual/365F time from the current valuation date to
-legal expiry. Exercise proceeds are discounted to `exercise_settlement_date`
-(default: expiry). The separately agreed trade premium is not part of the
-model value.
+Both the mean and payoff use adaptive 16-point Gauss–Legendre quadrature
+on the standard normal interval [−8, 8]. The payoff integral splits at
+detected exercise crossings inside this interval. The omitted
+probability is below 1.25e−15, so a zero on the retained interval can
+still omit a small tail payoff. At zero variance the engine uses the
+dated cash target directly. A failed par conversion or mean fit returns
+a valuation error.
 
 ## Settlement
 
@@ -180,48 +220,42 @@ let option = CdsOption::builder()
 
 ## Metrics
 
-Registered for `InstrumentType::CdsOption` in `metrics/mod.rs`:
+| Metric | `dated` | `cdx_market` |
+|---|---|---|
+| `Delta` | Option PV change divided by clean delivered forward PV change under identical central quote shocks. | Derivative of option PV with respect to loss-adjusted forward PV. |
+| `Gamma` | Change in the matched hedge ratio across ±5 bp par quote shifts. | Change in delta across ±5 bp moves of the quoted spot index spread. |
+| `Vega` | Currency per 0.01 of annual spread volatility, central within [0, 5] and one-sided at the boundary. | Currency change for a +0.01 volatility move, using the backward difference at the upper boundary. |
+| `Theta` | One fewer ACT/365F day of diffusion with a refitted mean. | Shorten diffusion by 1/365.25 model years and unwind the expiry discount over the same fraction. |
+| `Cs01` | Central currency change per bp of credit quotes. | Currency change for a +1 bp shift in equivalent par spreads. |
+| `Dv01` | Central currency change per bp of rates with credit quotes held fixed. | Currency change for a +1 bp benchmark shift at fixed equivalent par spreads. |
+| `ParSpread` | Clean surviving forward in bp, `10,000 P/A`. | Forward in bp including expected front-end and confirmed unpaid losses. |
+| `ImpliedVol` | Annual decimal volatility implied by the holder premium. | Same inversion using the CDX state and diffusion clock. |
 
-| `MetricId` | Definition |
-|-----------|-----------|
-| `Delta` | Spread strikes use Black-76 `N(d₁)` on the model forward par spread and quoted strike. The CDX IG 46 screen delta remains unreconciled. Clean-price strikes use the curve-repriced hedge ratio. |
-| `Gamma` | Central difference of delta across a ±5 bp move in the displayed ATM forward. Same spread/price branch as delta. |
-| `Vega` | One-sided forward difference of the canonical quadrature NPV on a `+0.01` lognormal-vol bump. |
-| `Theta` | Daily CDSO theta follows DOCS 2055833 §2.5. Shorten `t_e` by `1/365.25` with the fitted mean and forward fixed. A non-daily `theta_period` requests a calendar roll with the opening market held fixed. |
-| `ThetaCarry`, `ThetaRollDown` | Signed cash during the roll and the change in ex-payment PV. Daily CDSO theta moves only the exercise clock, so cash is zero and the full shift appears in roll-down. |
-| `ThetaPeriodDays` | The daily CDSO shift spans `365/365.25` calendar days on the ACT/365F exercise clock, falling to zero at cash expiry. A non-daily roll reports actual days elapsed, capped at expiry. |
-| `Cs01`, `BucketedCs01` | Credit par-quote curve bumps (re-bootstrap and re-price). Falls back to a parallel hazard shift when the hazard curve has no CDS quote points. |
-| `Dv01`, `BucketedDv01` | The canonical CDSO interest-rate sensitivity: bump the calibrated swap-curve quotes and rebuild the discount curve. |
-| `ParSpread` | Bloomberg CDSO displayed ATM forward spread. |
-| `ImpliedVol` | Solves the Bloomberg quadrature price in log-vol space. |
-| `Recovery01` | Recovery-rate sensitivity. |
-
-## Bindings
-
-Reachable from Python and WASM through the JSON envelope
-(`InstrumentJson::CdsOption` inside `finstack_quant.instrument/1`):
-
-- **Python**: `finstack_quant.valuations.instruments.price_instrument(...)`.
-- **WASM**: `valuations.instruments.priceInstrument`.
-
-There is no typed `CdsOption` class in either binding; the typed credit surface
-covers `CreditDefaultSwap`, `CdsIndex` and `CdsTranche`.
-
-## Limitations
-
-- European exercise only, pre-expiry valuation only.
-- Lognormal spread volatility; stochastic recovery and stochastic volatility are
-  out of scope.
-- Distressed forward spreads beyond the Bloomberg CDSO calibration guard are
-  rejected rather than extrapolated.
-- Some Bloomberg CDSO internals remain proprietary; source-backed residuals are
-  documented in the `cdx_ig_46` golden fixture rather than widened away.
+The table gives the default bumps. A replayable credit calibration is
+required for CS01 in both modes and for delta and gamma in dated mode.
+For CDX parallel DV01, divide the upward change by the configured
+step in bp. Shift the calibration quotes on a fitted rate curve or
+the rates directly on a curve without a calibration recipe.
+Key-rate sensitivities retain central differences.
+Rate and recovery shocks rebuild the affected legs while preserving
+the base exercise payment. Volatility inversion and
+vega refit the mean for each trial volatility. Inversion expands the
+volatility bracket from zero within [0, 5]. With a rebate and some
+discount curves, extreme spreads can have no par solution. A bracket
+around the target avoids evaluating unrelated extreme states.
+The Python and WASM typed builders and JSON pricing APIs use the same
+Rust model. A vendor volatility requires qualification under this spread
+law. Inversion of a benchmark premium cannot independently verify that
+same premium.
 
 ## Verification
 
 ```bash
+# Dated CDS legs, spread conversion and mean calibration
+mise run rust-test-filter -- finstack-quant-valuations-credit cds_option --lib
+
 # CDS-option pricing, Greeks, implied vol, moneyness, knockout and golden regressions
-cargo nextest run -p finstack-quant-valuations --test valuations instruments::cds_option::
+mise run rust-test-filter -- finstack-quant-valuations cds_option --integration valuations
 
 # Whole workspace (never `cargo test` — it runs doctests)
 mise run rust-test
@@ -231,30 +265,32 @@ mise run rust-lint
 ```
 
 Golden data and screenshots live in
-[`tests/golden/data/pricing/bloomberg/cds_option/`](../../../../tests/golden/data/pricing/bloomberg/cds_option/);
+[`tests/golden/data/pricing/bloomberg/cds_option/`](../../../tests/golden/data/pricing/bloomberg/cds_option/);
 the regression suite is
-[`tests/instruments/cds_option/`](../../../../tests/instruments/cds_option/),
+[`tests/instruments/cds_option/`](../../../tests/instruments/cds_option/),
 including `test_bloomberg_cdsw_parity.rs`, `test_cdx_hy_price_strike.rs` and
 `test_cdx_ig_46_cdso_regressions.rs`.
 
 ## References
 
+- Richard White, *Forward CDS, Indices and Options*, sections 6.7.1 and 7 —
+  [spread quadrature and annuity conversion](../../../../../docs/REFERENCES.md#white-cds-options)
 - Bloomberg L.P. Quantitative Analytics, *Pricing Credit Index Options*,
   DOCS 2055833 —
-  [`docs/REFERENCES.md#bloomberg-cdso`](../../../../../../docs/REFERENCES.md#bloomberg-cdso)
+  [`docs/REFERENCES.md#bloomberg-cdso`](../../../../../docs/REFERENCES.md#bloomberg-cdso)
 - Bloomberg L.P. Quantitative Analytics, *The Bloomberg CDS Model*,
   DOCS 2057273 —
-  [`docs/REFERENCES.md#bloomberg-cds-model`](../../../../../../docs/REFERENCES.md#bloomberg-cds-model)
+  [`docs/REFERENCES.md#bloomberg-cds-model`](../../../../../docs/REFERENCES.md#bloomberg-cds-model)
 - S&P Dow Jones Indices, *CDS Indices Primer* — clean-price strike factor/loss
   adjustment (the `107.0 → 107.9874` fixture) —
-  [`docs/REFERENCES.md#sp-cds-indices-primer`](../../../../../../docs/REFERENCES.md#sp-cds-indices-primer)
+  [`docs/REFERENCES.md#sp-cds-indices-primer`](../../../../../docs/REFERENCES.md#sp-cds-indices-primer)
 - O'Kane, D. (2008). *Modelling Single-name and Multi-name Credit Derivatives*,
   ch. 11 —
-  [`docs/REFERENCES.md#o-kane-2008`](../../../../../../docs/REFERENCES.md#o-kane-2008)
+  [`docs/REFERENCES.md#o-kane-2008`](../../../../../docs/REFERENCES.md#o-kane-2008)
 
 ## See also
 
 - [`../cds/`](../cds/) — the underlying single-name CDS
 - [`../cds_index/`](../cds_index/) — CDS index
-- [`../../README.md`](../../README.md) — instrument module map and how to add one
-- [`INVARIANTS.md`](../../../../../../INVARIANTS.md) — Decimal/f64, determinism and serde invariants
+- [Credit valuation](../../README.md) — supported instruments and pricing models
+- [`INVARIANTS.md`](../../../../../INVARIANTS.md) — Decimal/f64, determinism and serde invariants

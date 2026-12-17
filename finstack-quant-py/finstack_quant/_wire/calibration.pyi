@@ -101,9 +101,12 @@ from finstack_quant._wire._common import (
     Seniority as Seniority,
     SeriesExtrapolation as SeriesExtrapolation,
     SeriesInterpolation as SeriesInterpolation,
+    ShortRatePeriod as ShortRatePeriod,
+    ShortRateQuotes as ShortRateQuotes,
     StudentTFit as StudentTFit,
     SviParams as SviParams,
     Tenor as Tenor,
+    TermBasisQuotes as TermBasisQuotes,
     ToleranceConfig as ToleranceConfig,
     TraceEntry as TraceEntry,
     TrancheCorrelationBinding as TrancheCorrelationBinding,
@@ -1263,6 +1266,10 @@ class PriorMarketObjectForwardCurve(TypedDict):
     rate_calibration: NotRequired[RateCalibrationRecipe | None]
     """
     Exact typed calibration replay recipe.
+    """
+    short_rate_quotes: NotRequired[ShortRateQuotes | None]
+    """
+    Dated short-end quotes, mutually exclusive with `rate_calibration`.
     """
     transform: NotRequired[ForwardCurveTransform | None]
     """
@@ -3419,6 +3426,43 @@ class CdsQuoteCdsParSpread(TypedDict):
     """
     type: Literal["cds_par_spread"]
 
+class CdsQuoteCdsQuotedSpread(TypedDict):
+    """
+    Conventional spread quoted on a standard fixed-coupon single-name or index CDS.
+    Conversion uses a flat hazard calibrated independently for this maturity.
+    The curve fits the resulting clean upfront and retains par-equivalent risk.
+    """
+
+    convention: CdsConventionKey
+    """
+    Contract currency and documentation clause.
+    """
+    coupon_bp: float
+    """
+    Contractual running coupon in basis points (25, 100, 500 or 1000).
+    """
+    entity: str
+    """
+    Reference entity or index name.
+    """
+    id: QuoteId
+    """
+    Unique identifier for the quote.
+    """
+    pillar: Pillar
+    """
+    Contract maturity as a tenor or an explicit calendar date.
+    """
+    recovery_rate: float
+    """
+    Recovery assumption as a decimal fraction.
+    """
+    spread_bp: float
+    """
+    Positive conventional spread in basis points, used only for conversion.
+    """
+    type: Literal["cds_quoted_spread"]
+
 class CdsQuoteCdsUpfront(TypedDict):
     """
     Credit Default Swap (upfront + running).
@@ -3458,7 +3502,7 @@ class CdsQuoteCdsUpfront(TypedDict):
     Signed upfront fraction of notional (0.01 is 1%).
     """
 
-CdsQuote: TypeAlias = _host_CdsQuote | CdsQuoteCdsParSpread | CdsQuoteCdsUpfront
+CdsQuote: TypeAlias = _host_CdsQuote | CdsQuoteCdsParSpread | CdsQuoteCdsQuotedSpread | CdsQuoteCdsUpfront
 """
 Single-name CDS par-spread or upfront quote.
 """
@@ -3762,6 +3806,12 @@ class HazardCurveSolveConfig(TypedDict):
     """
     Minimum allowed hazard rate (must be non-negative for survival monotonicity).
     """
+    index_settlement: NotRequired[bool]
+    """
+    Use the fixed-coupon ISDA quote converter for every pillar of a clean
+    CDS curve. A conventional single-name or index spread activates this
+    automatically. The resolved setting persists for par-spread replay.
+    """
     validation_tolerance: NotRequired[float]
     """
     Tolerance for determining calibration *success* (applied to residuals).
@@ -4043,6 +4093,44 @@ class MarketDatumCdsParSpread(TypedDict):
     """
     type: Literal["cds_par_spread"]
 
+class MarketDatumCdsQuotedSpread(TypedDict):
+    """
+    Conventional spread quoted on a standard fixed-coupon single-name or index CDS.
+    Conversion uses a flat hazard calibrated independently for this maturity.
+    The curve fits the resulting clean upfront and retains par-equivalent risk.
+    """
+
+    kind: Literal["cds_quote"]
+    convention: CdsConventionKey
+    """
+    Contract currency and documentation clause.
+    """
+    coupon_bp: float
+    """
+    Contractual running coupon in basis points (25, 100, 500 or 1000).
+    """
+    entity: str
+    """
+    Reference entity or index name.
+    """
+    id: QuoteId
+    """
+    Unique identifier for the quote.
+    """
+    pillar: Pillar
+    """
+    Contract maturity as a tenor or an explicit calendar date.
+    """
+    recovery_rate: float
+    """
+    Recovery assumption as a decimal fraction.
+    """
+    spread_bp: float
+    """
+    Positive conventional spread in basis points, used only for conversion.
+    """
+    type: Literal["cds_quoted_spread"]
+
 class MarketDatumCdsUpfront(TypedDict):
     """
     Credit Default Swap (upfront + running).
@@ -4220,6 +4308,7 @@ MarketDatum: TypeAlias = (
     | MarketDatumFutures
     | MarketDatumSwap
     | MarketDatumCdsParSpread
+    | MarketDatumCdsQuotedSpread
     | MarketDatumCdsUpfront
     | MarketDatumCdsTrancheQuote
     | MarketDatumInflationQuote
@@ -4306,6 +4395,21 @@ MarketQuoteCdsParSpread = TypedDict(
         "recovery_rate": float,
         "spread_bp": float,
         "type": Literal["cds_par_spread"],
+    },
+)
+
+MarketQuoteCdsQuotedSpread = TypedDict(
+    "MarketQuoteCdsQuotedSpread",
+    {
+        "class": Literal["cds"],
+        "convention": CdsConventionKey,
+        "coupon_bp": float,
+        "entity": str,
+        "id": QuoteId,
+        "pillar": Pillar,
+        "recovery_rate": float,
+        "spread_bp": float,
+        "type": Literal["cds_quoted_spread"],
     },
 )
 
@@ -4404,6 +4508,7 @@ MarketQuote: TypeAlias = (
     | MarketQuoteFutures
     | MarketQuoteSwap
     | MarketQuoteCdsParSpread
+    | MarketQuoteCdsQuotedSpread
     | MarketQuoteCdsUpfront
     | MarketQuoteCdsTranche
     | MarketQuoteInflation
@@ -5067,6 +5172,8 @@ __all__ = [
     "Seniority",
     "SeriesExtrapolation",
     "SeriesInterpolation",
+    "ShortRatePeriod",
+    "ShortRateQuotes",
     "SolverConfig",
     "SolverMethod",
     "StepParams",
@@ -5078,6 +5185,7 @@ __all__ = [
     "SwaptionConventionId",
     "SwaptionQuote",
     "SwaptionVolConvention",
+    "TermBasisQuotes",
     "ToleranceConfig",
     "TraceEntry",
     "TrancheCorrelationBinding",

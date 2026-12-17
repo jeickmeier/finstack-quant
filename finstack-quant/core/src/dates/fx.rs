@@ -303,20 +303,6 @@ mod tests {
     }
 
     #[test]
-    fn test_calendar_by_id_strict_unknown_id() {
-        let result = calendar_by_id_strict("unknown_calendar_id");
-        let err = result.err().expect("unknown calendar must error");
-        assert!(
-            matches!(err, Error::Input(ref e) if matches!(
-                e,
-                crate::InputError::CalendarNotFound { .. }
-            )),
-            "Should be CalendarNotFound error, got: {:?}",
-            err
-        );
-    }
-
-    #[test]
     fn symmetric_settlement_calendar_honours_usd_holiday_on_cross() {
         // EUR/JPY traded Wed 2025-07-02: two-currency T+2 lands on the US
         // holiday; a composite with USNY rolls to Mon 2025-07-07.

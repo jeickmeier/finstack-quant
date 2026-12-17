@@ -354,26 +354,6 @@ mod tests {
     }
 
     #[test]
-    fn test_set_and_get_value() {
-        let mut node_to_column = IndexMap::new();
-        node_to_column.insert(NodeId::new("revenue"), 0);
-
-        let mut ctx = EvaluationContext::new(
-            PeriodId::quarter(2025, 1).expect("valid period fixture"),
-            &finstack_quant_core::dates::PeriodPlan::new(
-                finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                Vec::new(),
-            )
-            .expect("empty plan"),
-            Arc::new(node_to_column),
-            Arc::new(IndexMap::new()),
-        );
-
-        ctx.set_value("revenue", 100_000.0).unwrap();
-        assert_eq!(ctx.get_value("revenue").unwrap(), 100_000.0);
-    }
-
-    #[test]
     fn test_get_historical_value() {
         let mut node_to_column = IndexMap::new();
         node_to_column.insert(NodeId::new("revenue"), 0);

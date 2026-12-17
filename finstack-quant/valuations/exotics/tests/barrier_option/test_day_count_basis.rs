@@ -19,69 +19,7 @@ use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations_core::instruments::Instrument;
 use time::macros::date;
 
-/// Test that a down-and-out call with ACT/365F vol vs ACT/360 curve prices correctly.
-///
-/// This validates the fix for: time to expiry should use curve DC for discounting
-/// but query vol surface with its own year-fraction basis.
-///
-/// # Acceptance Criteria
-/// - Deterministic pricing
-/// - Price error < 1e-4 (relative to expected theoretical value)
-#[test]
-fn test_down_and_out_call_mismatched_day_count_bases() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2024 - 07 - 01); // 6M expiry
-
-    // Parameters
-    let spot = 100.0;
-    let strike = 100.0;
-    let barrier = 80.0; // Down-and-out barrier
-    let vol = 0.20; // 20% flat vol
-    let rate = 0.05; // 5% risk-free rate
-    let div_yield = 0.0; // No dividends for simplicity
-
-    // Create barrier option with ACT/365F day count (standard vol surface basis)
-    let option = create_down_and_out_call(expiry, strike, barrier, DayCount::Act365F);
-
-    // Create market with ACT/360 discount curve (money market convention)
-    // This tests the mismatched basis scenario
-    let market = build_market_with_day_count(as_of, spot, vol, rate, div_yield, DayCount::Act360);
-
-    // Price using analytical method
-    let pv = option.value(&market, as_of).unwrap();
-
-    // The down-and-out call should have positive value (barrier is far from spot)
-    assert!(
-        pv.amount() > 0.0,
-        "Down-and-out call should have positive value, got {}",
-        pv.amount()
-    );
-
-    // Expected approximate value for a 6M ATM call with barrier at 80:
-    // - Vanilla ATM call ≈ S * N(d1) - K * e^(-rT) * N(d2)
-    // - Down-and-out reduces value due to knock-out probability
-    // - With 20% vol and barrier at 80% of spot, knock-out probability is small
-    // - Expected PV should be close to vanilla but slightly lower
-
-    // For the test, we verify the price is in a reasonable range
-    // A vanilla 6M ATM call with these params would be roughly 5-7% of spot
-    // Down-and-out should be 80-95% of vanilla (barrier is relatively far)
-    let lower_bound = spot * 0.04; // At least 4% of spot
-    let upper_bound = spot * 0.08; // At most 8% of spot
-
-    assert!(
-        pv.amount() >= lower_bound && pv.amount() <= upper_bound,
-        "Down-and-out call PV {} should be in range [{}, {}]",
-        pv.amount(),
-        lower_bound,
-        upper_bound
-    );
-}
-
-/// Test that same-basis pricing produces consistent results.
-///
-/// When both vol surface and discount curve use the same day count basis,
-/// the pricing should be stable and deterministic.
+/// Check deterministic ACT/365F pricing and the PV range with ACT/360 discounting.
 #[test]
 fn test_down_and_out_call_same_day_count_basis() {
     let as_of = date!(2024 - 01 - 01);
@@ -118,6 +56,15 @@ fn test_down_and_out_call_same_day_count_basis() {
     let market_360 =
         build_market_with_day_count(as_of, spot, vol, rate, div_yield, DayCount::Act360);
     let pv_360 = option.value(&market_360, as_of).unwrap();
+
+    // The ACT/360 discount curve still gives a positive PV near the vanilla call.
+    let lower_bound = spot * 0.04;
+    let upper_bound = spot * 0.08;
+    assert!(
+        (lower_bound..=upper_bound).contains(&pv_360.amount()),
+        "Down-and-out call PV {} should be in [{lower_bound}, {upper_bound}]",
+        pv_360.amount()
+    );
 
     // The prices should differ slightly due to different discount factor calculation
     // ACT/360 will give slightly more discounting for the same calendar period

@@ -253,17 +253,10 @@ mod matrix_tests {
     fn default_probabilities() {
         let scale = two_state_scale();
         let p = TransitionMatrix::new(scale, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
+        assert_eq!(p.row("IG").unwrap(), vec![0.9, 0.1]);
         let dps = p.default_probabilities().unwrap();
         assert!((dps[0] - 0.1).abs() < 1e-12);
         assert!((dps[1] - 1.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn row_accessor() {
-        let scale = two_state_scale();
-        let p = TransitionMatrix::new(scale, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
-        let row = p.row("IG").unwrap();
-        assert_eq!(row, vec![0.9, 0.1]);
     }
 }
 

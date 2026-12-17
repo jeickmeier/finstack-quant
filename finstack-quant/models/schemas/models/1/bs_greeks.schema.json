@@ -3,6 +3,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Black–Scholes/Garman–Kohlhagen Greeks (per unit, not scaled by contract size).",
+  "examples": [
+    {
+      "delta": 0.592749098207,
+      "gamma": 0.0191410352378,
+      "rho_q": -0.592749098207,
+      "rho_r": 0.499551713655,
+      "theta": -0.0143388076821,
+      "vega": 0.382820704757
+    }
+  ],
   "properties": {
     "delta": {
       "description": "Delta sensitivity per unit.",

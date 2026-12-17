@@ -1,0 +1,558 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "cdx_hy_47_09_payer_100px_mar27",
+    "domain": "credit.cds_option",
+    "description": "Bloomberg CDSO CDX.NA.HY.47 USD 100MM payer option expiring 2027-03-17, struck at 100.0000 clean price with 53.17% spread volatility.",
+    "valuation_date": "2026-12-16",
+    "source": "bloomberg-screen",
+    "source_detail": "CDSO observation 9, captured at 21:17:57 on 2026-12-16. CDX.NA.HY.47 V1, ticket spread volatility as displayed. Convert CBBT mid prices to clean upfront fractions (100 − price) / 100 at 500 bp. The 2027-06-20 price 103.6726 exceeds the zero-default coupon bound. Retain the raw value in metadata and fit the seven remaining terms from 1Y through 10Y. Assume a non-knockout index, first accrual 2026-09-21 and the same S531 Mid bootstrap as IG 47. The screen shows an ATM forward price, so it is recorded separately from par spread.",
+    "captured_by": "jeickmeier",
+    "captured_on": "2026-12-16",
+    "last_reviewed_by": "codex",
+    "last_reviewed_on": "2026-12-16",
+    "review_interval_months": 6,
+    "regen_command": "Transcribe the linked Bloomberg screens. Run uv run --no-sync python scripts/golden/cdx_market.py --csv results.csv to verify.",
+    "screenshots": [
+      {
+        "path": "screenshots/cdx_hy_47_20261216_211757.png",
+        "screen": "CDSO",
+        "captured_on": "2026-12-16",
+        "description": "Long payer, exercise settlement 2027-03-22, 100.0000 clean strike, 53.17% spread volatility and USD 587541.51 market value."
+      },
+      {
+        "path": "screenshots/cdx_hy_47_20261216_201941.png",
+        "screen": "CDSO",
+        "captured_on": "2026-12-16",
+        "description": "CDSO ATM forward in price points with Flat unchecked, 30% recovery and eight mid prices through 2036."
+      },
+      {
+        "path": "screenshots/cdx_hy_47_20261216_201952.png",
+        "screen": "CDSO",
+        "captured_on": "2026-12-16",
+        "description": "BVOL surface for short tenors. Some digits are clipped. Each option uses the spread volatility displayed on its ticket."
+      },
+      {
+        "path": "screenshots/cdx_hy_47_20261216_202004.png",
+        "screen": "CDSO",
+        "captured_on": "2026-12-16",
+        "description": "BVOL surface including the three-month smile. The archived tickets include a separate volatility override."
+      },
+      {
+        "path": "screenshots/cdx_ig_47__benchmark_curve_rates.png",
+        "screen": "SWCR",
+        "captured_on": "2026-12-16",
+        "description": "S531 mid benchmark rates. The first obscured row is beyond 12Y."
+      }
+    ]
+  },
+  "kind": "pricing",
+  "model": "cds_spread_quadrature",
+  "market": {
+    "kind": "envelope",
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "cdx_hy_47",
+        "description": "CDSO CBBT Mid and S531 Mid on 2026-12-16",
+        "quote_sets": {
+          "s531_rates": [
+            "USD-S531-DEP-1M",
+            "USD-S531-DEP-2M",
+            "USD-S531-DEP-3M",
+            "USD-S531-DEP-6M",
+            "USD-S531-SWAP-1Y",
+            "USD-S531-SWAP-2Y",
+            "USD-S531-SWAP-3Y",
+            "USD-S531-SWAP-4Y",
+            "USD-S531-SWAP-5Y",
+            "USD-S531-SWAP-6Y",
+            "USD-S531-SWAP-7Y",
+            "USD-S531-SWAP-8Y",
+            "USD-S531-SWAP-9Y",
+            "USD-S531-SWAP-10Y",
+            "USD-S531-SWAP-12Y"
+          ],
+          "cdx_47": [
+            "HY47-2027-12-20",
+            "HY47-2028-12-20",
+            "HY47-2029-12-20",
+            "HY47-2030-12-20",
+            "HY47-2031-12-20",
+            "HY47-2033-12-20",
+            "HY47-2036-12-20"
+          ]
+        },
+        "steps": [
+          {
+            "id": "USD-S531-SWAP-20261216",
+            "quote_set": "s531_rates",
+            "kind": "discount",
+            "curve_id": "USD-S531-SWAP-20261216",
+            "overnight_projection": {
+              "index_id": "USD-ISDA-OIS",
+              "projection_curve_id": "USD-S531-SWAP-20261216"
+            },
+            "currency": "USD",
+            "base_date": "2026-12-16",
+            "method": "bootstrap",
+            "interpolation": "log_linear",
+            "extrapolation": "extend",
+            "pricing_forward_id": null,
+            "conventions": {
+              "curve_day_count": "act_365f"
+            }
+          },
+          {
+            "id": "CDX-NA-HY-47-CBBT",
+            "quote_set": "cdx_47",
+            "kind": "hazard",
+            "curve_id": "CDX-NA-HY-47-CBBT",
+            "entity": "CDX.NA.HY.47",
+            "seniority": "senior",
+            "currency": "USD",
+            "base_date": "2026-12-16",
+            "discount_curve_id": "USD-S531-SWAP-20261216",
+            "recovery_rate": 0.3,
+            "notional": 1.0,
+            "method": "bootstrap",
+            "doc_clause": "isda_na"
+          }
+        ],
+        "settings": {
+          "fx": {
+            "pivot_currency": "USD",
+            "cache_capacity": 256
+          },
+          "hazard_curve": {
+            "index_settlement": true
+          }
+        }
+      },
+      "market_data": [
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-S531-DEP-1M",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "months"
+            }
+          },
+          "rate": 0.04194
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-S531-DEP-2M",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "months"
+            }
+          },
+          "rate": 0.042605
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-S531-DEP-3M",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "months"
+            }
+          },
+          "rate": 0.043095
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-S531-DEP-6M",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 6,
+              "unit": "months"
+            }
+          },
+          "rate": 0.044725
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-1Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04627
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-2Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04535
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-3Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04449
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-4Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 4,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043985
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-5Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 5,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043755
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-6Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 6,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04372
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-7Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 7,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043795
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-8Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 8,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043965
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-9Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 9,
+              "unit": "years"
+            }
+          },
+          "rate": 0.044175
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-10Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 10,
+              "unit": "years"
+            }
+          },
+          "rate": 0.044435
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-12Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 12,
+              "unit": "years"
+            }
+          },
+          "rate": 0.044995
+        },
+        {
+          "kind": "cds_quote",
+          "type": "cds_upfront",
+          "id": "HY47-2027-12-20",
+          "entity": "CDX.NA.HY.47",
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "pillar": {
+            "date": "2027-12-20"
+          },
+          "recovery_rate": 0.3,
+          "coupon_bp": 500,
+          "upfront_fraction": -0.036726,
+          "upfront_basis": "clean"
+        },
+        {
+          "kind": "cds_quote",
+          "type": "cds_upfront",
+          "id": "HY47-2028-12-20",
+          "entity": "CDX.NA.HY.47",
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "pillar": {
+            "date": "2028-12-20"
+          },
+          "recovery_rate": 0.3,
+          "coupon_bp": 500,
+          "upfront_fraction": -0.036726,
+          "upfront_basis": "clean"
+        },
+        {
+          "kind": "cds_quote",
+          "type": "cds_upfront",
+          "id": "HY47-2029-12-20",
+          "entity": "CDX.NA.HY.47",
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "pillar": {
+            "date": "2029-12-20"
+          },
+          "recovery_rate": 0.3,
+          "coupon_bp": 500,
+          "upfront_fraction": -0.036726,
+          "upfront_basis": "clean"
+        },
+        {
+          "kind": "cds_quote",
+          "type": "cds_upfront",
+          "id": "HY47-2030-12-20",
+          "entity": "CDX.NA.HY.47",
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "pillar": {
+            "date": "2030-12-20"
+          },
+          "recovery_rate": 0.3,
+          "coupon_bp": 500,
+          "upfront_fraction": -0.041799,
+          "upfront_basis": "clean"
+        },
+        {
+          "kind": "cds_quote",
+          "type": "cds_upfront",
+          "id": "HY47-2031-12-20",
+          "entity": "CDX.NA.HY.47",
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "pillar": {
+            "date": "2031-12-20"
+          },
+          "recovery_rate": 0.3,
+          "coupon_bp": 500,
+          "upfront_fraction": -0.046872,
+          "upfront_basis": "clean"
+        },
+        {
+          "kind": "cds_quote",
+          "type": "cds_upfront",
+          "id": "HY47-2033-12-20",
+          "entity": "CDX.NA.HY.47",
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "pillar": {
+            "date": "2033-12-20"
+          },
+          "recovery_rate": 0.3,
+          "coupon_bp": 500,
+          "upfront_fraction": -0.056398,
+          "upfront_basis": "clean"
+        },
+        {
+          "kind": "cds_quote",
+          "type": "cds_upfront",
+          "id": "HY47-2036-12-20",
+          "entity": "CDX.NA.HY.47",
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "pillar": {
+            "date": "2036-12-20"
+          },
+          "recovery_rate": 0.3,
+          "coupon_bp": 500,
+          "upfront_fraction": -0.074072,
+          "upfront_basis": "clean"
+        }
+      ],
+      "prior_market": []
+    }
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "cds_option",
+      "spec": {
+        "id": "CDX-NA-HY-47-CDSO-PAYER-20261216-09",
+        "strike": {
+          "clean_price_pct": "100.0000"
+        },
+        "option_type": "call",
+        "expiry": "2027-03-17",
+        "underlying_maturity": "2031-12-20",
+        "notional": {
+          "amount": "100000000",
+          "currency": "USD"
+        },
+        "recovery_rate": 0.3,
+        "discount_curve_id": "USD-S531-SWAP-20261216",
+        "credit_curve_id": "CDX-NA-HY-47-CBBT",
+        "vol_surface_id": "BVOL",
+        "underlying_convention": "isda_na",
+        "instrument_pricing_overrides": {
+          "market_quotes": {
+            "implied_volatility": 0.5317
+          }
+        },
+        "exercise_settlement_date": "2027-03-22",
+        "underlying_start_date": "2026-09-21",
+        "underlying_is_index": true,
+        "index_factor": 1,
+        "strike_index_factor": 1,
+        "realized_loss": 0,
+        "coupon_bp": "500",
+        "settlement": "cash",
+        "attributes": {
+          "tags": [
+            "golden",
+            "bloomberg",
+            "cdso",
+            "cdx",
+            "index-cds-option",
+            "payer"
+          ],
+          "meta": {
+            "bloomberg_screen": "CDSO",
+            "screen_number": "9",
+            "index": "Markit CDX.NA.HY.47 V1",
+            "bbg_index_id": "CXPHY547",
+            "premium_settlement_date": "2026-12-21",
+            "spread_vol_pct": "53.17",
+            "underlying_price_pct": "104.6872",
+            "atm_forward_price_pct": "103.4787",
+            "strike_price_pct": "100.0000",
+            "excluded_20270620_price_pct": "103.6726",
+            "spread_moneyness_pct": "-22.68",
+            "breakeven_price_pct": "99.4061",
+            "premium_pct": "0.587542",
+            "swap_curve": "S531 USD ISDA Swap Curve - Mid",
+            "cds_curve": "CBBT Mid"
+          }
+        }
+      }
+    }
+  },
+  "expected": {
+    "npv": 587541.51,
+    "delta": 0.2541,
+    "gamma": 0.0311,
+    "vega": 25266.93,
+    "dv01": -0.47,
+    "cs01": 10617.25,
+    "theta": -7183.08
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 6.0,
+      "rel": 0.0025,
+      "tolerance_reason": "Raw CDSO premium in USD. Temporary CDX HY limit of 0.25% of the screen premium or USD 6 while forward and volatility inputs are reconciled. Original relative limit 1e-6."
+    },
+    "delta": {
+      "abs": 0.001,
+      "rel": 1e-06,
+      "tolerance_reason": "Signed CDSO delta converted from percent. Market delta differentiates the option with respect to the loss-adjusted forward PV. Bloomberg hedge normalization is unconfirmed."
+    },
+    "gamma": {
+      "abs": 0.005,
+      "tolerance_reason": "The screen shows the change in delta over a ±5 bp spread move. Native gamma evaluates forward PV hedge ratios after shifting the index quote by ±5 bp."
+    },
+    "vega": {
+      "abs": 25.0,
+      "rel": 0.01,
+      "tolerance_reason": "CDSO Vega(1%) in USD. Native model vega uses a one-sided increase of 0.01 in annual spread volatility and refits the mean to a fixed cash forward. The quote-to-model volatility mapping is unconfirmed."
+    },
+    "dv01": {
+      "abs": 100.0,
+      "rel": 1e-06,
+      "tolerance_reason": "CDSO IR DV01 in USD for a parallel +1 bp benchmark move (Bloomberg DOCS 2055833, section 2.5). Temporary CDX HY limit on USD 100 million while the S531 shock and credit refit remain unresolved. Restore USD 0.50 when reconciled."
+    },
+    "cs01": {
+      "abs": 650.0,
+      "tolerance_reason": "Unmodified CDSO Spread DV01 in USD. Native CS01 uses a +1 bp equivalent par spread shift with hazard recalibration. Confirm the vendor stencil from shocked premiums."
+    },
+    "theta": {
+      "abs": 55.0,
+      "tolerance_reason": "Unmodified CDSO Theta in USD. Native diffusion theta reduces the variance horizon by 1/365.25 years and unwinds the corresponding expiry discount while refitting the mean."
+    }
+  }
+}

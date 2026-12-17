@@ -358,108 +358,34 @@ fn config_accepts_recovery_boundaries_and_rejects_invalid_values() {
 }
 
 #[test]
-fn cash_bond_produces_positive_price() {
-    let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
-    let config_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
-    let result =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
-    assert!(
-        result.clean_price_pct > 50.0 && result.clean_price_pct < 150.0,
-        "Price should be reasonable: got {}",
-        result.clean_price_pct
-    );
-}
-
-#[test]
-fn pik_bond_produces_positive_price() {
+fn hazard_and_recovery_do_not_increase_pik_price() {
     let config = MertonMcConfig::new(test_merton(), 0.40)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_run = MertonMcRun {
+    let run = MertonMcRun {
         capture: None,
-        num_paths: 2500,
+        num_paths: 5000,
         seed: 42,
         antithetic: true,
     };
-    let result =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
-    assert!(
-        result.clean_price_pct > 50.0 && result.clean_price_pct < 150.0,
-        "Price should be reasonable: got {}",
-        result.clean_price_pct
+    let price = |cfg: &MertonMcConfig| {
+        MertonMcEngine::price(100.0, 0.08, 5.0, 2, cfg, &run, 0.04)
+            .expect("PIK valuation")
+            .clean_price_pct
+    };
+    let baseline = price(&config);
+    let hazard = EndogenousHazardSpec::power_law(0.06, 0.5, 2.5).expect("valid hazard");
+    let with_hazard = price(&config.clone().endogenous_hazard(hazard));
+    assert_eq!(
+        with_hazard, baseline,
+        "A hazard map must leave fixed PIK cash flows and structural defaults unchanged"
     );
-}
 
-#[test]
-fn endogenous_hazard_lowers_pik_price() {
-    let endo = EndogenousHazardSpec::power_law(0.06, 0.5, 2.5).expect("valid");
-    let config_no = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_no_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-    let config_yes = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
-        .endogenous_hazard(endo);
-    let config_yes_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-    let result_no =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_no, &config_no_run, 0.04).expect("ok");
-    let result_yes =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_yes, &config_yes_run, 0.04).expect("ok");
+    let recovery = DynamicRecoverySpec::floored_inverse(0.40, 100.0, 0.10).expect("valid recovery");
+    let with_recovery = price(&config.dynamic_recovery(recovery));
     assert!(
-        result_yes.clean_price_pct <= result_no.clean_price_pct,
-        "Endogenous hazard should lower or maintain PIK price: no={}, yes={}",
-        result_no.clean_price_pct,
-        result_yes.clean_price_pct
-    );
-}
-
-#[test]
-fn dynamic_recovery_lowers_pik_price() {
-    let dyn_rec = DynamicRecoverySpec::floored_inverse(0.40, 100.0, 0.10).expect("valid");
-    let config_no = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_no_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-    let config_yes = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
-        .dynamic_recovery(dyn_rec);
-    let config_yes_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
-    let result_no =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_no, &config_no_run, 0.04).expect("ok");
-    let result_yes =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_yes, &config_yes_run, 0.04).expect("ok");
-    assert!(
-        result_yes.clean_price_pct <= result_no.clean_price_pct,
-        "Dynamic recovery should lower or maintain PIK price: no={}, yes={}",
-        result_no.clean_price_pct,
-        result_yes.clean_price_pct
+        with_recovery <= baseline,
+        "Dynamic recovery raised PIK price from {baseline} to {with_recovery}"
     );
 }
 
@@ -666,30 +592,6 @@ fn mc_is_deterministic_with_seed() {
     );
 }
 
-#[test]
-fn path_statistics_reasonable() {
-    let config = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
-    let result =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
-    assert!(
-        result.path_statistics.default_rate >= 0.0 && result.path_statistics.default_rate <= 1.0
-    );
-    assert!(
-        result.path_statistics.avg_terminal_notional >= 100.0,
-        "PIK should accrete notional, got {}",
-        result.path_statistics.avg_terminal_notional
-    );
-    assert!(result.standard_error > 0.0);
-}
-
 // PikSchedule tests
 
 #[test]
@@ -738,105 +640,87 @@ fn pik_schedule_stepped_toggle_then_cash() {
 }
 
 #[test]
-fn split_schedule_prices_between_cash_and_pik() {
-    let config_cash =
-        MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
-    let config_cash_run = MertonMcRun {
+fn split_and_stepped_prices_stay_between_cash_and_pik() {
+    let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
+    let run = MertonMcRun {
         capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
     };
-    let config_pik = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_pik_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
-    let config_split = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Split {
-            cash_fraction: 0.5,
-            pik_fraction: 0.5,
-        }));
-    let config_split_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
+    let price = |cfg: &MertonMcConfig| MertonMcEngine::price(100.0, 0.08, 5.0, 2, cfg, &run, 0.04);
+    let cash = price(&config).expect("cash price");
+    assert!(
+        cash.clean_price_pct > 50.0 && cash.clean_price_pct < 150.0,
+        "Cash clean price should be between 50 and 150 percent of par, got {}",
+        cash.clean_price_pct
+    );
+    let spread_bp = cash
+        .effective_spread_bp
+        .expect("missing cash bond effective spread");
+    assert!(
+        spread_bp > 0.0,
+        "Cash effective spread should be positive, got {spread_bp} bp"
+    );
+    assert!(
+        cash.standard_error > 0.001 && cash.standard_error < 10.0,
+        "Cash standard error should be between 0.001 and 10 percent of par, got {}",
+        cash.standard_error
+    );
 
-    let cash = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_cash, &config_cash_run, 0.04)
-        .expect("ok");
-    let pik =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_pik, &config_pik_run, 0.04).expect("ok");
-    let split = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_split, &config_split_run, 0.04)
-        .expect("ok");
+    let pik = price(
+        &config
+            .clone()
+            .pik_schedule(PikSchedule::Uniform(PikMode::Pik)),
+    )
+    .expect("PIK price");
+    assert!(
+        pik.clean_price_pct > 50.0 && pik.clean_price_pct < 150.0,
+        "PIK clean price should be between 50 and 150 percent of par, got {}",
+        pik.clean_price_pct
+    );
+    let default_rate = pik.path_statistics.default_rate;
+    assert!(
+        (0.0..=1.0).contains(&default_rate),
+        "PIK default rate should be in [0, 1], got {default_rate}"
+    );
+    assert!(
+        pik.path_statistics.avg_terminal_notional >= 100.0,
+        "PIK should accrete notional, got {}",
+        pik.path_statistics.avg_terminal_notional
+    );
+    assert!(
+        pik.standard_error > 0.0,
+        "PIK standard error should be positive, got {} percent of par",
+        pik.standard_error
+    );
+
+    let split = price(
+        &config
+            .clone()
+            .pik_schedule(PikSchedule::Uniform(PikMode::Split {
+                cash_fraction: 0.5,
+                pik_fraction: 0.5,
+            })),
+    )
+    .expect("split price");
+    let step = price(&config.pik_schedule(PikSchedule::Stepped(vec![
+        (0.0, PikMode::Pik),
+        (2.0, PikMode::Cash),
+    ])))
+    .expect("stepped price");
 
     let lo = cash.clean_price_pct.min(pik.clean_price_pct) - 2.0;
     let hi = cash.clean_price_pct.max(pik.clean_price_pct) + 2.0;
-    assert!(
-        split.clean_price_pct >= lo && split.clean_price_pct <= hi,
-        "50/50 split should be between cash ({}) and PIK ({}), got {}",
-        cash.clean_price_pct,
-        pik.clean_price_pct,
-        split.clean_price_pct
-    );
-}
-
-#[test]
-fn stepped_schedule_pik_then_cash() {
-    // PIK for first 2 years, then cash for remaining 3 years.
-    // Should be between full cash and full PIK.
-    let config_cash =
-        MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
-    let config_cash_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
-    let config_pik = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_pik_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
-    let config_step = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Stepped(vec![
-            (0.0, PikMode::Pik),
-            (2.0, PikMode::Cash),
-        ]));
-    let config_step_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
-
-    let cash = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_cash, &config_cash_run, 0.04)
-        .expect("ok");
-    let pik =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_pik, &config_pik_run, 0.04).expect("ok");
-    let step = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_step, &config_step_run, 0.04)
-        .expect("ok");
-
-    let lo = cash.clean_price_pct.min(pik.clean_price_pct) - 2.0;
-    let hi = cash.clean_price_pct.max(pik.clean_price_pct) + 2.0;
-    assert!(
-        step.clean_price_pct >= lo && step.clean_price_pct <= hi,
-        "Stepped PIK→cash should be between full cash ({}) and full PIK ({}), got {}",
-        cash.clean_price_pct,
-        pik.clean_price_pct,
-        step.clean_price_pct
-    );
+    for (schedule, value) in [
+        ("50/50 split", split.clean_price_pct),
+        ("stepped PIK to cash", step.clean_price_pct),
+    ] {
+        assert!(
+            (lo..=hi).contains(&value),
+            "{schedule} price {value} outside cash and PIK bounds [{lo}, {hi}]"
+        );
+    }
     assert!(
         step.average_pik_fraction > 0.0 && step.average_pik_fraction < 1.0,
         "Stepped schedule should have partial PIK fraction, got {}",
@@ -1003,9 +887,8 @@ fn active_toggle_requires_a_rule_and_its_selected_inputs() {
     assert!(price(&config.toggle_model(overlapping)).is_err());
 }
 
-#[test]
-fn toggle_uses_the_same_distinct_rates_for_election_payment_and_benchmark() {
-    let config = MertonMcConfig::new(
+fn solvent_toggle_config(rule: ToggleExerciseModel) -> MertonMcConfig {
+    MertonMcConfig::new(
         MertonModel::new(1000.0, 0.01, 1.0, 0.0, None, None, None).expect("solvent"),
         0.4,
     )
@@ -1014,31 +897,64 @@ fn toggle_uses_the_same_distinct_rates_for_election_payment_and_benchmark() {
         cash_rate: 0.08,
         pik_rate: 0.03,
     }))
-    .toggle_model(
-        ToggleExerciseModel::equity_comparison(
-            finstack_quant_models::credit::EquityComparisonParams {
-                seed: 42,
-                stream: 42,
-                paths: 2,
-                steps: 2,
-                work_budget: 4,
-                horizon: 1.0,
-                asset_vol: 0.0,
-                risk_free_rate: 0.0,
-            },
-        )
-        .expect("comparison"),
-    )
-    .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
-    .expect("benchmark");
+    .toggle_model(rule)
+}
+
+fn price_solvent_toggle(config: &MertonMcConfig, num_paths: usize) -> MertonMcResult {
     let run = MertonMcRun {
         capture: None,
-        num_paths: 2,
+        num_paths,
         seed: 42,
         antithetic: true,
     };
-    let result =
-        MertonMcEngine::price(100.0, 0.04, 1.0, 1, &config, &run, 0.0).expect("comparison price");
+    MertonMcEngine::price(100.0, 0.04, 1.0, 1, config, &run, 0.0).expect("toggle price")
+}
+
+#[test]
+fn hazard_toggle_elects_cash_or_pik_from_mapped_intensity() {
+    let rule = ToggleExerciseModel::threshold(
+        CreditStateVariable::HazardRate,
+        0.01,
+        ThresholdDirection::Above,
+    )
+    .expect("hazard threshold");
+    let config = solvent_toggle_config(rule);
+
+    // Debt of 100 against assets near 1,000 gives about 10% leverage.
+    // The same 1% base intensity maps to about 0.5% or 2% at that leverage.
+    for (base_leverage, pik_fraction, redemption, price) in
+        [(0.20, 0.0, 100.0, 108.0), (0.05, 1.0, 103.0, 103.0)]
+    {
+        let hazard = EndogenousHazardSpec::power_law(0.01, base_leverage, 1.0).expect("hazard");
+        let result = price_solvent_toggle(&config.clone().endogenous_hazard(hazard), 2);
+        assert_eq!(
+            result.average_pik_fraction, pik_fraction,
+            "base leverage {base_leverage}"
+        );
+        assert_eq!(result.path_statistics.avg_terminal_notional, redemption);
+        assert!((result.dirty_price_pct - price).abs() < 1e-10);
+    }
+}
+
+#[test]
+fn toggle_uses_the_same_distinct_rates_for_election_payment_and_benchmark() {
+    let rule = ToggleExerciseModel::equity_comparison(
+        finstack_quant_models::credit::EquityComparisonParams {
+            seed: 42,
+            stream: 42,
+            paths: 2,
+            steps: 2,
+            work_budget: 4,
+            horizon: 1.0,
+            asset_vol: 0.0,
+            risk_free_rate: 0.0,
+        },
+    )
+    .expect("comparison");
+    let config = solvent_toggle_config(rule)
+        .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
+        .expect("benchmark");
+    let result = price_solvent_toggle(&config, 2);
     assert_eq!(result.average_pik_fraction, 1.0);
     assert!((result.dirty_price_pct - 103.0).abs() < 1e-10);
     assert!((result.expected_loss.expect("loss") - (1.0 - 103.0 / 108.0)).abs() < 1e-12);
@@ -1046,27 +962,9 @@ fn toggle_uses_the_same_distinct_rates_for_election_payment_and_benchmark() {
 
 #[test]
 fn logistic_half_probability_reflects_every_antithetic_election() {
-    let config = MertonMcConfig::new(
-        MertonModel::new(1000.0, 0.01, 1.0, 0.0, None, None, None).expect("solvent"),
-        0.4,
-    )
-    .expect("model")
-    .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
-        cash_rate: 0.08,
-        pik_rate: 0.03,
-    }))
-    .toggle_model(
-        ToggleExerciseModel::stochastic(CreditStateVariable::Leverage, 0.0, 0.0)
-            .expect("half probability"),
-    );
-    let run = MertonMcRun {
-        capture: None,
-        num_paths: 7,
-        seed: 42,
-        antithetic: true,
-    };
-    let result =
-        MertonMcEngine::price(100.0, 0.04, 1.0, 1, &config, &run, 0.0).expect("logistic price");
+    let rule = ToggleExerciseModel::stochastic(CreditStateVariable::Leverage, 0.0, 0.0)
+        .expect("half probability");
+    let result = price_solvent_toggle(&solvent_toggle_config(rule), 7);
     assert_eq!(result.average_pik_fraction, 0.5);
     assert!((result.dirty_price_pct - 105.5).abs() < 1e-10);
 }
@@ -1077,6 +975,11 @@ fn default_pik_schedule_is_cash() {
     assert!(
         matches!(config.pik_schedule, PikSchedule::Uniform(PikMode::Cash)),
         "Default pik_schedule should be Uniform(Cash)"
+    );
+    assert_eq!(
+        config.barrier_crossing,
+        BarrierCrossing::BrownianBridge,
+        "First-passage default should use a Brownian bridge"
     );
 }
 
@@ -1174,16 +1077,6 @@ fn terminal_barrier_only_defaults_at_maturity() {
             result.path_statistics.avg_default_time
         );
     }
-}
-
-#[test]
-fn first_passage_default_config_uses_brownian_bridge() {
-    let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
-    assert_eq!(
-        config.barrier_crossing,
-        BarrierCrossing::BrownianBridge,
-        "FirstPassage should default to BrownianBridge"
-    );
 }
 
 // Validation tests
@@ -1295,16 +1188,26 @@ fn unsorted_stepped_schedule_rejected() {
 #[test]
 fn single_path_rejected() {
     let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
-    let config_run = MertonMcRun {
-        capture: None,
-        num_paths: 0,
-        seed: 42,
-        antithetic: true,
+    let price = |num_paths| {
+        let run = MertonMcRun {
+            capture: None,
+            num_paths,
+            seed: 42,
+            antithetic: true,
+        };
+        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &run, 0.04)
     };
-    assert!(
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).is_err(),
-        "num_paths < 2 must be rejected"
-    );
+
+    for num_paths in [0, 1] {
+        let err = price(num_paths).expect_err("a variance estimate needs two independent paths");
+        assert!(
+            matches!(&err, finstack_quant_core::Error::Validation(message) if message.contains("mc_paths >= 2")),
+            "Unexpected error for {num_paths} paths: {err}"
+        );
+    }
+    let result = price(2).expect("two independent estimators should be sufficient");
+    assert!(result.clean_price_pct.is_finite());
+    assert!(result.standard_error.is_finite());
 }
 
 /// Antithetic SE must be computed over pair averages, not individual
@@ -1435,44 +1338,6 @@ fn cashflow_dfs_overrides_flat_rate() {
         "Term-structure DFs should produce a different price: flat={}, ts={}",
         flat.clean_price_pct,
         ts.clean_price_pct
-    );
-}
-
-// Spread solver test
-
-#[test]
-fn effective_spread_positive_for_risky_bond() {
-    let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
-    let config_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
-    let result =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
-    assert!(
-        result.effective_spread_bp.expect("deterministic benchmark") > 0.0,
-        "Risky bond should have positive effective spread, got {}",
-        result.effective_spread_bp.expect("deterministic benchmark")
-    );
-}
-
-#[test]
-fn standard_error_in_pct_of_par() {
-    let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
-    let config_run = MertonMcRun {
-        capture: None,
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
-    let result =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
-    assert!(
-        result.standard_error > 0.001 && result.standard_error < 10.0,
-        "SE in pct-of-par should be small but positive: got {}",
-        result.standard_error
     );
 }
 

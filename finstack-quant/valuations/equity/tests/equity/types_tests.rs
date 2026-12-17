@@ -29,6 +29,7 @@ fn test_equity_new_defaults() {
     assert_eq!(equity.ticker, "AAPL");
     assert_eq!(equity.currency, Currency::USD);
     assert_eq!(equity.quantity, None);
+    assert_eq!(equity.effective_quantity(), 1.0);
     assert_eq!(equity.quoted_spot, None);
     assert_eq!(equity.spot_id, None);
     assert_eq!(equity.div_yield_id, None);
@@ -37,9 +38,6 @@ fn test_equity_new_defaults() {
 
 #[test]
 fn test_equity_new_with_different_currencies() {
-    let equity_usd = Equity::new("AAPL", "AAPL", Currency::USD);
-    assert_eq!(equity_usd.discount_curve_id.as_str(), "USD");
-
     let equity_eur = Equity::new("SAP", "SAP", Currency::EUR);
     assert_eq!(equity_eur.discount_curve_id.as_str(), "EUR");
 
@@ -103,12 +101,6 @@ fn test_equity_builder_chaining() {
         equity.div_yield_id,
         Some(finstack_quant_core::types::PriceId::new("CUSTOM_DIV"))
     );
-}
-
-#[test]
-fn test_equity_effective_shares_none() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
-    assert_eq!(equity.effective_quantity(), 1.0);
 }
 
 #[test]
@@ -200,12 +192,6 @@ fn test_equity_instrument_trait_key() {
         equity.key(),
         finstack_quant_valuations_core::pricer::InstrumentType::Equity
     );
-}
-
-#[test]
-fn test_equity_instrument_trait_id() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
-    assert_eq!(equity.id.as_str(), "AAPL");
 }
 
 #[test]

@@ -24,6 +24,15 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/credit_state.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Observable credit state at a point in time.",
+  "examples": [
+    {
+      "asset_value": 100.0,
+      "cash_outflow": 3.0,
+      "debt": 60.0,
+      "pik_addition": 3.5,
+      "type": "equity_comparison"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

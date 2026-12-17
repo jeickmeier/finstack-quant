@@ -9,6 +9,7 @@
 
 use super::helpers::*;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::PayReceive;
@@ -17,77 +18,24 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::Cds
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranchePricer;
 use time::macros::date;
 
-// ==================== Standard Tranche Structure Tests ====================
-
-#[test]
-fn test_standard_cdx_tranche_points() {
-    // Market Standard: CDX/iTraxx standard tranches
-    // Reference: Industry practice for synthetic CDO tranches
-
-    let standard_tranches = vec![
-        ("Equity", 0.0, 3.0),
-        ("Junior Mezz", 3.0, 7.0),
-        ("Senior Mezz", 7.0, 10.0),
-        ("Senior", 10.0, 15.0),
-        ("Super Senior", 15.0, 30.0),
-    ];
-
-    for (name, attach, detach) in standard_tranches {
-        // Validate attachment < detachment
-        assert!(
-            attach < detach,
-            "{} tranche: attachment {:.1}% must be < detachment {:.1}%",
-            name,
-            attach,
-            detach
-        );
-
-        // Validate reasonable tranche width (typically 3-15%)
-        let width = detach - attach;
-        assert!(
-            (2.0..=20.0).contains(&width),
-            "{} tranche width {:.1}% should be in reasonable range",
-            name,
-            width
-        );
-    }
-}
-
-#[test]
-fn test_typical_tranche_widths() {
-    // Market Standard: Typical CDX/iTraxx tranche widths
-
-    let tranches = vec![
-        ("Equity", 0.0, 3.0, 3.0),
-        ("Junior Mezz", 3.0, 7.0, 4.0),
-        ("Senior Mezz", 7.0, 10.0, 3.0),
-        ("Senior", 10.0, 15.0, 5.0),
-        ("Super Senior", 15.0, 30.0, 15.0),
-        ("Ultra Senior", 30.0, 100.0, 70.0),
-    ];
-
-    for (name, lower, upper, expected_width) in tranches {
-        let width = upper - lower;
-        approx_eq(
-            width,
-            expected_width,
-            0.01,
-            &format!("{} tranche width", name),
-        );
-    }
-}
+// ==================== Standard Portfolio Tests ====================
 
 #[test]
 fn test_standard_portfolio_size() {
     // Market Standard: CDX NA IG = 125 names, CDX HY = 100 names, iTraxx = 125 names
 
-    let standard_sizes = [100, 125];
+    let index_data = standard_credit_index();
+    approx_eq(
+        index_data.recovery_rate(),
+        0.40,
+        0.01,
+        "Standard corporate recovery rate",
+    );
 
-    for &size in &standard_sizes {
-        let index_data = standard_credit_index();
+    for size in [100, 125] {
         let modified_index =
             finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-                .num_constituents(size as u16)
+                .num_constituents(size)
                 .recovery_rate(index_data.recovery_rate())
                 .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
                 .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
@@ -96,26 +44,10 @@ fn test_standard_portfolio_size() {
 
         assert_eq!(
             modified_index.num_constituents(),
-            size as u16,
+            size,
             "Should support standard portfolio size"
         );
     }
-}
-
-#[test]
-fn test_standard_recovery_rate() {
-    // Market Standard: Corporate bonds typically assume 40% recovery rate
-    // Reference: Moody's historical recovery studies
-
-    let standard_recovery = 0.40;
-    let index_data = standard_credit_index();
-
-    approx_eq(
-        index_data.recovery_rate(),
-        standard_recovery,
-        0.01,
-        "Standard corporate recovery rate",
-    );
 }
 
 #[test]
@@ -232,7 +164,7 @@ fn test_binomial_probability_edge_cases() {
     assert_eq!(binomial_probability(10, 5, 1.0), 0.0);
 }
 
-// ==================== Day Count Convention Tests ====================
+// ==================== Day Count and Payment Tenor Tests ====================
 
 #[test]
 fn test_standard_day_count_act360() {
@@ -242,22 +174,12 @@ fn test_standard_day_count_act360() {
     let tranche = mezzanine_tranche();
     assert_eq!(
         tranche.day_count,
-        finstack_quant_core::dates::DayCount::Act360,
+        DayCount::Act360,
         "Standard CDS day count should be Act/360"
     );
-}
-
-// ==================== Payment Tenor Tests ====================
-
-#[test]
-fn test_standard_quarterly_frequency() {
-    // Market Standard: CDS premium payments are quarterly (3M)
-    // Reference: ISDA CDS conventions
-
-    let tranche = mezzanine_tranche();
     assert_eq!(
-        format!("{:?}", tranche.frequency),
-        "Tenor { count: 3, unit: Months }",
+        tranche.frequency,
+        Tenor::quarterly(),
         "Standard CDS payment frequency should be quarterly (3 months)"
     );
 }
@@ -351,59 +273,4 @@ fn test_hazard_curve_non_negative() {
             sp
         );
     }
-}
-
-// ==================== Sensitivity Sign Conventions Tests ====================
-
-#[test]
-fn test_spread_dv01_sign_convention() {
-    // Market Standard: For protection seller (long risk),
-    // higher running coupon increases premium received → positive DV01
-
-    let pricer =
-        finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranchePricer::new();
-    let mut tranche = mezzanine_tranche();
-    tranche.side = finstack_quant_valuations::instruments::PayReceive::Receive;
-    let market = standard_market_context();
-    let as_of = base_date();
-
-    let spread_dv01 = pricer
-        .calculate_premium_pv01(&tranche, &market, as_of)
-        .unwrap();
-
-    assert!(
-        spread_dv01 > 0.0,
-        "Spread DV01 should be positive for protection seller"
-    );
-}
-
-// ==================== Model Assumptions Documentation Tests ====================
-
-#[test]
-fn test_homogeneous_pool_assumption() {
-    // Market Standard: Basic Gaussian Copula assumes homogeneous pool
-    // - Single hazard curve for all constituents
-    // - Constant recovery rate
-    // - Identical notionals
-    // Reference: Li (2000)
-
-    let pricer = CdsTranchePricer::new();
-    let tranche = mezzanine_tranche();
-    let market = standard_market_context();
-
-    let result = pricer.calculate_expected_loss(&tranche, &market);
-    assert!(result.is_ok(), "Homogeneous pool calculation should work");
-}
-
-#[test]
-fn test_heterogeneous_pool_extension() {
-    // Market Standard: Extended model with issuer-specific curves
-    // Reference: Hull & White (2004), "Valuation of a CDO and an n-th to Default CDS"
-
-    let pricer = CdsTranchePricer::new();
-    let tranche = mezzanine_tranche();
-    let market = market_context_with_issuers(50);
-
-    let result = pricer.calculate_expected_loss(&tranche, &market);
-    assert!(result.is_ok(), "Heterogeneous pool calculation should work");
 }

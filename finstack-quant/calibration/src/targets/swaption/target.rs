@@ -16,7 +16,7 @@ use finstack_quant_core::market_data::surfaces::VolCube;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters};
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-use finstack_quant_valuations_rates::swaption::contractual_swap_tenor_years;
+use finstack_quant_valuations_rates::swaption::{contractual_swap_tenor_years, is_usd_overnight};
 use std::collections::BTreeMap;
 
 /// Bootstrapper for calibrating swaption volatility surfaces.
@@ -757,7 +757,7 @@ pub(crate) fn build_float_leg_periods(
             day_count: leg_conv.float_day_count,
             payment_lag_days: leg_conv.float_payment_lag_days,
             reset_lag_days: Some(leg_conv.float_reset_lag_days),
-            adjust_accrual_dates: false,
+            adjust_accrual_dates: is_usd_overnight(leg_conv.currency, leg_conv.float_compounding),
             roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         },
     )
@@ -780,7 +780,7 @@ pub(crate) fn build_fixed_leg_periods(
             day_count: leg_conv.fixed_day_count,
             payment_lag_days: leg_conv.fixed_payment_lag_days,
             reset_lag_days: None,
-            adjust_accrual_dates: false,
+            adjust_accrual_dates: is_usd_overnight(leg_conv.currency, leg_conv.float_compounding),
             roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         },
     )

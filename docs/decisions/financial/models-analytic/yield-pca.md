@@ -321,7 +321,7 @@ publishes typed PCA and view results, with positional scores
 in the current DataFrame adapter. The
 [WASM wrapper](../../../../finstack-quant-wasm/src/api/models/rates/dtsm.rs)
 returns the view through its generated object surface. The
-[schema registry](../../../../finstack-quant/models/src/schema.rs),
+[schema registry](../../../../finstack-quant/models/src/schema/registry.rs),
 [Python parity fixtures](../../../../finstack-quant-py/tests/test_models_wasm_parity.py),
 [WASM parity fixtures](../../../../finstack-quant-wasm/tests/facade/models_parity.test.mjs)
 and [dynamic term-structure notebook](../../../../finstack-quant-py/examples/notebooks/01_foundations/market_data/dynamic_term_structure.ipynb)

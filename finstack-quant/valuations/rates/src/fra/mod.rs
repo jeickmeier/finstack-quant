@@ -15,27 +15,18 @@
 //!
 //! # Pricing
 //!
-//! FRA payoff at settlement (discounted to start date):
+//! A receive-fixed FRA pays one net cashflow at the adjusted start date S.
+//! The pay-fixed side has the opposite sign.
 //!
 //! ```text
-//! Payoff = N × τ × (Rate_realized - Rate_fixed) / (1 + Rate_realized × τ)
+//! Cash = N × τ × (K - F) / (1 + F × τ)
+//! PV   = Cash × DF(S) / DF(valuation)
 //! ```
 //!
-//! Present value from valuation date (assuming standard settlement at start):
-//!
-//! ```text
-//! PV = N × τ × (F - K) / (1 + F × τ) × DF(start)
-//! ```
-//!
-//! where:
-//! - N = notional
-//! - τ = accrual fraction (day count)
-//! - F = forward rate from curves
-//! - K = FRA rate (fixed rate)
-//! - DF(start) = discount factor to settlement
-//!
-//! Note: The term `1 / (1 + F × τ)` is the convexity/settlement adjustment
-//! characteristic of standard FRAs settled at the start of the period.
+//! N is the notional, τ the contractual accrual fraction and K the fixed
+//! decimal rate. F is the simple projected rate until the reset is published,
+//! then the observed rate. The denominator settles interest in advance.
+//! Discount factors use the discount curve's own clock.
 //!
 //! # Market Conventions
 //!

@@ -67,133 +67,96 @@ fn test_payer_receiver_parity_atm() {
     );
 }
 
-/// Payer - Receiver = Annuity × (Forward - Strike) for any strike.
-///
-/// This parity relationship must hold exactly for European swaptions.
+/// Across strikes, payer prices decrease, receiver prices increase, and their
+/// difference equals notional × annuity × (forward − strike).
 #[test]
 fn test_payer_receiver_parity_itm_otm() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let swap_start = expiry;
-    let swap_end = date!(2030 - 01 - 01);
+    let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let market_rate = 0.05;
+    let market = create_flat_market(as_of, market_rate, 0.20);
+    let disc = market.get_discount("USD_OIS").unwrap();
+    let mut prev_payer = f64::MAX;
+    let mut prev_receiver = 0.0;
 
-    // Test across different moneyness levels
-    for strike in [0.03, 0.04, 0.05, 0.06, 0.07] {
+    for strike in [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08] {
         let payer = create_standard_payer_swaption(expiry, swap_start, swap_end, strike);
         let receiver = create_standard_receiver_swaption(expiry, swap_start, swap_end, strike);
-
-        let market = create_flat_market(as_of, market_rate, 0.20);
-
         let pv_payer = payer.value(&market, as_of).unwrap().amount();
         let pv_receiver = receiver.value(&market, as_of).unwrap().amount();
 
-        // Get annuity for theoretical parity check
-        let disc = market.get_discount("USD_OIS").unwrap();
-        let forward_rate = payer.forward_swap_rate(&market, as_of).unwrap();
+        assert!(
+            pv_payer < prev_payer + 1e-6,
+            "Payer should decrease with strike: strike={strike}, pv={pv_payer}, previous={prev_payer}"
+        );
+        assert!(
+            pv_receiver > prev_receiver - 1e-6,
+            "Receiver should increase with strike: strike={strike}, pv={pv_receiver}, previous={prev_receiver}"
+        );
+        prev_payer = pv_payer;
+        prev_receiver = pv_receiver;
+
+        let forward = payer.forward_swap_rate(&market, as_of).unwrap();
         let annuity = payer.swap_annuity(disc.as_ref(), as_of).unwrap();
         let notional = payer.notional.amount();
-
-        // Theoretical: Payer - Receiver = Notional × Annuity × (F - K)
-        let expected_diff = notional * annuity * (forward_rate - strike);
+        let expected_diff = notional * annuity * (forward - strike);
         let actual_diff = pv_payer - pv_receiver;
-
-        // Allow tolerance for numerical precision
+        let error = (actual_diff - expected_diff).abs();
         let tol = notional * annuity * tolerances::NUMERICAL;
         assert!(
-            (actual_diff - expected_diff).abs() < tol.max(100.0),
-            "Parity violated at strike={}: expected_diff={:.2}, actual_diff={:.2}",
-            strike,
-            expected_diff,
-            actual_diff
+            error < tol.max(100.0),
+            "Parity violated at strike={strike}: expected_diff={expected_diff:.2}, actual_diff={actual_diff:.2}"
         );
+        if strike == market_rate {
+            let scale = pv_payer.abs().max(pv_receiver.abs()).max(1.0);
+            assert!(
+                error / scale < 0.01,
+                "ATM parity error {} for payer={pv_payer}, receiver={pv_receiver}, expected_diff={expected_diff}, actual_diff={actual_diff}",
+                error / scale
+            );
+        }
     }
 }
 
 // Monotonicity Tests
 
-/// Payer swaption value decreases as strike increases (higher strike = less valuable call).
-#[test]
-fn test_payer_monotonic_in_strike() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let swap_start = expiry;
-    let swap_end = date!(2030 - 01 - 01);
-
-    let market = create_flat_market(as_of, 0.05, 0.20);
-
-    let strikes = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08];
-    let mut prev_pv = f64::MAX;
-
-    for strike in strikes {
-        let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, strike);
-        let pv = swaption.value(&market, as_of).unwrap().amount();
-
-        assert!(
-            pv < prev_pv + 1e-6, // Allow tiny tolerance for numerical noise
-            "Payer should decrease with strike: strike={}, pv={:.2}, prev_pv={:.2}",
-            strike,
-            pv,
-            prev_pv
-        );
-        prev_pv = pv;
-    }
-}
-
-/// Receiver swaption value increases as strike increases (higher strike = more valuable put).
-#[test]
-fn test_receiver_monotonic_in_strike() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let swap_start = expiry;
-    let swap_end = date!(2030 - 01 - 01);
-
-    let market = create_flat_market(as_of, 0.05, 0.20);
-
-    let strikes = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08];
-    let mut prev_pv = 0.0;
-
-    for strike in strikes {
-        let swaption = create_standard_receiver_swaption(expiry, swap_start, swap_end, strike);
-        let pv = swaption.value(&market, as_of).unwrap().amount();
-
-        assert!(
-            pv > prev_pv - 1e-6, // Allow tiny tolerance for numerical noise
-            "Receiver should increase with strike: strike={}, pv={:.2}, prev_pv={:.2}",
-            strike,
-            pv,
-            prev_pv
-        );
-        prev_pv = pv;
-    }
-}
-
 /// Option value increases with volatility (vega > 0 for long options).
 #[test]
 fn test_vega_positive() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let swap_start = expiry;
-    let swap_end = date!(2030 - 01 - 01);
-
+    let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-
-    let vols = [0.10, 0.15, 0.20, 0.30, 0.40, 0.50];
-    let mut prev_pv = 0.0;
-
-    for vol in vols {
+    let vols = [0.10, 0.15, 0.20, 0.30, 0.40, 0.50, 1.00];
+    let prices = vols.map(|vol| {
         let market = create_flat_market(as_of, 0.05, vol);
-        let pv = swaption.value(&market, as_of).unwrap().amount();
+        swaption.value(&market, as_of).unwrap().amount()
+    });
 
+    let mut previous = 0.0;
+    for (vol, pv) in vols.into_iter().zip(prices) {
         assert!(
-            pv > prev_pv - 1e-6,
-            "PV should increase with vol: vol={}, pv={:.2}, prev_pv={:.2}",
-            vol,
-            pv,
-            prev_pv
+            pv > previous - 1e-6,
+            "PV should increase with vol: vol={vol}, pv={pv}, previous={previous}"
         );
-        prev_pv = pv;
+        previous = pv;
     }
+
+    // Keep the stricter comparisons on the original ten-point volatility steps.
+    let [pv10, _, pv20, pv30, pv40, pv50, pv100] = prices;
+    assert!(pv10 > 0.0, "10% vol PV should be positive: {pv10}");
+    assert!(pv20 > pv10, "20% vol PV {pv20} should exceed 10% PV {pv10}");
+    assert!(pv30 > pv20, "30% vol PV {pv30} should exceed 20% PV {pv20}");
+    assert!(pv40 > pv30, "40% vol PV {pv40} should exceed 30% PV {pv30}");
+    assert!(
+        pv50 > 1.2 * pv10,
+        "50% vol PV {pv50} should exceed 120% of 10% PV {pv10}"
+    );
+    assert!(
+        pv100.is_finite() && pv100 > 0.0,
+        "Invalid 100% vol PV: {pv100}"
+    );
+    assert!(
+        pv100 > pv20,
+        "100% vol PV {pv100} should exceed 20% PV {pv20}"
+    );
 }
 
 // Boundary Condition Tests

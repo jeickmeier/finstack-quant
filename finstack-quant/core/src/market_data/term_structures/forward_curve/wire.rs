@@ -5,6 +5,7 @@ use super::super::common::factor::validate_canonical_raw_origin;
 use super::*;
 use crate::dates::{Date, DayCount, Tenor};
 use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
+use std::sync::Arc;
 
 define_factor_transform_wire!(ForwardCurveTransformWire, "ForwardCurveTransform");
 
@@ -33,6 +34,9 @@ pub(super) struct RawForwardCurve {
     pub extrapolation: ExtrapolationPolicy,
     /// Exact typed calibration replay recipe.
     pub rate_calibration: Option<crate::market_data::term_structures::RateCalibrationRecipe>,
+    /// Dated short-end quotes, mutually exclusive with `rate_calibration`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_rate_quotes: Option<Arc<super::super::ShortRateQuotes>>,
     /// Opaque FX policy stamp; see [`ForwardCurve::fx_policy`].
     pub fx_policy: Option<String>,
     /// Canonical source interpolation and accumulated continuous transformations.
@@ -64,6 +68,7 @@ impl From<ForwardCurve> for RawForwardCurve {
             interp_style: curve.core.interp.style(),
             extrapolation: curve.core.interp.extrapolation(),
             rate_calibration: curve.rate_calibration,
+            short_rate_quotes: curve.short_rate_quotes,
             fx_policy: curve.fx_policy,
             transform,
         }
@@ -93,6 +98,7 @@ impl TryFrom<RawForwardCurve> for ForwardCurve {
             .extrapolation(state.extrapolation)
             .rate_calibration_opt(state.rate_calibration)
             .fx_policy_opt(state.fx_policy);
+        builder.short_rate_quotes = state.short_rate_quotes;
         builder.transform = state.transform.map(Into::into);
         builder.build()
     }

@@ -445,11 +445,20 @@ def test_preserved_lab_entries_handles_corrupt_types_and_failed_focused_retry(
     all_sources = {"a.ipynb": "sha-a", "b.ipynb": "sha-b"}
     monkeypatch.setattr(build_labs, "lab_report_errors", lambda *_args, **_kwargs: [])
 
-    # Structurally corrupt non-list fields recover cleanly instead of raising TypeError
-    evidence_path.write_text(json.dumps({"labs": 123, "failed": []}), encoding="utf-8")
-    assert build_labs.preserved_lab_entries(evidence_path, ["a.ipynb"], all_sources) == []
+    corrupt_payloads: list[object] = [
+        {"labs": 123, "failed": []},
+        {"labs": [], "failed": 123},
+        {"labs": ["not-a-dict"], "failed": []},
+        {"labs": [{"notebook": 123}], "failed": []},
+        {"labs": [{"missing_notebook": "a.ipynb"}], "failed": []},
+        {"labs": [], "failed": [123]},
+    ]
+    for payload in corrupt_payloads:
+        evidence_path.write_text(json.dumps(payload), encoding="utf-8")
+        assert build_labs.preserved_lab_entries(evidence_path, ["a.ipynb"], all_sources) == [], payload
 
-    evidence_path.write_text(json.dumps({"labs": [], "failed": 123}), encoding="utf-8")
+    # Non-RFC-8259 labs.json also recovers cleanly on focused rebuild
+    evidence_path.write_text('{"labs": [{"notebook": "b.ipynb", "duration": NaN}], "failed": []}\n', encoding="utf-8")
     assert build_labs.preserved_lab_entries(evidence_path, ["a.ipynb"], all_sources) == []
 
     # Retrying a failed focused run succeeds
@@ -650,39 +659,3 @@ def test_lab_cache_rejects_non_rfc8259_json_and_non_dict_execution_fields(
         force=False,
     )
     assert (cached, to_build) == ({}, ["a.ipynb"])
-
-
-def test_preserved_lab_entries_recovers_from_malformed_list_elements(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    evidence_path = tmp_path / "labs.json"
-    all_sources = {"a.ipynb": "sha-a", "b.ipynb": "sha-b"}
-    monkeypatch.setattr(build_labs, "lab_report_errors", lambda *_args, **_kwargs: [])
-
-    corrupt_payloads: list[object] = [
-        {"labs": ["not-a-dict"], "failed": []},
-        {"labs": [{"notebook": 123}], "failed": []},
-        {"labs": [{"missing_notebook": "a.ipynb"}], "failed": []},
-        {"labs": [], "failed": [123]},
-    ]
-    for payload in corrupt_payloads:
-        evidence_path.write_text(json.dumps(payload), encoding="utf-8")
-        assert build_labs.preserved_lab_entries(evidence_path, ["a.ipynb"], all_sources) == []
-
-    # Non-RFC-8259 labs.json also recovers cleanly on focused rebuild
-    evidence_path.write_text('{"labs": [{"notebook": "b.ipynb", "duration": NaN}], "failed": []}\n', encoding="utf-8")
-    assert build_labs.preserved_lab_entries(evidence_path, ["a.ipynb"], all_sources) == []
-
-    # Empty {} report and tampered unselected entries STILL reject focused preservation
-    evidence_path.write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match="Cannot preserve unrelated lab evidence"):
-        build_labs.preserved_lab_entries(evidence_path, ["a.ipynb"], all_sources)
-
-    evidence_path.write_text(json.dumps({"labs": [{"notebook": "b.ipynb"}], "failed": []}), encoding="utf-8")
-    monkeypatch.setattr(
-        build_labs,
-        "lab_report_errors",
-        lambda *_args, **_kwargs: ["b.ipynb: tampered artifact"],
-    )
-    with pytest.raises(ValueError, match="Cannot preserve unrelated lab evidence"):
-        build_labs.preserved_lab_entries(evidence_path, ["a.ipynb"], all_sources)

@@ -198,6 +198,58 @@
     },
     {
       "additionalProperties": false,
+      "description": "Conventional spread quoted on a standard fixed-coupon single-name or index CDS.\nConversion uses a flat hazard calibrated independently for this maturity.\nThe curve fits the resulting clean upfront and retains par-equivalent risk.",
+      "properties": {
+        "convention": {
+          "$ref": "#/$defs/CdsConventionKey",
+          "description": "Contract currency and documentation clause."
+        },
+        "coupon_bp": {
+          "description": "Contractual running coupon in basis points (25, 100, 500 or 1000).",
+          "format": "double",
+          "type": "number"
+        },
+        "entity": {
+          "description": "Reference entity or index name.",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/QuoteId",
+          "description": "Unique identifier for the quote."
+        },
+        "pillar": {
+          "$ref": "#/$defs/Pillar",
+          "description": "Contract maturity as a tenor or an explicit calendar date."
+        },
+        "recovery_rate": {
+          "description": "Recovery assumption as a decimal fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "spread_bp": {
+          "description": "Positive conventional spread in basis points, used only for conversion.",
+          "format": "double",
+          "type": "number"
+        },
+        "type": {
+          "const": "cds_quoted_spread",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "entity",
+        "convention",
+        "pillar",
+        "spread_bp",
+        "coupon_bp",
+        "recovery_rate"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
       "description": "Credit Default Swap (upfront + running).",
       "properties": {
         "convention": {

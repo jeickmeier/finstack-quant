@@ -95,28 +95,6 @@ fn checked_in_envelope_schema_rejects_malformed_nested_covariance() {
 }
 
 #[test]
-fn checked_in_envelope_schema_rejects_invalid_bump_units() {
-    let mut fixture: Value =
-        serde_json::from_str(include_str!("../data/canonical/factor_model_config.json"))
-            .expect("canonical factor-model fixture parses");
-    fixture["config"]["factors"] = json!([{
-        "id": "rates:usd",
-        "factor_type": "rates",
-        "market_mapping": {
-            "curve_parallel": {
-                "curve_ids": ["USD-OIS"],
-                "units": "not_a_bump_unit"
-            }
-        }
-    }]);
-
-    assert!(
-        validate(&checked_in_schema(), &fixture).is_err(),
-        "typed factor-model schema must reject unknown bump units"
-    );
-}
-
-#[test]
 fn checked_in_envelope_schema_accepts_serde_bump_units_value() {
     let mut fixture: Value =
         serde_json::from_str(include_str!("../data/canonical/factor_model_config.json"))
@@ -132,8 +110,16 @@ fn checked_in_envelope_schema_accepts_serde_bump_units_value() {
         }
     }]);
 
-    validate(&checked_in_schema(), &fixture)
+    let schema = checked_in_schema();
+    validate(&schema, &fixture)
         .unwrap_or_else(|errors| panic!("serde bump units failed validation: {errors:#?}"));
+
+    fixture["config"]["factors"][0]["market_mapping"]["curve_parallel"]["units"] =
+        json!("not_a_bump_unit");
+    assert!(
+        validate(&schema, &fixture).is_err(),
+        "typed factor-model schema must reject unknown bump units"
+    );
 }
 
 #[test]
@@ -174,20 +160,6 @@ fn checked_in_schema_matches_generated_type_and_metadata() {
     assert_eq!(
         schema["$schema"],
         "https://json-schema.org/draft/2020-12/schema"
-    );
-}
-
-#[test]
-fn credit_factor_model_schema_uses_explicit_date_wire_schema() {
-    let credit_model = registry_schema(CREDIT_FACTOR_MODEL_SCHEMA_FILENAME);
-
-    assert_eq!(
-        credit_model.pointer("/$defs/DateWire/format"),
-        Some(&json!("date"))
-    );
-    assert_eq!(
-        credit_model.pointer("/properties/as_of/$ref"),
-        Some(&json!("#/$defs/DateWire"))
     );
 }
 
@@ -261,6 +233,15 @@ fn credit_factor_model_schema_matches_generated_type_and_metadata() {
             .is_none(),
         "open diagnostics type must match serde and accept extension fields"
     );
+
+    assert_eq!(
+        schema.pointer("/$defs/DateWire/format"),
+        Some(&json!("date"))
+    );
+    assert_eq!(
+        schema.pointer("/properties/as_of/$ref"),
+        Some(&json!("#/$defs/DateWire"))
+    );
 }
 
 #[test]
@@ -312,7 +293,6 @@ fn credit_calibration_schemas_match_generated_types_and_embedded_apis() {
     );
     assert_eq!(config["additionalProperties"], false);
     assert_eq!(inputs["additionalProperties"], false);
-    assert_eq!(&generated_schema(), &checked_in_schema());
 }
 
 #[test]

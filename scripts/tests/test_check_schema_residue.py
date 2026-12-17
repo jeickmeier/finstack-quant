@@ -7,9 +7,13 @@ silent on the legitimate shapes that resemble it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import importlib.util
+import json
 from pathlib import Path
 import sys
+
+import pytest
 
 _SCRIPT_PATH = Path(__file__).parents[1] / "check_schema_residue.py"
 _SPEC = importlib.util.spec_from_file_location("check_schema_residue", _SCRIPT_PATH)
@@ -20,7 +24,6 @@ sys.modules[_SPEC.name] = _MODULE
 _SPEC.loader.exec_module(_MODULE)
 
 _ARTIFACT = _MODULE.ROOT / "finstack-quant/example/schemas/example/1/example.schema.json"
-_OTHER = _MODULE.ROOT / "finstack-quant/other/schemas/other/1/other.schema.json"
 
 
 def test_positional_name_fires_on_schemars_collision_suffix() -> None:
@@ -62,43 +65,68 @@ def test_enum_spelling_allows_prose_citing_a_rust_variant_name() -> None:
     assert _MODULE.undeclared_enum_spelling_findings([(_ARTIFACT, document)]) == []
 
 
-def test_conflicting_definitions_fire_when_one_name_means_two_things() -> None:
-    """One `$defs` name with two meanings misleads a caching consumer."""
-    findings = _MODULE.conflicting_schema_definition_findings([
-        (_ARTIFACT, {"$defs": {"Severity": {"enum": ["info", "warning", "error"]}}}),
-        (_OTHER, {"$defs": {"Severity": {"enum": ["error", "warning"]}}}),
-    ])
-    assert len(findings) == 1
-    assert "'Severity'" in findings[0]
+@pytest.fixture
+def schema_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable:
+    """Run each batch in an isolated schema tree and return the worker's definition map."""
+    monkeypatch.setattr(_MODULE, "ROOT", tmp_path)
+
+    def scan(files: dict[str, dict]) -> dict[str, dict[bytes, str]]:
+        jobs = []
+        for index, (filename, definitions) in enumerate(files.items()):
+            path = tmp_path / filename
+            path.write_text(json.dumps({"$defs": definitions}), encoding="utf-8")
+            jobs.append((index, path, False, False, True))
+        return _MODULE._scan_batch_worker(jobs)[-1]
+
+    return scan
 
 
-def test_conflicting_definitions_tolerate_externalized_versus_inlined_refs() -> None:
-    """Reference style is not a difference in meaning."""
-    # The same definition legitimately appears with a local `$ref` in artifacts
-    # that do not externalize and a published `$ref` in those that do.
-    inlined = {"$defs": {"Deposit": {"properties": {"id": {"$ref": "#/$defs/Id"}}}}}
-    externalized = {
-        "$defs": {
-            "Deposit": {"properties": {"id": {"$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"}}}
-        }
+def test_conflicting_definitions_fire_when_one_name_means_two_things(schema_batch: Callable) -> None:
+    """Both the worker and the parent keep the earliest owner of each distinct definition."""
+    full = {"Severity": {"enum": ["info", "warning", "error"]}}
+    limited = {"Severity": {"enum": ["error", "warning"]}}
+    files = {"z.schema.json": full, "b.schema.json": limited, "a.schema.json": full}
+    expected = [
+        "`$defs` name 'Severity' describes 2 different types "
+        "(a.schema.json; b.schema.json): rename all but one with #[schemars(rename = ...)]"
+    ]
+    assert _MODULE._conflicting_definitions([schema_batch(files)]) == expected
+    batches = [schema_batch({name: body}) for name, body in files.items()]
+    assert _MODULE._conflicting_definitions(batches) == expected
+    assert _MODULE._conflicting_definitions(batches[::-1]) == expected
+
+
+def test_conflicting_definitions_tolerate_externalized_versus_inlined_refs(schema_batch: Callable) -> None:
+    """A shared definition may use local and published reference targets."""
+    local = {"properties": {"id": {"$ref": "#/$defs/Id"}}, "required": ["id"]}
+    published = {
+        "required": ["id"],
+        "properties": {"id": {"$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"}},
     }
-    findings = _MODULE.conflicting_schema_definition_findings([(_ARTIFACT, inlined), (_OTHER, externalized)])
-    assert findings == []
+    assert (
+        _MODULE._conflicting_definitions([
+            schema_batch({"local.schema.json": {"Deposit": local}}),
+            schema_batch({"published.schema.json": {"Deposit": published}}),
+        ])
+        == []
+    )
 
 
 def test_checked_in_artifacts_are_clean() -> None:
     """The shipped corpus must satisfy every lint above."""
-    artifacts = [(path, _MODULE.json.loads(path.read_text(encoding="utf-8"))) for path in _MODULE.schema_artifacts()]
+    artifacts = _MODULE.schema_artifacts()
     assert artifacts, "expected checked-in schema artifacts to lint against"
-    assert _MODULE.positional_schema_name_findings(artifacts) == []
-    assert _MODULE.undeclared_enum_spelling_findings(artifacts) == []
-    assert _MODULE.conflicting_schema_definition_findings(artifacts) == []
+    jobs = [(index, path, False, False, True) for index, path in enumerate(artifacts)]
+    *_, positions, spellings, definitions = _MODULE._scan_batch_worker(jobs)
+    assert positions == []
+    assert spellings == []
+    assert _MODULE._conflicting_definitions([definitions]) == []
 
 
 # One text per prefiltered pattern that the full expression must flag, kept in
 # a fixture so the residue check does not flag this test. Each prefilter must
 # match inside every such match, or it would skip a file that holds real residue.
-_PREFILTER_POSITIVES = _MODULE.json.loads(
+_PREFILTER_POSITIVES = json.loads(
     (Path(__file__).parent / "fixtures/residue_prefilter_positives.json").read_text(encoding="utf-8")
 )
 
@@ -150,12 +178,24 @@ def test_unified_quoted_scanner_matches_exact_direct_consumer_patterns() -> None
         )
 
 
-def test_conflicting_definitions_distinguish_containers_and_scalar_types() -> None:
-    """Schema signatures distinguish `{}` vs `[]`, `1` vs `True` vs `1.0`, and `-0.0` vs `0.0`."""
-    assert _MODULE._schema_signature({}) != _MODULE._schema_signature([])
-    assert _MODULE._schema_signature(1) != _MODULE._schema_signature(True)
-    assert _MODULE._schema_signature(1) != _MODULE._schema_signature(1.0)
-    assert _MODULE._schema_signature(-0.0) != _MODULE._schema_signature(0.0)
+def test_conflicting_definitions_distinguish_containers_and_scalar_types(schema_batch: Callable) -> None:
+    """Canonical JSON distinguishes containers, integer, Boolean, float and both signs of zero."""
+    batches = [
+        schema_batch({
+            "x.schema.json": {"Container": {"const": {}}, "Number": {"const": 1}, "Zero": {"const": -0.0}},
+            "y.schema.json": {"Container": {"const": []}, "Number": {"const": True}, "Zero": {"const": 0.0}},
+        }),
+        schema_batch({"z.schema.json": {"Number": {"const": 1.0}}}),
+    ]
+    assert _MODULE._conflicting_definitions(batches) == [
+        f"`$defs` name '{name}' describes {count} different types ({owners}): "
+        "rename all but one with #[schemars(rename = ...)]"
+        for name, count, owners in (
+            ("Container", 2, "x.schema.json; y.schema.json"),
+            ("Number", 3, "x.schema.json; y.schema.json; z.schema.json"),
+            ("Zero", 2, "x.schema.json; y.schema.json"),
+        )
+    ]
 
 
 def test_asymmetric_bounded_adapter_fires_for_all_six_pairs() -> None:

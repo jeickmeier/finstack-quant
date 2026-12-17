@@ -1210,6 +1210,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Complete, serializable description of one path simulation.",
+  "examples": [
+    {
+      "antithetic": false,
+      "fbm": null,
+      "initial_state": [
+        100.0
+      ],
+      "num_paths": 2,
+      "process": {
+        "q": 0.01,
+        "r": 0.03,
+        "sigma": 0.2,
+        "type": "gbm"
+      },
+      "scheme": "log_euler",
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 2,
+        "type": "uniform"
+      }
+    }
+  ],
   "properties": {
     "antithetic": {
       "default": false,

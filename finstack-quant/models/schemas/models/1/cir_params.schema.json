@@ -3,6 +3,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "CIR process parameters.",
+  "examples": [
+    {
+      "kappa": 0.5,
+      "sigma": 0.1,
+      "theta": 0.04
+    }
+  ],
   "properties": {
     "kappa": {
       "description": "Mean reversion speed (κ)",

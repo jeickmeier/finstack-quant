@@ -27,23 +27,6 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_index::Index
 use finstack_quant_valuations::metrics::MetricId;
 use time::macros::date;
 
-fn metric_value(
-    index: &finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-    metric: MetricId,
-) -> f64 {
-    let result = index
-        .price_with_metrics(
-            market,
-            as_of,
-            std::slice::from_ref(&metric),
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .expect("metric should compute");
-    result.measures[&metric]
-}
-
 #[test]
 fn test_npv_parity_equal_hazards() {
     // Market Standard: Single curve vs constituents pricing with equal hazards
@@ -65,6 +48,13 @@ fn test_npv_parity_equal_hazards() {
     let npv_single = idx_single.value(&ctx, as_of).unwrap();
     let npv_constituents = idx_constituents.value(&ctx, as_of).unwrap();
 
+    assert_eq!(
+        npv_single.amount().signum(),
+        npv_constituents.amount().signum(),
+        "NPV signs should match: single={}, constituents={}",
+        npv_single.amount(),
+        npv_constituents.amount()
+    );
     // With identical hazard rates and recovery, expect very close results
     // Market standard: 1% for same-data different-path calculation
     relative_eq(
@@ -286,28 +276,4 @@ fn test_parity_with_different_notionals() {
         // Notional scales linearly, shouldn't affect relative parity
         relative_eq(npv_single.amount(), npv_const.amount(), 0.01, &msg);
     }
-}
-
-#[test]
-fn test_consistent_sign_conventions_across_modes() {
-    // Test: Sign conventions consistent between modes
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx_single = standard_single_curve_index("CDX-SINGLE", start, end, 10_000_000.0);
-    let idx_const = standard_constituents_index("CDX-CONST", start, end, 10_000_000.0, 5);
-
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    let npv_single = idx_single.value(&ctx, as_of).unwrap().amount();
-    let npv_const = idx_const.value(&ctx, as_of).unwrap().amount();
-
-    // Both should have the same sign
-    assert!(
-        npv_single.signum() == npv_const.signum(),
-        "NPV signs should match: single={}, const={}",
-        npv_single,
-        npv_const
-    );
 }

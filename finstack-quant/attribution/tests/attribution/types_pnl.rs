@@ -6,45 +6,6 @@ use finstack_quant_core::money::Money;
 use time::macros::date;
 
 #[test]
-fn test_pnl_attribution_new() {
-    let total = Money::new(1000.0, Currency::USD).expect("valid money fixture");
-    let attr = PnlAttribution::new(
-        total,
-        "BOND-001",
-        date!(2025 - 01 - 15),
-        date!(2025 - 01 - 16),
-        AttributionMethod::Parallel,
-    );
-
-    assert_eq!(attr.total_pnl, total);
-    assert_eq!(attr.carry.amount(), 0.0);
-    assert_eq!(attr.residual, total);
-    assert_eq!(attr.meta.residual_pct, Some(100.0));
-}
-
-#[test]
-fn test_compute_residual() {
-    let total = Money::new(1000.0, Currency::USD).expect("valid money fixture");
-    let mut attr = PnlAttribution::new(
-        total,
-        "BOND-001",
-        date!(2025 - 01 - 15),
-        date!(2025 - 01 - 16),
-        AttributionMethod::Parallel,
-    );
-
-    attr.carry = Money::new(100.0, Currency::USD).expect("valid money fixture");
-    attr.rates_curves_pnl = Money::new(500.0, Currency::USD).expect("valid money fixture");
-    attr.fx_pnl = Money::new(390.0, Currency::USD).expect("valid money fixture");
-
-    attr.compute_residual()
-        .expect("Residual computation should succeed in test");
-
-    assert_eq!(attr.residual.amount(), 10.0);
-    assert!((attr.meta.residual_pct.expect("defined share") - 1.0).abs() < 1e-10);
-}
-
-#[test]
 fn test_residual_tolerance() {
     let total = Money::new(10000.0, Currency::USD).expect("valid money fixture");
     let mut attr = PnlAttribution::new(
@@ -143,11 +104,19 @@ fn test_pnl_attribution_json_envelope_trait() {
         AttributionMethod::Parallel,
     );
 
+    assert_eq!(attr.total_pnl, total);
+    assert_eq!(attr.carry.amount(), 0.0);
+    assert_eq!(attr.residual, total);
+    assert_eq!(attr.meta.residual_pct, Some(100.0));
+
     attr.carry = Money::new(100.0, Currency::USD).expect("valid money fixture");
     attr.rates_curves_pnl = Money::new(500.0, Currency::USD).expect("valid money fixture");
     attr.fx_pnl = Money::new(390.0, Currency::USD).expect("valid money fixture");
     attr.compute_residual()
         .expect("Residual computation should succeed");
+
+    assert_eq!(attr.residual.amount(), 10.0);
+    assert!((attr.meta.residual_pct.expect("defined share") - 1.0).abs() < 1e-10);
 
     let json = serde_json::to_string_pretty(&attr).expect("to_json should succeed");
     assert!(json.contains("BOND-001"));

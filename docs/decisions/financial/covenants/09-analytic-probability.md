@@ -32,7 +32,7 @@ Finite inputs are not sufficient to guarantee finite intermediates: `h/b`, `sigm
 
 ## Evidence
 
-Owning [configuration, horizon and analytic method](../../../../finstack-quant/covenants/src/forward.rs), [core CDF](../../../../finstack-quant/core/src/math/special_functions.rs), and [dated horizon requirement](../../../../finstack-quant/covenants/src/series.rs). The focused analytic tests passed. `num_paths_zero_selects_analytic_mode` uses the moderate fixture near 0.47526 with absolute tolerance 0.001. The Monte Carlo agreement test compares against the crate's analytic result.
+Owning [configuration, horizon and analytic method](../../../../finstack-quant/covenants/src/forward.rs), [core CDF](../../../../finstack-quant/core/src/math/special_functions.rs), and [dated horizon requirement](../../../../finstack-quant/covenants/src/series.rs). The focused analytic tests passed. `mc_converges_to_analytic_lognormal_probability` checks the zero-path analytic result against 0.47526 with absolute tolerance 0.001, then compares the Monte Carlo estimate to that result.
 
 An independent calculation using `0.5 * erfc(9 / sqrt(2))` gives approximately `1.12858840595384e-19` for the upper tail. Subtraction of the rounded CDF from one gives zero in binary64. This demonstrates cancellation in the formula. Production accuracy over the accepted domain remains to be qualified.
 

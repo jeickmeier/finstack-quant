@@ -378,6 +378,19 @@ test('portfolio.campisiAttribution reconciles the five checked effects', () => {
     result.total_residual;
   assert.ok(Math.abs(reconstructed - result.active_return) < 1e-12);
   assert.deepEqual(result.source.config.sectors, ['GOVT', 'CORP']);
+
+  const report = assertStructured(
+    portfolio.fiAttributionResultReconciliationCheck(result, 1e-10),
+    'fiAttributionResultReconciliationCheck result'
+  );
+  assert.equal(report.is_reconciled, true);
+  assert.equal(report.tolerance, 1e-10);
+  for (const tolerance of [-1, NaN, Infinity]) {
+    assert.throws(() => portfolio.fiAttributionResultReconciliationCheck(result, tolerance));
+  }
+  const unknown = { ...result, bogus_field: 1 };
+  assert.throws(() => portfolio.fiAttributionResultReconciliationCheck(unknown, 1e-10));
+  assert.throws(() => portfolio.campisiCarinoLink([unknown]));
 });
 
 test('portfolio.campisiAttribution rejects legacy inputs and inexact net weights', () => {
@@ -468,26 +481,6 @@ test('portfolio.campisiAttribution distinguishes zero net weight from an absent 
   assert.equal(result.sectors[0].benchmark_weight, 0);
   assert.equal(result.sectors[0].benchmark_return, null);
   assert.equal(result.sectors[0].benchmark_comparator, 0.015);
-});
-
-test('portfolio.fiAttributionResultReconciliationCheck validates its diagnostic tolerance', () => {
-  const result = portfolio.campisiAttribution(
-    CAMPISI_PORTFOLIO,
-    CAMPISI_BENCHMARK,
-    campisiConfig()
-  );
-  const report = assertStructured(
-    portfolio.fiAttributionResultReconciliationCheck(result, 1e-10),
-    'fiAttributionResultReconciliationCheck result'
-  );
-  assert.equal(report.is_reconciled, true);
-  assert.equal(report.tolerance, 1e-10);
-  for (const tolerance of [-1, NaN, Infinity]) {
-    assert.throws(() => portfolio.fiAttributionResultReconciliationCheck(result, tolerance));
-  }
-  const unknown = { ...result, bogus_field: 1 };
-  assert.throws(() => portfolio.fiAttributionResultReconciliationCheck(unknown, 1e-10));
-  assert.throws(() => portfolio.campisiCarinoLink([unknown]));
 });
 
 // Credit excess returns, hierarchical grid attribution, and factor-Brinson
@@ -971,6 +964,12 @@ test('portfolio.valuePortfolio returns a structured valuation', () => {
   assert.deepEqual(valuation.position_values, {});
   assert.equal(valuation.total_base_currency.currency, 'USD');
   assert.equal(typeof valuation.fx_collapse_policy, 'string');
+
+  const metrics = assertStructured(
+    portfolio.aggregateMetrics(JSON.stringify(valuation)),
+    'aggregateMetrics result'
+  );
+  assert.equal(typeof metrics, 'object');
 });
 
 test('portfolio.aggregateFullCashflows returns a structured ladder', () => {
@@ -991,19 +990,6 @@ test('portfolio.aggregateFullCashflows returns a structured ladder', () => {
   );
   assert.deepEqual(built, ladder);
   handle.free();
-});
-
-test('portfolio.aggregateMetrics returns a structured metrics object', () => {
-  const valuation = portfolio.valuePortfolio(
-    portfolio.Portfolio.fromSpec(EMPTY_SPEC),
-    portfolioCore.MarketContext.fromJson(EMPTY_MARKET),
-    false
-  );
-  const metrics = assertStructured(
-    portfolio.aggregateMetrics(JSON.stringify(valuation)),
-    'aggregateMetrics result'
-  );
-  assert.equal(typeof metrics, 'object');
 });
 
 test('portfolio.replayPortfolio returns a structured replay result', () => {

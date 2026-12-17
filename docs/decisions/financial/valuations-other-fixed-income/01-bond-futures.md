@@ -233,7 +233,7 @@ No stochastic CTD switching, quality option, timing option, wild-card option or 
 [Bond-future tests](../../../../finstack-quant/valuations/fixed-income/tests/bond_future/mod.rs) and colocated tests in [types](../../../../finstack-quant/valuations/fixed-income/src/bond_future/types.rs) cover carry, factors, lifecycle and validation examples; these were not rerun. [Hull](../../../REFERENCES.md#hull-options-futures) and [fixed-income handbook](../../../REFERENCES.md#fabozzi-fixed-income-handbook) are context. No independent delivery-option benchmark was established.
 
 Additional live evidence includes [mark, theta and risk metrics](../../../../finstack-quant/valuations/fixed-income/src/bond_future/metrics.rs),
-[Python pricing fixtures](../../../../finstack-quant-py/tests/golden/test_pricing_bond_future.py)
+[Python pricing fixtures](../../../../finstack-quant-py/tests/golden/test_pricing.py)
 and the [instrument schema](../../../../finstack-quant/valuations/schemas/instruments/1/fixed_income/bond_future.schema.json).
 
 ## Independent arithmetic and qualification

@@ -497,12 +497,14 @@ class CdsConventionSpec(_FactoryOnly):
     @property
     def settlement_days(self) -> int:
         """
-        Settlement lag in business days (T+n; SNAC is T+1 for the step-in date).
+        Settlement lag recorded for this CDS family and currency.
 
         Returns
         -------
         int
-            Settlement lag.
+            Registry value in business days. Standard CDS constructors
+            price protection at default independently of this field.
+            Standard clean spot cash settles at T+3 business days.
 
         This accessor does not raise; it returns the stored convention value.
         """

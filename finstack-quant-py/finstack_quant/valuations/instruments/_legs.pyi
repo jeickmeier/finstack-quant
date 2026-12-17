@@ -1169,7 +1169,7 @@ class ProtectionLegSpec:
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import ProtectionLegSpec
-    >>> leg = ProtectionLegSpec("ACME-CDS", 0.4, 3)
+    >>> leg = ProtectionLegSpec("ACME-CDS", 0.4, 0)
     >>> leg.recovery_rate
     0.4
     """
@@ -1185,11 +1185,10 @@ class ProtectionLegSpec:
         recovery_rate : float
             Recovery rate in ``[0.0, 1.0)`` (e.g. 0.4 = 40%).
         settlement_delay : int
-            Settlement delay in business days between the credit event and the
-            protection payment. Required: the lag is a contract term (ISDA North
-            America uses 3, ISDA Europe uses 1); read it from
-            ``ConventionRegistry().resolve_cds(...).settlement_days`` when the
-            contract follows a standard convention.
+            Business days from default to the protection payment. Use zero
+            for payment at default or a positive lag for a contract that
+            defers payment. Standard clean spot trades settle cash at T+3
+            business days independently of this lag.
 
         Raises
         ------
@@ -1199,9 +1198,9 @@ class ProtectionLegSpec:
         Examples
         --------
         >>> from finstack_quant.valuations.instruments import ProtectionLegSpec
-        >>> leg = ProtectionLegSpec("ACME-CDS", 0.4, 3)
+        >>> leg = ProtectionLegSpec("ACME-CDS", 0.4, 0)
         >>> leg.settlement_delay
-        3
+        0
         """
         ...
 
@@ -1302,7 +1301,7 @@ class ProtectionLegSpec:
         Returns
         -------
         int
-            Number of business days between default and protection settlement.
+            Business days from default to protection payment. Zero means payment at default.
 
         Notes
         -----

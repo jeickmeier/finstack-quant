@@ -3,6 +3,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One name in a finite credit portfolio.",
+  "examples": [
+    {
+      "default_probability": 0.02,
+      "factor_loadings": [
+        0.4
+      ],
+      "id": "ISSUER-1",
+      "lgd": 0.6,
+      "notional": 1000000.0
+    }
+  ],
   "properties": {
     "default_probability": {
       "description": "Unconditional default probability in `[0, 1]`.",

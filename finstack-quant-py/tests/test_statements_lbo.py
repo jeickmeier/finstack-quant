@@ -87,13 +87,6 @@ def test_a_short_commitment_shows_the_gap_and_withholds_the_funded_return() -> N
     assert result.exit.funded_moic is None
 
 
-def test_a_full_commitment_closes_the_gap_and_reports_the_funded_return() -> None:
-    result = evaluate_lbo(_model(), _request(_commit(320)))
-
-    assert result.funding.funding_gap.amount == 0.0
-    assert result.exit.funded_moic == 2.125
-
-
 def test_a_negative_exit_residual_is_kept_signed_and_proceeds_are_floored_at_zero() -> None:
     def distressed(request: dict[str, Any]) -> None:
         _commit(320)(request)
@@ -116,6 +109,9 @@ def test_a_deal_may_close_after_the_accounts_it_is_priced_on() -> None:
         request["funding"]["date"] = "2026-04-15"
 
     at_close = evaluate_lbo(_model(), _request(_commit(320)))
+    assert at_close.funding.funding_gap.amount == 0.0
+    assert at_close.exit.funded_moic == 2.125
+
     result = evaluate_lbo(_model(), _request(later))
 
     assert str(result.entry_date) == "2026-04-15"

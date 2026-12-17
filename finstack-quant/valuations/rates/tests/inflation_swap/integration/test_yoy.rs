@@ -86,25 +86,14 @@ fn test_yoy_pay_receive_sign_symmetry() {
         pay.abs() > 1.0,
         "test setup should produce a non-trivial off-par PV, got {pay}"
     );
-}
 
-#[test]
-fn test_yoy_pv_scales_with_notional() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let market = market(as_of);
-
-    let pv_1m = build_yoy(PayReceive::Pay, 0.02, 1_000_000.0)
+    let pay_2m = build_yoy(PayReceive::Pay, 0.02, 2_000_000.0)
         .value(&market, as_of)
         .unwrap()
         .amount();
-    let pv_2m = build_yoy(PayReceive::Pay, 0.02, 2_000_000.0)
-        .value(&market, as_of)
-        .unwrap()
-        .amount();
-
     assert!(
-        (pv_2m - 2.0 * pv_1m).abs() <= 1e-6 * pv_1m.abs().max(1.0),
-        "YoY PV should scale linearly with notional: 1M={pv_1m}, 2M={pv_2m}"
+        (pay_2m - 2.0 * pay).abs() <= 1e-6 * pay.abs().max(1.0),
+        "YoY PV should scale linearly with notional: 1M={pay}, 2M={pay_2m}"
     );
 }
 

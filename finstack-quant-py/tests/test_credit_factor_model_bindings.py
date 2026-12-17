@@ -176,14 +176,9 @@ def test_credit_factor_model_from_json_minimal() -> None:
     assert model.issuer_ids() == []
     assert model.factor_ids() == []
 
-
-def test_credit_factor_model_to_json_round_trips() -> None:
-    model = CreditFactorModel.from_json(_MINIMAL_MODEL_JSON)
-    out = model.to_json()
-    parsed = json.loads(out)
+    parsed = json.loads(model.to_json())
     assert parsed["schema"] == "finstack_quant.credit_factor_model/1"
     assert parsed["as_of"] == "2024-03-29"
-    # Structural fields preserved
     assert len(parsed["issuer_betas"]) == 0
 
 
@@ -222,18 +217,14 @@ def test_calibrated_model_level_names() -> None:
     assert all(name in issuer_tags for name in names)
 
 
-def test_calibrated_model_serializes_to_json() -> None:
-    model = _calibrate()
-    out = model.to_json()
-    parsed = json.loads(out)
-    assert parsed["schema"] == "finstack_quant.credit_factor_model/1"
-    assert len(parsed["issuer_betas"]) == 6
-
-
 def test_calibrated_model_round_trips_json() -> None:
     """from_json(to_json(model)) should preserve key structural fields."""
     model = _calibrate()
     json1 = model.to_json()
+    parsed = json.loads(json1)
+    assert parsed["schema"] == "finstack_quant.credit_factor_model/1"
+    assert len(parsed["issuer_betas"]) == 6
+
     model2 = CreditFactorModel.from_json(json1)
     # Schema version, as_of, issuer count, and factor count must be preserved.
     assert model2.schema == model.schema
@@ -327,29 +318,13 @@ def test_decompose_levels_runs_without_error() -> None:
     assert isinstance(snap, LevelsAtDate)
     assert snap.date == "2024-03-31"
     assert snap.generic == pytest.approx(100.0)
-
-
-def test_decompose_levels_n_levels_matches_model() -> None:
-    model, observed = _simple_decompose_model_and_spreads()
-    snap = decompose_levels(model, observed, 0.0100, "2024-03-31")
     assert snap.n_levels == model.n_levels
-
-
-def test_decompose_levels_level_values_are_floats() -> None:
-    model, observed = _simple_decompose_model_and_spreads()
-    snap = decompose_levels(model, observed, 0.0100, "2024-03-31")
     for k in range(snap.n_levels):
         vals = snap.level_values(k)
         assert isinstance(vals, dict)
         for v in vals.values():
             assert isinstance(v, float)
-
-
-def test_decompose_levels_adder_covers_all_issuers() -> None:
-    model, observed = _simple_decompose_model_and_spreads()
-    snap = decompose_levels(model, observed, 0.0100, "2024-03-31")
-    adder = snap.adder()
-    assert set(adder.keys()) == set(observed.keys())
+    assert set(snap.adder()) == set(observed)
 
 
 def test_decompose_levels_level_index_out_of_range_raises() -> None:

@@ -13,10 +13,9 @@ fn test_results_meta_default_stamping() {
     // Deterministic by default (timestamp is an opt-in at IO boundaries)
     assert!(meta.timestamp.is_none());
 
-    // Should have version
-    assert!(meta.version.is_some());
-    let version = meta.version.unwrap();
+    let version = meta.version.expect("version should be present");
     assert!(!version.is_empty());
+    assert_eq!(version, env!("CARGO_PKG_VERSION"));
 }
 
 #[test]
@@ -31,6 +30,10 @@ fn test_results_meta_serialization() {
     // Roundtrip
     let deserialized: ResultsMeta = serde_json::from_str(&json).expect("Failed to deserialize");
     assert_eq!(deserialized.numeric_mode, NUMERIC_MODE_F64);
+    assert_eq!(deserialized.numeric_mode, meta.numeric_mode);
+    assert_eq!(deserialized.fx_policy_applied, meta.fx_policy_applied);
+    assert_eq!(deserialized.timestamp, meta.timestamp);
+    assert_eq!(deserialized.version, meta.version);
 }
 
 #[test]
@@ -94,31 +97,4 @@ fn test_results_meta_with_fx_policy() {
         deserialized.fx_policy_applied,
         Some("SPOT_RATE".to_string())
     );
-}
-
-#[cfg(test)]
-mod property_tests {
-    use super::*;
-
-    #[test]
-    fn property_version_matches_cargo_package() {
-        let meta = results_meta(&FinstackConfig::default());
-        let version = meta.version.expect("Version should be present");
-
-        // Should match the package version from Cargo.toml
-        assert_eq!(version, env!("CARGO_PKG_VERSION"));
-    }
-
-    #[test]
-    fn property_serialization_roundtrip_preserves_data() {
-        let original = results_meta(&FinstackConfig::default());
-        let json = serde_json::to_string(&original).expect("Failed to serialize");
-        let deserialized: ResultsMeta = serde_json::from_str(&json).expect("Failed to deserialize");
-
-        assert_eq!(original.numeric_mode, deserialized.numeric_mode);
-        assert_eq!(original.fx_policy_applied, deserialized.fx_policy_applied);
-        // Timestamp and version should roundtrip
-        assert_eq!(original.timestamp, deserialized.timestamp);
-        assert_eq!(original.version, deserialized.version);
-    }
 }

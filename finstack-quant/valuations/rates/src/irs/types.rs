@@ -746,12 +746,19 @@ mod tests {
     }
 
     #[test]
-    fn validate_accepts_extreme_but_valid_rate() {
-        // Decimal doesn't have NaN/Infinity, so we just test that validation works
-        // for extreme but valid values
-        let swap = InterestRateSwap::example().expect("example swap");
-        // Should pass validation
-        assert!(swap.validate().is_ok(), "Valid swap should pass validation");
+    fn validate_fixed_rate_magnitude_has_inclusive_limits() {
+        let mut swap = InterestRateSwap::example().expect("example swap");
+        // The decimal rate limit is ±100 (±10,000%). Step one basis point outside it.
+        let limit = Decimal::from(100);
+        let beyond = limit + Decimal::new(1, 4);
+        for (boundary, outside) in [(limit, beyond), (-limit, -beyond)] {
+            swap.fixed_leg.rate = boundary;
+            assert!(swap.validate().is_ok(), "rejected endpoint {boundary}");
+
+            swap.fixed_leg.rate = outside;
+            let err = swap.validate().expect_err("rate exceeds the limit by 1bp");
+            assert!(err.to_string().contains("fixed rate"), "{outside}: {err}");
+        }
     }
 
     #[test]

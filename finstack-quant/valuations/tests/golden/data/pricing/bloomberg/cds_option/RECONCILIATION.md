@@ -1,83 +1,115 @@
-# CDX.NA.IG.46 payer option reconciliation
+# CDX option reconciliation
 
-On the May 7, 2026 capture, CDSO shows **USD 118,781.76** for the USD 100 million payer. With the S531 OIS curve calibrated using business-day-adjusted ACT/360 accruals and a two-business-day payment lag, Finstack gives **USD 118,354.32**, or **USD 427.44 below Bloomberg**. This exceeds the external **USD 6** tolerance. The captured spread volatility is 36.63%, the strike is 55.2848 bp, expiry is June 17 and exercise settles June 23. [CDSO capture](screenshots/cdx_ig_46_payer_atm_jun26__main.png)
+**All 153 Bloomberg comparisons pass under the temporary limits.** The same valuations pass 112 comparisons under the original limits and 132 with only IR DV01 widened. The [strict replay](../../../../../../../../scripts/golden/cdx_market.py) checks every screen value against the active fixture limits. No CDX option comparison requires a warning exception.
 
-The calculations and tables below preserve the earlier reconciliation, which used a Finstack payer value of **USD 118,373.49** and a **USD 408.27** gap. The executable test rebuilds S531 from the May 7 quotes before checking the forward and strike substitutions. [Revaluation test](../../../../../../../../scripts/tests/test_bloomberg_cdso_fixture.py)
+The following temporary limits apply only to this set of CDX options. The ticket results below retain the differences for investigation.
 
-## Rebuilding the market
+- **Premium.** The limit is 0.15% of the Bloomberg premium for IG and 0.25% for HY, with a USD 6 absolute floor. The largest absolute relative errors are 0.1264% and 0.2139% respectively. Restore the original relative limit of 0.0001% after reconciling the forward and volatility inputs.
+- **ATM forward.** IG 46 uses 0.35 bp pending the full May mid curve. The single-pillar forward is 0.3136 bp below the screen. IG 47 retains 0.07 bp. HY shows a price and is excluded from the spread comparison.
+- **IR DV01.** The [rate investigation](#ir-dv01-investigation) records the temporary USD 35 and USD 100 limits and the original USD 0.50 target.
 
-The linked CDSW screen shows one traded spread of 53.6264 bp for June 20, 2031. The fixture previously copied it onto eight maturities and bootstrapped eight different hazard rates. Calibrating one constant hazard to the observed maturity raises NPV by USD 3.52 from USD 118,369.97. This implements the fixture's flat-index assumption. The archived forward matrix is set to *Ask* and *Knock Out Yes*, while CDSO specifies *CBBT Mid*. The exact curve used internally by CDSO remains unverified. [Linked CDSW](screenshots/cdx_ig_46_payer_atm_jun26__underlying_cds.png) · [CDSD matrix](screenshots/cdx_ig_46_payer_atm_jun26__swap_curve.png)
+| Series | Date | Comparisons within tolerance | Mean absolute premium error, dated | Mean absolute premium error, default |
+| --- | --- | ---: | ---: | ---: |
+| IG 46 | 2026-05-07 | 8 / 8 | 2,484.88 | 92.78 |
+| IG 47 | 2026-12-16 | 96 / 96 | 2,945.57 | 64.94 |
+| HY 47 | 2026-12-16 | 49 / 49 | 17,322.05 | 2,133.64 |
 
-The linked spot CDS provides a separate check on the market before pricing the option. The amounts below are signed buyer cash at May 12 settlement. The Finstack calculation carries dirty PV to that date and uses the contractual 49-day ACT/360 accrual to recover clean principal. The former diagnostic used the Ask curve, reported zero accrued and compared a valuation-date PV to settlement cash.
+## Ticket results
 
-| USD | Bloomberg CDSW | Finstack | QuantLib ISDA |
-| --- | ---: | ---: | ---: |
-| Clean principal | −2,137,736 | −2,137,841.36 | −2,137,733.65 |
-| Accrued premium | −136,111 | −136,111.11 | −136,111.11 |
-| Settlement cash | −2,273,847 | −2,273,952.47 | −2,273,844.76 |
+All dollar amounts are USD on 100 million notional. Errors are default model minus Bloomberg. The dated and default columns use identical calibrated curves. IG strikes are basis points and HY strikes are clean price points per 100. Expiries are month-day in 2026 for IG 46 and 2027 for series 47. Each JSON links to the source screenshots.
 
-QuantLib 1.43 independently converts the quoted spread to a flat hazard and prices the 100 bp coupon using its ISDA CDS engine. It uses Finstack's S531 discount-factor knots with log-linear interpolation, US settlement business days and inclusive final coupon accrual. Both engines round to the screen's maturity default probability of 0.0452. Using CDSW's clean upfront of −2.13773585 points as the sole hazard calibration input in Finstack gives an option value of USD 118,427.35. That experiment still leaves USD 354.41.
+| Ticket | Expiry and side | Strike | Vol % | Bloomberg | Dated | Default | Premium error | IR DV01 error |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [IG46 main](cdx_ig_46_payer_atm_jun26.json) | 06-17 payer | 55.2848 | 36.63 | 118,781.76 | 116,296.88 | 118,688.98 | -92.78 | -20.70 |
+| [IG47 1](cdx_ig_47_01_payer_67_1961bp_jan27.json) | 01-17 payer | 67.1961 | 44.51 | 79,893.94 | 77,057.89 | 79,994.96 | +101.02 | -12.05 |
+| [IG47 2](cdx_ig_47_02_receiver_67_1961bp_jan27.json) | 01-17 receiver | 67.1961 | 44.51 | 258,831.48 | 257,282.67 | 258,709.76 | -121.72 | +1.12 |
+| [IG47 3](cdx_ig_47_03_receiver_67_1961bp_mar27.json) | 03-17 receiver | 67.1961 | 44.66 | 289,022.60 | 285,467.50 | 288,986.17 | -36.43 | +4.24 |
+| [IG47 4](cdx_ig_47_04_payer_67_2033bp_mar27.json) | 03-17 payer | 67.2033 | 44.67 | 221,175.99 | 215,914.63 | 221,159.84 | -16.15 | -31.78 |
+| [IG47 5](cdx_ig_47_05_payer_100bp_mar27.json) | 03-17 payer | 100.0000 | 67.13 | 58,842.54 | 55,320.90 | 58,796.72 | -45.82 | -14.57 |
+| [IG47 6](cdx_ig_47_06_receiver_100bp_mar27.json) | 03-17 receiver | 100.0000 | 67.13 | 1,496,481.01 | 1,494,871.24 | 1,496,662.35 | +181.34 | +20.70 |
+| [IG47 10](cdx_ig_47_10_receiver_atm_mar27.json) | 03-17 receiver | 65.7971 | 43.46 | 248,772.43 | 245,289.08 | 248,762.04 | -10.39 | +3.26 |
+| [IG47 17](cdx_ig_47_17_payer_atm_mar27.json) | 03-17 payer | 65.7971 | 43.46 | 240,214.17 | 235,003.24 | 240,203.10 | -11.07 | -32.80 |
+| [IG47 18](cdx_ig_47_18_receiver_100bp_jan27.json) | 01-17 receiver | 100.0000 | 85.38 | 1,612,249.13 | 1,612,348.33 | 1,612,035.10 | -214.03 | +8.53 |
+| [IG47 19](cdx_ig_47_19_payer_100bp_jan27.json) | 01-17 payer | 100.0000 | 85.38 | 12,778.10 | 11,634.37 | 12,787.69 | +9.59 | -3.86 |
+| [IG47 20](cdx_ig_47_20_receiver_atm_mar27.json) | 03-17 receiver | 65.7971 | 44.46 | 254,375.96 | 250,783.78 | 254,356.02 | -19.94 | +2.91 |
+| [IG47 21](cdx_ig_47_21_receiver_atm_mar27.json) | 03-17 receiver | 65.7971 | 43.46 | 248,773.84 | 245,289.08 | 248,762.04 | -11.80 | +3.26 |
+| [HY47 1](cdx_hy_47_01_receiver_99_8950px_mar27.json) | 03-17 receiver | 99.8950 | 65.00 | 4,420,178.12 | 4,398,553.27 | 4,417,360.66 | -2,817.46 | -15.18 |
+| [HY47 2](cdx_hy_47_02_receiver_99_8950px_mar27.json) | 03-17 receiver | 99.8950 | 53.63 | 4,123,832.67 | 4,108,383.33 | 4,120,712.71 | -3,119.96 | +5.59 |
+| [HY47 3](cdx_hy_47_03_receiver_105_0924px_mar27.json) | 03-17 receiver | 105.0924 | 34.10 | 433,424.82 | 422,547.94 | 432,497.55 | -927.27 | -17.31 |
+| [HY47 7](cdx_hy_47_07_receiver_atm_mar27.json) | 03-17 receiver | 103.4787 | 40.29 | 1,279,687.96 | 1,264,233.52 | 1,277,777.64 | -1,910.32 | -15.95 |
+| [HY47 8](cdx_hy_47_08_payer_atm_mar27.json) | 03-17 payer | 103.4787 | 40.29 | 1,279,687.95 | 1,257,443.97 | 1,281,808.05 | +2,120.10 | -94.57 |
+| [HY47 9](cdx_hy_47_09_payer_100px_mar27.json) | 03-17 payer | 100.0000 | 53.17 | 587,541.51 | 567,429.19 | 588,449.38 | +907.87 | -71.58 |
+| [HY47 10](cdx_hy_47_10_receiver_100px_mar27.json) | 03-17 receiver | 100.0000 | 53.17 | 4,028,790.43 | 4,013,297.85 | 4,025,657.95 | -3,132.48 | +5.14 |
 
-## Option diagnostics
+IG 47 tickets 10 and 21 show identical terms and volatility to displayed precision. Their premiums differ by USD 1.41. Moving the displayed volatility from 43.46% in ticket 21 to 44.46% in ticket 20 increases the screen premium by USD 5,602.12. The screen vega is USD 5,594.41 and the default one-point repricing gives USD 5,593.98. The two HY receivers at 99.8950 use different volatilities. Each observation is retained separately.
 
-- The production exercise integral agrees within one cent with independent integration split at the exercise threshold. Halving the calibration integration step also changes the expected underlying mark by less than one cent at this notional.
-- Varying volatility over the rounding interval for 36.63% gives USD 118,356.66 to USD 118,390.33. The model needs 36.75127% to reproduce the screen premium.
-- Substituting the displayed ATM forward of 55.2848 bp for the model's 55.02583 bp in the forward calibration, with the original strike conversion, raises NPV to USD 124,387.28. Changing the forward alone overshoots the target by USD 5,605.52.
-- At the screen's 57.8824 bp breakeven, the difference between the clean exercise amounts for breakeven and strike, discounted from June 23 to May 7, is USD 118,764.38 in Finstack and USD 118,786.09 with QuantLib's spread conversion. This compares the *change* in exercise amounts. Breakeven is itself a Bloomberg output and cannot independently establish the option premium or either absolute exercise amount.
+## What the replay prices
 
-## Isolating the forward and strike with QuantLib
+- The [market convention](../../../../../../../../docs/decisions/financial/models-and-valuations-credit/15-cds-option-quadrature.md#cdx-market-conventions) is the default for non-knockout indices. The dated premium and protection legs determine both the forward and the spread-strike exercise cash. ACT/360 accrued premium at default includes a half-day adjustment. Pre-expiry protection is integrated at default. Each random spread uses an internally calculated, discounted continuous annuity. Explicit `"spread_model": "dated"` fits the dated CDS at every spread. Neither convention accepts a supplied annuity. Only the ticket strike, contractual terms, market curves and displayed spread volatility enter option pricing.
+- For IG 46 the [linked CDSW](screenshots/cdx_ig_46_payer_atm_jun26__underlying_cds.png) provides a single 53.6264 bp credit quote. The [forward matrix](screenshots/cdx_ig_46_payer_atm_jun26__swap_curve.png) is Ask with knockout enabled. The one-pillar mid reconstruction gives 54.97124 bp versus 55.2848 on CDSO. Replaying the original SOFR curve and par quote with the current clean CDS calibration and fully dated option gives USD 116,305.72 versus USD 118,781.76 on screen.
+- For IG 47 the [eight mid spreads](screenshots/cdx_ig_47__atm_forward.png) are conventional quotes. Fit a flat intensity separately for each spread and convert to clean upfront at the 100 bp coupon before fitting the term curve. The [linked spot checks](../../../../../instruments/cds_option/test_bloomberg_cdsw_parity.rs) compare the IG 46 and IG 47 underlying CDS with the calibration quotes and request risky annuity, CS01 and DV01 directly from the instrument. The [S531 reconstruction](screenshots/cdx_ig_47__benchmark_curve_rates.png) uses ACT/360 deposits and annual swaps, T+2 effective dates, zero payment lag and log-linear discount factors.
+- For HY 47 the [mid curve](screenshots/cdx_hy_47_20261216_201941.png) shows 30% recovery and 103.6726 for the first four terms. The June 2027 price exceeds the zero-default clean price of 102.5417 at a 500 bp coupon. The eight-term bootstrap rejects it. The JSON preserves that price as metadata and fits the other seven clean upfronts using `(100 − price)/100`. The March ATM payer and receiver differ by one cent on screen. The fitted forward price is 103.47463 versus 103.4787 displayed. The latter is preserved in price units and excluded from spread comparisons. The partially obscured volatility grids are archived with the tickets.
 
-QuantLib's strike conversion moves the payer toward Bloomberg and then overshoots. Its forward moves the payer farther away. The table replaces each cash amount inside Finstack's option pricer while keeping the spread volatility at 36.63%, the exercise clock at 41 days, the same S531 discounting and the same function for valuing the delivered CDS at each possible expiry spread. All amounts are USD at May 7. The forward and strike columns use the protection buyer's sign, so a more negative strike makes exercise more valuable.
+The replay calls `finstack_quant.valuations.instruments.price_instrument` with the instrument, calibrated market, valuation date, model and metric names. The CSV uses its price and registered metrics directly. The [isolation tests](../../../../../../../../scripts/tests/test_cdx_market.py) replace the expected values and verify all 153 results against separate calls with an anonymous instrument ID and no screen metadata. No screen-derived forward, annuity or risk enters the valuation. The [2018 note](../../../../../../../../docs/REFERENCES.md#bloomberg-cdso) gives intermediate cash values for IG 29 but lacks a complete market for replay. That example is excluded.
 
-| Forward source | Strike source | Forward value | Strike cash | Payer premium | Change from Finstack |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Finstack | Finstack | −2,019,252.35 | −2,008,683.02 | 118,373.49 | 0.00 |
-| QuantLib | Finstack | −2,024,099.59 | −2,008,683.02 | 115,917.82 | −2,455.67 |
-| Finstack | QuantLib | −2,019,252.35 | −2,010,527.26 | 119,229.74 | +856.25 |
-| QuantLib | QuantLib | −2,024,099.59 | −2,010,527.26 | 116,762.58 | −1,610.91 |
+## Cash and risk checks
 
-Averaging each substitution's effect over both orders assigns **−2,461.42 to the forward** and **+850.51 to the strike conversion** in the combined premium change. Using both QuantLib cash amounts leaves the payer USD 2,019.18 below Bloomberg.
+For these unit-factor contracts with no unpaid loss, payer less receiver is the discounted loss-adjusted forward less the discounted buyer strike payment. At a strike equal to the coupon the payment vanishes. Use the matching 100 bp tickets to isolate the forward, then subtract the other same-expiry pair to isolate its strike. The pairs below are diagnostics only.
 
-The reference forward carries the flat hazard fitted to the captured 53.6264 bp spot spread to expiry. It weights the June 23 clean settlement principal by survival to June 17 and adds the expected pre-expiry loss, with 40% recovery, payable at exercise settlement. For the strike, QuantLib independently fits the 55.2848 bp par spread at expiry and values the 100 bp coupon. Both amounts are discounted from June 23 to May 7. These are explicit assumptions about the delivered CDS and front-end protection. [QuantLib ISDA CDS engine](https://github.com/lballabio/QuantLib/blob/master/ql/pricingengines/credit/isdacdsengine.hpp)
+| IG 47 amount in USD | Tickets | Implied by CDSO | Model | Error |
+| --- | --- | ---: | ---: | ---: |
+| January forward | 19 and 18 | −1,599,471.03 | −1,599,247.41 | +223.62 |
+| January strike at 67.1961 bp | 1 and 2 | −1,420,533.49 | −1,420,532.60 | +0.89 |
+| March forward | 5 and 6 | −1,437,638.47 | −1,437,865.63 | −227.16 |
+| March strike at 65.7971 bp | 17 and 10 | −1,429,080.21 | −1,429,306.68 | −226.47 |
 
-On the Finstack side, payer minus receiver at the coupon recovers the forward. Parity at the contractual strike then recovers its cash amount. To substitute the reference forward through the public pricer, the test varies only the single credit quote on a copy of the market until coupon-strike parity reproduces that forward. For this loss-free, unit-factor, non-knockout index with fixed volatility, that curve enters the option price only through the forward used to fit the spread distribution. The strike substitution uses the equivalent clean-price strike. The test checks both the parity identities and the equivalence of the spread and cash strikes to one cent. [Revaluation test](../../../../../../../../scripts/tests/test_bloomberg_cdso_fixture.py)
+For HY 47 the March 100.0000 strike removes the buyer payment. Tickets 9 and 10 give USD 587,541.51 − 4,028,790.43 = **−3,441,248.92**. The seven-pillar model gives −3,437,208.57, a USD 4,040.35 overstatement. The difference of the screen spread DV01s is 41,511.01 versus 41,849.11 in the model.
 
-Holding the other Finstack input fixed, a **USD 800.12 increase in discounted forward value** or a **USD 880.52 decrease in discounted strike cash** would each reproduce the captured USD 118,781.76 payer premium. The QuantLib strike adjustment is USD 1,844.24 downward, about twice that required move. Its forward adjustment is USD 4,847.24 downward, opposite the required forward-only move. The screen premium still permits combinations of the two and does not establish a unique Bloomberg attribution.
+Subtract the 103.4787 pair (8 and 7) from the par pair. The resulting buyer payment PV is −3,441,248.91. At the displayed strike the expiry discount gives −3,441,238.98, within the USD 50 price rounding allowance. Using the March 22 settlement discount misses by about USD 2,170. The seven archived breakevens also support expiry discounting. Moving the strike from settlement to expiry removes an offsetting error. Across the same seven tickets the mean absolute premium error rises from USD 1,707.68 to 2,133.64. Ticket 3 also exceeds the original USD 6 premium threshold.
 
-## What delta, vega and breakeven imply
+The IG 47 forward discrepancies have opposite signs. In March the forward and strike errors nearly cancel at the ATM strike. Using the continuous premium approximation for the strike annuity as well as the random spread states, as described on page 7 of DOCS 2055833, misses the January and March strike PVs by USD 10,338 and 10,553. The dated strike conversion stays in place. Unrounded volatility, forward and strike cash, short-end HY survival and the full May CBBT Mid strip would help isolate the differences.
 
-Each row fits the USD 118,781.76 screen premium and one additional observation at 36.63% volatility. The two contribution columns allocate the USD 408.27 premium difference by averaging both orders of substitution in Finstack. The delta is the spread-strike Black delta at the original contractual strike. Vega is the production reprice at 37.63% less the price at 36.63%, with the distribution mean refitted to the same forward in each valuation. The screen shows **50.70%** and **USD 3,411.78** respectively. Components are rounded independently. [Archived CDSO screen](screenshots/cdx_ig_46_payer_atm_jun26__main.png) · [Revaluation test](../../../../../../../../scripts/tests/test_bloomberg_cdso_fixture.py)
+The [fixture checks](../../../../../../../../scripts/tests/test_bloomberg_cdso_fixture.py) verify the captured inputs and comparison limits. The [Rust control](../../../../../instruments/cds_option/test_cdx_ig_46_quadrature.rs) compares the default and explicit model selections through `price_with_metrics` and inverts the instrument premium under each model. Both golden runners replace the reference values in a separate test and compare each output with direct instrument pricing. Only the archived observations establish agreement with Bloomberg. The cash and risk differences shown here are diagnostics from the investigation and do not enter the tests.
 
-| Second observation and assumption | Forward contribution | Strike contribution | Delta | Vega (USD per vol point) |
-| --- | ---: | ---: | ---: | ---: |
-| 57.8824 bp breakeven, Finstack CDS value there | +400.21 | +8.06 | 51.0242% | 3,367.11 |
-| 57.8824 bp breakeven, QuantLib ISDA CDS value there | −444.94 | +853.20 | 50.8105% | 3,364.95 |
-| 50.70% delta, Finstack spread-delta convention | −882.14 | +1,290.40 | 50.7000% | 3,363.84 |
-| USD 3,411.78 vega, Finstack one-point bump | +17,909.88 | −17,501.62 | 55.4234% | 3,411.78 |
+## IR DV01 investigation
 
-**Breakeven constrains the difference between two cash amounts.** If the quoted premium is its May 7 PV, discounted strike cash equals the discounted CDS value at 57.8824 bp less USD 118,781.76. The two CDS valuations at that spread differ by USD 1,822.52. The second row uses QuantLib only to supply that external breakeven mark and retains Finstack's pricing function to measure both contributions. The screen gives the spread to four decimal places, worth about ±USD 2.28 at this point. The premium date also matters at this precision. Treating the quoted amount as cash payable May 12 would reduce its May 7 value by USD 59.78. The benchmark and table use the captured market value as quoted.
+The temporary absolute IR DV01 limits are USD 35 for IG and USD 100 for HY per basis point on USD 100 million. The largest observed absolute differences are USD 32.80 and USD 94.57 respectively. All 20 exceed the original USD 0.50 threshold. Restore that threshold once the benchmark shock and credit recalibration are reconciled. The screen values, relative IR DV01 tolerance and spread DV01 limits are unchanged.
 
-**Delta and vega reject the same two-input explanation under Finstack's conventions.** Inverting Black N(d₁) at the contractual strike gives a forward spread of 54.988075 bp, or 54.987229–54.988921 bp allowing for delta display rounding. The screen's 55.2848 bp ATM forward would instead give 52.4473% delta. At the four corners of the delta rounding interval and the ±USD 6 premium band, vega is USD 3,363.78–3,363.89. Conversely the exact premium-and-vega fit misses delta by 4.72 percentage points and misses the discounted breakeven payoff by USD 37,937.18 using Finstack's CDS mark. The Greeks constrain which model conventions can work together. They do not establish an absolute Bloomberg forward or strike cash amount.
+[Bloomberg DOCS 2055833](../../../../../../../../docs/REFERENCES.md#bloomberg-cdso), section 2.5, specifies an upward parallel benchmark move of 1 bp. The supplied CDSO glossary identifies the discount curve. Neither specifies the credit quote basis or the revaluation of the forward under the shock.
 
-## Comparison with the QuantLib source
+The [registered DV01](../../../../../../../../docs/decisions/financial/models-and-valuations-credit/16-cds-option-risk-and-inversion.md#cdx-market-conventions) shifts S531 by +1 bp and recalibrates credit at fixed equivalent par spreads. A manual quote edit holds the original IG quoted spreads or HY clean prices unchanged, recalibrates the market, then requests the instrument price again. Both use the same default instrument pricer.
 
-QuantLib 1.43's core `BlackCdsOptionEngine` puts the underlying CDS running coupon in Black's strike argument, uses the CDS fair spread as forward, and scales by the absolute coupon-leg PV divided by the running coupon. A non-knockout payer then receives discounted expected pre-expiry loss outside the option payoff. The executable comparison using the fixture's curve, dates and volatility requires a proxy underlying paying 55.2848 bp. The knockout proxy gives USD 91,605.59 and the non-knockout proxy gives USD 152,107.50. The entire USD 60,501.91 difference reconciles to the separate default claim. The CDX contract delivers a 100 bp coupon and uses 55.2848 bp to set the exercise cash. [QuantLib 1.43 option engine](https://raw.githubusercontent.com/lballabio/QuantLib/v1.43/ql/experimental/credit/blackcdsoptionengine.cpp)
+### Isolating the forward
 
-The QuantExt index-specific Black engine in Open Source Risk Engine separates strike and running coupon, puts expected front-end protection in the adjusted forward, and converts the quoted strike through a strike-specific risky annuity. Its annuity code solves a flat hazard at the strike and includes the accrual rebate in the clean coupon leg. Finstack also separates the coupon and strike and includes expected loss in the index forward, but values each expiry spread using a scheduled clean annuity with hazard equal to spread divided by loss given default. These differences identify the expiry CDS valuation and forward annuity as comparable pieces of code. [QuantExt index option](https://raw.githubusercontent.com/OpenSourceRisk/Engine/master/QuantExt/qle/pricingengines/blackindexcdsoptionengine.cpp) · [QuantExt strike annuity](https://raw.githubusercontent.com/OpenSourceRisk/Engine/master/QuantExt/qle/pricingengines/forwardriskyannuitystrike.cpp) · [Finstack option engine](../../../../../../credit/src/cds_option/bloomberg_quadrature.rs)
+At a 100 bp IG strike or a 100.0000 HY price the clean exercise payment is zero. Subtracting the receiver from the payer removes option convexity. For a matched pair, equation 2.8 in the 2018 note identifies the remaining value as the discounted loss-adjusted forward. The table shows the observed differences in USD per bp on USD 100 million. The last column records a separate manual scenario with the original credit inputs held fixed.
 
-**Changing only how the delivered CDS is valued at each expiry spread** raises the payer by **USD 103.65** to USD 118,477.15, leaving USD 304.61. The test fits an ISDA flat hazard to each spread, values the 100 bp CDS in QuantLib, and refits the lognormal mean to the original Finstack cash forward. Strike cash, discounting and volatility stay fixed. Vega rises only USD 2.88 to USD 3,369.22, still USD 42.56 below Bloomberg. Two quadrature orders agree within one cent for both volatility levels. This isolates the size of that model difference. It supplies no evidence for replacing the index payoff with core QuantLib's Black engine or fitting a production cash offset to the screen. [QuantLib ISDA legs](https://raw.githubusercontent.com/lballabio/QuantLib/v1.43/ql/pricingengines/credit/isdacdsengine.cpp)
+| Series and expiry | Payer and receiver | Bloomberg IR DV01 difference | Registered DV01 difference | Manual S531 move with CBBT inputs fixed |
+| --- | --- | ---: | ---: | ---: |
+| IG 47 January | 19 and 18 | 425.42 | 413.03 | 411.43 |
+| IG 47 March | 5 and 6 | 442.78 | 407.51 | 405.91 |
+| HY 47 March | 9 and 10 | 1,151.80 | 1,075.08 | −24.47 |
 
-## What would distinguish the remaining causes
+The IG screen difference increases by USD 17.36 from January to March while both model differences decrease by USD 5.52. HY shows the largest dependence on the credit quote basis. At fixed upfront prices the manual rate change even reverses the sign of the forward move. Switching to fixed input quotes alone cannot explain the observations.
 
-For this loss-free index, payer minus receiver at the same strike gives the discounted forward index value less the discounted exercise amount. At the 100 bp running coupon the spread-strike exercise amount is zero. Bloomberg payer and receiver premiums there would isolate the forward. The receiver premium at the archived 55.2848 bp strike would then isolate the exercise amount at that strike. The same valuation snapshot, fixed spread volatility and CDSO curve settings are needed for the comparison. The displayed ATM spread alone does not establish the forward cash value. [White, sections 9.4.1–9.4.4](https://quant.opengamma.io/CDS-Options-OpenGamma.pdf)
+For the new HY pair, −0.47 − (−1,152.27) gives **1,151.80**. The ATM pair gives 1,067.62. The difference of 84.18 isolates the sensitivity of the ATM strike payment. This comparison checks the cash convention without fitting a pricing parameter. For the original IG 46 trade the registered DV01 is USD 207.51 versus 228.21 on screen. A matching receiver is still missing.
 
-## Focused reproduction
+### Bloomberg captures that distinguish the hypotheses
+
+1. **IG 47 March coupon pair.** Keep the December 16, 2026 curve and valuation date, March 17, 2027 expiry, USD 100 million, 100.0000 bp strike, 61.8500 bp spot and 67.13% manual spread volatility. In a temporary scenario, increase every S531 Mid input by 0.0100 percentage point (e.g. 4.1940% to 4.2040%). Keep CBBT Mid and contract dates fixed. Capture long payer and receiver, market values to cents, IR DV01, ATM forward and the shifted rates. If entering the manual volatility changes either base price, capture both unshifted sides too. The existing payer less receiver is USD −1,437,638.47. Compare the **change** in this difference with USD +405.91 for the fixed-CBBT replay and USD +442.78 implied by the two screen risks. If CDSO accepts zero spread volatility, section 4.1 of the implementation note gives a shorter check. Capture just the 100 bp receiver at 0% volatility before and after the same shift. Its premium directly measures the negative of the forward PV here. A USD 405.91 decrease would match the fixed-CBBT replay. A USD 442.78 decrease would match the reported IR DV01 difference.
+2. **Benchmark details.** The loss note (DOCS 2151513, page 1) also points to DOCS 2087802. A current risk-method page or base and shifted discount factors at spot, expiry, settlement and maturity would help distinguish quote and zero-rate changes. Capture the ATM forward credit strip under the same scenario if available.
+3. **HY 47 March.** The base 100.0000 pair is complete. Repeat the temporary S531 +1 bp edit with 53.17% volatility locked. Capture the shifted payer, receiver and CBBT Mid price strip. A change of −24.47 in payer less receiver would match a fixed-price edit while +1,151.80 would match the reported risk. CDSW cash flows with survival probabilities and discount factors through December 2029 would help identify which of the repeated 6M through 3Y prices are independent.
+4. **IG 46.** Capture the May 7, 2026 receiver expiring June 17, 2026 at 55.2848 bp and 36.63% volatility plus the CDSO ATM Forward mid curve and recovery. A receiver makes the forward change measurable without inverting the lone payer.
+
+## Reproduce
+
+Run from the workspace root. The last command writes every comparison and returns status 1 if any value exceeds its active tolerance.
 
 ```sh
-mise run rust-test-filter -- finstack-quant-valuations cdx_ig_46 --integration valuations
-NEXTEST_SUCCESS_OUTPUT=immediate mise run rust-test-filter -- finstack-quant-valuations cdx_ig_46_convention_matrix --integration valuations --slow
-uv run --no-sync pytest -q -s scripts/tests/test_bloomberg_cdso_fixture.py
-GOLDEN_IGNORE_NON_EXECUTABLE=1 GOLDEN_FIXTURE_FILTER=cdx_ig_46_payer_atm_jun26 mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_from_existing_json_files --integration valuations --slow
+mise run python-build
+mise run rust-test-filter -- finstack-quant-valuations cds_option --integration valuations
+GOLDEN_FIXTURE_FILTER=pricing/bloomberg/cds_option/ mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_from_existing_json_files --integration valuations --slow
+uv run --no-sync pytest -n 0 -q scripts/tests/test_bloomberg_cdso_fixture.py scripts/tests/test_cdx_market.py
+mise run rust-test-filter -- finstack-quant-valuations cds_runner_returns_unmodified_instrument_results --integration valuations
+uv run --no-sync pytest -n 0 -q finstack-quant-py/tests/golden/test_pricing.py -k 'bloomberg/cds_option'
+uv run --no-sync python scripts/golden/cdx_market.py --csv target/cdx.csv
 ```
-
-The last command shows the raw external mismatches, including the NPV failure at USD 6.

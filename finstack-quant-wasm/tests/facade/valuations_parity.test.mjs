@@ -300,6 +300,7 @@ test('credit instruments match Python', () => {
   const credit = golden.credit;
   const asOf = '2024-06-20';
   const cds = instruments.CreditDefaultSwap.example();
+  assert.equal(cds.protectionLeg.settlement_delay, 0);
   const result = instruments.priceInstrument(cds.toJson(), credit.market, asOf, 'hazard_rate', [
     'par_spread',
   ]);
@@ -318,6 +319,7 @@ test('credit instruments match Python', () => {
     credit_curve_id: 'CORP-HAZARD',
   });
   assert.equal(conventionCds.toJson(), credit.cds_from_convention);
+  assert.equal(conventionCds.protectionLeg.settlement_delay, 0);
 
   const index = instruments.CdsIndex.fromPreset(instruments.cdsIndexParamsCdxNaIg(42, 1, 100), {
     include_valuation_date_cashflows: false,

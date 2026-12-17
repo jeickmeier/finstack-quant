@@ -1,0 +1,570 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "usd_swaption_1y_into_5y_payer_atm_20261216",
+    "domain": "rates.swaption",
+    "description": "Bloomberg SWPM USD SOFR 1Y into 5Y ATM payer swaption.",
+    "valuation_date": "2026-12-16",
+    "source": "bloomberg-screen",
+    "source_detail": "USD 10 million European long payer. Curve 490 mid market rates bootstrap the joint SOFR discount and projection curve. SWPM implied normal volatility 102.73 bp at the trade strike. Leg lags, rolls and cutoff are inferred from the same-session 5% payer details. See RECONCILIATION.md for accrual dates, option time and risk conventions.",
+    "captured_by": "jeickmeier",
+    "captured_on": "2026-12-16",
+    "last_reviewed_by": "Codex",
+    "last_reviewed_on": "2026-12-16",
+    "review_interval_months": 6,
+    "regen_command": "Manual SWPM transcription. Check with uv run --no-sync pytest scripts/tests/test_bloomberg_swaption.py",
+    "screenshots": [
+      {
+        "path": "screenshots/usd_swaption_1y_into_5y_payer_atm_20261216__main.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "ATM 1Y into 5Y payer terms and valuation"
+      },
+      {
+        "path": "screenshots/usd_swaption_20261216__curve_490.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "USD SOFR mid curve 490 and 5% payer results"
+      },
+      {
+        "path": "screenshots/usd_swaption_20261216__vol_cube.png",
+        "screen": "VCUB",
+        "captured_on": "2026-12-16",
+        "description": "USD RFR BVOL ATM normal quotes by expiry and swap tenor"
+      },
+      {
+        "path": "screenshots/usd_swaption_20261216__vol_config.png",
+        "screen": "VCUB",
+        "captured_on": "2026-12-16",
+        "description": "Curve 490, normal interpolation and SABR smile settings"
+      }
+    ]
+  },
+  "kind": "pricing",
+  "model": "normal",
+  "market": {
+    "kind": "envelope",
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "usd_sofr_curve_490_20261216",
+        "description": "Curve 490 mid market rates from SWPM. Discounting and overnight projection share the USD SOFR curve, with zero lookback and no repeated fixing. Single-payment OIS through 12M use equivalent deposit quotes at accrual maturity.",
+        "quote_sets": {
+          "swpm_490_rates": [
+            "USD-SOFR-DEPOSIT-1W",
+            "USD-SOFR-DEPOSIT-2W",
+            "USD-SOFR-DEPOSIT-3W",
+            "USD-SOFR-DEPOSIT-1M",
+            "USD-SOFR-DEPOSIT-2M",
+            "USD-SOFR-DEPOSIT-3M",
+            "USD-SOFR-DEPOSIT-4M",
+            "USD-SOFR-DEPOSIT-5M",
+            "USD-SOFR-DEPOSIT-6M",
+            "USD-SOFR-DEPOSIT-7M",
+            "USD-SOFR-DEPOSIT-8M",
+            "USD-SOFR-DEPOSIT-9M",
+            "USD-SOFR-DEPOSIT-10M",
+            "USD-SOFR-DEPOSIT-11M",
+            "USD-SOFR-DEPOSIT-12M",
+            "USD-SOFR-SWAP-18M",
+            "USD-SOFR-SWAP-2Y",
+            "USD-SOFR-SWAP-3Y",
+            "USD-SOFR-SWAP-4Y",
+            "USD-SOFR-SWAP-5Y",
+            "USD-SOFR-SWAP-6Y",
+            "USD-SOFR-SWAP-7Y",
+            "USD-SOFR-SWAP-8Y",
+            "USD-SOFR-SWAP-9Y",
+            "USD-SOFR-SWAP-10Y"
+          ]
+        },
+        "steps": [
+          {
+            "id": "USD-SOFR",
+            "quote_set": "swpm_490_rates",
+            "kind": "discount",
+            "curve_id": "USD-SOFR",
+            "overnight_projection": {
+              "index_id": "USD-SOFR",
+              "projection_curve_id": "USD-SOFR"
+            },
+            "currency": "USD",
+            "base_date": "2026-12-16",
+            "method": "bootstrap",
+            "interpolation": "piecewise_quadratic_forward",
+            "extrapolation": "extend",
+            "pricing_forward_id": null,
+            "conventions": {
+              "curve_day_count": "act_365f",
+              "ois_compounding": {
+                "compounded_in_arrears": {
+                  "lookback_days": 0
+                }
+              }
+            }
+          }
+        ],
+        "settings": {
+          "fx": {
+            "pivot_currency": "USD",
+            "cache_capacity": 256
+          }
+        }
+      },
+      "market_data": [
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-1W",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "weeks"
+            }
+          },
+          "rate": 0.041615
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-2W",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "weeks"
+            }
+          },
+          "rate": 0.04202
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-3W",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "weeks"
+            }
+          },
+          "rate": 0.0420123
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-1M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "months"
+            }
+          },
+          "rate": 0.04191
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-2M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0427245
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-3M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "months"
+            }
+          },
+          "rate": 0.043247
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-4M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 4,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0438974
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-5M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 5,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0444075
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-6M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 6,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0448734
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-7M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 7,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0452973
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-8M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 8,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0456695
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-9M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 9,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0459495
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-10M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 10,
+              "unit": "months"
+            }
+          },
+          "rate": 0.046184
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-11M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 11,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0464015
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-SOFR-DEPOSIT-12M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 12,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0465125
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-18M",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 18,
+              "unit": "months"
+            }
+          },
+          "rate": 0.0461153
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-2Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0458006
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-3Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0450715
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-4Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 4,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0446774
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-5Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 5,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0445406
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-6Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 6,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0445498
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-7Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 7,
+              "unit": "years"
+            }
+          },
+          "rate": 0.044653
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-8Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 8,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0448205
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-9Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 9,
+              "unit": "years"
+            }
+          },
+          "rate": 0.045045
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-SOFR-SWAP-10Y",
+          "index": "USD-SOFR",
+          "pillar": {
+            "tenor": {
+              "count": 10,
+              "unit": "years"
+            }
+          },
+          "rate": 0.0453148
+        }
+      ],
+      "prior_market": [
+        {
+          "kind": "vol_surface",
+          "id": "USD-SOFR-SWPM-1Y-5Y",
+          "expiries": [
+            1.0
+          ],
+          "secondary_values": [
+            0.04410123,
+            0.05
+          ],
+          "secondary_axis": "strike",
+          "quote_type": "normal",
+          "interpolation_mode": "vol",
+          "vols_row_major": [
+            0.010273,
+            0.010397
+          ]
+        }
+      ]
+    }
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "swaption",
+      "spec": {
+        "id": "USD-SOFR-SWAPTION-1Y-5Y-PAYER-ATM-SWPM-20261216",
+        "option_type": "call",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "expiry": "2027-12-16",
+        "cash_settlement_method": "collateralized_cash_price",
+        "vol_model": "normal",
+        "vol_surface_id": "USD-SOFR-SWPM-1Y-5Y",
+        "underlying_fixed_leg": {
+          "discount_curve_id": "USD-SOFR",
+          "rate": "0.04410123",
+          "frequency": {
+            "count": 12,
+            "unit": "months"
+          },
+          "day_count": "act_360",
+          "calendar_id": "usny",
+          "stub": "none",
+          "start": "2027-12-20",
+          "end": "2032-12-20",
+          "payment_lag_days": 2,
+          "business_day_convention": "modified_following"
+        },
+        "underlying_float_leg": {
+          "discount_curve_id": "USD-SOFR",
+          "index_id": "USD-SOFR",
+          "forward_curve_id": "USD-SOFR",
+          "spread_bp": "0",
+          "frequency": {
+            "count": 12,
+            "unit": "months"
+          },
+          "day_count": "act_360",
+          "calendar_id": "usny",
+          "stub": "none",
+          "reset_lag_days": 0,
+          "fixing_calendar_id": "sofr",
+          "start": "2027-12-20",
+          "end": "2032-12-20",
+          "compounding": {
+            "compounded_in_arrears": {
+              "lookback_days": 0
+            }
+          },
+          "payment_lag_days": 2,
+          "business_day_convention": "modified_following"
+        },
+        "instrument_pricing_overrides": {
+          "model_config": {
+            "vol_surface_extrapolation": "clamp"
+          }
+        },
+        "sabr_params": null,
+        "attributes": {
+          "tags": [
+            "golden",
+            "bloomberg",
+            "swpm"
+          ],
+          "meta": {
+            "bloomberg_screen": "SWPM",
+            "curve_number": "490",
+            "curve_name": "USD SOFR",
+            "vol_cube": "USD RFR BVOL Cube",
+            "screen_model": "Normal",
+            "screen_volatility_type": "Normal",
+            "screen_delivery": "Price (Coll. Cash)",
+            "premium_paid_at_expiry": "true",
+            "screen_atm_pct": "4.410123",
+            "screen_yield_value_bp": "40.984",
+            "screen_premium_pct": "1.74348",
+            "screen_forward_premium_pct": "1.82657",
+            "screen_dv01": "-2057.62",
+            "screen_gamma_1bp": "14.88",
+            "screen_theta_1day": "-213.17"
+          }
+        },
+        "settlement": "cash"
+      }
+    }
+  },
+  "expected": {
+    "npv": 174348.07,
+    "vega": 169713,
+    "dv01": 2057.62
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 15,
+      "tolerance_reason": "USD. Half a displayed normal-vol tick (0.005 bp) times screen vega plus rounding of the market rate inputs."
+    },
+    "vega": {
+      "abs": 2,
+      "tolerance_reason": "SWPM Vega (1bp) times 100 for USD per 0.01 normal volatility. Allows rounding of the cash sensitivity and curve inputs."
+    },
+    "dv01": {
+      "abs": 0.005,
+      "tolerance_reason": "SWPM DV01 converted to USD per 1 bp increase. The central 10 bp curve-instrument shift rebuilds both projection and discounting. Display precision is half a cent."
+    }
+  }
+}

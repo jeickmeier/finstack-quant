@@ -3,13 +3,63 @@
 use super::ForwardCurve;
 use crate::dates::{Date, DayCount, Tenor};
 use crate::market_data::bumps::{BumpMode, BumpSpec, BumpType, BumpUnits, Bumpable};
-use crate::market_data::term_structures::DiscountCurve;
+use crate::market_data::term_structures::{DiscountCurve, ShortRateQuotes};
 use crate::math::Compounding;
 use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
 use time::Month;
 
 fn d(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).expect("valid date")
+}
+
+#[test]
+fn overlapping_short_rate_quotes_round_trip_and_clear_on_curve_changes() -> crate::Result<()> {
+    let base = d(2026, Month::January, 5);
+    let plain = ForwardCurve::flat("TERM", base, 0.03, DayCount::Act365F)?;
+    let mut state = serde_json::to_value(&plain).expect("serialize curve");
+    assert!(state.get("short_rate_quotes").is_none());
+    let input = serde_json::json!({
+        "currency": "EUR",
+        "discount_curve_id": "DISCOUNT",
+        "periods": [
+            {"start": "2026-01-07", "end": "2026-04-07", "rate": 0.03},
+            {"start": "2026-02-09", "end": "2026-05-11", "rate": 0.031}
+        ]
+    });
+    let quotes: ShortRateQuotes = serde_json::from_value(input.clone()).expect("dated quotes");
+    let curve = plain
+        .to_builder_with_id("TERM")
+        .short_rate_quotes(quotes)
+        .build()?;
+    state["short_rate_quotes"] = input;
+    assert_eq!(
+        serde_json::to_value(&curve).expect("serialize curve"),
+        state
+    );
+    let restored: ForwardCurve = serde_json::from_value(state.clone()).expect("restore curve");
+    assert_eq!(restored.short_rate_quotes(), curve.short_rate_quotes());
+    assert!(
+        restored
+            .apply_bump(BumpSpec::parallel_bp(1.0))?
+            .short_rate_quotes()
+            .is_none()
+    );
+    assert!(
+        restored
+            .condition(d(2026, Month::April, 7))?
+            .short_rate_quotes()
+            .is_none()
+    );
+    assert!(
+        restored
+            .rebuild_with_knots([(1.0, 0.96)])?
+            .short_rate_quotes()
+            .is_none()
+    );
+
+    state["short_rate_quotes"]["periods"][1]["end"] = "2026-04-07".into();
+    assert!(serde_json::from_value::<ForwardCurve>(state).is_err());
+    Ok(())
 }
 
 #[test]

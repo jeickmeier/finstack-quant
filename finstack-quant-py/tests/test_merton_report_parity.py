@@ -41,6 +41,8 @@ def test_equity_source_defaults_to_the_kmv_default_point() -> None:
     point = MertonModel.kmv_default_point(source["short_term_debt"], source["long_term_debt"])
     assert report.default_point == point
     assert report.model.debt_barrier == point
+    wire = report.to_json()
+    assert MertonReport.from_json(wire).to_json() == wire
 
 
 def test_grades_come_from_the_default_master_scale() -> None:
@@ -66,8 +68,3 @@ def test_rejects_a_non_positive_horizon_and_an_unknown_field() -> None:
         merton_report({**_request("model"), "horizons": [0.0]})
     with pytest.raises(ValueError, match="unknown field"):
         merton_report({**_request("model"), "extra": 1})
-
-
-def test_wire_round_trip() -> None:
-    report = merton_report(_request("equity"))
-    assert MertonReport.from_json(report.to_json()).to_json() == report.to_json()

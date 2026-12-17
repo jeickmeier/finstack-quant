@@ -855,6 +855,7 @@ dependencies = [
  "finstack-quant-valuations-rates",
  "finstack-quant-valuations-test-support",
  "indexmap",
+ "nalgebra",
  "proptest",
  "rayon",
  "rust_decimal",

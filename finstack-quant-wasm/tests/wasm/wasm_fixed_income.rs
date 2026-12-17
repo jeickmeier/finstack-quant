@@ -194,16 +194,6 @@ fn bond_fixed_to_json_is_tagged_and_matches_rust() {
 }
 
 #[wasm_bindgen_test]
-fn bond_from_json_round_trip_preserves_fields() {
-    let original = fixed_bond().to_json().unwrap();
-    let round_tripped = JsBond::from_json(JsValue::from(&original))
-        .unwrap()
-        .to_json()
-        .unwrap();
-    assert_eq!(original, round_tripped);
-}
-
-#[wasm_bindgen_test]
 fn bond_floating_constructor_builds_frn() {
     let params = serde_json::json!({
         "id": "FRN-1",
@@ -233,32 +223,27 @@ fn bond_from_json_rejects_invalid_json_and_wrong_type() {
 }
 
 #[wasm_bindgen_test]
-fn bond_typed_to_json_prices_identically_to_handwritten_json() {
-    let bond = fixed_bond();
+fn bond_json_round_trip_preserves_fields_and_price() {
+    let original = fixed_bond().to_json().unwrap();
+    let round_tripped = JsBond::from_json(JsValue::from(&original))
+        .unwrap()
+        .to_json()
+        .unwrap();
+    assert_eq!(original, round_tripped);
     let market = market_context_json();
-    let typed = price_instrument(
-        JsValue::from(&bond.to_json().unwrap()),
-        JsValue::from(&market),
-        JsValue::from("2024-06-30"),
-        Some(JsValue::from("default".to_string())),
-        None,
-        None,
-    )
-    .expect("price typed");
-    let via_json = price_instrument(
-        JsValue::from(
-            &JsBond::from_json(JsValue::from(&bond.to_json().unwrap()))
-                .unwrap()
-                .to_json()
-                .unwrap(),
-        ),
-        JsValue::from(&market),
-        JsValue::from("2024-06-30"),
-        Some(JsValue::from("default".to_string())),
-        None,
-        None,
-    )
-    .expect("price via json");
+    let price = |json: &str| {
+        price_instrument(
+            JsValue::from_str(json),
+            JsValue::from(&market),
+            JsValue::from("2024-06-30"),
+            Some(JsValue::from_str("default")),
+            None,
+            None,
+        )
+        .expect("price fixed bond")
+    };
+    let typed = price(&original);
+    let via_json = price(&round_tripped);
     assert_eq!(without_timestamp(&typed), without_timestamp(&via_json));
 }
 

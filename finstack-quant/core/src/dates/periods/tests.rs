@@ -599,11 +599,6 @@ fn parse_id_rejects_bad_ranges() {
 }
 
 #[test]
-fn fiscal_config_default_is_calendar_year() {
-    assert_eq!(FiscalConfig::calendar_year(), FiscalConfig::calendar_year());
-}
-
-#[test]
 fn period_kind_annualization_factor_is_const() {
     const DAILY: f64 = PeriodKind::Daily.annualization_factor() as f64;
     assert_eq!(DAILY, 252.0);

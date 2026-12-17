@@ -1232,6 +1232,10 @@ aggregate quotes and expected cash from the CDS pricing geometry.
 The fifteenth credit and liquidity package was accepted on 2026-11-13
 for the dated CDS forward, a bounded continuous-premium state, explicit
 exercise cash and loss, checked fit and integration, and resolved settlement.
+The 2026-12-16 amendment uses dated strike conversion in both spread
+models. Non-knockout indices default to a discounted continuous premium
+for simulated spreads. Single names, knockout contracts and explicit
+`dated` selections value the dated CDS at every spread.
 [Credit record 15](models-and-valuations-credit/15-cds-option-quadrature.md#accepted-decision-for-checked-cds-option-valuation).
 The sixteenth credit and liquidity package was accepted on 2026-11-13
 for matched quote risk and hedge basis, explicit model Vega and diffusion

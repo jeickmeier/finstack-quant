@@ -38,6 +38,32 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Row-stochastic N×N transition matrix representing migration probabilities over a fixed time horizon.",
+  "examples": [
+    {
+      "data": [
+        [
+          0.951229424501,
+          0.0,
+          0.0487705754993,
+          1.0
+        ],
+        2,
+        2
+      ],
+      "horizon": 1.0,
+      "scale": {
+        "default_state": 1,
+        "index_map": {
+          "B": 0,
+          "D": 1
+        },
+        "labels": [
+          "B",
+          "D"
+        ]
+      }
+    }
+  ],
   "properties": {
     "data": {
       "maxItems": 3,

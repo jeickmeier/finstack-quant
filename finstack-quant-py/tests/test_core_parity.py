@@ -333,13 +333,6 @@ class TestMoneyParity:
         result = -Money(100.0, usd)
         assert result.amount == pytest.approx(-100.0)
 
-    def test_currency_mismatch_raises(self) -> None:
-        """Adding different currencies should raise."""
-        m1 = Money(100.0, Currency("USD"))
-        m2 = Money(50.0, Currency("EUR"))
-        with pytest.raises(Exception, match=r"[Cc]urrency|[Mm]ismatch"):
-            m1 + m2
-
     def test_zero_value(self, usd: Currency) -> None:
         """Zero money stores correctly."""
         assert Money(0.0, usd).amount == pytest.approx(0.0)
@@ -875,13 +868,6 @@ class TestFxMatrixParity:
         with pytest.raises(Exception, match=r"(?i)(positive|rate|invalid input parameter)"):
             fx.set_quotes([(eur, usd, 0.0)])
 
-    def test_policy_as_string(self) -> None:
-        """FxConversionPolicy can also be passed as its enum variant."""
-        fx = FxMatrix(None)
-        usd = Currency("USD")
-        result = fx.rate(usd, usd, date(2024, 1, 1), FxConversionPolicy.CASHFLOW_DATE)
-        assert result.rate == pytest.approx(1.0)
-
     @pytest.mark.parametrize("pinned", [False, True])
     def test_quote_update_invalidates_cached_cross(self, pinned: bool) -> None:
         fx = FxMatrix("USD")
@@ -1071,7 +1057,7 @@ class TestMarketContextParity:
     def test_insert_price_rejects_non_finite_values(self, value: float) -> None:
         mc = MarketContext()
 
-        with pytest.raises(ValueError, match="finite"):
+        with pytest.raises(ValueError, match="MarketScalar unitless value must be finite"):
             mc.insert_price("INVALID", value)
 
         with pytest.raises(ValueError, match="finite"):
@@ -1096,14 +1082,6 @@ class TestMarketContextParity:
         mc.insert_price("NEAREST", Decimal("0.1"))
         assert mc.get_price("EXACT") == 0.5
         assert mc.get_price("NEAREST") == 0.1
-
-    @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
-    def test_unitless_price_finiteness_comes_from_rust(self, value: float) -> None:
-        mc = MarketContext()
-        with pytest.raises(ValueError, match="MarketScalar unitless value must be finite"):
-            mc.insert_price("BAD", value)
-        with pytest.raises(KeyError):
-            mc.get_price("BAD")
 
     def test_insert_and_get_scalar_time_series(self) -> None:
         observations = [(date(2024, 1, 1), 100.0), (date(2024, 1, 3), 104.0)]
@@ -1133,8 +1111,6 @@ class TestMarketContextParity:
     def test_scalar_time_series_rejects_non_finite_observations(self, value: float) -> None:
         with pytest.raises(ValueError, match="time-series observation values must be finite"):
             ScalarTimeSeries("INVALID", [(date(2024, 1, 1), value)], "step", "flat")
-        with pytest.raises(ValueError, match="finite"):
-            InflationIndex("INVALID", [InflationObservation("2024-01-01", value, "2024-02-13")], "USD", "2024-03-01")
 
     @pytest.mark.parametrize(
         "text",

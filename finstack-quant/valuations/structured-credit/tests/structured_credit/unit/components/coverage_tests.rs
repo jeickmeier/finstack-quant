@@ -441,52 +441,7 @@ fn test_ic_test_passing_scenario() {
 }
 
 #[test]
-fn test_ic_test_failing_scenario() {
-    // Arrange: Interest collections < required
-    let pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
-
-    let equity = Tranche::new(
-        "EQUITY",
-        0.0,
-        10.0,
-        TrancheSeniority::Equity,
-        Money::new(11_111_111.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.12 },
-        maturity_date(),
-    )
-    .unwrap();
-
-    let senior = Tranche::new(
-        "SENIOR",
-        10.0,
-        100.0,
-        TrancheSeniority::Senior,
-        Money::new(100_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
-        maturity_date(),
-    )
-    .unwrap();
-
-    let tranches = TrancheStructure::new(vec![equity, senior]).unwrap();
-
-    let context = context_for_tranche(
-        &pool,
-        &tranches,
-        Money::new(0.0, Currency::USD).expect("valid money fixture"),
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-    );
-
-    let test = CoverageTestSpec::ic("SENIOR", 1.20);
-
-    // Act
-    let result = test.evaluate(&context).expect("coverage calculation");
-
-    // Assert: 1M / 1.25M = 0.80 < 1.20 (failing)
-    assert!(!result.passing);
-}
-
-#[test]
-fn test_ic_test_no_cure_amount() {
+fn test_ic_breach_requires_principal_paydown() {
     // Arrange
     let pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
 
@@ -525,6 +480,11 @@ fn test_ic_test_no_cure_amount() {
 
     // Act
     let result = test.evaluate(&context).expect("coverage calculation");
+
+    assert!(
+        !result.passing,
+        "1M / 1.25M falls below the 1.20 IC threshold"
+    );
 
     // The cure is a PRINCIPAL PAYDOWN, because that is how the
     // diversion applies it — paying down senior principal adds nothing to

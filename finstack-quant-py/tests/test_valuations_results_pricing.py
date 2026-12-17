@@ -844,6 +844,7 @@ def test_cds_option_typed_wrapper_round_trips_and_matches_example_json() -> None
     assert option.notional.amount == 10_000_000.0
     assert option.coupon_bp is None
     assert option.underlying_convention == "isda_na"
+    assert option.spread_model == "dated"
     assert option.to_dict()["vol_surface_id"] == "CDSOPT-VOL"
     assert validate_instrument_json(option.to_json()) == option.to_json()
 
@@ -878,7 +879,15 @@ def test_cds_option_builder_sets_every_field_and_validates() -> None:
     assert (option.underlying_is_index, option.index_factor, option.strike_index_factor) == (True, 0.98, 1.0)
     assert option.protection_start_convention == "forward"
     assert CdsOption.from_json(option.to_json()).to_json() == option.to_json()
+    assert option.spread_model == "cdx_market"
+    spread = option.to_builder().strike({"spread": "0.01"}).build()
+    assert spread.to_builder().knockout(True).build().spread_model == "dated"
+    dated = spread.to_builder().spread_model("dated").build()
+    assert CdsOption.from_json(dated.to_json()).spread_model == "dated"
+    assert dated.to_builder().spread_model("cdx_market").build().to_dict()["spread_model"] == "cdx_market"
 
+    with pytest.raises(ValueError, match="spread_model"):
+        CdsOption.builder().spread_model("unknown")
     with pytest.raises(ValueError, match="missing required field"):
         CdsOption.builder().id("X").build()
     with pytest.raises(ValueError, match="strike"):

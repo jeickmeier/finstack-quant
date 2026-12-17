@@ -8,6 +8,7 @@
 //! - Metric context and registry integration
 
 use super::test_utils::*;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use finstack_quant_valuations::metrics::MetricId;
@@ -25,6 +26,8 @@ fn test_metric_npv_matches_direct_value() {
     let ctx = standard_market_context(as_of);
 
     let direct_npv = idx.value(&ctx, as_of).unwrap();
+    assert_eq!(direct_npv.currency(), Currency::USD);
+    assert!(direct_npv.amount().is_finite());
     let result = idx
         .price_with_metrics(
             &ctx,
@@ -118,9 +121,9 @@ fn test_metric_premium_leg_pv() {
 
 #[test]
 fn test_metric_legs_npv_consistency() {
-    // Test: NPV = Protection PV - Premium PV (for protection buyer)
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
+    // The trade date contributes one day of accrued coupon even on the first accrual date.
+    let start = date!(2025 - 01 - 02);
+    let end = date!(2030 - 01 - 02);
     let as_of = start;
 
     let idx = standard_single_curve_index("CDX-LEGS", start, end, 10_000_000.0);
@@ -135,12 +138,22 @@ fn test_metric_legs_npv_consistency() {
         )
         .unwrap();
 
-    let prot_pv = *result.measures.get("protection_leg_pv").unwrap();
-    let prem_pv = *result.measures.get("premium_leg_pv").unwrap();
-    let npv = result.value.amount();
-
-    let expected_npv = prot_pv - prem_pv;
-    relative_eq(npv, expected_npv, 0.001, "NPV = Protection - Premium");
+    assert_spot_settlement(&idx, as_of, date!(2025 - 01 - 07));
+    assert_eq!(
+        result.measures["protection_leg_pv"],
+        idx.pv_protection_leg(&ctx, as_of).unwrap().amount()
+    );
+    assert_eq!(
+        result.measures["premium_leg_pv"],
+        idx.pv_premium_leg(&ctx, as_of).unwrap().amount()
+    );
+    // Flat-curve USD reference including the opening day's rebate.
+    approx_eq(
+        result.value.amount(),
+        schedule_reference("index_opening")["npv"],
+        1e-6,
+        "Opening clean USD PV",
+    );
 }
 
 #[test]
@@ -171,28 +184,9 @@ fn test_multiple_metrics_single_call() {
     assert!(result.measures.contains_key("par_spread"));
     assert!(result.measures.contains_key("protection_leg_pv"));
     assert!(result.measures.contains_key("premium_leg_pv"));
-}
-
-#[test]
-fn test_metrics_single_curve_mode() {
-    // Test: Metrics work in single-curve mode
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-SINGLE", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::ParSpread],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    assert!(result.measures.get("par_spread").is_some());
+    for (name, value) in &result.measures {
+        assert!(value.is_finite(), "Metric '{name}' is not finite: {value}");
+    }
 }
 
 #[test]
@@ -215,91 +209,4 @@ fn test_metrics_constituents_mode() {
         .unwrap();
 
     assert!(result.measures.get("par_spread").is_some());
-}
-
-#[test]
-fn test_empty_metrics_request() {
-    // Test: Empty metrics request returns only NPV
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-EMPTY", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    assert!(result.value.amount().is_finite());
-    // Measures may be empty or contain default metrics
-}
-
-#[test]
-fn test_metric_values_are_finite() {
-    // Test: All metric values are finite (no NaN/Inf)
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-FINITE", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let metrics = vec![
-        MetricId::ParSpread,
-        MetricId::ProtectionLegPv,
-        MetricId::PremiumLegPv,
-    ];
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &metrics,
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    for (name, value) in &result.measures {
-        assert!(
-            value.is_finite(),
-            "Metric '{}' is not finite: {}",
-            name,
-            value
-        );
-    }
-}
-
-#[test]
-fn test_par_spread_reasonable_range() {
-    // Market Standard: Par spread should be in reasonable range for standard credit
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-RANGE", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::ParSpread],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let par_spread = *result.measures.get("par_spread").unwrap();
-
-    let expected = flat_hazard_par_spread_bp(STANDARD_HAZARD_RATE, STANDARD_RECOVERY_SENIOR);
-    in_range(
-        par_spread,
-        expected * 0.85,
-        expected * 1.15,
-        "Par spread near flat-hazard analytic",
-    );
 }

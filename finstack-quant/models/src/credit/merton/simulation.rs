@@ -654,29 +654,6 @@ mod tests {
     }
 
     #[test]
-    fn simulate_paths_correct_dimensions() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
-        let paths = m.simulate_paths(100, 60, 5.0, 42, false).expect("paths");
-        assert_eq!(paths.num_paths, 100);
-        assert_eq!(paths.num_steps, 60);
-        assert_eq!(paths.times.len(), 61); // includes t=0
-        assert_eq!(paths.asset_values.len(), 100 * 61);
-        assert_eq!(paths.values_per_path(), 61);
-        assert!(
-            (paths.times[0] - 0.0).abs() < 1e-10,
-            "First time should be 0"
-        );
-        assert!(
-            (paths.times[60] - 5.0).abs() < 1e-10,
-            "Last time should be horizon"
-        );
-        assert!(
-            (paths.get(0, 0).expect("path value") - 100.0).abs() < 1e-10,
-            "Should start at V\u{2080}"
-        );
-    }
-
-    #[test]
     fn jump_diffusion_produces_different_paths() {
         let m_gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let m_jd = MertonModel::new(
@@ -696,6 +673,24 @@ mod tests {
         let paths_gbm = m_gbm
             .simulate_paths(100, 60, 5.0, 42, false)
             .expect("paths");
+        assert_eq!(paths_gbm.num_paths, 100);
+        assert_eq!(paths_gbm.num_steps, 60);
+        assert_eq!(paths_gbm.times.len(), 61); // includes t=0
+        assert_eq!(paths_gbm.asset_values.len(), 100 * 61);
+        assert_eq!(paths_gbm.values_per_path(), 61);
+        assert!(
+            (paths_gbm.times[0] - 0.0).abs() < 1e-10,
+            "First time should be 0"
+        );
+        assert!(
+            (paths_gbm.times[60] - 5.0).abs() < 1e-10,
+            "Last time should be horizon"
+        );
+        assert!(
+            (paths_gbm.get(0, 0).expect("path value") - 100.0).abs() < 1e-10,
+            "Should start at V\u{2080}"
+        );
+
         let paths_jd = m_jd.simulate_paths(100, 60, 5.0, 42, false).expect("paths");
         // JD paths should differ from GBM (different drift compensation + jumps)
         let gbm_terminal: f64 = paths_gbm

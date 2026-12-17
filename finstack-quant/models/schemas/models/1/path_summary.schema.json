@@ -2,6 +2,29 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/path_summary.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Simulated paths on a shared time grid.",
+  "examples": [
+    {
+      "dim": 1,
+      "factor_names": [
+        "spot"
+      ],
+      "num_paths": 2,
+      "num_simulated_paths": 2,
+      "times": [
+        0.0,
+        0.5,
+        1.0
+      ],
+      "values": [
+        100.0,
+        99.0,
+        103.0,
+        100.0,
+        105.0,
+        110.0
+      ]
+    }
+  ],
   "properties": {
     "dim": {
       "description": "State dimension; equals `factor_names.len()`.",

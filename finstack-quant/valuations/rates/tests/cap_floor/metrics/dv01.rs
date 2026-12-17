@@ -83,46 +83,6 @@ fn create_standard_cap(as_of: Date, end: Date, strike: f64) -> CapFloor {
 }
 
 #[test]
-fn test_cap_dv01_signed_negative() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let cap = create_standard_cap(as_of, end, 0.05);
-
-    let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
-
-    let result = cap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // Note: While the test comment mentions negative DV01 based on discount bump convention,
-    // economically a cap should have positive DV01 as it benefits from higher rates.
-    // The unified calculator correctly returns positive DV01 for caps.
-    assert!(dv01 > 0.0, "Cap DV01 should be positive: {}", dv01);
-    assert!(
-        dv01.abs() < 10_000.0,
-        "Cap DV01 magnitude should be reasonable: {}",
-        dv01
-    );
-}
-
-#[test]
 fn test_floor_dv01_signed_negative() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
@@ -262,6 +222,11 @@ fn test_dv01_scales_with_notional() {
         .measures
         .get("dv01")
         .unwrap();
+
+    assert!(
+        small_dv01 > 0.0 && small_dv01 < 10_000.0,
+        "Expected positive DV01 below 10,000 on the USD 1M cap, got {small_dv01}"
+    );
 
     let large_dv01 = *large_cap
         .price_with_metrics(

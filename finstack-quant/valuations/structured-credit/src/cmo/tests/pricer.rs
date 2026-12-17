@@ -208,22 +208,6 @@ fn test_pac_tranche_amortizes_on_pac_schedule_not_sequential() {
 }
 
 #[test]
-fn test_price_io_strip() {
-    let cmo = AgencyCmo::example_io_po().expect("AgencyCmo IO/PO example is valid");
-    let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-    let market = create_test_market(as_of);
-
-    // Change reference to IO
-    let mut io_cmo = cmo;
-    io_cmo.reference_tranche_id = "IO".to_string();
-
-    let pv = price_cmo(&io_cmo, &market, as_of).expect("should price");
-
-    // IO should have positive value
-    assert!(pv.amount() > 0.0);
-}
-
-#[test]
 fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
     use super::super::types::CmoWaterfall;
     use finstack_quant_valuations_core::instruments::Instrument;
@@ -320,10 +304,12 @@ fn io_plus_po_pv_bounded_by_collateral_pv() {
     let mut io_cmo = cmo.clone();
     io_cmo.reference_tranche_id = "IO".to_string();
     let io_pv = price_cmo(&io_cmo, &market, as_of).expect("IO prices");
+    assert!(io_pv.amount() > 0.0, "IO PV must be positive");
 
     let mut po_cmo = cmo.clone();
     po_cmo.reference_tranche_id = "PO".to_string();
     let po_pv = price_cmo(&po_cmo, &market, as_of).expect("PO prices");
+    assert!(po_pv.amount() > 0.0, "PO PV must be positive");
 
     // Collateral PV: discount the pool's total investor cashflows with
     // the same curve and day count as the tranche pricer.
@@ -516,22 +502,6 @@ fn z_tranche_priced_on_cash_only() {
 
     let pv = price_cmo(&cmo, &market, as_of).expect("Z prices");
     assert!(pv.amount() > 0.0, "Z PV must be positive");
-}
-
-#[test]
-fn test_price_po_strip() {
-    let cmo = AgencyCmo::example_io_po().expect("AgencyCmo IO/PO example is valid");
-    let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-    let market = create_test_market(as_of);
-
-    // Change reference to PO
-    let mut po_cmo = cmo;
-    po_cmo.reference_tranche_id = "PO".to_string();
-
-    let pv = price_cmo(&po_cmo, &market, as_of).expect("should price");
-
-    // PO should have positive value
-    assert!(pv.amount() > 0.0);
 }
 
 #[test]

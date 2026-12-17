@@ -238,10 +238,27 @@ fn test_clo_generates_cashflows() {
     let flows = result.unwrap();
     assert!(!flows.is_empty(), "Should generate cashflows");
 
-    // Verify all cashflows are in the future
-    for (date, _amount) in &flows {
-        assert!(*date >= test_date(), "All cashflows should be in future");
+    let mut payment_dates = std::collections::BTreeSet::new();
+    for (date, amount) in &flows {
+        assert!(
+            *date >= test_date(),
+            "Cashflow at {date} predates the valuation"
+        );
+        assert!(
+            amount.amount() >= 0.0,
+            "Cashflow at {date} should be non-negative"
+        );
+        payment_dates.insert(*date);
     }
+
+    let mut dates = payment_dates.into_iter();
+    let first = dates.next().expect("first CLO payment date");
+    let second = dates.next().expect("second distinct CLO payment date");
+    let days = (second - first).whole_days();
+    assert!(
+        (days - 90).abs() < 10,
+        "Expected quarterly payments, got {days} days from {first} to {second}"
+    );
 }
 
 #[test]
@@ -338,80 +355,4 @@ fn test_cmbs_generates_cashflows() {
     assert!(result.is_ok());
     let flows = result.unwrap();
     assert!(!flows.is_empty());
-}
-
-#[test]
-fn test_cashflow_dates_respect_payment_frequency() {
-    // Arrange: CLO with quarterly payments
-    let clo = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_CLO".into(),
-            pool: create_test_pool(),
-            tranches: create_test_tranches(),
-            closing_date: closing_date(),
-            maturity: maturity_date(),
-            discount_curve_id: "USD_OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
-
-    let market = create_test_market();
-
-    // Act
-    let flows = clo.dated_cashflows(&market, test_date()).unwrap();
-
-    // Assert: Payment dates should be quarterly (roughly 3 months apart)
-    let payment_dates: Vec<_> = flows
-        .iter()
-        .map(|(date, _)| *date)
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    if payment_dates.len() >= 2 {
-        let first_date = payment_dates[0];
-        let second_date = payment_dates[1];
-        let days_diff = (second_date - first_date).whole_days();
-
-        // Quarterly is approximately 90 days (allow some variance)
-        assert!(
-            (days_diff - 90).abs() < 10,
-            "Payment dates should be quarterly"
-        );
-    }
-}
-
-#[test]
-fn test_cashflow_amounts_are_positive() {
-    // Arrange
-    let clo = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_CLO".into(),
-            pool: create_test_pool(),
-            tranches: create_test_tranches(),
-            closing_date: closing_date(),
-            maturity: maturity_date(),
-            discount_curve_id: "USD_OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
-
-    let market = create_test_market();
-
-    // Act
-    let flows = clo.dated_cashflows(&market, test_date()).unwrap();
-
-    // Assert
-    for (date, amount) in flows {
-        assert!(
-            amount.amount() >= 0.0,
-            "Cashflow at {:?} should be non-negative",
-            date
-        );
-    }
 }

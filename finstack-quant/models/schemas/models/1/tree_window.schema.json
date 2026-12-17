@@ -3,6 +3,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Bounded window of complete priced levels.",
+  "examples": [
+    {
+      "levels": 5,
+      "max_nodes": 4096,
+      "start_step": 0
+    }
+  ],
   "properties": {
     "levels": {
       "default": 5,

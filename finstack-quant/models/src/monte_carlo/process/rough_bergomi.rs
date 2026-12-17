@@ -298,12 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn test_valid_params() {
-        let params = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 1.9, -0.9, make_xi());
-        assert!(params.is_ok());
-    }
-
-    #[test]
     fn parameter_json_rejects_invalid_nested_hurst() {
         let params = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 1.9, -0.9, make_xi())
             .expect("valid parameters");
@@ -372,16 +366,6 @@ mod tests {
     }
 
     #[test]
-    fn test_process_dim() {
-        let params = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 1.9, -0.9, make_xi())
-            .expect("valid");
-        let process = RoughBergomiProcess::new(params);
-
-        assert_eq!(process.dim(), 1);
-        assert_eq!(process.num_factors(), 3);
-    }
-
-    #[test]
     fn test_drift_diffusion_are_noop() {
         let params = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 1.9, -0.9, make_xi())
             .expect("valid");
@@ -418,6 +402,8 @@ mod tests {
         let params = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 1.9, -0.9, make_xi())
             .expect("valid");
         let process = RoughBergomiProcess::new(params);
+        assert_eq!(process.dim(), 1);
+        assert_eq!(process.num_factors(), 3);
         let meta = process.metadata();
 
         assert_eq!(meta.process_type, "rBergomi");

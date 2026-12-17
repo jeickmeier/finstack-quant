@@ -109,18 +109,28 @@ def test_python_matches_the_cross_host_golden() -> None:
     instrument_json = golden["instrument"]["json"]
     bond = json.loads(valuations.schema.get("bond.schema.json"))["examples"][0]
     assert json.loads(instrument_json) == bond
-    assert _cases(instrument_json) == golden
-
-
-def test_every_registry_exercises_a_real_failure() -> None:
-    """The shared invalid payload must fail each selected schema, or the report case pins nothing."""
-    for path, (module, selector) in REGISTRIES.items():
-        assert json.loads(module.validate(selector, INVALID_PAYLOAD)), path
+    actual = _cases(instrument_json)
+    for path, case in actual["registries"].items():
+        assert case["report"], f"{path} accepted the invalid payload"
+    assert actual == golden
 
 
 def test_domains_come_from_the_rust_registry() -> None:
-    index = json.loads(finstack_quant.schema.index())
-    assert finstack_quant.schema.domains() == sorted({row["domain"] for row in index["artifacts"]})
+    schema = finstack_quant.schema
+    rows = json.loads(schema.index())["artifacts"]
+    assert schema.domains() == sorted({row["domain"] for row in rows})
+
+    # The models and factor crates both contribute to the models domain.
+    models = {row["path"]: row["$id"] for row in rows if row["domain"] == "models"}
+    for name in ("almgren_chriss_model", "position_risk_request"):
+        uri = models[f"schemas/models/1/{name}.schema.json"]
+        assert json.loads(schema.get(uri))["$id"] == uri
+
+    selector = "almgren_chriss_model.schema.json"
+    params = {"gamma": 0, "eta": 1e-5, "delta": 1}
+    assert json.loads(schema.validate(selector, json.dumps(params))) == []
+    failures = json.loads(schema.validate(selector, json.dumps({**params, "delta": 0})))
+    assert [failure["pointer"] for failure in failures] == ["/delta"]
 
 
 def test_unknown_selector_and_profile_raise_the_mapped_exceptions() -> None:

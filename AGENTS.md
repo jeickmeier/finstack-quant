@@ -9,6 +9,9 @@
 - Prefer established, well-maintained libraries when they reduce overall complexity or improve reliability. Do not reimplement common functionality without a clear reason.
 - Lean on the dependencies already in the project before writing your own implementation or adding packages. Do not assume a library lacks a capability without checking its documentation and types.
 - Make architectural decisions for the long term. Do not accept a stopgap that only works for now and is meant to be replaced later.
+- **Tests must never take shortcuts, add pricing or business logic, or override the standard production methodology.** Apply [ADR 0039](docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code) to every test, helper, fixture, runner and test-only code path across Rust, Python, WASM and scripts.
+  - Arrange explicit inputs, call the real production code and assert its unmodified output or error. Compare numerical results with fixed, independently justified test values prepared outside test execution. Limit test arithmetic to comparisons against declared tolerances.
+  - Never compute prices, cashflows, risk or other domain results on either side of an assertion. Never bypass validation, alter conventions to fit a target, substitute a mock for the behavior under test, or adjust results, expectations or tolerances to pass. Report gaps and fix the root cause.
 
 ## Project Structure
 

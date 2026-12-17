@@ -65,6 +65,7 @@ import numpy as np
 import pandas as pd
 
 from finstack_quant.portfolio import Portfolio, Position
+from finstack_quant.reporting import tables
 
 AS_OF = date(2025, 1, 15)
 
@@ -117,7 +118,7 @@ panel = position_factor_panel()
 
 liquidity["days_at_full_capacity"] = liquidity.quantity / liquidity.daily_capacity
 
-print(
+tables.show(
     liquidity[
         [
             "currency",
@@ -127,9 +128,7 @@ print(
             "spread_fraction",
             "source",
         ]
-    ]
-    .sort_values("days_at_full_capacity")
-    .to_string()
+    ].sort_values("days_at_full_capacity")
 )
 print(panel.attrs)
 ```
@@ -197,13 +196,13 @@ def optimize_units(cap, turnover=None):
 corner = optimize_units(1.0)
 constrained = optimize_units(0.35, 0.40)
 
-print(
+tables.show(
     pd.DataFrame({
         "expected_annual_profit_per_full_contract_USD": expected_profit,
         "initial_units": dict.fromkeys(position_ids, initial_quantity),
         "corner_units": corner.to_pandas().implied_quantity,
         "constrained_units": constrained.to_pandas().implied_quantity,
-    }).to_string()
+    })
 )
 print({
     "corner_objective_usd": corner.objective_value,
@@ -244,11 +243,11 @@ decomp = position_risk_report(
     )
 ).decomposition
 contributions = decomp.to_pandas()
-print(contributions[["position_id", "component_var", "relative_var"]].to_string(index=False))
+tables.show(contributions[["position_id", "component_var", "relative_var"]], index=False)
 
 # An equal budget: each of the eight positions may spend one eighth of the portfolio VaR.
 budget = evaluate_risk_budget_from_decomposition(decomp, [1 / 8] * 8, utilization_threshold=1.2)
-print(budget.to_pandas().to_string(index=False))
+tables.show(budget.to_pandas(), index=False)
 print({"has_breach": budget.has_breach, "total_overbudget": budget.total_overbudget})
 ```
 {/* /notebook-block */}
@@ -296,7 +295,7 @@ for pid in ["USD-CORP", "EUR-GOVT"]:
         "PV_USD": pv,
     })
 
-print(pd.DataFrame(lvar_rows).to_string(index=False))
+tables.show(pd.DataFrame(lvar_rows), index=False)
 
 # Visible synthetic microstructure panel; quantity is shares, dollar volume is shares*price.
 rng = np.random.default_rng(44)
@@ -339,7 +338,7 @@ for horizon in [1.0, 5.0, 10.0]:
         "execution_risk": estimate.execution_risk,
     })
 
-print(pd.DataFrame(impact_rows).to_string(index=False))
+tables.show(pd.DataFrame(impact_rows), index=False)
 
 pd.DataFrame(impact_rows).set_index("horizon_days")[["cost_USD", "execution_risk"]].plot(
     title="Synthetic execution: cost and one-sigma risk", ylabel="USD"
@@ -372,7 +371,7 @@ comparison["objective_loss_USD"] = (comparison.old_units - comparison.new_units)
     expected_profit
 )
 
-print(comparison.to_string())
+tables.show(comparison)
 print({"total_objective_loss_USD": loss, "new_binding_constraints": tight.binding_constraints()})
 ```
 {/* /notebook-block */}
@@ -387,7 +386,7 @@ The estimated profit sacrificed is the sum of each coefficient times its reducti
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="exercise-liquidation-ranking" role="exercise" */}
 ```python exec id=exercise-liquidation-ranking role=exercise
 rank = liquidity.sort_values("days_at_full_capacity", ascending=False, na_position="last")
-print(rank[["daily_capacity", "days_at_full_capacity", "source"]].to_string())
+tables.show(rank[["daily_capacity", "days_at_full_capacity", "source"]])
 print(
     "Largest modeled cash-bond spread add-on:",
     max(lvar_rows, key=lambda row: row["spread_cost_USD"])["position"],

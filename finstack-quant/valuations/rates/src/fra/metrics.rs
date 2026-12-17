@@ -1,19 +1,25 @@
-//! FRA-specific metrics module.
-//!
-//! Provides metric calculators for FRAs. Metrics include:
-//! - DV01 (parallel rate sensitivity via generic calculator)
-//! - Par rate
-//! - Bucketed DV01 (key-rate sensitivity)
-//!
-//! Note: PV is available in `ValuationResult.value`, not as a metric in measures.
-//!
-//! See unit tests and `examples/` for usage.
+//! FRA quote risk and direct curve sensitivities. With short-rate quotes,
+//! PV01 moves the separate term cash and basis quotes (BR01), while DV01
+//! and gamma move primary quotes and refit projection. Forward PV01 and
+//! bucketed DV01 always describe direct curve shifts.
 
 use crate::fra::ForwardRateAgreement;
-use finstack_quant_core::market_data::term_structures::{
-    RateCalibrationQuote, RateCalibrationRecipe,
+use finstack_quant_core::Result;
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+    Dv01CalculatorConfig, UnifiedDv01Calculator,
 };
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricRegistry};
+use finstack_quant_valuations_core::metrics::{
+    MetricCalculator, MetricContext, MetricRegistry, ShockBasis,
+};
+use finstack_quant_valuations_core::metrics::{
+    sensitivities::bump_config, sensitivity_central_diff,
+};
+use finstack_quant_valuations_core::recalibration::{
+    RateMarketRecalibrationRequest, ShortRateAxis,
+};
+use std::sync::Arc;
 
 /// Registers all FRA metrics to a registry.
 ///
@@ -28,14 +34,136 @@ pub(crate) fn register_fra_metrics(
         registry: registry,
         instrument: InstrumentType::Fra,
         metrics: [
-            (Dv01, crate::rate_bucketed_dv01::RateDv01(false)),
-            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_forward_only())),
-            (ForwardPv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_forward_only())),
+            (Dv01, FraRisk::Combined),
+            (Pv01, FraRisk::Basis),
+            (Gamma, FraRisk::Gamma),
+            (ForwardPv01, FraRisk::Projection),
             (ParRate, FraParRateCalculator),
-            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),
+            (BucketedDv01, FraRisk::Bucketed),
         ]
     }
     Ok(())
+}
+
+enum FraRisk {
+    Projection,
+    Basis,
+    Combined,
+    Gamma,
+    Bucketed,
+}
+
+impl FraRisk {
+    fn quote_axis(
+        &self,
+        fra: &ForwardRateAgreement,
+        market: &MarketContext,
+    ) -> Option<ShortRateAxis> {
+        let quotes = market
+            .curve(&fra.forward_curve_id)?
+            .forward()?
+            .short_rate_quotes()?;
+        match self {
+            Self::Combined | Self::Gamma => Some(ShortRateAxis::Primary),
+            Self::Basis if quotes.basis.is_some() => Some(ShortRateAxis::Basis),
+            _ => None,
+        }
+    }
+
+    fn quoted(
+        &self,
+        context: &MetricContext,
+        fra: &ForwardRateAgreement,
+        axis: ShortRateAxis,
+    ) -> Result<f64> {
+        let forward = context.curves.get_forward(&fra.forward_curve_id)?;
+        if forward
+            .short_rate_quotes()
+            .is_some_and(|q| q.currency != fra.notional.currency())
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "short rate quote currency differs from FRA notional".into(),
+            ));
+        }
+        let reprice = |bump_bp| {
+            let request = RateMarketRecalibrationRequest::ShortRate {
+                market: Arc::clone(&context.curves),
+                discount_curve_id: fra.discount_curve_id.clone(),
+                forward_curve_id: fra.forward_curve_id.clone(),
+                axis,
+                bump_bp,
+            };
+            let market =
+                crate::rate_recalibration::rebuild_rate_market(context, request, "FRA quote risk")?;
+            context.reprice_raw(&market, context.as_of)
+        };
+        let h = bump_config::resolve(context)?.rate_bump_bp;
+        let (up, down) = (reprice(h)?, reprice(-h)?);
+        if matches!(self, Self::Gamma) {
+            return curvature(reprice(0.0)?, up, down, h);
+        }
+        // Market convention quotes the gain on a decline. Keep the signed
+        // difference so the pay-fixed position has the opposite exposure.
+        sensitivity_central_diff(down, up, h)
+    }
+}
+
+fn curvature(center: f64, up: f64, down: f64, h: f64) -> Result<f64> {
+    finstack_quant_core::validation::require_finite_f64(
+        ((up - center) + (down - center)) / (h * h),
+        "FRA gamma",
+    )
+}
+
+impl MetricCalculator for FraRisk {
+    fn rate_shock_basis(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+    ) -> Option<ShockBasis> {
+        let fra = instrument.as_any().downcast_ref::<ForwardRateAgreement>()?;
+        Some(match self.quote_axis(fra, market) {
+            Some(ShortRateAxis::Basis) => ShockBasis::BasisQuoteDown,
+            Some(ShortRateAxis::Primary) => ShockBasis::PrimaryQuoteDown,
+            None if matches!(self, Self::Projection | Self::Basis) => ShockBasis::ForwardRate,
+            None => ShockBasis::DirectRate,
+        })
+    }
+
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let fra: &ForwardRateAgreement = context.instrument_as()?;
+        if context.as_of >= fra.start_date {
+            return Ok(0.0);
+        }
+        let projected =
+            fra.is_projected(&context.curves, context.as_of, fra.resolved_fixing_date()?)?;
+        if !projected && matches!(self, Self::Projection | Self::Basis) {
+            return Ok(0.0);
+        }
+        if let Some(axis) = self.quote_axis(fra, &context.curves) {
+            return self.quoted(context, fra, axis);
+        }
+
+        // For markets supplied as factors, bump active curves directly.
+        // After publication only discount risk survives.
+        let config = match (self, projected) {
+            (Self::Projection | Self::Basis, _) => Dv01CalculatorConfig::parallel_forward_only(),
+            (Self::Combined | Self::Gamma, false) => Dv01CalculatorConfig::parallel_discount_only(),
+            (Self::Combined | Self::Gamma, true) => Dv01CalculatorConfig::parallel_combined(),
+            (Self::Bucketed, false) => Dv01CalculatorConfig::triangular_discount_only(),
+            (Self::Bucketed, true) => Dv01CalculatorConfig::triangular_key_rate(),
+        };
+        let direct =
+            UnifiedDv01Calculator::new(config).with_last_exposure(fra.start_date, fra.maturity);
+        if matches!(self, Self::Gamma) {
+            let h = bump_config::resolve(context)?.rate_bump_bp;
+            let curves = direct.collect_curves(fra, &context.curves)?;
+            let (up, down) = direct.parallel_prices(context, &curves, h)?;
+            let center = context.reprice_raw(&context.curves, context.as_of)?;
+            return curvature(center, up, down, h);
+        }
+        direct.calculate(context)
+    }
 }
 
 /// Par rate for FRAs (fixed rate that zeroes PV).
@@ -54,22 +182,6 @@ impl MetricCalculator for FraParRateCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let fra: &ForwardRateAgreement = context.instrument_as()?;
 
-        let period_length = (fra.maturity - fra.start_date).whole_days();
-        if period_length == 0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FRA '{}': period length is zero ({period_length}); cannot compute par rate",
-                fra.id
-            )));
-        }
-
-        let (rate, _) = fra.resolved_forward_rate(&context.curves, context.as_of)?;
-        Ok(rate)
+        fra.par_rate(&context.curves, context.as_of)
     }
-}
-
-pub(crate) fn uses_basis_quotes(calibration: &RateCalibrationRecipe) -> bool {
-    calibration
-        .quotes
-        .iter()
-        .any(|quote| matches!(quote, RateCalibrationQuote::Basis { .. }))
 }

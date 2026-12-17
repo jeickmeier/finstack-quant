@@ -3,6 +3,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Parameters for one-dimensional Brownian motion with drift.",
+  "examples": [
+    {
+      "mu": 0.01,
+      "sigma": 0.2
+    }
+  ],
   "properties": {
     "mu": {
       "description": "Constant drift per year.",

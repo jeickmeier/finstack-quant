@@ -101,6 +101,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Diebold-Li (2006) dynamic Nelson-Siegel model.",
+  "examples": [
+    {
+      "dynamics": null,
+      "factors": null,
+      "lambda": 0.7308,
+      "tenors": []
+    }
+  ],
   "properties": {
     "dynamics": {
       "additionalProperties": false,

@@ -26,17 +26,6 @@ macro_rules! interp_basic_tests {
             use super::*;
 
             #[test]
-            fn construction_succeeds() {
-                let result = new_interp!(
-                    $ty,
-                    standard_knots(),
-                    standard_dfs(),
-                    ExtrapolationPolicy::Flat
-                );
-                assert!(result.is_ok(), "Construction should succeed");
-            }
-
-            #[test]
             fn exact_knot_values_preserved() {
                 let interp = new_interp!(
                     $ty,
@@ -120,13 +109,13 @@ macro_rules! interp_basic_tests {
                 )
                 .unwrap();
 
+                assert_eq!(interp.interp(0.0).unwrap(), 1.0);
+                assert_eq!(interp.interp(1.0).unwrap(), 0.95);
                 let mid = interp.interp(0.5).unwrap();
                 assert!(
-                    mid > 0.95 && mid <= 1.0,
-                    "Two-point midpoint {} invalid",
-                    mid
+                    mid > 0.95 && mid < 1.0,
+                    "Two-point midpoint {mid} outside (0.95, 1.0)"
                 );
-                assert!(mid.is_finite());
             }
 
             #[test]
@@ -241,7 +230,7 @@ macro_rules! extrapolation_tests {
             use super::*;
 
             #[test]
-            fn flat_extrapolation_left() {
+            fn flat_extrapolation_at_both_ends() {
                 let interp = new_interp!(
                     $ty,
                     standard_knots(),
@@ -250,34 +239,18 @@ macro_rules! extrapolation_tests {
                 )
                 .unwrap();
 
-                let left_extrap = interp.interp(-1.0).unwrap();
-                assert!(
-                    approx_eq(left_extrap, 1.0, 1e-10),
-                    "Flat left extrapolation should return first value, got {}",
-                    left_extrap
-                );
+                for (x, expected) in [(-100.0, 1.0), (-1.0, 1.0), (5.0, 0.85), (100.0, 0.85)] {
+                    let actual = interp.interp(x).unwrap();
+                    assert!(
+                        actual.is_finite() && approx_eq(actual, expected, 1e-10),
+                        "{} flat extrapolation at {x} expected {expected}, got {actual}",
+                        stringify!($ty)
+                    );
+                }
             }
 
             #[test]
-            fn flat_extrapolation_right() {
-                let interp = new_interp!(
-                    $ty,
-                    standard_knots(),
-                    standard_dfs(),
-                    ExtrapolationPolicy::Flat
-                )
-                .unwrap();
-
-                let right_extrap = interp.interp(5.0).unwrap();
-                assert!(
-                    approx_eq(right_extrap, 0.85, 1e-10),
-                    "Flat right extrapolation should return last value, got {}",
-                    right_extrap
-                );
-            }
-
-            #[test]
-            fn extend_extrapolation_left() {
+            fn extend_extrapolation_at_both_ends() {
                 let interp = new_interp!(
                     $ty,
                     standard_knots(),
@@ -292,17 +265,6 @@ macro_rules! extrapolation_tests {
                     "Extend left extrapolation {} should be > 1.0",
                     left_extrap
                 );
-            }
-
-            #[test]
-            fn extend_extrapolation_right() {
-                let interp = new_interp!(
-                    $ty,
-                    standard_knots(),
-                    standard_dfs(),
-                    ExtrapolationPolicy::Extend
-                )
-                .unwrap();
 
                 let right_extrap = interp.interp(4.0).unwrap();
                 assert!(
@@ -310,36 +272,6 @@ macro_rules! extrapolation_tests {
                     "Extend right extrapolation {} should be < 0.85 and > 0",
                     right_extrap
                 );
-            }
-
-            #[test]
-            fn extrapolation_far_left() {
-                let interp = new_interp!(
-                    $ty,
-                    standard_knots(),
-                    standard_dfs(),
-                    ExtrapolationPolicy::Flat
-                )
-                .unwrap();
-
-                let far_left = interp.interp(-100.0).unwrap();
-                assert!(far_left.is_finite());
-                assert!(approx_eq(far_left, 1.0, 1e-10));
-            }
-
-            #[test]
-            fn extrapolation_far_right() {
-                let interp = new_interp!(
-                    $ty,
-                    standard_knots(),
-                    standard_dfs(),
-                    ExtrapolationPolicy::Flat
-                )
-                .unwrap();
-
-                let far_right = interp.interp(100.0).unwrap();
-                assert!(far_right.is_finite());
-                assert!(approx_eq(far_right, 0.85, 1e-10));
             }
         }
     };
@@ -443,48 +375,6 @@ macro_rules! derivative_tests {
             use super::*;
 
             #[test]
-            fn derivative_is_finite_interior() {
-                let interp = new_interp!(
-                    $ty,
-                    standard_knots(),
-                    standard_dfs(),
-                    ExtrapolationPolicy::Flat
-                )
-                .unwrap();
-
-                for &x in &[0.5, 1.0, 1.5, 2.0, 2.5] {
-                    let deriv = interp.interp_prime(x).unwrap();
-                    assert!(
-                        deriv.is_finite(),
-                        "Derivative at {} should be finite, got {}",
-                        x,
-                        deriv
-                    );
-                }
-            }
-
-            #[test]
-            fn derivative_is_negative_for_decreasing_curve() {
-                let interp = new_interp!(
-                    $ty,
-                    standard_knots(),
-                    standard_dfs(),
-                    ExtrapolationPolicy::Flat
-                )
-                .unwrap();
-
-                for &x in &[0.5, 1.5, 2.5] {
-                    let deriv = interp.interp_prime(x).unwrap();
-                    assert!(
-                        deriv < 0.0,
-                        "Derivative at {} should be negative for decreasing curve, got {}",
-                        x,
-                        deriv
-                    );
-                }
-            }
-
-            #[test]
             fn derivative_numerical_check() {
                 let interp = new_interp!(
                     $ty,
@@ -499,6 +389,10 @@ macro_rules! derivative_tests {
                     let numerical =
                         (interp.interp(x + h).unwrap() - interp.interp(x - h).unwrap()) / (2.0 * h);
                     let analytical = interp.interp_prime(x).unwrap();
+                    assert!(
+                        analytical.is_finite() && analytical < 0.0,
+                        "Expected finite negative derivative at {x}, got {analytical}"
+                    );
 
                     let error = (analytical - numerical).abs();
                     assert!(
@@ -525,9 +419,8 @@ macro_rules! derivative_tests {
                 for &x in &[0.0, 1.0, 2.0, 3.0] {
                     let deriv = interp.interp_prime(x).unwrap();
                     assert!(
-                        deriv.is_finite(),
-                        "Derivative at knot {} should be finite",
-                        x
+                        deriv.is_finite() && deriv <= 0.0,
+                        "Expected finite nonpositive derivative at knot {x}, got {deriv}"
                     );
                 }
             }
@@ -759,51 +652,6 @@ mod cubic_hermite_specific {
     }
 
     #[test]
-    fn derivative_monotonicity_preserved() {
-        let interp = new_interp!(
-            Interpolator<CubicHermiteStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
-        for &x in &[0.5, 1.5, 2.5] {
-            let deriv = interp.interp_prime(x).unwrap();
-            assert!(
-                deriv < 0.0,
-                "Derivative at {} should be negative, got {}",
-                x,
-                deriv
-            );
-            assert!(deriv.is_finite());
-        }
-    }
-
-    #[test]
-    fn derivative_at_knots_returns_precomputed_slopes() {
-        let interp = new_interp!(
-            Interpolator<CubicHermiteStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
-        let derivative_at_knots = vec![
-            interp.interp_prime(0.0).unwrap(),
-            interp.interp_prime(1.0).unwrap(),
-            interp.interp_prime(2.0).unwrap(),
-            interp.interp_prime(3.0).unwrap(),
-        ];
-
-        for &deriv in &derivative_at_knots {
-            assert!(deriv.is_finite());
-            assert!(deriv <= 0.0);
-        }
-    }
-
-    #[test]
     fn extrapolation_uses_boundary_slopes() {
         let interp = new_interp!(
             Interpolator<CubicHermiteStrategy>,
@@ -931,24 +779,7 @@ mod monotone_convex_specific {
     }
 
     #[test]
-    fn derivative_at_all_knot_points() {
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
-        for &x in &[0.0, 1.0, 2.0, 3.0] {
-            let deriv = interp.interp_prime(x).unwrap();
-            assert!(deriv.is_finite());
-            assert!(deriv <= 0.0);
-        }
-    }
-
-    #[test]
-    fn derivative_extrapolation_extend_left() {
+    fn derivative_extrapolation_extend_at_both_ends() {
         let interp = new_interp!(
             Interpolator<MonotoneConvexStrategy>,
             standard_knots(),
@@ -957,92 +788,13 @@ mod monotone_convex_specific {
         )
         .unwrap();
 
-        for &x in &[-0.5, -1.0, -2.0] {
+        for x in [-0.5, -1.0, -2.0, 4.0, 5.0, 10.0] {
             let deriv = interp.interp_prime(x).unwrap();
             assert!(
-                deriv.is_finite(),
-                "Left extrapolation derivative at {} should be finite",
-                x
-            );
-            assert!(
-                deriv < 0.0,
-                "Left extrapolation derivative should be negative for decreasing curve"
+                deriv.is_finite() && deriv < 0.0,
+                "Expected finite negative extrapolation derivative at {x}, got {deriv}"
             );
         }
-    }
-
-    #[test]
-    fn derivative_extrapolation_extend_right() {
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Extend
-        )
-        .unwrap();
-
-        for &x in &[4.0, 5.0, 10.0] {
-            let deriv = interp.interp_prime(x).unwrap();
-            assert!(
-                deriv.is_finite(),
-                "Right extrapolation derivative at {} should be finite",
-                x
-            );
-            assert!(
-                deriv < 0.0,
-                "Right extrapolation derivative should be negative for decreasing curve"
-            );
-        }
-    }
-
-    #[test]
-    fn interp_at_exact_knots_returns_exact_values() {
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
-        assert_eq!(interp.interp(0.0).unwrap().to_bits(), 1.0_f64.to_bits());
-        assert_eq!(interp.interp(1.0).unwrap().to_bits(), 0.95_f64.to_bits());
-        assert_eq!(interp.interp(2.0).unwrap().to_bits(), 0.9_f64.to_bits());
-        assert_eq!(interp.interp(3.0).unwrap().to_bits(), 0.85_f64.to_bits());
-    }
-
-    #[test]
-    fn extrapolation_extend_values_left() {
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Extend
-        )
-        .unwrap();
-
-        let left_val = interp.interp(-0.5).unwrap();
-        assert!(left_val > 1.0, "Left extrapolated value should be > 1.0");
-        assert!(left_val.is_finite());
-    }
-
-    #[test]
-    fn extrapolation_extend_values_right() {
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Extend
-        )
-        .unwrap();
-
-        let right_val = interp.interp(4.0).unwrap();
-        assert!(
-            right_val < 0.85,
-            "Right extrapolated value should be < 0.85"
-        );
-        assert!(right_val > 0.0, "Right extrapolated value should be > 0");
-        assert!(right_val.is_finite());
     }
 
     #[test]
@@ -1113,26 +865,6 @@ mod monotone_convex_specific {
     }
 
     #[test]
-    fn two_point_curve() {
-        let knots = vec![0.0, 1.0].into_boxed_slice();
-        let dfs = vec![1.0, 0.95].into_boxed_slice();
-
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            knots,
-            dfs,
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
-        assert_eq!(interp.interp(0.0).unwrap(), 1.0);
-        assert_eq!(interp.interp(1.0).unwrap(), 0.95);
-
-        let mid = interp.interp(0.5).unwrap();
-        assert!(mid > 0.95 && mid < 1.0, "Midpoint should be between values");
-    }
-
-    #[test]
     fn five_point_curve() {
         let knots = vec![0.0, 0.5, 1.0, 2.0, 3.0].into_boxed_slice();
         let dfs = vec![1.0, 0.98, 0.95, 0.9, 0.85].into_boxed_slice();
@@ -1153,7 +885,7 @@ mod monotone_convex_specific {
     }
 
     #[test]
-    fn zirp_preserves_curvature_at_left_boundary() {
+    fn zirp_zero_forwards_at_both_boundaries() {
         let fd0 = 0.001_f64;
         let fd1 = 0.005_f64;
         let fd2 = 0.001_f64;
@@ -1172,36 +904,13 @@ mod monotone_convex_specific {
         )
         .unwrap();
 
-        let df_at_0 = interp.interp(0.0).unwrap();
-        let dfp_at_0 = interp.interp_prime(0.0).unwrap();
-        let fwd_at_0 = -dfp_at_0 / df_at_0;
-        assert!(fwd_at_0.abs() < 1e-12);
-    }
-
-    #[test]
-    fn zirp_preserves_curvature_at_right_boundary() {
-        let fd0 = 0.001_f64;
-        let fd1 = 0.005_f64;
-        let fd2 = 0.001_f64;
-        let df0 = 1.0_f64;
-        let df1 = df0 * (-fd0).exp();
-        let df2 = df1 * (-fd1).exp();
-        let df3 = df2 * (-fd2).exp();
-
-        let knots = vec![0.0, 1.0, 2.0, 3.0].into_boxed_slice();
-        let dfs = vec![df0, df1, df2, df3].into_boxed_slice();
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            knots,
-            dfs,
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
-        let df_at_3 = interp.interp(3.0).unwrap();
-        let dfp_at_3 = interp.interp_prime(3.0).unwrap();
-        let fwd_at_3 = -dfp_at_3 / df_at_3;
-        assert!(fwd_at_3.abs() < 1e-12);
+        for t in [0.0, 3.0] {
+            let forward = -interp.interp_prime(t).unwrap() / interp.interp(t).unwrap();
+            assert!(
+                forward.abs() < 1e-12,
+                "Expected zero forward at {t}, got {forward}"
+            );
+        }
     }
 
     #[test]
@@ -1447,23 +1156,6 @@ mod serde_tests {
         let json = serde_json::to_string_pretty(&cubic).unwrap();
         let deserialized: Interpolator<CubicHermiteStrategy> = serde_json::from_str(&json).unwrap();
         assert!((cubic.interp(1.5).unwrap() - deserialized.interp(1.5).unwrap()).abs() < 1e-10);
-    }
-
-    #[test]
-    fn flat_fwd_roundtrip() {
-        let knots = vec![0.0, 1.0, 2.0, 3.0, 5.0].into_boxed_slice();
-        let dfs = vec![1.0, 0.98, 0.95, 0.92, 0.87].into_boxed_slice();
-
-        let flat_fwd = new_interp!(
-            Interpolator<LogLinearStrategy>,
-            knots,
-            dfs,
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-        let json = serde_json::to_string_pretty(&flat_fwd).unwrap();
-        let deserialized: Interpolator<LogLinearStrategy> = serde_json::from_str(&json).unwrap();
-        assert!((flat_fwd.interp(1.5).unwrap() - deserialized.interp(1.5).unwrap()).abs() < 1e-10);
     }
 }
 

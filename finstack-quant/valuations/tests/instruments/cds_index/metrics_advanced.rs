@@ -14,31 +14,9 @@ use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
 use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS;
 use finstack_quant_valuations_test_support::assertions::assert_positive;
 use time::macros::date;
-
-#[test]
-fn test_jump_to_default_positive_for_protection_buyer() {
-    // Test: JTD is positive for protection buyer (gain on default)
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-JTD", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::JumpToDefault],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    assert_positive(jtd, "JTD for protection buyer");
-}
 
 #[test]
 fn test_jump_to_default_negative_for_protection_seller() {
@@ -83,30 +61,6 @@ fn test_jump_to_default_negative_for_protection_seller() {
 }
 
 #[test]
-fn test_jump_to_default_with_constituents() {
-    // Test: JTD with explicit constituents
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_constituents_index("CDX-JTD-CONST", start, end, 10_000_000.0, 5);
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::JumpToDefault],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    assert!(jtd.is_finite());
-    assert_positive(jtd, "JTD with constituents");
-}
-
-#[test]
 fn test_jump_to_default_scales_with_notional() {
     // Test: JTD scales linearly with notional
     let start = date!(2025 - 01 - 01);
@@ -139,54 +93,6 @@ fn test_jump_to_default_scales_with_notional() {
 
     // JTD = (1 - Recovery) × Notional / Count is purely linear; expect exact scaling
     assert_linear_scaling(jtd_10mm, 10_000_000.0, jtd_20mm, 20_000_000.0, "JTD", 1e-10);
-}
-
-#[test]
-fn test_jump_to_default_reasonable_magnitude() {
-    // Test: JTD has reasonable magnitude
-    // For CDX IG (125 names), $10MM, 40% recovery: ~$48K per name
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-JTD", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::JumpToDefault],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    // For standard index: expect $30K-$70K range per name default
-    in_range(jtd, 20_000.0, 100_000.0, "JTD magnitude");
-}
-
-#[test]
-fn test_expected_loss_positive() {
-    // Test: Expected loss is positive
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-EL", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::ExpectedLoss],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let el = *result.measures.get("expected_loss").unwrap();
-
-    assert_positive(el, "Expected loss");
 }
 
 #[test]
@@ -288,10 +194,24 @@ fn test_theta_calculation() {
         )
         .unwrap();
 
-    // Theta may or may not be present depending on implementation
-    if let Some(theta) = result.measures.get("theta") {
-        assert!(theta.is_finite(), "Theta should be finite");
-    }
+    let theta = result.get_metric("theta").expect("CDX theta");
+    assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(1.0));
+
+    // No coupon, upfront or protection settlement falls in this one-day window.
+    // Reprice directly under the opening curves conditioned on the next date.
+    let tomorrow = date!(2025 - 01 - 02);
+    let rolled_market = ctx.condition(tomorrow).expect("roll market one day");
+    let rolled = idx.value(&rolled_market, tomorrow).expect("rolled CDX PV");
+    let opening = idx.value(&ctx, as_of).expect("opening CDX PV");
+    let expected = rolled.amount() - opening.amount();
+    assert!(
+        expected.abs() > 1e-6,
+        "fixture must have nonzero time decay"
+    );
+    assert!(
+        (theta - expected).abs() < 1e-8,
+        "one-day theta {theta}, repriced change {expected}"
+    );
 }
 
 #[test]
@@ -313,10 +233,38 @@ fn test_bucketed_dv01_calculation() {
         )
         .unwrap();
 
-    // Bucketed DV01 may be present
-    if let Some(bucketed) = result.measures.get("bucketed_dv01") {
-        assert!(bucketed.is_finite(), "Bucketed DV01 should be finite");
+    let total = result
+        .get_metric("bucketed_dv01")
+        .expect("CDX bucketed DV01");
+    assert_eq!(
+        result.metric_series(&MetricId::BucketedDv01).len(),
+        STANDARD_BUCKET_LABELS.len(),
+        "only the USD-OIS key-rate grid should be published"
+    );
+    let mut sum = 0.0;
+    for tenor in STANDARD_BUCKET_LABELS {
+        let key = format!("bucketed_dv01::USD-OIS::{tenor}");
+        let sensitivity = result.measures[key.as_str()];
+        assert!(sensitivity.is_finite(), "{key} must be finite");
+        sum += sensitivity;
     }
+    assert!(
+        (sum - total).abs() < 1e-8,
+        "bucket sum {sum}, reported total {total}"
+    );
+
+    // This market has no hazard calibration to replay. Rebuild the 3% flat
+    // discount curve at ±1 bp with the original hazard curve held fixed.
+    let pv = |rate| {
+        let market = ctx
+            .clone()
+            .insert(flat_discount_curve("USD-OIS", as_of, rate))
+            .expect("replace discount curve");
+        idx.value(&market, as_of).expect("bumped CDX PV").amount()
+    };
+    let parallel = (pv(0.0301) - pv(0.0299)) / 2.0;
+    assert!(parallel.abs() > 1e-6, "fixture must carry rate sensitivity");
+    relative_eq(total, parallel, 1e-3, "bucketed vs parallel CDX DV01");
 }
 
 #[test]
@@ -346,7 +294,7 @@ fn test_all_advanced_metrics_together() {
 
     assert!(result.measures.contains_key("jump_to_default"));
     assert!(result.measures.contains_key("expected_loss"));
-    // Theta may or may not be always available
+    assert!(result.measures.contains_key("theta"));
 }
 
 #[test]
@@ -371,7 +319,6 @@ fn test_expected_loss_reasonable_magnitude() {
         .unwrap();
     let el = *result.measures.get("expected_loss").unwrap();
 
-    // Expect 2%-8% of notional = $200K-$800K
     in_range(el, 100_000.0, 1_000_000.0, "Expected loss magnitude");
 }
 

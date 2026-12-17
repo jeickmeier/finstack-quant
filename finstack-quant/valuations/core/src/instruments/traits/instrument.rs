@@ -251,6 +251,20 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         None
     }
 
+    /// Default rate shock size for finite differences, in basis points.
+    ///
+    /// Return a finite positive size or `None` for the shared 1 bp default.
+    /// The sensitivities extension and explicit metric overrides take precedence.
+    /// Sensitivities reported per basis point are normalized by the shock size.
+    ///
+    /// # Arguments
+    ///
+    /// * `model` - Active pricing model, including any explicit request selection.
+    fn default_rate_bump_bp(&self, model: ModelKey) -> Option<f64> {
+        let _ = model;
+        None
+    }
+
     /// Get metric-only pricing controls.
     fn get_metric_pricing_overrides(
         &self,

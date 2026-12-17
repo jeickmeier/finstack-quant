@@ -58,6 +58,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Observed levels, projected forwards and payment terms for a discrete Asian option.",
+  "examples": [
+    {
+      "averaging": "arithmetic",
+      "observed_fixings": [
+        99.0
+      ],
+      "option_type": "call",
+      "payment_df": 0.96,
+      "payment_time": 1.0,
+      "projected_fixings": [
+        {
+          "forward": 103.0,
+          "time": 1.0
+        }
+      ],
+      "strike": 100.0,
+      "volatility": 0.2
+    }
+  ],
   "properties": {
     "averaging": {
       "$ref": "#/$defs/AveragingMethod",

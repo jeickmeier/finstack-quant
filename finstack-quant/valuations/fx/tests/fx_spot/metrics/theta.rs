@@ -23,20 +23,6 @@ fn theta_for(fx: FxSpot, market: &MarketContext, as_of: Date) -> f64 {
 }
 
 #[test]
-fn test_theta_basic() {
-    let fx = FxSpot {
-        settlement_date: Some(d(2025, 1, 17)),
-        ..eurusd_with_notional(1_000_000.0, 1.20)
-    };
-    let market = market_full();
-    let theta = theta_for(fx, &market, test_date());
-
-    // For FX spot with explicit rate, theta should be very small or zero
-    // since value doesn't change with time when rate is fixed
-    assert!(theta.abs() < 100.0, "Theta should be small for fixed rate");
-}
-
-#[test]
 fn test_theta_settled_position() {
     let fx = FxSpot {
         settlement_date: Some(d(2025, 1, 10)),
@@ -64,12 +50,18 @@ fn test_theta_zero_notional() {
 
 #[test]
 fn test_theta_calculation_completes() {
-    // Regression test: ensure theta calculation completes without error
-    let test_cases = vec![
-        FxSpot {
-            settlement_date: Some(d(2025, 1, 17)),
-            ..eurusd_with_notional(1_000_000.0, 1.20)
-        },
+    let market = market_full();
+    let fixed = FxSpot {
+        settlement_date: Some(d(2025, 1, 17)),
+        ..eurusd_with_notional(1_000_000.0, 1.20)
+    };
+    let theta = theta_for(fixed, &market, test_date());
+    assert!(
+        theta.abs() < 100.0,
+        "Theta should be small for fixed rate, got {theta}"
+    );
+
+    let test_cases = [
         FxSpot {
             settlement_date: Some(d(2025, 2, 15)),
             ..eurusd_with_notional(5_000_000.0, 1.25)
@@ -83,7 +75,6 @@ fn test_theta_calculation_completes() {
     ];
 
     for fx in test_cases {
-        let market = market_full();
-        let _ = theta_for(fx, &market, test_date());
+        assert!(theta_for(fx, &market, test_date()).is_finite());
     }
 }

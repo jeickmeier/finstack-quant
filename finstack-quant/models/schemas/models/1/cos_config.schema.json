@@ -3,6 +3,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "COS method configuration.",
+  "examples": [
+    {
+      "initial_l": 10.0,
+      "initial_terms": 128,
+      "price_abs_tol": 1e-8
+    }
+  ],
   "properties": {
     "initial_l": {
       "description": "Positive initial multiplier on the cumulant width.",

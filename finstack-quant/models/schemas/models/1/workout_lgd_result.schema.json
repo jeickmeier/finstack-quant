@@ -2,6 +2,13 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/workout_lgd_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Outcome of evaluating a `WorkoutLgd` model at one exposure at default.",
+  "examples": [
+    {
+      "lgd": 0.47619047619,
+      "net_recovery": 52.380952381,
+      "recovery_rate": 0.52380952381
+    }
+  ],
   "properties": {
     "lgd": {
       "description": "Loss given default as a decimal fraction of EAD in `[0, 1]`.",

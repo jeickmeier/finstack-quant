@@ -1559,6 +1559,12 @@ define different restructuring events and settlement procedures. Used as part of
 [`CdsConventionKey`] to look up CDS conventions.
 """
 
+CdsOptionSpreadModel: TypeAlias = Literal["dated", "cdx_market"]
+"""
+Mapping from lognormal exercise spreads to clean index or CDS values.
+Both models resolve the legal strike and forward from dated CDS legs.
+"""
+
 CdsValuationConvention: TypeAlias = Literal[
     "isda_dirty",
     "bloomberg_cdsw_clean",
@@ -4283,7 +4289,7 @@ class HazardCalibrationRecipe(TypedDict):
     """
     calibration_inputs: list[HazardCalibrationInput]
     """
-    Original par-spread or upfront inputs used to calibrate the curve.
+    Original par-spread, conventional quoted-spread or upfront inputs.
     """
     hazard_params: Any
     """
@@ -7342,7 +7348,8 @@ class ProtectionLegSpecDict(TypedDict):
     """
     settlement_delay: int
     """
-    Settlement delay in business days.
+    Business days from default to protection payment. Standard CDS pay
+    at default (zero). Spot upfront and accrued cash settle independently.
     """
 
 ProtectionStartConvention: TypeAlias = Literal["spot", "forward"]
@@ -8777,6 +8784,8 @@ ShockBasis: TypeAlias = Literal[
     "forward_rate",
     "per_curve_rate",
     "rate_quote",
+    "primary_quote_down",
+    "basis_quote_down",
     "workout_yield",
     "callable_oas",
     "par_spread",
@@ -8808,6 +8817,24 @@ ShockUnit: TypeAlias = Literal["bp", "percent", "absolute"]
 """
 Unit in which an applied shock's size is expressed.
 """
+
+class ShortRatePeriod(TypedDict):
+    """
+    One market quote over an explicitly dated ACT/360 accrual period.
+    """
+
+    end: DateWire
+    """
+    Adjusted accrual end date, exclusive.
+    """
+    rate: float
+    """
+    Annual simple ACT/360 rate in decimal units, e.g. `0.04` for 4%.
+    """
+    start: DateWire
+    """
+    Adjusted accrual start date, inclusive.
+    """
 
 ShortRateTreeModel: TypeAlias = Literal["hull_white", "black_derman_toy", "black_karasinski"]
 """
@@ -9687,6 +9714,43 @@ TenorUnit: TypeAlias = _host_TenorUnit | Literal["days", "weeks", "months", "yea
 """
 Unit of a tenor period.
 """
+
+class TermBasisQuotes(TypedDict):
+    """
+    Cash deposit and term-versus-overnight basis swap with two regular quarters.
+    The term schedule uses unadjusted accrual boundaries. Only overnight
+    payments use the supplied business-day lag and calendar.
+    """
+
+    calendar_id: Id
+    """
+    Registered holiday calendar used to advance overnight payment dates.
+    """
+    cash_rate: float
+    """
+    Annual simple deposit rate in decimal units on ACT/360.
+    """
+    end: DateWire
+    """
+    Second accrual end and basis swap maturity, six months after spot.
+    """
+    first_end: DateWire
+    """
+    Deposit maturity and first accrual end, three months after spot.
+    """
+    overnight_payment_lag: int
+    """
+    Business days from each overnight accrual end to its payment date.
+    """
+    spot: DateWire
+    """
+    Spot date shared by the deposit and basis swap.
+    """
+    spread: float
+    """
+    Annual spread added to the overnight leg, in decimal units on ACT/360
+    (e.g. `0.0001` for one basis point).
+    """
 
 class TermOutSpecDict(TypedDict):
     """
@@ -16652,6 +16716,33 @@ knots, solve-to-par recalibration, first-order hazard shifts, clamping —
 are reported in [`ApplicationReport::warnings`], not here.
 """
 
+class ShortRateQuotes(TypedDict):
+    """
+    Short-end quotes supplied alongside a projection curve for market quote risk.
+
+    These observations describe the inputs to a reconstruction. They do not
+    certify that an earlier calibration ran or matched the stored factors.
+    """
+
+    basis: NotRequired[TermBasisQuotes | None]
+    """
+    Cash and basis quotes for term projection from the overnight curve.
+    """
+    currency: Currency
+    """
+    Common currency of the quotes and linked curves.
+    """
+    discount_curve_id: Id
+    """
+    Identifier of the discount curve used with this projection curve.
+    """
+    periods: list[ShortRatePeriod]
+    """
+    ACT/360 quotes in strictly increasing maturity order. Accruals may
+    overlap. These are overnight swap quotes when `basis` is present,
+    otherwise they are direct term-index cash and forward rates.
+    """
+
 class SimmCreditClassificationQualifying(TypedDict):
     """
     Credit-qualifying exposure assigned to an ISDA SIMM sector bucket.
@@ -22707,10 +22798,8 @@ class CdsOptionDict(TypedDict):
     (e.g., `100` for the standard CDX.NA.IG coupon, `500` for the
     standard CDX.NA.HY coupon). When `None`, the synthetic underlying
     CDS uses `strike` as its running coupon — the appropriate single-name
-    SNAC default where the trade is struck at the par spread. For CDS
-    index options where the index has a fixed standard coupon different
-    from the option strike, set this explicitly so the strike-adjustment
-    term `H(K) = ξN(c − K)A(K)` (DOCS 2055833 Eq. 2.4) is populated.
+    default when the trade is struck at the underlying spread. For
+    index options supply the coupon explicitly.
     """
     credit_curve_id: Id
     """
@@ -22739,8 +22828,7 @@ class CdsOptionDict(TypedDict):
     Current index factor `f` at valuation: the surviving fraction of the
     original index notional, in `(0, 1]`. Defaults to `1.0` (no settled
     defaults) and scales the notional only when `underlying_is_index`.
-    See [`Self::strike_index_factor`] for the original factor `f0`
-    attached to a clean-price strike.
+    See [`Self::strike_index_factor`] for the original factor at inception.
     """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
@@ -22775,10 +22863,8 @@ class CdsOptionDict(TypedDict):
     valuation date, as a decimal fraction of the original index notional
     in `[0, 1]`. Defaults to `0.0`.
 
-    Bloomberg CDSO treats index options as no-knockout. Settled losses
-    after option inception are therefore deterministic payoff adjustments
-    at exercise (DOCS 2055833 Eq. 2.5 and DOCS 2151513). Single-name
-    options knock out instead and must leave this at `0.0`.
+    Exercise-entitled loss cannot exceed the decrease in the index
+    factor since inception. Single-name options must leave this at zero.
     """
     recovery_rate: float
     """
@@ -22792,6 +22878,12 @@ class CdsOptionDict(TypedDict):
     """
     Settlement type
     """
+    spread_model: NotRequired[CdsOptionSpreadModel | None]
+    """
+    Spread-to-cash mapping, variance clock and risk quotation convention.
+    Non-knockout indices default to CDX market quotes. Single names
+    and knockout contracts default to full dated CDS valuation.
+    """
     strike: CdsOptionStrike
     """
     Typed option strike: a decimal forward spread (`{"spread": "0.0325"}`)
@@ -22799,16 +22891,10 @@ class CdsOptionDict(TypedDict):
     """
     strike_index_factor: NotRequired[float | None]
     """
-    Original index factor `f0` attached to the option strike.
-
-    Distinct from [`Self::index_factor`], which is the current factor
-    `f` at valuation: defaults settled between option strike and
-    valuation reduce `f` below `f0`. A clean-price strike quotes the
-    price on `f0` notional, so its deterministic payoff term scales by
-    `f0 / f`; the strike factor is therefore required for clean-price
-    strikes (`CdsOptionStrike::CleanPricePct`) and must not be inferred
-    from the current factor after a default. Rejected for spread
-    strikes, whose payoff does not reference it.
+    Original surviving fraction `f0` at strike inception, in
+    `[index_factor, 1]`. Required for both strike types on indices.
+    It scales contractual exercise cash and stays fixed after defaults.
+    Omit for a single name.
     """
     underlying_convention: NotRequired[CdsConvention]
     """
@@ -22822,11 +22908,9 @@ class CdsOptionDict(TypedDict):
     """
     If true, the underlying is a CDS index; else single-name CDS.
 
-    The Bloomberg CDSO model treats the two cases differently in the
-    no-knockout calibration `F_0 = E[V_te]` (DOCS 2055833 §1.2): index
-    options trade no-knockout and the calibration target includes the
-    `(1−R)·(1−q_te)` FEP-equivalent contribution; single-name options
-    knock out on default and skip it.
+    A non-knockout index includes expected front-end loss in the
+    calibration target. For a single name, any protection on a default
+    before expiry is a separate contingent payment to the payer.
     """
     underlying_maturity: DateWire
     """
@@ -24318,14 +24402,14 @@ class CreditDefaultSwapDict(TypedDict):
     - Business-day rule and payment calendar from the region's record in the
       CDS convention registry (North America: Following on `usny`)
     - Accrual-on-default included in premium leg
-    - Settlement: T+3 (North America), T+1 (Europe post-2009)
+    - Standard spot cash settles at T+3 business days and protection pays at default.
 
     ## Integration Method
 
-    Protection and accrual-on-default legs use one piecewise-analytical
-    integration engine. Hazard- and discount-curve knots are mandatory
-    boundaries; configurable intra-knot substeps control the additional
-    resolution between those boundaries.
+    The standard clean model integrates default and accrual together over
+    civil days, splitting at intensity changes and interpolating log discount
+    factors. Explicit payment delays shift default-contingent cash flows
+    by the requested number of business days.
 
     ## References
 
@@ -24530,6 +24614,10 @@ class CurveStateForward(TypedDict):
     rate_calibration: NotRequired[RateCalibrationRecipe | None]
     """
     Exact typed calibration replay recipe.
+    """
+    short_rate_quotes: NotRequired[ShortRateQuotes | None]
+    """
+    Dated short-end quotes, mutually exclusive with `rate_calibration`.
     """
     transform: NotRequired[ForwardCurveTransform | None]
     """
@@ -25578,7 +25666,7 @@ class ForwardRateAgreementDict(TypedDict):
     """
     maturity: DateWire
     """
-    Interest period end date
+    Business-day adjusted accrual end, exclusive.
     """
     metric_pricing_overrides: NotRequired[MetricPricingOverrides]
     """
@@ -25590,7 +25678,7 @@ class ForwardRateAgreementDict(TypedDict):
     """
     observed_fixing: NotRequired[float | None]
     """
-    Optional observed fixing (locked rate) when known
+    Annual decimal fixing, eligible only once the benchmark has been published.
     """
     reset_lag_days: int
     """
@@ -25607,7 +25695,7 @@ class ForwardRateAgreementDict(TypedDict):
     """
     start_date: DateWire
     """
-    Interest period start date
+    Business-day adjusted accrual start and upfront payment date.
     """
 
 class FxBarrierOptionDict(TypedDict):
@@ -30810,6 +30898,7 @@ __all__ = [
     "CdsIndex",
     "CdsIndexConstituent",
     "CdsOption",
+    "CdsOptionSpreadModel",
     "CdsOptionStrike",
     "CdsTranche",
     "CdsValuationConvention",
@@ -31324,6 +31413,8 @@ __all__ = [
     "ShockMagnitude",
     "ShockNode",
     "ShockUnit",
+    "ShortRatePeriod",
+    "ShortRateQuotes",
     "ShortRateTreeModel",
     "SifmaSettlementClass",
     "SignConventionCheck",
@@ -31365,6 +31456,7 @@ __all__ = [
     "TbaTerm",
     "Tenor",
     "TenorUnit",
+    "TermBasisQuotes",
     "TermLoan",
     "TermLoanCovenantEvents",
     "TermOutSpec",

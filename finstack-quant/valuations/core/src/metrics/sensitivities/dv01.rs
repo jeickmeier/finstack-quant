@@ -31,6 +31,7 @@ use crate::metrics::MetricCalculator;
 use crate::metrics::sensitivities::bump_config;
 use crate::metrics::{MetricContext, MetricId};
 
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::summation::neumaier_sum;
@@ -203,6 +204,7 @@ impl Dv01CalculatorConfig {
 pub struct UnifiedDv01Calculator {
     config: Dv01CalculatorConfig,
     reprice: RateReprice,
+    last_exposure: Option<(Date, Date)>,
 }
 
 impl UnifiedDv01Calculator {
@@ -215,7 +217,22 @@ impl UnifiedDv01Calculator {
         Self {
             config,
             reprice: reprice_rate_risk,
+            last_exposure: None,
         }
+    }
+
+    /// Keep zero buckets on the requested grid without shocking a curve beyond
+    /// the last possible exposure. Only use this for known dated factor queries.
+    ///
+    /// # Arguments
+    ///
+    /// * `discount` - Last date at which pricing can query the discount source,
+    ///   including any projection backed by that same source.
+    /// * `projection` - Last date queried on a separate projection curve.
+    #[must_use]
+    pub fn with_last_exposure(mut self, discount: Date, projection: Date) -> Self {
+        self.last_exposure = Some((discount, projection));
+        self
     }
 
     /// Reuse product-specific projection state for each rate shock.
@@ -352,10 +369,27 @@ impl UnifiedDv01Calculator {
             return Ok(0.0);
         }
 
+        let (pv_up, pv_down) = self.parallel_prices(context, curves, bump_bp)?;
+        crate::metrics::finite_difference::sensitivity_central_diff(pv_up, pv_down, bump_bp)
+    }
+
+    /// Reprice simultaneous up and down shifts for parallel delta or curvature.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - Base market and pricing dispatch. Scratch bumps are reverted after use.
+    /// * `curves` - Distinct active discount and projection roles from [`Self::collect_curves`].
+    /// * `bump_bp` - Positive one-sided shift in basis points.
+    pub fn parallel_prices(
+        &self,
+        context: &mut MetricContext,
+        curves: &[(CurveId, RatesCurveKind)],
+        bump_bp: f64,
+    ) -> finstack_quant_core::Result<(f64, f64)> {
         let spec_up = BumpSpec::parallel_bp(bump_bp);
         let spec_down = BumpSpec::parallel_bp(-bump_bp);
 
-        let (pv_up, pv_down) = context.with_market_scratch(|context, scratch| {
+        context.with_market_scratch(|context, scratch| {
             // Apply all up bumps, reprice, then revert all.
             let mut tokens_up = Vec::with_capacity(curves.len());
             for (curve_id, _kind) in curves {
@@ -377,11 +411,7 @@ impl UnifiedDv01Calculator {
             }
 
             Ok((pv_up, pv_down))
-        })?;
-
-        let dv01 =
-            crate::metrics::finite_difference::sensitivity_central_diff(pv_up, pv_down, bump_bp)?;
-        Ok(dv01)
+        })
     }
 
     /// Compute parallel DV01 per curve and store as series (central differencing).
@@ -482,11 +512,43 @@ impl UnifiedDv01Calculator {
         // silently. Validate up-front rather than letting bad input through.
         crate::metrics::buckets::validate_buckets_strictly_increasing(buckets)?;
 
+        // The shock lives on the conditioned source clock. Subtract the
+        // original coordinates, since a day count need not be additive.
+        let horizon = if let Some((discount, projection)) = self.last_exposure {
+            let remaining =
+                |source, day_count: DayCount, ctx, end| -> finstack_quant_core::Result<f64> {
+                    Ok(day_count.year_fraction(source, end, ctx)?
+                        - day_count.year_fraction(source, context.as_of, ctx)?)
+                };
+            if let Some(curve) = scratch.curve(curve_id).and_then(|c| c.forward()) {
+                remaining(
+                    curve.source_base_date(),
+                    curve.day_count(),
+                    curve.day_count_context(),
+                    projection,
+                )?
+            } else {
+                let curve = scratch.get_discounting(curve_id)?;
+                remaining(
+                    curve.source_base_date(),
+                    curve.day_count(),
+                    curve.day_count_context(),
+                    discount,
+                )?
+            }
+        } else {
+            f64::INFINITY
+        };
+
         let mut series: Vec<(std::borrow::Cow<'static, str>, f64)> =
             Vec::with_capacity(buckets.len());
 
         for (i, &target_time) in buckets.iter().enumerate() {
             let label = std::borrow::Cow::Owned(crate::metrics::format_key_rate_label(target_time));
+            if i > 0 && buckets[i - 1] >= horizon {
+                series.push((label, 0.0));
+                continue;
+            }
             // Build bucket-shaped bumps with half-triangle wings at the
             // first and last buckets so the bump-set partitions unity
             // across the full curve. Using a finite `prev = 0.0` at the

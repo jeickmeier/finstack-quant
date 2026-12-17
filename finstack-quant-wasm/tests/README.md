@@ -19,7 +19,7 @@ tests/
   facade/*.test.mjs      Node tests against the built package and its declarations
   browser/econ.html      Shared Econ facade checks in a browser
   typescript/            tsc compile checks of the declarations and the generated types
-  scripts/               tests for the doc checker and the exports boundary lint
+  scripts/               schema preparation, benchmark harness, docs and exports checks
 ```
 
 ## Layer 1 — `wasm_*.rs` (wasm-bindgen-test, wasm32)
@@ -79,19 +79,19 @@ Ordinary `#[test]` functions compiled for the host. They read the binding
 sources and the facade as text, so they need no build.
 
 - **`return_shapes.rs`** rejects a binding that bypasses the JSON-compatible
-  serializer and a facade file that parses JSON itself.
+  serializer and a facade file that parses JSON itself. The serializer guard
+  runs in Rust-only test selections even when `wasm-lint` is omitted.
 - **`boundary_signatures.rs`** parses every `#[wasm_bindgen]` export under
   `src/api` with `syn` and rejects `&str`, `String`, `bool`, integer and `Vec<String>`
   parameters: their generated glue traps the instance or coerces silently
   (`ToInt32`, truthiness). Exports take `JsValue` and convert through
   `src/utils/input.rs`.
 
-The declared shapes (Json/Text suffixes, structured results, `Float64Array`
-vectors) are checked on the published declarations by
-`facade/return_shapes.test.mjs`, the deliberate mirror of
-[`../../finstack-quant-py/tests/parity/test_return_shapes.py`](../../finstack-quant-py/tests/parity/test_return_shapes.py)
-— same entries, same order — so a cross-language divergence reads as a
-one-screen diff. Keep them edited together.
+[`facade/return_shapes.test.mjs`](facade/return_shapes.test.mjs) checks published
+TypeScript declarations for Json/Text suffixes, structured results and
+`Float64Array` vectors. Keep those contracts aligned with the
+[Python return-shape checks](../../finstack-quant-py/tests/parity/test_return_shapes.py)
+and the domain tests that call the Python wrappers and inspect returned values.
 
 Run:
 
@@ -135,9 +135,16 @@ regressions. `ls facade/` is the full list.
 | `contract_types.test.mjs`                                  | runtime calibration, materialization and valuation outputs type-check against the schema-generated TypeScript types under NodeNext                                        |
 | `statements_parity.test.mjs`                               | `Evaluator`, `ModelBuilder`, `Registry` and the statements free-function twins; goldens shared with `test_statements_wasm_parity.py`                                      |
 | `surface.test.mjs`                                         | the facade export surface equals the checked-in `../facade-surface.json`, and `index.d.ts` (read with the TypeScript checker) declares exactly that surface               |
-| `return_shapes.test.mjs`                                   | declared return shapes: Json/Text suffixes, structured results, `Float64Array` vectors; mirror of `test_return_shapes.py`                                                 |
+| `return_shapes.test.mjs`                                   | declared return shapes for Json/Text suffixes, structured results and `Float64Array` vectors                                                                              |
 | `typed_declarations.test.mjs`                              | the published declarations contain no `any`: every `JsValue` carries an `unchecked_*_type` attribute                                                                      |
 | `statements_analytics_parity.test.mjs`                     | `DependencyTracer`, extensions, templates, ECL, DCF and twins; goldens shared with `test_statements_wasm_parity.py`                                                       |
+
+The hand-written export checks in `portfolio`, `cashflows`, `core_namespace`,
+`covenants`, `margin_xva` and `valuations_instruments` pin names and callable
+kinds independently of the generated snapshot. They catch accidental removals
+even after snapshot regeneration. Behavioral tests call the exports and check
+the results. For example, `layer4c_bindings.test.mjs` changes loan compounding
+and reads it back from the rebuilt instrument.
 
 **These need a build.** All of them except `plain_object_returns.test.mjs` load
 the web target from `pkg/finstack_quant_wasm_bg.wasm` (Node has no fetchable
@@ -206,7 +213,12 @@ repository root over loopback. All use the same status convention.
   to `any` fails the gate). `facade/contract_types.test.mjs` extends this to
   runtime values: it type-checks real `calibrate`, `dryRun`, canonical-envelope,
   materialization and valuation outputs against the generated types.
-- **`scripts/typescript_docs.test.mjs`** tests `../scripts/check-typescript-docs.mjs`
+- **`mise run gen-check-contracts-ts`** runs `scripts/prepare_schema.test.mjs`
+  and the eight harness tests in `scripts/ccm_benchmarks.test.mjs` on the PR
+  path. The latter check selection, sampling, timing and cleanup without
+  running the benchmarks.
+- **`npm run test:docs-tools`** runs `scripts/exports_boundary.test.mjs` and
+  `scripts/typescript_docs.test.mjs`. The latter tests `../scripts/check-typescript-docs.mjs`
   against the fixtures in `scripts/fixtures/typescript-docs/`
   (`checker.valid.d.ts`, `checker.legacy.d.ts`) and against temporary
   declarations it writes.
@@ -221,8 +233,12 @@ repository root over loopback. All use the same status convention.
   (every namespace imported, `await init()` done); a fence tagged `no-run` is
   skipped by both and is reserved for a sample of what not to write.
 
-`npm run test:dts` also runs in `mise run wasm-test`; all three run under
-`npm run docs:check` (`mise run wasm-doc`):
+`mise run wasm-test` runs all three `test:dts` configurations. Standalone
+`npm run docs:check`, `mise run wasm-doc` and `mise run all-doc` run them too.
+In a local `mise run all --full` or `--release`, the docs stage runs
+`docs:lint` alone if the same invocation already passed `test:dts` on the
+unchanged package. Resuming after the WASM stage or rebuilding the package
+requires a fresh declaration check.
 
 ```bash
 npm --prefix finstack-quant-wasm run test:dts          # tsc, every tsconfig
@@ -234,6 +250,7 @@ npm --prefix finstack-quant-wasm run docs:check        # all three, plus the doc
 
 ```bash
 mise run wasm-test    # wasm-bindgen tests, web + node builds, facade and declaration tests
+mise run gen-check-contracts-ts  # schema preparation and benchmark harness tests, contract types
 mise run wasm-doc     # doc checkers, tsc declaration checks, doc-tooling tests
 mise run rust-test    # workspace nextest, including this crate's host tests
 mise run wasm-lint    # prettier + eslint + the to_js_value serializer check

@@ -270,13 +270,10 @@ class TestConstruction:
 
 
 class TestReturnRiskMetrics:
-    def test_cagr_returns_one_per_ticker(self, perf_prices: Performance) -> None:
-        values = perf_prices.cagr()
-        assert list(values.index) == ["ACME", "BENCH"]
-        assert all(isinstance(v, float) for v in values.to_list())
-
     def test_cagr_act365f_label_matches_default(self, perf_prices: Performance) -> None:
         default = perf_prices.cagr()
+        assert list(default.index) == ["ACME", "BENCH"]
+        assert all(isinstance(v, float) for v in default.to_list())
         labeled = perf_prices.cagr(day_count="act_365f")
         assert default["ACME"] == pytest.approx(labeled["ACME"])
         assert default["BENCH"] == pytest.approx(labeled["BENCH"])
@@ -327,11 +324,6 @@ class TestReturnRiskMetrics:
         assert corr[0][0] == pytest.approx(1.0)
         assert corr[1][1] == pytest.approx(1.0)
 
-    def test_volatility_positive_for_oscillating_series(self, perf_prices: Performance) -> None:
-        vols = perf_prices.volatility(annualize=True)
-        assert vols["ACME"] > 0.0  # ACME oscillates
-        assert vols["BENCH"] >= 0.0  # BENCH drifts smoothly
-
     def test_sharpe_sortino_finite(self, perf_prices: Performance) -> None:
         for values in [perf_prices.sharpe(0.0), perf_prices.sortino(0.0)]:
             assert list(values.index) == ["ACME", "BENCH"]
@@ -379,9 +371,6 @@ class TestScalarMetricSeries:
         assert isinstance(perf_prices.sharpe(risk_free_rate=0.0), LabeledSeries)
         assert isinstance(perf_prices.max_drawdown_duration(), LabeledSeries)
 
-    def test_metric_index_equals_ticker_names(self, perf_prices: Performance) -> None:
-        assert list(perf_prices.volatility(annualize=True).index) == perf_prices.get_ticker_names()
-
     def test_metric_series_name_is_metric_name(self, perf_prices: Performance) -> None:
         for metric in ("cagr", "sharpe", "max_drawdown", "tail_ratio", "max_drawdown_duration"):
             assert (
@@ -391,6 +380,9 @@ class TestScalarMetricSeries:
 
     def test_label_access_matches_positional(self, perf_prices: Performance) -> None:
         vols = perf_prices.volatility(annualize=True)
+        assert list(vols.index) == perf_prices.get_ticker_names()
+        assert vols["ACME"] > 0.0  # ACME oscillates
+        assert vols["BENCH"] >= 0.0  # BENCH drifts smoothly
         assert vols["ACME"] == vols.to_list()[0]
         assert vols["BENCH"] == vols.to_list()[1]
 

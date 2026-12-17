@@ -50,6 +50,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Bid, ask and observed volume and spread statistics.",
+  "examples": [
+    {
+      "ask": 100.05,
+      "avg_daily_volume": 50000.0,
+      "bid": 99.95,
+      "instrument_id": "ACME",
+      "observation_days": 20,
+      "spread_volatility": null
+    }
+  ],
   "properties": {
     "ask": {
       "description": "Quoted ask in currency per unit.",

@@ -280,6 +280,107 @@ mod tests {
     }
 
     #[test]
+    fn usd_overnight_explicit_quotes_and_registry_rate_bumps() {
+        use finstack_quant_cashflows::builder::FloatingLegCompounding;
+        use finstack_quant_core::explain::ExplainOpts;
+
+        let as_of = date(2024, 1, 1);
+        let mut ticket = Swaption::example().expect("example");
+        ticket.underlying_float_leg.compounding =
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
+        ticket.underlying_fixed_leg.frequency = ticket.underlying_float_leg.frequency;
+        ticket.underlying_fixed_leg.day_count = ticket.underlying_float_leg.day_count;
+        let market = MarketContext::new()
+            .insert(flat_discount_with_tenor(
+                ticket.get_discount_curve_id().as_str(),
+                as_of,
+                0.03,
+                10.0,
+            ))
+            .expect("discount curve");
+        let black = ticket.price_black(&market, 0.20, as_of).expect("Black");
+        let normal = ticket.price_normal(&market, 0.01, as_of).expect("normal");
+        ticket.vol_model = VolatilityModel::Normal;
+        assert_eq!(ticket.price_black(&market, 0.20, as_of).unwrap(), black);
+        assert_eq!(ticket.price_normal(&market, 0.01, as_of).unwrap(), normal);
+        ticket.instrument_pricing_overrides =
+            InstrumentPricingOverrides::default().with_implied_volatility(0.01);
+
+        let risk = |trade: &Swaption, expected_shift| {
+            let result = trade
+                .price_with_metrics(
+                    &market,
+                    as_of,
+                    &[MetricId::Dv01],
+                    PricingOptions::default().with_explain(ExplainOpts::enabled()),
+                )
+                .expect("normal risk");
+            assert_eq!(result.value, normal);
+            let bumps = result
+                .provenance
+                .as_ref()
+                .and_then(|p| p.sensitivity_bumps.as_ref())
+                .expect("rate bump provenance");
+            assert_eq!(bumps.rate_bump_bp, expected_shift);
+            result.measures["dv01"]
+        };
+        let default = risk(&ticket, 10.0);
+        ticket.metric_pricing_overrides = ticket.metric_pricing_overrides.with_rate_bump_bp(10.0);
+        assert_eq!(risk(&ticket, 10.0), default);
+        ticket.metric_pricing_overrides = ticket.metric_pricing_overrides.with_rate_bump_bp(1.0);
+        assert_ne!(risk(&ticket, 1.0), default);
+    }
+
+    #[test]
+    fn dated_normal_surface_retains_opening_clock_for_theta() {
+        use finstack_quant_cashflows::builder::FloatingLegCompounding;
+        use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
+        use finstack_quant_core::market_data::surfaces::{
+            VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+        };
+
+        let as_of = date(2024, 1, 1);
+        let horizon = date(2024, 1, 2);
+        let mut trade = Swaption::example().unwrap();
+        trade.vol_model = VolatilityModel::Normal;
+        trade.underlying_float_leg.compounding =
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
+        let clock = VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
+            .unwrap();
+        let surface = VolSurface::builder(trade.vol_surface_id.as_str())
+            .expiries(&[1.0, 4.0])
+            .secondary_values(&[0.03])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::Normal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiry_clock(clock.clone())
+            .row(&[0.01])
+            .row(&[0.02])
+            .build()
+            .unwrap();
+        let market = MarketContext::new().insert_surface(surface);
+        let (opening, time) = trade
+            .resolve_volatility_quote_on_date(&market, 0.03, as_of)
+            .unwrap();
+        assert_eq!(time, clock.expiry_time(trade.expiry).unwrap());
+        assert!(
+            trade
+                .resolve_volatility_quote_on_date(&market, 0.03, horizon)
+                .is_err()
+        );
+        let held = trade
+            .theta_observed_state(&market, as_of, horizon, ModelKey::Normal)
+            .unwrap()
+            .expect("frozen surface");
+        let held = held.as_any().downcast_ref::<Swaption>().unwrap();
+        let (rolled, remaining) = held
+            .resolve_volatility_quote_on_date(&market, 0.03, horizon)
+            .unwrap();
+        assert_eq!(rolled.sigma, opening.sigma);
+        assert!(remaining < time);
+    }
+
+    #[test]
     fn dated_swaption_requires_cube_clock_agreement() {
         use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
         use finstack_quant_core::market_data::surfaces::{SabrParameterData, VolCube};
@@ -361,7 +462,7 @@ mod tests {
         assert!(held_time < opening_time);
 
         let serialized = serde_json::to_value(held).expect("serialized held swaption");
-        assert!(serialized.get("theta_cube_source_date").is_none());
+        assert!(serialized.get("theta_vol_source_date").is_none());
         let restored: Swaption = serde_json::from_value(serialized).expect("restored swaption");
         assert!(
             restored.value_raw(&rolled_market, horizon).is_err(),

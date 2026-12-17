@@ -2,8 +2,7 @@
 //!
 //! This module defines the `CdsIndex` instrument along with its pricing
 //! configuration and constituents. The index can be priced in two modes:
-//! - `SingleCurve`: delegate to a synthetic single-name CDS priced off a
-//!   single index hazard curve.
+//! - `SingleCurve`: price the surviving notional on one index hazard curve.
 //! - `Constituents`: expand into per-name CDS positions with weights and
 //!   aggregate results across names.
 
@@ -15,7 +14,6 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_valuations_core::instruments::MarketDependencies;
-use rust_decimal::Decimal;
 use time::macros::date;
 
 // Reuse CDS components for conventions and legs
@@ -191,70 +189,41 @@ pub struct CdsIndex {
 finstack_quant_valuations_core::validate_on_deserialize!(CdsIndex);
 
 impl CdsIndex {
-    /// Create a canonical example CDS Index for testing and documentation.
-    ///
-    /// Returns a CDX.NA.IG series 42 index with standard conventions.
+    /// Create a CDX.NA.IG series 42 index with standard conventions.
     pub fn example() -> finstack_quant_core::Result<Self> {
-        let convention = CdsConvention::IsdaNa;
-        let day_count = convention.get_spec()?.day_count;
-        let frequency = convention.get_spec()?.frequency;
-        let business_day_convention = convention.get_spec()?.business_day_convention;
-        let stub = convention.get_spec()?.stub;
-
-        Ok(Self {
-            id: InstrumentId::new("CDX-IG-42"),
-            include_valuation_date_cashflows: false,
-            index_name: "CDX.NA.IG".to_string(),
-            series: 42,
-            version: 1,
-            notional: Money::from((10_000_000_i64, Currency::USD)),
-            index_factor: 1.0,
-            side: PayReceive::Pay,
-            convention,
-            premium_leg: PremiumLegSpec {
-                date_regime: crate::CdsDateRegime::Standard,
+        Self::from_preset(
+            &CdsIndexParams::cdx_na_ig(42, 1, 60.0),
+            crate::cds::CdsTradeParams {
+                id: InstrumentId::new("CDX-IG-42"),
+                include_valuation_date_cashflows: false,
+                notional: Money::from((10_000_000_i64, Currency::USD)),
+                side: PayReceive::Pay,
                 start: date!(2024 - 03 - 20),
                 end: date!(2029 - 12 - 20),
-                frequency,
-                stub,
-                business_day_convention,
-                calendar_id: Some(convention.get_spec()?.calendar_id.as_str().into()),
-                day_count,
-                coupon_bp: Decimal::from(60),
-                discount_curve_id: CurveId::new("USD-OIS"),
-            },
-            protection_leg: ProtectionLegSpec {
-                credit_curve_id: CurveId::new("CDX.NA.IG.HAZARD"),
                 recovery_rate: 0.40,
-                settlement_delay: convention.get_spec()?.settlement_days,
+                discount_curve_id: CurveId::new("USD-OIS"),
+                credit_curve_id: CurveId::new("CDX.NA.IG.HAZARD"),
             },
-            pricing: IndexPricing::SingleCurve,
-            constituents: Vec::new(),
-            num_constituents: Some(125),
-            upfront: None,
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            valuation_convention: CdsValuationConvention::default(),
-            margin_spec: None,
-            attributes: Attributes::new(),
-        })
+        )
     }
 
     /// Construct a `CdsIndex` from a preset descriptor and the trade terms.
     ///
     /// The preset supplies the index name, series, version, running coupon,
-    /// constituent count and regional ISDA convention (schedule terms and
-    /// settlement lag); `params` supplies the trade terms. Trade state that is
+    /// constituent count and regional ISDA schedule. Trade state that is
     /// orthogonal to the preset (constituents, index factor) is attached via
     /// the chained `with_*` methods on the returned instrument.
+    ///
+    /// Protection pays at default. The standard clean quote and accrued
+    /// rebate settle three business days after valuation on the regional
+    /// calendar. An explicitly booked upfront keeps its own payment date.
     ///
     /// # Arguments
     ///
     /// * `preset` - Standard index series descriptor, e.g.
     ///   [`CdsIndexParams::cdx_na_ig`].
-    /// * `params` - Trade id, notional, side, start and end dates, recovery
-    ///   rate, discount curve and index hazard curve.
+    /// * `params` - Trade id, notional, side, first contractual accrual start,
+    ///   unadjusted maturity, recovery rate, discount curve and index hazard curve.
     ///
     /// # Example
     ///
@@ -290,58 +259,27 @@ impl CdsIndex {
     ///
     /// # Errors
     ///
-    /// Returns an error if `preset.coupon_bp` cannot be represented
-    /// as `Decimal`.
+    /// Returns an error if the currency and documentation clause have no
+    /// registered convention, the coupon cannot be represented as a
+    /// decimal or the trade terms fail validation.
     pub fn from_preset(
         preset: &CdsIndexParams,
         params: crate::cds::CdsTradeParams,
     ) -> finstack_quant_core::Result<Self> {
-        let crate::cds::CdsTradeParams {
-            id,
-            notional,
-            side,
-            include_valuation_date_cashflows,
-            start,
-            end,
-            recovery_rate,
-            discount_curve_id,
-            credit_curve_id,
-        } = params;
-        let convention = preset.convention;
-        let day_count = convention.get_spec()?.day_count;
-        let frequency = convention.get_spec()?.frequency;
-        let business_day_convention = convention.get_spec()?.business_day_convention;
-        let stub = convention.get_spec()?.stub;
-
         let coupon_bp = finstack_quant_core::decimal::f64_to_decimal(preset.coupon_bp)?;
-
+        let cds = CreditDefaultSwap::from_convention(preset.convention, coupon_bp, params)?;
         let index = Self {
-            id,
+            id: cds.id,
             index_name: preset.index_name.clone(),
             series: preset.series,
             version: preset.version,
-            notional,
-            include_valuation_date_cashflows,
+            notional: cds.notional,
+            include_valuation_date_cashflows: cds.include_valuation_date_cashflows,
             index_factor: 1.0,
-            side,
-            convention,
-            premium_leg: PremiumLegSpec {
-                date_regime: crate::CdsDateRegime::Standard,
-                start,
-                end,
-                frequency,
-                stub,
-                business_day_convention,
-                calendar_id: Some(convention.get_spec()?.calendar_id.as_str().into()),
-                day_count,
-                coupon_bp,
-                discount_curve_id,
-            },
-            protection_leg: ProtectionLegSpec {
-                credit_curve_id,
-                recovery_rate,
-                settlement_delay: convention.get_spec()?.settlement_days,
-            },
+            side: cds.side,
+            convention: cds.convention,
+            premium_leg: cds.premium_leg,
+            protection_leg: cds.protection_leg,
             pricing: IndexPricing::SingleCurve,
             constituents: Vec::new(),
             num_constituents: preset.num_constituents,
@@ -442,9 +380,8 @@ impl CdsIndex {
     /// Map this index to a synthetic single-name CDS for valuation reuse.
     ///
     /// The synthetic CDS notional reflects `notional × index_factor`, i.e.
-    /// the surviving notional. Pricing this synthetic CDS directly therefore
-    /// produces the same dollar leg PVs as `IndexPricing::SingleCurve` mode
-    /// on the index itself.
+    /// the surviving notional. Standard spot trades share the single-name
+    /// coupon, default and cash settlement schedule.
     pub fn to_synthetic_cds(&self) -> finstack_quant_core::Result<CreditDefaultSwap> {
         Ok(CreditDefaultSwap {
             id: self.id.to_owned(),

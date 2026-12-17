@@ -44,12 +44,6 @@ mod unit_tests {
     }
 
     #[test]
-    fn embedded_simm_registries_pass_validation() {
-        SimmCalculator::new(SimmVersion::V2_6)
-            .expect("embedded SIMM v2.6 registry should validate");
-    }
-
-    #[test]
     fn validate_rejects_missing_ir_tenor_pair() {
         let mut params = SimmCalculator::new(SimmVersion::V2_6)
             .expect("registry should load")

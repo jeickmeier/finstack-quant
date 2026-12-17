@@ -276,6 +276,7 @@ fn test_online_covariance_basic() {
     assert_eq!(cov.get_mean_x().unwrap(), Some(2.0));
     assert_eq!(cov.get_mean_y().unwrap(), Some(4.0));
     assert!((cov.get_correlation().unwrap().unwrap() - 1.0).abs() < 1e-10);
+    assert!((cov.get_optimal_beta().unwrap().unwrap() - 0.5).abs() < 1e-10);
 }
 
 #[test]
@@ -338,16 +339,6 @@ fn test_online_covariance_matches_batch() {
     assert!((online.get_mean_x().unwrap().unwrap() - mean_x).abs() < 1e-10);
     assert!((online.get_mean_y().unwrap().unwrap() - mean_y).abs() < 1e-10);
     assert!((online.get_covariance().unwrap().unwrap() - cov_batch).abs() < 1e-10);
-}
-
-#[test]
-fn test_online_covariance_optimal_beta() {
-    let mut cov = OnlineCovariance::new();
-    cov.update(1.0, 2.0).unwrap();
-    cov.update(2.0, 4.0).unwrap();
-    cov.update(3.0, 6.0).unwrap();
-
-    assert!((cov.get_optimal_beta().unwrap().unwrap() - 0.5).abs() < 1e-10);
 }
 
 #[test]

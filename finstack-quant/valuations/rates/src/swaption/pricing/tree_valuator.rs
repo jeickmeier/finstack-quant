@@ -107,6 +107,7 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
                 as_of,
                 swaption.settlement,
                 crate::swaption::CashSettlementMethod::default(),
+                false,
             )?;
             model.validate_reuse(discount_curve, as_of, flows.horizon())?;
             exercise_cashflows.insert(step, flows);
@@ -340,27 +341,6 @@ mod tests {
             vol_surface_id: "USD-VOL".into(),
         })
         .expect("valid Bermudan swaption")
-    }
-
-    #[test]
-    fn test_valuator_creation() {
-        let curve = test_discount_curve();
-        let swaption = test_bermudan_swaption();
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
-
-        let ttm = swaption.time_to_maturity(as_of).expect("Valid ttm");
-        let model = PreparedHullWhiteModel::prepare(
-            HullWhiteCalibrationParams::new(0.03, 0.01).expect("valid HW params"),
-            50,
-            &curve,
-            as_of,
-            ttm,
-            &swaption.exercise_times(as_of).expect("exercise times"),
-        )
-        .expect("Calibration should succeed");
-
-        let valuator = BermudanSwaptionTreeValuator::new(&swaption, &model, &curve, as_of);
-        assert!(valuator.is_ok(), "Valuator creation should succeed");
     }
 
     #[test]

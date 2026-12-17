@@ -949,12 +949,6 @@ test('a joint fit equals the reference and counts its shared term once', () => {
   }
 });
 
-test('the serving fixture fits the rows of the categorical fixture', () => {
-  for (const key of ['x', 'y', 'weight', 'level', 'knots', 'lambda_spline', 'lambda_ridge']) {
-    assert.deepEqual(SERVING.inputs[key], REFERENCE.inputs[key], key);
-  }
-});
-
 test('value equals predict past the range on both sides, for an object and for text', () => {
   const model = curve_fit.fit(referenceSpec(), referenceTable());
   const curve = model.publish(AS_OF);
@@ -992,6 +986,9 @@ test('value equals predict past the range on both sides, for an object and for t
 });
 
 test('value equals an independent interpolation of the reference fit', () => {
+  for (const key of ['x', 'y', 'weight', 'level', 'knots', 'lambda_spline', 'lambda_ridge']) {
+    assert.deepEqual(SERVING.inputs[key], REFERENCE.inputs[key], key);
+  }
   const model = curve_fit.fit(referenceSpec(), referenceTable());
   const curve = model.publish(AS_OF);
   try {

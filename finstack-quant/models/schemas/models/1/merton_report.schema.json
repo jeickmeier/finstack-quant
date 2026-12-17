@@ -217,6 +217,62 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One-call Merton report: model, term structure, grades and CDS terms.",
+  "examples": [
+    {
+      "cds_par_spread": 0.0239364632713,
+      "debt_spread": [
+        0.00176676931959,
+        0.00901995910294
+      ],
+      "default_point": null,
+      "default_probabilities": [
+        0.0207598452593,
+        0.183365843958
+      ],
+      "distance_to_default": [
+        2.03830249506,
+        0.902612315624
+      ],
+      "errors": {},
+      "grades": [
+        {
+          "central_pd": 0.04,
+          "grade": "B",
+          "grade_index": 5,
+          "input_pd": 0.0207598452593
+        },
+        {
+          "central_pd": 0.12,
+          "grade": "CCC",
+          "grade_index": 6,
+          "input_pd": 0.183365843958
+        }
+      ],
+      "horizons": [
+        1.0,
+        5.0
+      ],
+      "implied_equity": {
+        "value": 50.6348471833,
+        "vol": 0.458221285644
+      },
+      "implied_spread": [
+        0.012534132222,
+        0.0233111467542
+      ],
+      "maturity": 5.0,
+      "model": {
+        "asset_value": 100.0,
+        "asset_vol": 0.25,
+        "barrier_type": "terminal",
+        "debt_barrier": 60.0,
+        "dynamics": "geometric_brownian",
+        "payout_rate": 0.0,
+        "risk_free_rate": 0.03
+      },
+      "recovery": 0.4
+    }
+  ],
   "properties": {
     "cds_par_spread": {
       "description": "[`MertonModel::cds_par_spread`] at `maturity`, decimal per year.",

@@ -1,58 +1,33 @@
-"""Walk-test validating every committed golden fixture."""
-
-from __future__ import annotations
+"""Coverage checks for the collected pricing and smile executions."""
 
 from pathlib import Path
-import re
 
 import pytest
 
-from .conftest import DATA_ROOTS, WORKSPACE_ROOT, discover_fixtures, validate_fixture
-from .schema import GoldenFixture
-
-VALUATION_DATA_ROOT = WORKSPACE_ROOT / "finstack-quant/valuations/tests/golden/data"
-PYTHON_DISCOVER_FIXTURES_RE = re.compile(r'discover_fixtures(?:_with_marks)?\("([^"]+)"\)')
+from .conftest import DATA_ROOTS, check_golden_inventory, discover_fixtures, pricing_fixtures
 
 
-def _all_fixtures() -> list[Path]:
-    paths: list[Path] = []
-    seen: set[Path] = set()
-    for domain, root in DATA_ROOTS.items():
-        domain_root = root / domain
-        if domain_root in seen or not domain_root.exists():
-            continue
-        seen.add(domain_root)
-        paths.extend(path for path in domain_root.rglob("*.json") if "screenshots" not in path.parts)
-    return sorted(paths)
+def test_driver_selectors_cover_both_data_trees() -> None:
+    """Focused runs also check the complete inventory before loading any fixtures."""
+    check_golden_inventory([*pricing_fixtures(), *discover_fixtures("market_data/sabr")])
 
 
-def _declared_python_fixture_roots() -> set[str]:
-    declared: set[str] = set()
-    for source in (WORKSPACE_ROOT / "finstack-quant-py/tests/golden").glob("test_*.py"):
-        declared.update(PYTHON_DISCOVER_FIXTURES_RE.findall(source.read_text(encoding="utf-8")))
-    return declared
+def test_inventory_reports_missing_extra_and_repeated_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for domain in DATA_ROOTS:
+        monkeypatch.setitem(DATA_ROOTS, domain, tmp_path)
+        (tmp_path / domain).mkdir()
+    for path in ("pricing/fra.json", "pricing/swap.json", "market_data/sabr.json"):
+        (tmp_path / path).touch()
+
+    with pytest.raises(pytest.UsageError) as exc:
+        check_golden_inventory(["pricing/swap.json", "pricing/swap.json", "pricing/unknown.json"])
+    message = str(exc.value)
+    assert "missing=['market_data/sabr.json', 'pricing/fra.json']" in message
+    assert "extra=['pricing/unknown.json']" in message
+    assert "duplicates={'pricing/swap.json': 2}" in message
 
 
-@pytest.mark.parametrize("path", _all_fixtures(), ids=lambda path: str(path.relative_to(WORKSPACE_ROOT)))
-def test_fixture_well_formed(path: Path) -> None:
-    fixture = GoldenFixture.from_path(path)
-    validate_fixture(path, fixture)
-
-
-def test_python_discovery_covers_all_golden_json_fixtures() -> None:
-    declared_roots = _declared_python_fixture_roots()
-    discovered: set[str] = set()
-    for root in declared_roots:
-        discovered.update(discover_fixtures(root))
-
-    all_fixtures = {
-        str(path.relative_to(VALUATION_DATA_ROOT))
-        for path in VALUATION_DATA_ROOT.rglob("*.json")
-        if "screenshots" not in path.parts
-    }
-    missing = sorted(all_fixtures - discovered)
-    assert not missing, (
-        "fixtures missing Python discover_fixtures() coverage:\n"
-        + "\n".join(missing)
-        + "\nAdd/expand discover_fixtures(...) usage so new JSON fixtures run automatically."
-    )
+def test_inventory_requires_each_data_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(DATA_ROOTS, "pricing", tmp_path)
+    with pytest.raises(pytest.UsageError, match="missing golden data root"):
+        check_golden_inventory([])

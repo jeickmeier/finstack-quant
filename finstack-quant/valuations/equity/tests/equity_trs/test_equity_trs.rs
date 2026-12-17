@@ -65,42 +65,6 @@ fn test_equity_trs_with_no_dividend_yield() {
 // NPV and Pricing Tests
 
 #[test]
-fn test_equity_trs_npv_receive_side() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let trs = TestEquityTrsBuilder::new()
-        .side(PayReceive::Receive)
-        .spread_bp(25.0)
-        .build();
-
-    // Act
-    let npv = trs.value(&market, as_of).unwrap();
-
-    // Assert
-    assert_eq!(npv.currency(), USD);
-    assert!(npv.amount().is_finite());
-}
-
-#[test]
-fn test_equity_trs_npv_pay_side() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let trs = TestEquityTrsBuilder::new()
-        .side(PayReceive::Pay)
-        .spread_bp(25.0)
-        .build();
-
-    // Act
-    let npv = trs.value(&market, as_of).unwrap();
-
-    // Assert
-    assert_eq!(npv.currency(), USD);
-    assert!(npv.amount().is_finite());
-}
-
-#[test]
 fn test_equity_trs_npv_pay_vs_receive_symmetry() {
     // Arrange
     let market = create_market_context();
@@ -119,6 +83,14 @@ fn test_equity_trs_npv_pay_vs_receive_symmetry() {
     // Act
     let npv_receive = trs_receive.value(&market, as_of).unwrap();
     let npv_pay = trs_pay.value(&market, as_of).unwrap();
+
+    assert_eq!(npv_receive.currency(), USD);
+    assert_eq!(npv_pay.currency(), USD);
+    assert!(
+        npv_receive.amount().is_finite(),
+        "Receive PV must be finite"
+    );
+    assert!(npv_pay.amount().is_finite(), "Pay PV must be finite");
 
     // Assert - NPVs should be opposite
     approx_eq(
@@ -190,21 +162,6 @@ fn test_equity_trs_pricing_with_different_spreads() {
 }
 
 // Leg Decomposition Tests
-
-#[test]
-fn test_equity_trs_total_return_leg_pv() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let trs = TestEquityTrsBuilder::new().build();
-
-    // Act
-    let tr_pv = trs.pv_total_return_leg(&market, as_of).unwrap();
-
-    // Assert
-    assert_eq!(tr_pv.currency(), USD);
-    assert!(tr_pv.amount().is_finite());
-}
 
 #[test]
 fn test_equity_trs_discrete_dividends_preserve_small_amounts_after_large_amounts() {
@@ -338,6 +295,12 @@ fn test_equity_trs_npv_equals_legs_difference() {
     let npv = trs.value(&market, as_of).unwrap();
     let tr_pv = trs.pv_total_return_leg(&market, as_of).unwrap();
     let fin_pv = trs.pv_financing_leg(&market, as_of).unwrap();
+
+    assert_eq!(tr_pv.currency(), USD);
+    assert!(
+        tr_pv.amount().is_finite(),
+        "Total return leg PV must be finite"
+    );
 
     // Assert - NPV = TR leg - Financing leg (for receive side)
     let expected_npv = tr_pv.checked_sub(fin_pv).unwrap();

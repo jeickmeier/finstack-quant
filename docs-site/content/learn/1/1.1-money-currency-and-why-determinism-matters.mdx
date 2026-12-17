@@ -271,6 +271,7 @@ The holdings table identifies the contractual notional with its currency; each p
 ```python exec id=money-proof role=build
 from finstack_quant.core.config import FinstackConfig, RoundingMode
 from finstack_quant.portfolio import Portfolio, Position
+from finstack_quant.reporting import tables
 from finstack_quant.valuations.instruments import price_instrument
 
 # One unit of each holding: the contract notional, not the quantity, sets the exposure.
@@ -292,7 +293,7 @@ print("Output scales:", {ccy: config.output_scale(ccy) for ccy in ("USD", "JPY")
 
 holdings = book.positions_table().to_pandas()[["position_id", "instrument_type", "quantity"]]
 holdings["contract_notional"] = [str(holding.notional) for holding in first_holdings]
-print(holdings.to_string(index=False))
+tables.show(holdings, index=False)
 ```
 {/* /notebook-block */}
 

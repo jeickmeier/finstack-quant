@@ -230,6 +230,14 @@ fn recipe_inputs(
     config.validate()?;
     for input in &calibration_inputs {
         input.quote.validate()?;
+        if matches!(input.quote, CdsQuote::CdsQuotedSpread { .. })
+            && !config.hazard_curve.index_settlement
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "hazard replay requires index settlement for conventional spread '{}'",
+                input.quote.id()
+            )));
+        }
         if input.quote.entity() != params.entity
             || (input.quote.recovery_rate() - params.recovery_rate).abs()
                 > config.validation.recovery_rate_abs_tolerance
@@ -307,8 +315,13 @@ pub fn hazard_pillar_par_spreads(
             let dated = input
                 .quote
                 .to_par_spread_quote(Pillar::Date(input.pillar_date), *spread_bp);
-            let cds = crate::build::cds::build_cds_instrument(&dated, &build_ctx)?;
-            cds.zero_upfront_spread(market, as_of).map(Some)
+            crate::targets::hazard::pillar_par_spread(
+                &dated,
+                &build_ctx,
+                market,
+                params.recovery_rate,
+            )
+            .map(Some)
         })
         .collect()
 }
@@ -511,9 +524,8 @@ fn replay_once(
                     |(_, bump_bp)| bump_bp,
                 );
             let quote = input.quote.with_recovery_rate(request.recovery_rate);
-            // The identity replay feeds the original (possibly upfront)
-            // calibration inputs unbumped; bumped replays use par-spread
-            // `spread_risk_inputs`, the only quotes with a spread to shift.
+            // Identity replay uses the original observations. Spread-risk
+            // bumps always shift equivalent term par spreads.
             if bump_bp == 0.0 {
                 Ok(MarketQuote::Cds(quote))
             } else {
@@ -633,7 +645,7 @@ fn validate_replay_source(
     require_zero_shock_identity(request.hazard, &replayed_base)?;
     if calibration_inputs
         .iter()
-        .any(|input| matches!(input.quote, CdsQuote::CdsUpfront { .. }))
+        .any(|input| !matches!(input.quote, CdsQuote::CdsParSpread { .. }))
     {
         let par_center = replay_once(
             &base_request,
@@ -849,8 +861,12 @@ pub(crate) fn replay_hazard_at_horizon(
         let initial_quote = input
             .quote
             .to_par_spread_quote(Pillar::Date(input.pillar_date), *spread_bp);
-        let cds = crate::build::cds::build_cds_instrument(&initial_quote, &build_ctx)?;
-        let par = cds.zero_upfront_spread(&request.target_market, params.base_date)?;
+        let par = crate::targets::hazard::pillar_par_spread(
+            &initial_quote,
+            &build_ctx,
+            &request.target_market,
+            params.recovery_rate,
+        )?;
         horizon_quotes.push(MarketQuote::Cds(
             initial_quote.to_par_spread_quote(Pillar::Date(input.pillar_date), par),
         ));
@@ -926,7 +942,7 @@ pub(super) fn replay_hazard_on_dependency_market(
 }
 
 /// Re-bootstrap a hazard curve with a new recovery assumption while holding
-/// the original par-spread or upfront observations constant.
+/// the original par, conventional-spread or upfront observations constant.
 pub(super) fn recalibrate_hazard_with_recovery(
     hazard: &HazardCurve,
     new_recovery: f64,

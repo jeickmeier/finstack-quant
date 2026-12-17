@@ -85,65 +85,35 @@ fn value_portfolio_returns_a_structured_object() {
     let parsed = as_json(&valuation);
     assert_eq!(parsed["as_of"], "2024-01-15");
     assert_eq!(parsed["total_base_currency"]["currency"], "USD");
-}
 
-#[wasm_bindgen_test]
-fn aggregate_full_cashflows_returns_a_structured_object_for_an_empty_portfolio() {
-    let spec = portfolio_spec_json();
-    let market = empty_market_json();
-    let result = aggregate_full_cashflows(
-        &JsPortfolio::from_spec(JsValue::from(&spec)).expect("portfolio"),
-        &JsMarketContext::from_json(JsValue::from(&market)).expect("market"),
-        None,
-    )
-    .unwrap();
-    let parsed = as_json(&result);
-
-    assert_eq!(parsed["events"], serde_json::json!([]));
-    assert_eq!(parsed["by_position"], serde_json::json!({}));
-    assert_eq!(parsed["by_date"], serde_json::json!({}));
-    assert_eq!(parsed["position_summaries"], serde_json::json!({}));
-    assert_eq!(parsed["issues"], serde_json::json!([]));
-}
-
-#[wasm_bindgen_test]
-fn aggregate_full_cashflows_built_matches_the_spec_path() {
-    let spec_json = portfolio_spec_json();
-    let handle = JsPortfolio::from_spec(JsValue::from(&spec_json)).unwrap();
-    let market = empty_market_json();
-
-    let via_built = aggregate_full_cashflows(
-        &handle,
-        &JsMarketContext::from_json(JsValue::from(&market)).expect("market"),
-        None,
-    )
-    .unwrap();
-    let via_spec = aggregate_full_cashflows(
-        &JsPortfolio::from_spec(JsValue::from(&spec_json)).expect("portfolio"),
-        &JsMarketContext::from_json(JsValue::from(&market)).expect("market"),
-        None,
-    )
-    .unwrap();
-    assert_eq!(as_json(&via_built), as_json(&via_spec));
-}
-
-#[wasm_bindgen_test]
-fn aggregate_metrics_returns_a_structured_object() {
-    let spec = portfolio_spec_json();
-    let market = empty_market_json();
-    let valuation = value_portfolio(
-        &JsPortfolio::from_spec(JsValue::from(&spec)).expect("portfolio"),
-        &JsMarketContext::from_json(JsValue::from(&market)).expect("market"),
-        Some(JsValue::from(false)),
-        None,
-    )
-    .unwrap();
     let valuation_json = js_sys::JSON::stringify(&valuation)
         .unwrap()
         .as_string()
         .unwrap();
     let metrics = aggregate_metrics(JsValue::from(&valuation_json)).unwrap();
     assert!(as_json(&metrics).is_object());
+}
+
+#[wasm_bindgen_test]
+fn aggregate_full_cashflows_returns_a_structured_object_for_an_empty_portfolio() {
+    let spec = portfolio_spec_json();
+    let market = empty_market_json();
+    let aggregate = || {
+        let result = aggregate_full_cashflows(
+            &JsPortfolio::from_spec(JsValue::from(&spec)).expect("portfolio"),
+            &JsMarketContext::from_json(JsValue::from(&market)).expect("market"),
+            None,
+        )
+        .unwrap();
+        as_json(&result)
+    };
+    let parsed = aggregate();
+    assert_eq!(parsed["events"], serde_json::json!([]));
+    assert_eq!(parsed["by_position"], serde_json::json!({}));
+    assert_eq!(parsed["by_date"], serde_json::json!({}));
+    assert_eq!(parsed["position_summaries"], serde_json::json!({}));
+    assert_eq!(parsed["issues"], serde_json::json!([]));
+    assert_eq!(parsed, aggregate(), "empty cashflows must be deterministic");
 }
 
 #[wasm_bindgen_test]
@@ -475,17 +445,6 @@ fn minimal_portfolio_spec_json() -> String {
         "positions": []
     })
     .to_string()
-}
-
-#[wasm_bindgen_test]
-fn portfolio_from_spec_empty() {
-    let json = minimal_portfolio_spec_json();
-    let result = JsPortfolio::from_spec(JsValue::from(&json))
-        .expect("portfolio")
-        .to_json()
-        .expect("build");
-    let parsed: serde_json::Value = serde_json::from_str(&result).expect("valid json");
-    assert_eq!(parsed["id"], "test_portfolio");
 }
 
 #[wasm_bindgen_test]

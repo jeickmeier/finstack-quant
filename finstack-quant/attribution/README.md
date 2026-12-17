@@ -138,19 +138,54 @@ The version marker is the `AttributionSchema` enum, whose single variant
 serializes as `"finstack_quant.attribution/1"`; an unrecognized marker is
 rejected during deserialization.
 
-```rust,ignore
-use finstack_quant_attribution::{AttributionEnvelope, AttributionSchema, attribute_pnl_envelope};
+The example below serializes a holding of ten shares. A USD 2 price increase
+produces USD 20 of P&L after the request is read back and executed.
 
-let envelope: AttributionEnvelope = serde_json::from_str(&json)?;
-assert_eq!(envelope.schema, AttributionSchema::Attribution);
+```rust
+use finstack_quant_attribution::{
+    attribute_pnl_envelope, AttributionEnvelope, AttributionInputs, AttributionMethod,
+    AttributionOptions, AttributionSchema, AttributionSpec,
+};
+use finstack_quant_core::{currency::Currency, money::Money};
+use finstack_quant_core::market_data::{
+    context::{MarketContext, MarketContextState},
+    scalars::MarketScalar,
+};
+use finstack_quant_valuations::instruments::{equity::spot::Equity, json_loader::InstrumentJson};
+use time::macros::date;
 
-let result_envelope = attribute_pnl_envelope(&envelope)?;
-let result = &result_envelope.result; // AttributionResult { attribution, results_meta }
+fn main() -> finstack_quant_core::Result<()> {
+    let snapshot = |price: i64| {
+        let spot = MarketScalar::price(Money::from((price, Currency::USD)));
+        MarketContextState::try_from(&MarketContext::new().insert_price("ABC-SPOT", spot))
+    };
+    let equity = Equity::new("ABC", "ABC", Currency::USD)
+        .with_spot_id("ABC-SPOT")
+        .with_quantity(10.0);
+    let spec = AttributionSpec {
+        instrument: InstrumentJson::Equity(equity),
+        inputs: AttributionInputs {
+            market_t0: snapshot(100)?,
+            market_t1: snapshot(102)?,
+            options: AttributionOptions::new(
+                date!(2025-01-15), date!(2025-01-16), AttributionMethod::Parallel,
+            ),
+        },
+    };
+    let json = AttributionEnvelope::new(spec).to_json()?;
+    let envelope = AttributionEnvelope::from_json(&json)?;
+    assert_eq!(envelope.schema, AttributionSchema::Attribution);
+
+    let output = attribute_pnl_envelope(&envelope)?;
+    assert_eq!(output.schema, envelope.schema);
+    assert_eq!(output.result.attribution.total_pnl, Money::from((20_i64, Currency::USD)));
+    Ok(())
+}
 ```
 
-`AttributionSpec::from_json_inputs` is the binding-friendly constructor used by
-the Python and WASM layers, and `AttributionEnvelope::from_json` validates a
-payload without executing it.
+`AttributionEnvelope::from_json` parses the request and checks its schema
+marker without executing it. Pricing and market-data checks run when you call
+`attribute_pnl_envelope`.
 
 Two schema artifacts are checked in under
 [`schemas/attribution/1/`](schemas/attribution/1) — `attribution.schema.json`

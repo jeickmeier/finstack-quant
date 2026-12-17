@@ -164,29 +164,6 @@ fn calibrated_market(index: Option<InflationIndex>, base_cpi: f64) -> (MarketCon
 }
 
 #[test]
-fn inflation_quote_time_uses_lagged_fixing_date() {
-    let (ctx, _, maturity) = calibrated_market(None, 100.0);
-    let curve = ctx.get_inflation_curve("USD-CPI").expect("inflation curve");
-    let fixing_date = maturity
-        .replace_day(1)
-        .expect("month start")
-        .add_months(-2)
-        .expect("valid date shift");
-    let reference_date = time::macros::date!(2024 - 01 - 01);
-    let expected_t = DayCount::Act365F
-        .year_fraction(reference_date, fixing_date, DayCountContext::default())
-        .expect("clock");
-    assert_eq!(curve.knots().first().copied(), Some(0.0));
-    assert_eq!(curve.knots().len(), 2);
-    approx_eq(
-        curve.knots()[1],
-        expected_t,
-        F64_ABS_TOL_LOOSE,
-        "lagged pillar time",
-    );
-}
-
-#[test]
 fn inflation_curve_origin_is_independent_of_contract_lag() {
     let (ctx, _, maturity) = calibrated_market(None, 100.0);
     let curve = ctx.get_inflation_curve("USD-CPI").expect("inflation curve");
@@ -196,15 +173,23 @@ fn inflation_curve_origin_is_independent_of_contract_lag() {
         curve.cpi_on_date(reference_date).expect("reference CPI"),
         100.0
     );
-    let anchor0 = maturity
-        .replace_day(1)
-        .expect("month start")
-        .add_months(-3)
-        .expect("valid date shift");
+    let month_start = maturity.replace_day(1).expect("month start");
+    let anchor0 = month_start.add_months(-3).expect("valid date shift");
+    let anchor1 = month_start.add_months(-2).expect("valid date shift");
+    let expected_t = DayCount::Act365F
+        .year_fraction(reference_date, anchor1, DayCountContext::default())
+        .expect("clock");
+    assert_eq!(curve.knots().first().copied(), Some(0.0));
+    assert_eq!(curve.knots().len(), 2);
+    approx_eq(
+        curve.knots()[1],
+        expected_t,
+        F64_ABS_TOL_LOOSE,
+        "lagged pillar time",
+    );
+
     let cpi0 = curve.cpi_on_date(anchor0).expect("first CPI");
-    let cpi1 = curve
-        .cpi_on_date(anchor0.add_months(1).expect("valid date shift"))
-        .expect("second CPI");
+    let cpi1 = curve.cpi_on_date(anchor1).expect("second CPI");
     let weight =
         f64::from(maturity.day() - 1) / f64::from(maturity.month().length(maturity.year()));
     let reference_end = cpi0 + weight * (cpi1 - cpi0);

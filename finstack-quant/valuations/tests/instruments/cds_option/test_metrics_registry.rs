@@ -2,48 +2,20 @@
 
 use super::common::*;
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
-use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{
-    DiscountCurve, HazardCurve, RateCalibrationRecipe,
-};
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::metrics::{MetricContext, MetricId};
+use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOptionSpreadModel;
+use finstack_quant_valuations::metrics::{MetricContext, MetricId, ShockBasis};
 use finstack_quant_valuations::pricer::STANDARD;
-use finstack_quant_valuations::recalibration::{
-    DiscountCurveRecalibrationRequest, QuoteBump, RecalibrationProvider,
-};
 use finstack_quant_valuations_test_support::assertions::assert_finite;
 use std::sync::Arc;
 use time::macros::date;
 
-fn quote_calibrated_discount(rate: f64, as_of: finstack_quant_core::dates::Date) -> DiscountCurve {
-    flat_discount("USD-OIS", as_of, rate)
-}
-
-fn bump_quote_calibrated_discount(
-    curve: &DiscountCurve,
-    calibration: &RateCalibrationRecipe,
-    market: &MarketContext,
-    bump_bp: f64,
-) -> DiscountCurve {
-    let request = DiscountCurveRecalibrationRequest {
-        curve: Arc::new(curve.clone()),
-        recipe: calibration.clone(),
-        market: Arc::new(market.clone()),
-        bump: QuoteBump::ParallelBp(bump_bp),
-    };
-    CachedRecalibrationProvider::default()
-        .rebuild_discount_curve(&request)
-        .unwrap()
-        .as_ref()
-        .clone()
-}
-
 #[test]
 fn test_metrics_registry_delta() {
     let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
+    let market = replayable_market(as_of, 120.0);
     let option = CdsOptionBuilder::new().build(as_of);
 
     let pv = option.value(&market, as_of).unwrap();
@@ -55,6 +27,7 @@ fn test_metrics_registry_delta() {
         MetricContext::default_config(),
     );
 
+    ctx.set_recalibration_provider(Some(Arc::new(CachedRecalibrationProvider::default())));
     let registry = STANDARD.metrics();
     let results = registry.compute(&[MetricId::Delta], &mut ctx).unwrap();
 
@@ -67,7 +40,7 @@ fn test_metrics_registry_delta() {
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn test_metrics_registry_all_greeks() {
     let as_of = date!(2025 - 01 - 01);
-    let market = replayable_standard_market(as_of);
+    let market = replayable_market(as_of, 500.0);
     let option = CdsOptionBuilder::new().build(as_of);
 
     let metrics = vec![
@@ -98,110 +71,75 @@ fn test_metrics_registry_all_greeks() {
 }
 
 #[test]
-fn test_cds_option_dv01_bumps_swap_curve_quotes_and_matches_cds_convention() {
-    // CDSO IR DV01 is a swap-curve quote sensitivity. It uses the same
-    // central-difference sign and scale as CDS IR DV01 so portfolio aggregation
-    // across CDS and CDS options is meaningful.
+fn cds_option_dv01_reports_the_discount_curves_shock_basis() {
     let as_of = date!(2025 - 01 - 01);
     let option = CdsOptionBuilder::new().build(as_of);
-    let discount = quote_calibrated_discount(0.03, as_of);
-    let hazard = HazardCurve::builder("HZ-SN")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .recovery_rate(0.4)
-        .knots([(1.0, 0.02), (5.0, 0.02), (10.0, 0.02)])
-        .build()
-        .unwrap();
-    let market = MarketContext::new()
-        .insert(discount)
-        .expect("insert market curve")
-        .insert(hazard)
-        .expect("insert market curve");
-
-    let result = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // Reproduce the calculation: bump the discount curve via its quote
-    // calibration, leave the hazard curve untouched, and re-price.
-    let bumped_pv = |bump_bp: f64| {
-        let base_discount = market.get_discount("USD-OIS").unwrap();
-        let calibration = base_discount.rate_calibration().unwrap();
-        let bumped_discount =
-            bump_quote_calibrated_discount(base_discount.as_ref(), calibration, &market, bump_bp);
-        let bumped_market = market
-            .clone()
-            .insert(bumped_discount)
-            .expect("insert market curve");
-        option.value_raw(&bumped_market, as_of).unwrap()
-    };
-    let expected = (bumped_pv(1.0) - bumped_pv(-1.0)) / 2.0;
-
-    let tol = 1e-6_f64.max(1e-8 * expected.abs());
-    assert!(
-        (dv01 - expected).abs() <= tol,
-        "CDS option DV01 should bump swap-curve quotes and report the CDS-compatible central-difference amount: metric={dv01}, expected={expected}, diff={}, tol={tol}",
-        (dv01 - expected).abs()
-    );
-}
-
-#[test]
-fn test_cds_option_dv01_falls_back_to_direct_bump_without_calibration() {
-    // A directly-specified discount curve carries no swap-quote calibration
-    // metadata. IR DV01 must still be well-defined: fall back to a parallel
-    // discount-factor bump (same as `CdsDv01Calculator`) instead of erroring,
-    // so the metric is available for portfolio aggregation.
-    let as_of = date!(2025 - 01 - 01);
-    let discount = DiscountCurve::builder("USD-OIS")
+    let market = standard_market(as_of);
+    let direct = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .knots([(0.0, 1.0), (1.0, 0.97), (5.0, 0.86), (10.0, 0.74)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .unwrap();
-    let hazard = flat_hazard("HZ-SN", as_of, 0.4, 0.02);
-    let market = MarketContext::new()
-        .insert(discount)
-        .expect("insert market curve")
-        .insert(hazard)
-        .expect("insert market curve");
-    let option = CdsOptionBuilder::new().build(as_of);
-
-    let result = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .expect("CDS option DV01 should fall back to a direct discount-factor bump");
-    let dv01 = *result.measures.get("dv01").expect("dv01 present");
-    assert_finite(dv01, "CDS option DV01 (direct-bump fallback)");
-
-    // Reproduce: parallel-bump the discount factors directly, hazard held fixed.
-    let bumped_pv = |bump_bp: f64| {
-        let mut bumped = market.clone();
-        bumped
-            .apply_curve_bump_in_place(
-                &"USD-OIS".into(),
-                finstack_quant_core::market_data::bumps::BumpSpec::parallel_bp(bump_bp),
+        .expect("direct discount curve");
+    for (curves, expected) in [
+        (market.clone(), ShockBasis::RateQuote),
+        (
+            market.insert(direct).expect("replace discount curve"),
+            ShockBasis::DirectRate,
+        ),
+    ] {
+        let result = option
+            .price_with_metrics(
+                &curves,
+                as_of,
+                &[MetricId::Dv01],
+                crate::instruments::test_support::credit::pricing_options(),
             )
-            .unwrap();
-        option.value_raw(&bumped, as_of).unwrap()
+            .expect("CDS option rate risk");
+        assert_finite(result.measures[&MetricId::Dv01], "DV01");
+        let basis = option
+            .family()
+            .metrics()
+            .metric_basis_in_market(&MetricId::Dv01, &option, &curves)
+            .expect("registered shock basis");
+        assert_eq!(basis.shock, expected);
+    }
+}
+
+#[test]
+fn cdx_parallel_ir_dv01_honors_the_market_default_and_configured_bump() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = standard_market(as_of);
+    let mut option = CdsOptionBuilder::new()
+        .with_index(1.0)
+        .strike_index_factor(1.0)
+        .coupon_bp(100.0)
+        .strike(100.0)
+        .build(as_of);
+
+    let mut dv01 = |model, bump| {
+        option.spread_model = model;
+        option.metric_pricing_overrides.bump_config.rate_bump_bp = bump;
+        option
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::Dv01],
+                crate::instruments::test_support::credit::pricing_options(),
+            )
+            .expect("CDX rate risk")
+            .measures[&MetricId::Dv01]
     };
-    let expected = (bumped_pv(1.0) - bumped_pv(-1.0)) / 2.0;
-    let tol = 1e-6_f64.max(1e-8 * expected.abs());
-    assert!(
-        (dv01 - expected).abs() <= tol,
-        "CDS option DV01 fallback should match a direct central-difference bump: metric={dv01}, expected={expected}"
-    );
+    let default = dv01(None, None);
+    let market_model = Some(CdsOptionSpreadModel::CdxMarket);
+    let wider = dv01(market_model, Some(5.0));
+    let dated = dv01(Some(CdsOptionSpreadModel::Dated), Some(5.0));
+    assert_eq!(default, dv01(market_model, Some(1.0)));
+    assert_eq!(wider, dv01(None, Some(5.0)));
+    assert!((default - wider).abs() > 1e-5);
+    assert!((dated - wider).abs() > 1e-5);
 }
 
 #[test]
@@ -232,7 +170,7 @@ fn test_metrics_registry_implied_vol() {
 }
 
 #[test]
-fn test_cs01_dependency_propagates_replay_error() {
+fn test_spread_hedge_and_cs01_propagate_replay_errors() {
     let as_of = date!(2025 - 01 - 01);
     let market = standard_market(as_of);
     let option = CdsOptionBuilder::new().build(as_of);
@@ -246,11 +184,21 @@ fn test_cs01_dependency_propagates_replay_error() {
         MetricContext::default_config(),
     );
 
+    ctx.set_recalibration_provider(Some(Arc::new(CachedRecalibrationProvider::default())));
     let registry = STANDARD.metrics();
-    let error = registry
-        .compute(&[MetricId::Delta, MetricId::Cs01], &mut ctx)
-        .expect_err("standard option CS01 requires quote-space replay");
-    assert!(error.to_string().contains("calibration recipe"));
+    for metrics in [
+        &[MetricId::Delta][..],
+        &[MetricId::Gamma],
+        &[MetricId::Delta, MetricId::Cs01],
+    ] {
+        let error = registry
+            .compute(metrics, &mut ctx)
+            .expect_err("CDS option hedge and CS01 require quote replay");
+        assert!(
+            error.to_string().contains("calibration recipe"),
+            "{metrics:?}: {error}"
+        );
+    }
 }
 
 #[test]
@@ -310,7 +258,7 @@ fn test_bucketed_cs01_requires_replay_recipe() {
 fn test_metrics_near_expiry() {
     // Test metrics for near-expiry option
     let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
+    let market = replayable_market(as_of, 120.0);
     let option = CdsOptionBuilder::new()
         .expiry_months(1) // Very short time to expiry
         .cds_maturity_months(13)
@@ -325,6 +273,7 @@ fn test_metrics_near_expiry() {
         MetricContext::default_config(),
     );
 
+    ctx.set_recalibration_provider(Some(Arc::new(CachedRecalibrationProvider::default())));
     let registry = STANDARD.metrics();
     let results = registry
         .compute(&[MetricId::Delta, MetricId::Vega], &mut ctx)
@@ -342,7 +291,7 @@ fn test_metrics_near_expiry() {
 fn rate_buckets_reconcile_with_hazard_replay() {
     let as_of = date!(2025 - 01 - 01);
     let instrument = CdsOptionBuilder::new().build(as_of);
-    let market = super::common::replayable_standard_market(as_of);
+    let market = super::common::replayable_market(as_of, 500.0);
     crate::instruments::test_support::credit::assert_rate_bucket_reconciliation(
         &instrument,
         &market,

@@ -8,9 +8,10 @@
 
 use super::common::*;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{DayCount, DayCountContext};
+use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_test_support::assertions::{assert_finite, assert_positive};
 use time::macros::date;
 
@@ -27,10 +28,181 @@ fn fixed_fra_prices_without_forward_curve() {
     let market = MarketContext::new()
         .insert(discount)
         .expect("insert market curve");
+    for before_release in [BASE_DATE, fixing_date] {
+        let error = fra
+            .npv_raw(&market, before_release)
+            .expect_err("a future observation cannot replace a missing projection curve");
+        assert!(
+            error.to_string().contains(fra.forward_curve_id.as_str()),
+            "{error}"
+        );
+    }
     let pv = fra
         .value(&market, as_of)
         .expect("fixed FRA requires only observed fixing and discount curve");
     assert!(pv.amount().is_finite());
+    let result = fra
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[
+                MetricId::ForwardPv01,
+                MetricId::Pv01,
+                MetricId::Gamma,
+                MetricId::Dv01,
+                MetricId::BucketedDv01,
+            ],
+            PricingOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(result.measures["forward_pv01"], 0.0);
+    assert_eq!(result.measures["pv01"], 0.0);
+    assert_finite(result.measures["gamma"], "fixed payment discount curvature");
+    assert_positive(
+        result.measures["dv01"],
+        "discount risk on a negative payment",
+    );
+    approx_eq(
+        result.measures["bucketed_dv01"],
+        result.measures["dv01"],
+        1e-10,
+        "only discount risk remains",
+    );
+}
+
+#[test]
+fn same_day_publication_switches_both_price_and_par_rate_to_the_fixing() {
+    let mut fra = create_standard_fra();
+    let fixing = date!(2024 - 03 - 28);
+    fra.fixing_date = Some(fixing);
+    fra.observed_fixing = Some(0.055);
+    let market = standard_market();
+    let price = |curves: &MarketContext| {
+        fra.price_with_metrics(
+            curves,
+            fixing,
+            &[MetricId::ParRate],
+            PricingOptions::default(),
+        )
+        .unwrap()
+    };
+    let pending = price(&market);
+    approx_eq(pending.measures["par_rate"], 0.05, 1e-14, "projected rate");
+    approx_eq(pending.value.amount(), 0.0, 1e-8, "at-market projection");
+
+    let published = market
+        .with_published_fixings(fixing, vec![fra.forward_curve_id.to_string()])
+        .unwrap();
+    let locked = price(&published);
+    assert_eq!(locked.measures["par_rate"], 0.055);
+    assert_negative(
+        locked.value.amount(),
+        "receive fixed below the released fixing",
+    );
+    fra.observed_fixing = None;
+    assert!(
+        fra.npv_raw(&published, fixing).is_err(),
+        "missing released fixing"
+    );
+}
+
+#[test]
+fn published_fixing_must_agree_with_the_exact_series_observation() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    let mut fra = create_standard_fra();
+    let fixing = date!(2024 - 03 - 28);
+    let as_of = date!(2024 - 03 - 29);
+    fra.fixing_date = Some(fixing);
+    let market = |date| {
+        let series = ScalarTimeSeries::new(
+            "FIXING:USD_LIBOR_3M",
+            vec![(date, 0.055)],
+            None,
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Flat,
+        )
+        .unwrap();
+        standard_market().insert_series(series)
+    };
+    let exact = market(fixing);
+    let earlier = market(date!(2024 - 03 - 27));
+    let pv = fra.npv_raw(&exact, as_of).unwrap();
+    assert!(fra.npv_raw(&earlier, as_of).is_err());
+    fra.observed_fixing = Some(0.055);
+    assert_eq!(fra.npv_raw(&exact, as_of).unwrap(), pv);
+    fra.observed_fixing = Some(0.05);
+    assert_eq!(fra.npv_raw(&earlier, as_of).unwrap(), 0.0);
+    let err = fra.npv_raw(&exact, as_of).unwrap_err();
+    assert!(err.to_string().contains("Conflicting FRA fixings"), "{err}");
+}
+
+#[test]
+fn settled_fra_needs_no_market_and_has_no_par_rate() {
+    let fra = create_standard_fra();
+    let empty = MarketContext::new();
+    assert_eq!(
+        fra.last_payment_date(&empty, BASE_DATE).unwrap(),
+        Some(fra.start_date)
+    );
+    assert_eq!(fra.expiry(), Some(fra.maturity));
+    for as_of in [fra.start_date, fra.start_date + time::Duration::days(1)] {
+        assert_eq!(fra.npv_raw(&empty, as_of).unwrap(), 0.0);
+        let risk = fra
+            .price_with_metrics(
+                &empty,
+                as_of,
+                &[
+                    MetricId::Dv01,
+                    MetricId::Pv01,
+                    MetricId::ForwardPv01,
+                    MetricId::Gamma,
+                ],
+                PricingOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(risk.measures["dv01"], 0.0);
+        assert_eq!(risk.measures["pv01"], 0.0);
+        assert_eq!(risk.measures["gamma"], 0.0);
+        assert_eq!(risk.measures["forward_pv01"], 0.0);
+        let error = fra
+            .price_with_metrics(
+                &empty,
+                as_of,
+                &[MetricId::ParRate],
+                PricingOptions::default(),
+            )
+            .expect_err("a settled FRA has no unique par rate");
+        assert!(error.to_string().contains("settled"), "{error}");
+    }
+}
+
+#[test]
+fn observed_fixing_requires_positive_growth_without_an_arbitrary_floor() {
+    let mut fra = TestFraBuilder::new()
+        .dates(
+            date!(2024 - 04 - 01),
+            date!(2024 - 04 - 03),
+            date!(2024 - 07 - 02),
+        )
+        .fixed_rate(-4.0)
+        .build();
+    let market = MarketContext::new()
+        .insert(build_flat_discount_curve(0.0, BASE_DATE, "USD_OIS"))
+        .unwrap();
+    let as_of = date!(2024 - 04 - 02);
+    // The floating rate is just above the zero-growth boundary.
+    fra.observed_fixing = Some(-3.999_999_999_999_090_5);
+    assert_eq!(fra.npv_raw(&market, as_of).unwrap(), -fra.notional.amount());
+    for invalid in [-4.0, -5.0] {
+        fra.observed_fixing = Some(invalid);
+        let error = fra.npv_raw(&market, as_of).unwrap_err();
+        assert!(
+            error.to_string().contains("settlement denominator"),
+            "{error}"
+        );
+    }
 }
 
 #[test]
@@ -38,56 +210,21 @@ fn test_at_market_fra_near_zero_pv() {
     // FRA struck at market forward rate should have ~zero PV
     let market = standard_market();
     let fra = create_standard_fra(); // 5% fixed, 5% market
-    let fwd = market.get_forward("USD_LIBOR_3M").expect("forward curve");
-    let (_, start, end) = standard_fra_dates();
-    let t_start = fwd
-        .day_count()
-        .year_fraction(fwd.base_date(), start, DayCountContext::default())
-        .expect("start time");
-    let t_end = fwd
-        .day_count()
-        .year_fraction(fwd.base_date(), end, DayCountContext::default())
-        .expect("end time");
-    let accrual = fwd
-        .day_count()
-        .year_fraction(start, end, DayCountContext::default())
-        .expect("accrual");
-    let implied = fwd
-        .rate_between(t_start, t_end, accrual)
-        .expect("contractual FRA forward");
+    let result = fra
+        .price_with_metrics(
+            &market,
+            BASE_DATE,
+            &[MetricId::ParRate],
+            PricingOptions::default(),
+        )
+        .unwrap();
     approx_eq(
-        implied,
+        result.measures["par_rate"],
         0.05,
         1e-14,
-        "Contractual FRA grid must preserve quoted 5% forward",
+        "contractual forward",
     );
-
-    let pv = fra.value(&market, BASE_DATE).unwrap();
-
-    approx_eq(
-        pv.amount(),
-        0.0,
-        1e-8,
-        "At-market contractual-grid FRA should have zero PV",
-    );
-}
-
-#[test]
-fn test_receive_fixed_off_market_positive_pv() {
-    // Receive 6% when market is 5% → positive PV (standard convention)
-    let market = standard_market(); // 5% market
-
-    let fra = TestFraBuilder::new()
-        .fixed_rate(0.06) // 6% fixed
-        .receive_fixed(true) // receive fixed rate
-        .build();
-
-    let pv = fra.value(&market, BASE_DATE).unwrap();
-
-    assert_positive(
-        pv.amount(),
-        "Receive above-market rate should have positive PV",
-    );
+    approx_eq(result.value.amount(), 0.0, 1e-8, "at-market FRA");
 }
 
 #[test]
@@ -160,29 +297,6 @@ fn test_pv_scales_with_notional() {
         pv_1m * 10.0,
         1.0,
         "PV should scale linearly with notional",
-    );
-}
-
-#[test]
-fn test_settlement_adjustment_present() {
-    // FRA settlement includes 1/(1 + F*tau) adjustment
-    // Verify this by comparing to a naive calculation
-    let market = standard_market();
-
-    let fra = TestFraBuilder::new()
-        .fixed_rate(0.06) // 100bp above market
-        .build();
-
-    let pv = fra.value(&market, BASE_DATE).unwrap().amount();
-
-    // Should be less than notional * rate_diff * tau due to settlement adjustment
-    let tau = 0.25; // ~3 months
-    let rate_diff = 0.01; // 1%
-    let naive_pv = 1_000_000.0 * rate_diff * tau; // $2,500
-
-    assert!(
-        pv.abs() < naive_pv * 1.1,
-        "PV with settlement adjustment should be < naive calculation"
     );
 }
 

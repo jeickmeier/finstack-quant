@@ -746,60 +746,6 @@ fn fx_policy_pricer_stamp_takes_precedence_over_curve_stamp() {
     );
 }
 
-/// Non-discounting split path:
-/// `registry.price_with_metrics` with `ModelKey::HazardRate` must
-/// produce a valid PV and successfully compute DV01 (a risk metric).
-#[test]
-fn bond_hazard_rate_registry_path_succeeds() {
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::context::MarketContext;
-    use time::macros::date;
-
-    let as_of: Date = date!(2025 - 01 - 15);
-    let bond = fixed_test_bond();
-    let disc = flat_discount_curve("USD-TREASURY", as_of);
-    let hazard = flat_hazard_curve("USD-CREDIT", as_of);
-    let mut bond_with_credit = bond;
-    bond_with_credit.credit_curve_id = Some(finstack_quant_core::types::CurveId::new(
-        "USD-CREDIT".to_string(),
-    ));
-    let market = MarketContext::new()
-        .insert(disc)
-        .expect("insert market curve")
-        .insert(hazard)
-        .expect("insert market curve");
-    let registry = STANDARD.pricers();
-
-    let result = registry
-        .price_with_metrics(
-            &bond_with_credit,
-            ModelKey::HazardRate,
-            &market,
-            as_of,
-            &[finstack_quant_valuations::metrics::MetricId::Dv01],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .expect("registry price_with_metrics (HazardRate) should succeed");
-
-    assert!(
-        result.value.amount() < 0.0 || result.value.amount() > 0.0 || result.value.amount() == 0.0,
-        "HazardRate PV should be a finite number"
-    );
-    assert!(
-        result.measures.contains_key("dv01"),
-        "DV01 measure should be present after non-discounting path"
-    );
-    assert!(
-        result
-            .measures
-            .get("dv01")
-            .copied()
-            .unwrap_or_default()
-            .is_finite(),
-        "HazardRate DV01 should be finite"
-    );
-}
-
 #[test]
 fn bond_hazard_rate_instrument_override_matches_registry() {
     use finstack_quant_core::dates::Date;
@@ -844,12 +790,18 @@ fn bond_hazard_rate_instrument_override_matches_registry() {
         .expect("registry hazard-rate path should succeed");
 
     assert!(
+        registry_result.value.amount().is_finite(),
+        "Hazard-rate registry PV must be finite"
+    );
+    let dv01 = registry_result.get_metric("dv01").expect("registry DV01");
+    assert!(dv01.is_finite(), "Hazard-rate registry DV01 must be finite");
+    assert!(
         (instrument_result.value.amount() - registry_result.value.amount()).abs() < 1.0,
         "instrument override PV should match registry PV",
     );
     assert_eq!(
-        instrument_result.measures.get("dv01"),
-        registry_result.measures.get("dv01"),
+        instrument_result.get_metric("dv01"),
+        Some(dv01),
         "instrument override metrics should match registry metrics",
     );
 }

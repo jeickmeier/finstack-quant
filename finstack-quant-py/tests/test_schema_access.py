@@ -126,21 +126,6 @@ def test_schema_namespace_all_is_exhaustive_and_sorted(module_path: str) -> None
         assert callable(getattr(module, name)), f"{module_path}.{name} is not callable"
 
 
-def test_instrument_types_are_non_empty_and_all_resolve() -> None:
-    """Every registry discriminator resolves to a schema document."""
-    types = valuations_schema.instrument_types()
-    assert isinstance(types, list)
-    assert types, "instrument registry must not be empty"
-    assert "bond" in types
-    assert len(set(types)) == len(types), "instrument discriminators must be unique"
-
-    for instrument_type in types:
-        document = _parse_schema_document(valuations_schema.get(f"{instrument_type}.schema.json"))
-        assert document.get("title") == instrument_type, (
-            f"schema for {instrument_type!r} is titled {document.get('title')!r}"
-        )
-
-
 def test_unknown_instrument_type_raises_key_error() -> None:
     """A missing schema selector and a missing type both raise ``KeyError``."""
     with pytest.raises(KeyError):
@@ -160,6 +145,10 @@ def _bond_example_payload() -> str:
 
 @pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
 def test_instrument_schema_accepts_a_known_good_envelope(selector: str) -> None:
+    """Both selectors validate the published example against the canonical runtime contract.
+
+    A projected schema can both narrow and widen that contract.
+    """
     assert json.loads(valuations_schema.validate(selector, _bond_example_payload())) == []
 
 
@@ -235,6 +224,7 @@ def test_compiled_instrument_type_schema_matches_checked_in_artifact(instrument_
     """
     compiled = _parse_schema_document(valuations_schema.get(f"{instrument_type}.schema.json"))
 
+    assert compiled.get("title") == instrument_type
     schema_id = compiled.get("$id")
     assert isinstance(schema_id, str), f"{instrument_type} carries no string $id: {schema_id!r}"
     assert schema_id.startswith(INSTRUMENT_SCHEMA_BASE), f"{instrument_type} carries an off-base $id: {schema_id!r}"
@@ -251,9 +241,14 @@ def test_compiled_instrument_types_cover_the_whole_schema_directory() -> None:
     ``instrument_types()`` (or the reverse) fails here. ``instrument.schema.json``
     is the envelope and has no discriminator of its own.
     """
+    types = valuations_schema.instrument_types()
+    assert isinstance(types, list)
+    assert types, "instrument registry must not be empty"
+    assert "bond" in types
+    assert len(set(types)) == len(types), "instrument discriminators must be unique"
     ids = {
         instrument_type: json.loads(valuations_schema.get(f"{instrument_type}.schema.json"))["$id"]
-        for instrument_type in valuations_schema.instrument_types()
+        for instrument_type in types
     }
     assert len(set(ids.values())) == len(ids), "two instrument types share one schema $id"
 

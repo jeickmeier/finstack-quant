@@ -289,6 +289,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Portfolio-level decomposition of total risk across common factors and residuals.",
+  "examples": [
+    {
+      "factor_contributions": [
+        {
+          "absolute_risk": 1.0,
+          "factor_id": "rates::usd::parallel",
+          "marginal_risk": 0.01,
+          "relative_risk": 1.0
+        }
+      ],
+      "measure": "volatility",
+      "position_factor_contributions": [
+        {
+          "factor_id": "rates::usd::parallel",
+          "position_id": "ACME",
+          "risk_contribution": 1.0
+        }
+      ],
+      "position_residual_contributions": [],
+      "residual_risk": 0.0,
+      "total_risk": 1.0
+    }
+  ],
   "properties": {
     "factor_contributions": {
       "description": "Aggregate factor-level contributions to portfolio risk.",

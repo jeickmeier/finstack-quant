@@ -46,11 +46,12 @@ fn test_ytm_par_bond() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Ytm],
+            &[MetricId::Ytm, MetricId::OptionFreeYtm],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
     let ytm = *result.measures.get("ytm").unwrap();
+    assert_eq!(result.measures["option_free_ytm"], ytm);
 
     // At par, YTM should equal coupon rate within 1bp.
     // Tiny residual (~0.1bp) allowed for irregular first coupon period (181/365 days ≠ 0.5yr).

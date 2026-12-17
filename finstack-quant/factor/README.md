@@ -158,34 +158,50 @@ sequential peel:
     build `CreditCalibrationDiagnostics`, and run `CreditFactorModel::validate()`
     before returning.
 
-```rust,ignore
+For a small monthly panel, use one rating bucket and take the last observation
+as the anchor. The two issuers have spread durations of 2.5 and 4 years.
+
+```rust
+use std::collections::BTreeMap;
+use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::credit::calibration::{
-    BetaShrinkage, BucketSizeThresholds, BucketWeighting, CovarianceStrategy,
-    CreditCalibrationConfig, CreditCalibrationInputs, CreditCalibrator, PanelFrequency,
-    PanelSpace, VolModelChoice,
+    BucketSizeThresholds, CreditCalibrationConfig, CreditCalibrationInputs, CreditCalibrator,
+    GenericFactorSeries, HistoryPanel, IssuerTagPanel,
 };
+use finstack_quant_factor::credit::hierarchy::{
+    CreditHierarchySpec, GenericFactorSpec, HierarchyDimension, IssuerTags,
+};
+use time::macros::date;
 
+let a = IssuerId::new("A");
+let b = IssuerId::new("B");
+let panel = HistoryPanel {
+    dates: vec![date!(2024-01-31), date!(2024-02-29), date!(2024-03-31), date!(2024-04-30)],
+    spreads: BTreeMap::from([
+        (a.clone(), vec![Some(0.0110), Some(0.0115), Some(0.0108), Some(0.0120)]),
+        (b.clone(), vec![Some(0.0140), Some(0.0135), Some(0.0142), Some(0.0150)]),
+    ]),
+};
+let ig = IssuerTags(BTreeMap::from([("rating".into(), "IG".into())]));
+let tags = IssuerTagPanel {
+    tags: BTreeMap::from([(a.clone(), ig.clone()), (b.clone(), ig)]),
+};
+let generic = GenericFactorSeries {
+    spec: GenericFactorSpec { name: "CDX IG 5Y".into(), series_id: "cdx.ig.5y".into() },
+    values: vec![0.0090, 0.0095, 0.0092, 0.0100],
+};
+let durations = BTreeMap::from([(a, 2.5), (b, 4.0)]);
+let inputs = CreditCalibrationInputs::from_panel(panel, tags, generic, durations)?;
 let config = CreditCalibrationConfig {
-    policy: issuer_beta_policy,
-    hierarchy: hierarchy_spec,
-    min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![5; 3] },
-    vol_model: VolModelChoice::Sample,
-    covariance_strategy: CovarianceStrategy::FullSampleRepaired,
-    beta_shrinkage: BetaShrinkage::TowardOne { alpha: 0.25 },
-    use_returns_or_levels: PanelSpace::Returns,
-    panel_frequency: PanelFrequency::Monthly,
-    bucket_weighting: BucketWeighting::Dts,
+    hierarchy: CreditHierarchySpec { levels: vec![HierarchyDimension::Rating] },
+    min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+    ..CreditCalibrationConfig::default()
 };
-
-let model = CreditCalibrator::new(config).calibrate(CreditCalibrationInputs {
-    history_panel,
-    issuer_tags,
-    generic_factor,
-    as_of,
-    as_of_spreads,
-    idiosyncratic_overrides: Default::default(),
-    spread_durations, // years, required when bucket_weighting is Dts
-})?;
+let model = CreditCalibrator::new(config).calibrate(inputs)?;
+assert_eq!(model.as_of, date!(2024-04-30));
+// DTS weights are 300 and 600. The spreads above the generic are 20 and 50 bp.
+assert!((model.anchor_state.by_level[0].values["IG"] - 40.0).abs() < 1e-10);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 `CreditCalibrationConfig::default()` uses `IssuerBetaPolicy::GloballyOff`,
@@ -219,12 +235,34 @@ bucket-only semantics by supplying `runtime_tags`.
 linear identity on `ΔS_i` is algebraic when both snapshots share the same
 model vintage and tags; the function does not enforce a numerical tolerance.
 
-```rust,ignore
-use finstack_quant_factor::credit::decomposition::{decompose_levels, decompose_period};
+The following example loads the crate's calibrated model and reconciles one
+issuer's 12 bp widening over a month, including a 5 bp generic move.
 
-let levels_t0 = decompose_levels(&model, &spreads_t0, generic_t0, t0, None)?;
-let levels_t1 = decompose_levels(&model, &spreads_t1, generic_t1, t1, None)?;
+```rust
+use std::collections::BTreeMap;
+use finstack_quant_factor::credit::decomposition::{decompose_levels, decompose_period};
+use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
+use time::macros::date;
+
+let model = CreditFactorModel::from_json(include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"), "/tests/data/canonical/credit_factor_model.json"
+)))?;
+let row = &model.issuer_betas[0];
+let spreads_t0 = BTreeMap::from([(row.issuer_id.clone(), 0.0120)]);
+let spreads_t1 = BTreeMap::from([(row.issuer_id.clone(), 0.0132)]);
+let levels_t0 = decompose_levels(&model, &spreads_t0, 0.0100, date!(2024-04-30), None)?;
+let levels_t1 = decompose_levels(&model, &spreads_t1, 0.0105, date!(2024-05-31), None)?;
 let period = decompose_period(&levels_t0, &levels_t1)?;
+assert!((period.d_generic - 5.0).abs() < 1e-10);
+
+let mut change = row.betas.pc * period.d_generic + period.d_adder[&row.issuer_id];
+for level in &period.by_level {
+    let k = level.level_index;
+    let bucket = model.hierarchy.bucket_path(&row.tags, k).ok_or("missing bucket")?;
+    change += row.betas.levels[k] * level.deltas[&bucket];
+}
+assert!((change - 12.0).abs() < 1e-10);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Failure modes surface through `DecompositionError`: `UnknownIssuer`,

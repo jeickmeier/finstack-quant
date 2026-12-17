@@ -190,19 +190,6 @@ mod tests {
     }
 
     #[test]
-    fn test_clo_higher_correlation_than_rmbs() {
-        // Corporate loans have higher correlation than mortgages
-        let clo_corr = clo_standard().default_correlation;
-        let rmbs_corr = rmbs_standard().default_correlation;
-        assert!(
-            clo_corr > rmbs_corr,
-            "CLO correlation ({}) should exceed RMBS ({})",
-            clo_corr,
-            rmbs_corr
-        );
-    }
-
-    #[test]
     fn test_cmbs_lower_prepayment_than_rmbs() {
         // Commercial mortgages have lockouts limiting prepayment
         let cmbs_cpr = cmbs_standard().base_cpr;

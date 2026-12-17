@@ -257,33 +257,30 @@ GOOD_DOCS = """Compute a discount factor.
 """
 
 
-@pytest.mark.parametrize("includes_private", [False, True])
-def test_clean_public_callable_passes(tmp_path: Path, includes_private: bool) -> None:
-    """A public callable with substantive # Arguments passes cleanly in both JSON modes."""
+def test_clean_public_callable_passes(tmp_path: Path) -> None:
+    """A public callable with substantive # Arguments passes cleanly in a rooted document."""
     doc_path = _write_doc(
         tmp_path,
         {"1": _fn_item("discount", [("rate", "f64")], docs=GOOD_DOCS)},
         {"1": ["demo", "discount"]},
-        includes_private=includes_private,
+        includes_private=True,
     )
     assert checker.public_callable_errors("demo", doc_path) == []
 
 
-@pytest.mark.parametrize("includes_private", [False, True])
-def test_missing_arguments_section_reports_exact_diagnostic(tmp_path: Path, includes_private: bool) -> None:
-    """Missing # Arguments reports the exact compiler-style diagnostic in both JSON modes."""
+def test_missing_arguments_section_reports_exact_diagnostic(tmp_path: Path) -> None:
+    """Missing # Arguments reports the exact compiler-style diagnostic in a rooted document."""
     doc_path = _write_doc(
         tmp_path,
         {"1": _fn_item("discount", [("rate", "f64")], docs="Compute discount.", line=42)},
         {"1": ["demo", "discount"]},
-        includes_private=includes_private,
+        includes_private=True,
     )
     errors = checker.public_callable_errors("demo", doc_path)
     assert [e.format() for e in errors] == ["src/lib.rs:42: demo::demo::discount: missing # Arguments section"]
 
 
-@pytest.mark.parametrize("includes_private", [False, True])
-def test_missing_and_non_substantive_parameter_descriptions(tmp_path: Path, includes_private: bool) -> None:
+def test_missing_and_non_substantive_parameter_descriptions(tmp_path: Path) -> None:
     """Short, tautological, and omitted parameter entries are each flagged."""
     docs = """Run calculation.
 
@@ -296,7 +293,7 @@ def test_missing_and_non_substantive_parameter_descriptions(tmp_path: Path, incl
         tmp_path,
         {"1": _fn_item("calc", [("short", "f64"), ("tautology", "f64"), ("missing", "f64")], docs=docs)},
         {"1": ["demo", "calc"]},
-        includes_private=includes_private,
+        includes_private=True,
     )
     messages = [e.message for e in checker.public_callable_errors("demo", doc_path)]
     assert messages == [
@@ -306,8 +303,7 @@ def test_missing_and_non_substantive_parameter_descriptions(tmp_path: Path, incl
     ]
 
 
-@pytest.mark.parametrize("includes_private", [False, True])
-def test_zero_arg_self_only_private_external_and_unpathed_skipped(tmp_path: Path, includes_private: bool) -> None:
+def test_zero_arg_self_only_private_external_and_unpathed_skipped(tmp_path: Path) -> None:
     """Zero-arg, self-only, non-public, external, and non-paths items are skipped."""
     doc_path = _write_doc(
         tmp_path,
@@ -326,7 +322,7 @@ def test_zero_arg_self_only_private_external_and_unpathed_skipped(tmp_path: Path
             "4": ["demo", "crate_fn"],
             "5": ["ext", "ext_fn"],
         },
-        includes_private=includes_private,
+        includes_private=True,
     )
     assert checker.public_callable_errors("demo", doc_path) == []
 
@@ -429,7 +425,6 @@ def test_cyclic_uses_and_stripped_modules_terminate_cleanly(tmp_path: Path) -> N
     assert symbols == ["demo::mod_b::reachable_in_cycle"]
 
 
-@pytest.mark.parametrize("includes_private", [False, True])
 @pytest.mark.parametrize(
     "hidden_attr",
     [
@@ -445,13 +440,13 @@ def test_cyclic_uses_and_stripped_modules_terminate_cleanly(tmp_path: Path) -> N
         {"doc": {"hidden": True}},
     ],
 )
-def test_doc_hidden_encodings_are_excluded(tmp_path: Path, includes_private: bool, hidden_attr: Any) -> None:
+def test_doc_hidden_encodings_are_excluded(tmp_path: Path, hidden_attr: Any) -> None:
     """All legacy, v61, HIR, and structured #[doc(hidden)] representations are filtered out."""
     doc_path = _write_doc(
         tmp_path,
         {"1": _fn_item("secret", [("x", "f64")], docs="Missing args.", attrs=[hidden_attr])},
         {"1": ["demo", "secret"]},
-        includes_private=includes_private,
+        includes_private=True,
     )
     assert checker.public_callable_errors("demo", doc_path) == []
 

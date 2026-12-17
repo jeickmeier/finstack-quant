@@ -67,21 +67,30 @@ pub(super) fn resolve_oas_decimal(
     Ok(super::oas::oas_decimal_from_quote_overrides(bond, context)?.unwrap_or(0.0))
 }
 
+/// Remove only the exercise rights, preserving the spread and model inputs.
+pub(super) fn straight_bond(mut bond: Bond) -> Bond {
+    bond.call_put = None;
+    bond.return_floor = None;
+    bond
+}
+
 /// Holder value of the exercise rights of an OAS-pinned bond: its price minus
 /// the price of the same bond with the call/put schedule and return floor
 /// removed, both under `model` at the context date.
 pub(super) fn holder_option_value(
     context: &MetricContext,
-    mut bond: Bond,
+    bond: Bond,
     model: ModelKey,
 ) -> finstack_quant_core::Result<f64> {
     let price_with_options =
         reprice_selected(context, &bond, model, &context.curves, context.as_of)?;
-    // Remove only the exercise rights; every model input stays, so this is the
-    // straight-bond value under the same process.
-    bond.call_put = None;
-    bond.return_floor = None;
-    let price_straight = reprice_selected(context, &bond, model, &context.curves, context.as_of)?;
+    let price_straight = reprice_selected(
+        context,
+        &straight_bond(bond),
+        model,
+        &context.curves,
+        context.as_of,
+    )?;
     Ok(price_with_options - price_straight)
 }
 
@@ -309,6 +318,36 @@ mod tests {
             }))
             .build()
             .expect("Valid bond")
+    }
+
+    #[test]
+    fn option_free_ytm_uses_the_straight_price_at_the_selected_spread() {
+        // At zero rates and zero OAS the straight cash flows have zero yield.
+        // The issuer's par call reduces the price of this 5% bond.
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat(
+                    "USD-OIS",
+                    as_of,
+                    0.0,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let mut bond = create_callable_bond();
+        bond.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0);
+        let result = bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::OptionFreeYtm, MetricId::Ytm],
+                Default::default(),
+            )
+            .expect("callable yield metrics");
+        assert!(result.measures["option_free_ytm"].abs() < 1e-9);
+        assert!(result.measures["ytm"] > 0.0);
     }
 
     #[test]

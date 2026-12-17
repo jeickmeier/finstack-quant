@@ -85,13 +85,6 @@ fn test_validate_recovery_rate_negative() {
 }
 
 #[test]
-fn test_validate_recovery_rate_one() {
-    let mut facility = valid_facility();
-    facility.recovery_rate = 1.0;
-    assert!(facility.validate().is_ok());
-}
-
-#[test]
 fn test_validate_recovery_rate_valid_boundary() {
     let mut facility = valid_facility();
     // Upper bound is valid

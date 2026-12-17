@@ -688,7 +688,7 @@ def test_cds_option_exercise_payment_cannot_precede_expiry() -> None:
     f["instrument"]["instrument"]["spec"]["exercise_settlement_date"] = "2025-12-31"
     market = MarketContext.from_json(json.dumps(f["market"]))
     with pytest.raises((ValueError, RuntimeError), match=r"exercise_settlement_date.*expiry"):
-        price_instrument(f["instrument"], market, f["as_of"], "bloomberg_cdso", [])
+        price_instrument(f["instrument"], market, f["as_of"], "cds_spread_quadrature", [])
 
 
 def test_structured_credit_representative_collateral_preserves_pv() -> None:

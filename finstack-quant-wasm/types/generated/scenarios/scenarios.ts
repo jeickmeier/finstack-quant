@@ -86,6 +86,7 @@ export type {
   CdsIndex,
   CdsIndexConstituent,
   CdsOption,
+  CdsOptionSpreadModel,
   CdsOptionStrike,
   CdsTranche,
   CdsValuationConvention,

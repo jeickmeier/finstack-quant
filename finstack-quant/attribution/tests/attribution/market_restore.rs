@@ -466,6 +466,11 @@ fn parallel_vol_cube_only_market_receives_vol_pnl() {
 
 #[test]
 fn waterfall_stamps_executed_factor_order_into_notes() {
+    use finstack_quant_attribution::AttributionFactor::{
+        Carry, Correlations, CreditCurves, Fx, InflationCurves, MarketScalars, ModelParameters,
+        RatesCurves, Volatility,
+    };
+
     let instrument = RestoreTestInstrument::build("WTI-FWD-3", Kind::PriceCurve);
     let market_t0 = MarketContext::new()
         .insert(price_curve(3.00))
@@ -476,7 +481,17 @@ fn waterfall_stamps_executed_factor_order_into_notes() {
     let config = FinstackConfig::default();
 
     let attribution = attribute_pnl(
-        &AttributionMethod::Waterfall(default_waterfall_order()),
+        &AttributionMethod::Waterfall(vec![
+            Carry,
+            MarketScalars,
+            CreditCurves,
+            Fx,
+            Volatility,
+            Correlations,
+            RatesCurves,
+            InflationCurves,
+            ModelParameters,
+        ]),
         &AttributionRequest {
             strict_validation: true,
             model_params_t0: None,
@@ -492,15 +507,18 @@ fn waterfall_stamps_executed_factor_order_into_notes() {
     )
     .expect("waterfall attribution should succeed");
 
-    let order_note = attribution
+    let order_notes: Vec<_> = attribution
         .meta
         .notes
         .iter()
-        .find(|note| note.contains("waterfall order:"));
-    let note = order_note.expect("waterfall must stamp its executed factor order into meta.notes");
-    assert!(
-        note.contains("Carry") && note.contains("MarketScalars"),
-        "order note must list the executed factors, got: {note}"
+        .filter_map(|note| note.strip_prefix("waterfall order: "))
+        .collect();
+    assert_eq!(
+        order_notes,
+        [
+            "Carry -> MarketScalars -> CreditCurves -> Fx -> Volatility -> Correlations -> \
+             RatesCurves -> InflationCurves -> ModelParameters"
+        ]
     );
 }
 

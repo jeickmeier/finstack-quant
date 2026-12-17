@@ -4,63 +4,8 @@
 //! boundary handling, and numerical stability.
 
 use super::helpers::*;
-use finstack_quant_core::dates::DayCountContext;
-use finstack_quant_core::math::special_functions::norm_cdf;
+use finstack_quant_valuations_core::instruments::Instrument;
 use time::macros::date;
-
-fn bs_price(
-    spot: f64,
-    strike: f64,
-    r: f64,
-    q: f64,
-    sigma: f64,
-    t: f64,
-    option_type: finstack_quant_models::types::OptionType,
-) -> f64 {
-    if t <= 0.0 || sigma <= 0.0 {
-        return match option_type {
-            finstack_quant_models::types::OptionType::Call => (spot - strike).max(0.0),
-            finstack_quant_models::types::OptionType::Put => (strike - spot).max(0.0),
-        };
-    }
-    let sqrt_t = t.sqrt();
-    let d1 = ((spot / strike).ln() + (r - q + 0.5 * sigma * sigma) * t) / (sigma * sqrt_t);
-    let d2 = d1 - sigma * sqrt_t;
-    let disc_q = (-q * t).exp();
-    let disc_r = (-r * t).exp();
-
-    match option_type {
-        finstack_quant_models::types::OptionType::Call => {
-            spot * disc_q * norm_cdf(d1).expect("valid normal variate")
-                - strike * disc_r * norm_cdf(d2).expect("valid normal variate")
-        }
-        finstack_quant_models::types::OptionType::Put => {
-            strike * disc_r * norm_cdf(-d2).expect("valid normal variate")
-                - spot * disc_q * norm_cdf(-d1).expect("valid normal variate")
-        }
-    }
-}
-
-fn analytical_fx_price(
-    option: &finstack_quant_valuations_fx::fx_option::FxOption,
-    params: MarketParams,
-    as_of: finstack_quant_core::dates::Date,
-) -> f64 {
-    let t = option
-        .day_count
-        .year_fraction(as_of, option.expiry, DayCountContext::default())
-        .unwrap_or(0.0);
-    let price_per_unit = bs_price(
-        params.spot,
-        option.strike,
-        params.r_domestic,
-        params.r_foreign,
-        params.vol,
-        t,
-        option.option_type,
-    );
-    price_per_unit * option.notional.amount()
-}
 
 #[test]
 fn test_implied_vol_recovers_market_vol() {
@@ -86,34 +31,6 @@ fn test_implied_vol_recovers_market_vol() {
         1e-6,
         1e-6,
         "IV should recover market vol",
-    );
-}
-
-#[test]
-fn test_implied_vol_self_seeding_solver() {
-    // Arrange
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let params = MarketParams::atm();
-    let market = build_market_context(as_of, params);
-
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-
-    // Act: Solve with the canonical self-seeding solver.
-    let implied_vol = call
-        .implied_vol(&market, as_of, market_pv.amount())
-        .unwrap();
-
-    // Assert: Should still converge to correct vol
-    assert_approx_eq(
-        implied_vol,
-        0.15,
-        1e-6,
-        1e-6,
-        "IV solver recovers market vol",
     );
 }
 
@@ -308,34 +225,45 @@ fn implied_vol_rejects_expiry_even_at_intrinsic_value() {
 
 #[test]
 fn test_implied_vol_recovers_price_after_override_is_removed() {
-    // Arrange: Option with vol override
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let mut call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
+    let params = MarketParams::atm();
+    assert_eq!(params.vol, 0.15, "expected the 15% market fixture");
+    let market = build_market_context(as_of, params);
+    let override_vol = 0.25;
     call.instrument_pricing_overrides
         .market_quotes
-        .implied_volatility = Some(0.25);
+        .implied_volatility = Some(override_vol);
 
-    let params = MarketParams::atm();
-    let market = build_market_context(as_of, params);
+    // Price on the 15% surface with an explicit 25% quote on the instrument.
+    let target = call.value(&market, as_of).expect("price with override");
+    let expected = analytical_fx_price(
+        &call,
+        MarketParams {
+            vol: override_vol,
+            ..params
+        },
+        as_of,
+    );
+    assert_eq!(target.currency(), QUOTE);
+    assert_approx_eq(
+        target.amount(),
+        expected,
+        1e-10,
+        1e-6,
+        "PV at 25% volatility",
+    );
 
-    // Price at override vol
-    let pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-
-    // Remove override for IV solve
     call.instrument_pricing_overrides
         .market_quotes
         .implied_volatility = None;
-
-    // Act: Solve from the target price.
-    let implied_vol = call.implied_vol(&market, as_of, pv.amount()).unwrap();
-
-    // Assert: Should converge to the price's implied vol
-    // (which was 25% from the override used for pricing)
-    assert!(
-        implied_vol > 0.0 && implied_vol < 1.0,
-        "IV should be reasonable"
+    let implied_vol = call.implied_vol(&market, as_of, target.amount()).unwrap();
+    assert_approx_eq(
+        implied_vol,
+        override_vol,
+        1e-6,
+        1e-6,
+        "IV should recover the removed quote",
     );
 }

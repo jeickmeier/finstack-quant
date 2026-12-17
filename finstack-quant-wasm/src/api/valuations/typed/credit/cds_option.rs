@@ -36,7 +36,7 @@ to_builder_method!(
 
 getters!(JsCdsOption, "CdsOption", |i| {
         /// Canonical model key used when `model="default"` is passed to `price`.
-        /// @returns Registered model key of the Bloomberg CDSO quadrature pricer.
+        /// @returns The spread quadrature model key `cds_spread_quadrature`.
         default_model as defaultModel: "string" => text(Instrument::default_model(i)),
         /// Option strike in its serde form.
         /// @returns `{ spread: "<decimal rate>" }` or `{ clean_price_pct: "<price points>" }`.
@@ -83,14 +83,17 @@ getters!(JsCdsOption, "CdsOption", |i| {
         /// ISDA convention of the underlying CDS (serde name).
         /// @returns `"isda_na"`, `"isda_eu"`, `"isda_as"` or `"custom"`.
         underlying_convention as underlyingConvention: "NonNullable< generated.valuations.CdsOption['underlying_convention'] >" => json(i.underlying_convention),
+        /// Effective spread convention used to value the option at exercise.
+        /// @returns The explicit model if supplied. Otherwise, non-knockout index options use `"cdx_market"` and all other options use `"dated"`.
+        spread_model as spreadModel: "NonNullable< generated.valuations.CdsOption['spread_model'] >" => json(i.effective_spread_model()),
         /// Whether the underlying is a CDS index.
         /// @returns `true` for an index option, `false` for a single name.
         underlying_is_index as underlyingIsIndex: "boolean" => json(i.underlying_is_index),
         /// Current index factor `f`.
         /// @returns Surviving fraction of original index notional, in `(0, 1]`.
         index_factor as indexFactor: "number" => json(i.index_factor),
-        /// Original index factor `f0` of a clean-price strike.
-        /// @returns The factor, or `null` for spread strikes.
+        /// Original index factor `f0` used to scale contractual exercise cash.
+        /// @returns Surviving fraction at inception, or `null` for a single name.
         strike_index_factor as strikeIndexFactor: "number | null" => json(i.strike_index_factor),
         /// Settled cumulative index loss since option inception.
         /// @returns Decimal fraction of original index notional.
@@ -115,8 +118,8 @@ builder_class!(
     /// Required: `id`, `strike`, `optionType`, `expiry`,
     /// `underlyingMaturity`, `notional`, `settlement`, `recoveryRate`,
     /// `discountCurveId`, `creditCurveId`, and `volSurfaceId` (`underlyingIsIndex`
-    /// defaults to `false`). Every setter returns the builder, so calls chain;
-    /// `build()` validates and consumes it.
+    /// defaults to `false`). Index options require `strikeIndexFactor` and
+    /// `couponBp`. Each setter returns the builder and `build()` validates and consumes it.
     ///
     /// @example
     /// ```typescript
@@ -193,7 +196,7 @@ setters!(JsCdsOptionBuilder, "CdsOptionBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         protection_start_convention as protectionStartConvention: "'spot' | 'forward'" => js_wire,
         /// Set whether the option knocks out on default before expiry.
-        /// @param value - `true` for knock-out single-name options; default `false`.
+        /// @param value - `true` for a knock-out spread option. Defaults to `false`, which is required for clean-price strikes and `"cdx_market"`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
         knockout as knockout: "boolean" => js_bool,
@@ -222,8 +225,13 @@ setters!(JsCdsOptionBuilder, "CdsOptionBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         underlying_convention as underlyingConvention: "NonNullable<generated.valuations.CdsOption['underlying_convention']>" => js_wire,
+        /// Override the spread convention. Both models use dated forward and strike values and calculate the risky annuity internally.
+        /// @param value - `"cdx_market"` is the default for non-knockout index options and applies only to them. It uses ACT/360 lognormal diffusion and a continuous risky annuity for the simulated spreads. `"dated"` uses ACT/365F and reprices the dated CDS at each spread. It is the default for single names and knockouts.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` for a wrong JavaScript type or `validation` for an unknown model or a consumed builder.
+        spread_model as spreadModel: "NonNullable<generated.valuations.CdsOption['spread_model']>" => js_wire,
         /// Set whether the underlying is a CDS index.
-        /// @param value - `true` for an index option (no knock-out, index factor applies), `false` for a single name.
+        /// @param value - `true` for an index option (index factor applies), `false` for a single name.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
         underlying_is_index as underlyingIsIndex: "boolean" => js_bool,
@@ -232,8 +240,8 @@ setters!(JsCdsOptionBuilder, "CdsOptionBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
         index_factor as indexFactor: "number" => js_f64,
-        /// Set the original index factor of a clean-price strike.
-        /// @param value - `f0` the clean-price strike is quoted on.
+        /// Bind the original index factor for either type of index strike.
+        /// @param value - Surviving fraction at inception, between the current factor and one inclusive. Omit for a single name.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
         strike_index_factor as strikeIndexFactor: "number" => js_f64,

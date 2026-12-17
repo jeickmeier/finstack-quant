@@ -94,18 +94,27 @@ fn empirical_quantiles_handle_rare_tails_and_nonunique_medians() {
     assert!(tied.duality_gaps[0] < 1e-8);
     let extreme = quantile(&[], &[0., 1., 3., 5., 1e30], &constant(&[0.5])).unwrap();
     assert_eq!(extreme.coefficients[0][0], 3.);
-    // A tiny range inside each group must not disappear into the
-    // normalization of a shared outlier in a full linear program.
+}
+
+#[test]
+fn group_medians_reject_unresolved_complementary_slackness() {
     let mut groups = constant(&[0.5]);
     groups.names.push("group".into());
-    let outcome = quantile(
-        &[0., 0., 0., 0., 0., 1., 1., 1., 1., 1.],
-        &[0., 1., 3., 5., 1e30, 1., 2., 4., 6., 9.],
-        &groups,
+    let x = [0., 0., 0., 0., 0., 1., 1., 1., 1., 1.];
+    let mut y = [0., 1., 3., 5., 8., 1., 2., 4., 6., 9.];
+    // Group medians of 3 and 4 imply intercept 3 and slope 1.
+    let fit = quantile(&x, &y, &groups).expect("well-scaled group medians");
+    compare(&fit.coefficients, &[vec![3., 1.]]);
+
+    // The medians are unchanged, but a global scale of 1e30 hides local
+    // residual errors. The solver must reject the uncertified optimum.
+    y[4] = 1e30;
+    let error = quantile(&x, &y, &groups).expect_err("unresolved group medians");
+    assert!(
+        matches!(&error, finstack_quant_core::Error::Internal(message)
+            if message == "quantile 0.5 has unresolved complementary slackness at row 0"),
+        "{error}"
     );
-    if let Ok(fit) = outcome {
-        compare(&fit.coefficients, &[vec![3., 1.]]);
-    }
 }
 
 #[test]

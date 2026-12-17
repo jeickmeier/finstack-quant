@@ -399,6 +399,113 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
+  "examples": [
+    {
+      "budget": {
+        "has_breach": true,
+        "positions": [
+          {
+            "actual_component_var": -3.0,
+            "breach": true,
+            "excess": 1.0,
+            "position_id": "ACME",
+            "target_component_var": 2.0,
+            "utilization": 1.5
+          },
+          {
+            "actual_component_var": -1.0,
+            "breach": false,
+            "excess": -1.0,
+            "position_id": "BOREAS",
+            "target_component_var": 2.0,
+            "utilization": 0.5
+          }
+        ],
+        "total_overbudget": 1.0
+      },
+      "decomposition": {
+        "confidence": 0.75,
+        "es_contributions": [
+          {
+            "component_es": -4.5,
+            "marginal_es": null,
+            "position_id": "ACME",
+            "relative_es": 0.75
+          },
+          {
+            "component_es": -1.5,
+            "marginal_es": null,
+            "position_id": "BOREAS",
+            "relative_es": 0.25
+          }
+        ],
+        "euler_residual": null,
+        "method": "historical",
+        "n_positions": 2,
+        "portfolio_es": -6.0,
+        "portfolio_var": -4.0,
+        "var_contributions": [
+          {
+            "component_var": -3.0,
+            "incremental_var": null,
+            "marginal_var": null,
+            "position_id": "ACME",
+            "relative_var": 0.75
+          },
+          {
+            "component_var": -1.0,
+            "incremental_var": null,
+            "marginal_var": null,
+            "position_id": "BOREAS",
+            "relative_var": 0.25
+          }
+        ]
+      },
+      "stress": {
+        "n_tail_scenarios": 2,
+        "position_contributions": [
+          {
+            "avg_tail_pnl": -4.5,
+            "position_id": "ACME",
+            "tail_loss_share": 0.75,
+            "worst_scenario_pnl": -6.0
+          },
+          {
+            "avg_tail_pnl": -1.5,
+            "position_id": "BOREAS",
+            "tail_loss_share": 0.25,
+            "worst_scenario_pnl": -2.0
+          }
+        ],
+        "position_ids": [
+          "ACME",
+          "BOREAS"
+        ],
+        "tail_mass": 2.0,
+        "tail_scenarios": [
+          {
+            "portfolio_pnl": -8.0,
+            "position_pnls": [
+              -6.0,
+              -2.0
+            ],
+            "scenario_index": 0,
+            "weight": 1.0
+          },
+          {
+            "portfolio_pnl": -4.0,
+            "position_pnls": [
+              -3.0,
+              -1.0
+            ],
+            "scenario_index": 1,
+            "weight": 1.0
+          }
+        ],
+        "var_threshold": -4.0
+      }
+    }
+  ],
   "properties": {
     "budget": {
       "anyOf": [

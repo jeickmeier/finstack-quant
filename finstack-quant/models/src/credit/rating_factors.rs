@@ -145,6 +145,7 @@ mod tests {
         assert_eq!(table.get_factor(CreditRating::AAA).expect("AAA"), 1.0);
         assert_eq!(table.get_factor(CreditRating::AAPlus).expect("AA+"), 10.0);
         assert_eq!(table.get_factor(CreditRating::A).expect("A"), 120.0);
+        assert_eq!(table.get_factor(CreditRating::BB).expect("BB"), 1350.0);
         assert_eq!(
             table.get_factor(CreditRating::BBMinus).expect("BB-"),
             1766.0

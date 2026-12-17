@@ -40,13 +40,15 @@ class CreditPolicy:
         Minimum EBITDA/interest coverage in turns before a warning. ``None``
         uses the Rust default ``1.5``.
     config : CheckConfig | dict | None
-        Comparison and reporting policy of the suite. ``None`` compares
-        identities exactly; state a tolerance for floating-point models.
+        Comparison and reporting policy of the suite. Omitting this keyword
+        or passing ``None`` selects the default exact comparison. Supply a
+        tolerance for floating-point models. In JSON, omit the field to use
+        the default. An explicit ``null`` is invalid.
 
     Examples
     --------
     >>> from finstack_quant.statements_analytics import CreditPolicy
-    >>> CreditPolicy(leverage_warn=(4.0, 6.0)).leverage_warn
+    >>> CreditPolicy(leverage_warn=(4.0, 6.0), config=None).leverage_warn
     (4.0, 6.0)
     >>> CreditPolicy().coverage_min_warn is None
     True
@@ -179,13 +181,15 @@ class ThreeStatementPolicy:
         same form. Without it the retained-earnings reconciliation, and so
         the suite, is incomplete.
     config : CheckConfig | dict | None
-        Comparison and reporting policy of the suite. ``None`` compares
-        identities exactly; state a tolerance for floating-point models.
+        Comparison and reporting policy of the suite. Omitting this keyword
+        or passing ``None`` selects the default exact comparison. Supply a
+        tolerance for floating-point models. In JSON, omit the field to use
+        the default. An explicit ``null`` is invalid.
 
     Examples
     --------
     >>> from finstack_quant.statements_analytics import ThreeStatementPolicy
-    >>> policy = ThreeStatementPolicy(opening_cash={"date": "2025-01-01", "value": 80.0})
+    >>> policy = ThreeStatementPolicy(opening_cash={"date": "2025-01-01", "value": 80.0}, config=None)
     >>> policy.opening_cash["value"]
     80.0
     >>> ThreeStatementPolicy().opening_cash is None

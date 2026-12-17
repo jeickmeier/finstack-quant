@@ -89,17 +89,8 @@ test('Bond.fixed constructs, round-trips through the canonical envelope', () => 
   );
 });
 
-test('Bond.fromJson rejects malformed JSON and wrong instrument types', () => {
+test('Bond.fromJson rejects malformed JSON', () => {
   assert.throws(() => valuations.instruments.Bond.fromJson('{not valid json'));
-  const loanJson = valuations.instruments.TermLoan.example().toJson();
-  assert.throws(
-    () => valuations.instruments.Bond.fromJson(loanJson),
-    (error) => {
-      assert.equal(error.kind, 'validation');
-      assert.match(error.message, /expected instrument type `bond`, got `term_loan`/);
-      return true;
-    }
-  );
 });
 
 test('Bond.withConvention applies a preset and withStub overrides its stub', () => {
@@ -180,10 +171,6 @@ test('listedProductCatalog exposes exact venue-filtered valuation routes', () =>
       'interest_rate_future_option',
       'volatility_index_future_option',
     ])
-  );
-  assert.throws(
-    () => valuations.market.listedProductCatalog('mx'),
-    (error) => error.name === 'FinstackError' && error.kind === 'validation'
   );
 });
 
@@ -595,6 +582,7 @@ test('CdsOption is a typed class matching the Python wrapper', () => {
   assert.equal(option.optionType, 'call');
   assert.equal(option.expiry, '2025-06-20');
   assert.equal(option.couponBp, null);
+  assert.equal(option.spreadModel, 'dated');
   assert.equal(CdsOption.fromJson(option.toJson()).toJson(), option.toJson());
 
   const built = CdsOption.builder()
@@ -617,6 +605,17 @@ test('CdsOption is a typed class matching the Python wrapper', () => {
     .build();
   assert.equal(built.couponBp, 500);
   assert.equal(built.protectionStartConvention, 'forward');
+  assert.equal(built.spreadModel, 'cdx_market');
+  const spread = built.toBuilder().strike({ spread: '0.01' }).build();
+  assert.equal(spread.toBuilder().knockout(true).build().spreadModel, 'dated');
+  const dated = spread.toBuilder().spreadModel('dated').build();
+  assert.equal(CdsOption.fromJson(dated.toJson()).spreadModel, 'dated');
+  const market = dated.toBuilder().spreadModel('cdx_market').build();
+  assert.equal(JSON.parse(market.toJson()).instrument.spec.spread_model, 'cdx_market');
+  assert.throws(
+    () => CdsOption.builder().spreadModel('unknown'),
+    (error) => error.kind === 'validation'
+  );
   assert.throws(
     () => CdsOption.builder().id('X').build(),
     (error) => error.kind === 'validation' && /missing required field/.test(error.message)

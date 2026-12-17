@@ -142,6 +142,8 @@ mod parametric_curve;
 mod price_curve;
 /// Serializable rate-curve calibration replay conventions.
 mod rate_calibration;
+/// Dated market quotes for short-end curve reconstruction.
+mod short_rate_quotes;
 
 pub use base_correlation::{
     BaseCorrelationCurve, BaseCorrelationCurveBuilder, CorrelationShapeReport,
@@ -165,3 +167,4 @@ pub use rate_calibration::{
     RateCalibrationFutureContractId, RateCalibrationMethod, RateCalibrationOisCompounding,
     RateCalibrationPillar, RateCalibrationQuote, RateCalibrationRecipe, RateQuoteBinding,
 };
+pub use short_rate_quotes::{ShortRatePeriod, ShortRateQuotes, TermBasisQuotes};

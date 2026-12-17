@@ -1,8 +1,8 @@
 /**
  * `analytics.Performance.periodStats` non-finite ratio facade tests.
  *
- * `PeriodStats` documents three ratios that reach `+∞` when a sample has wins
- * and no losses (`payoff_ratio`, `profit_factor`, `cpc_index`).  Those fields
+ * With wins and no losses, `profit_factor` reaches `+∞` while `payoff_ratio`
+ * and `cpc_index` are undefined and return `NaN`. Those fields
  * carry `#[serde(with = "core::wire::non_finite_f64")]` so the *JSON* wire form
  * can round-trip them — `serde_json` writes a bare `f64::INFINITY` as `null`
  * and then refuses to read `null` back as an `f64`.
@@ -49,7 +49,7 @@ const DATES = ['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-
 /** Five month-ends — aggregates to five separate monthly periods. */
 const MONTH_END_DATES = ['2024-01-31', '2024-02-29', '2024-03-31', '2024-04-30', '2024-05-31'];
 
-/** The three ratios documented to reach `+∞`. */
+/** Ratios documented to reach `+∞`. */
 const INFINITE_RATIOS = ['profit_factor'];
 
 /**
@@ -73,7 +73,7 @@ function periodStats(dates, returns) {
 
 /**
  * All-positive within a single month: one winning period and no losing period,
- * so every ratio denominator is zero and the ratios are `+∞`.
+ * so profit factor is `+∞`.
  */
 function allWinningStats() {
   return periodStats(DATES, [0.01, 0.02, 0.03, 0.01, 0.02]);
@@ -87,22 +87,16 @@ function mixedStats() {
   return periodStats(MONTH_END_DATES, [0.03, -0.02, 0.04, -0.01, 0.02]);
 }
 
-test('periodStats returns a plain object, not an ES2015 Map', () => {
+test('non-finite ratios reach JS as the number Infinity, not a sentinel string', () => {
   const stats = allWinningStats();
   assert.equal(typeof stats, 'object');
   assert.ok(!(stats instanceof Map), 'result must not be an ES2015 Map');
-});
-
-test('all-winning sample actually exercises the +Infinity path', () => {
-  const stats = allWinningStats();
   assert.equal(stats.win_rate, 1.0, 'fixture no longer has a 100% win rate');
-  assert.ok(Number.isNaN(stats.avg_loss));
-  assert.ok(Number.isNaN(stats.payoff_ratio));
-  assert.ok(Number.isNaN(stats.cpc_index));
-});
-
-test('non-finite ratios reach JS as the number Infinity, not a sentinel string', () => {
-  const stats = allWinningStats();
+  // A one-sided sample has no loss-normalized ratios or Kelly estimate.
+  for (const field of ['avg_loss', 'payoff_ratio', 'cpc_index', 'kelly_risk_fraction']) {
+    assert.equal(typeof stats[field], 'number', field);
+    assert.ok(Number.isNaN(stats[field]), `${field} must be NaN`);
+  }
   for (const field of INFINITE_RATIOS) {
     assert.equal(
       typeof stats[field],
@@ -115,27 +109,10 @@ test('non-finite ratios reach JS as the number Infinity, not a sentinel string',
       `${field} must be Infinity, got ${JSON.stringify(stats[field])}`
     );
   }
-});
-
-test('Infinity ratios compare numerically', () => {
-  // The regression this guards: a string `"inf"` makes every numeric
-  // comparison silently false rather than throwing.
-  const stats = allWinningStats();
-  for (const field of INFINITE_RATIOS) {
-    assert.ok(stats[field] > 2, `${field} > 2 must hold for an infinite ratio`);
-    assert.ok(Number.isFinite(stats[field]) === false, `${field} must be non-finite`);
-  }
-});
-
-test('finite fields are unaffected and stay numeric', () => {
-  const stats = allWinningStats();
   for (const field of ['best', 'worst', 'win_rate', 'avg_return', 'avg_win']) {
     assert.equal(typeof stats[field], 'number', `${field} must be a number`);
     assert.ok(Number.isFinite(stats[field]), `${field} must be finite`);
   }
-  // One-sided observed samples have no loss-normalized Kelly estimate.
-  assert.equal(typeof stats.kelly_risk_fraction, 'number');
-  assert.ok(Number.isNaN(stats.kelly_risk_fraction));
 });
 
 test('a mixed sample keeps every ratio finite and numeric', () => {

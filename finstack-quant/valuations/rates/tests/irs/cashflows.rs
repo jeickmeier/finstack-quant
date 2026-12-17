@@ -227,12 +227,38 @@ fn test_irs_fixed_leg_semiannual_schedule() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of).unwrap();
-
-    // 2 years: 4 semiannual + 8 quarterly = 12 total
-    assert!(
-        schedule.len() >= 4,
-        "Should have at least 4 semiannual payments"
+    use finstack_quant_core::cashflow::CFKind;
+    let schedule = swap.cashflow_schedule(&market, as_of).unwrap();
+    let dates = |kind| {
+        schedule
+            .get_flows()
+            .iter()
+            .filter(|flow| flow.get_kind() == kind)
+            .map(|flow| flow.get_date())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(schedule.get_flows().len(), 12);
+    assert_eq!(
+        dates(CFKind::Fixed),
+        [
+            date!(2024 - 07 - 01),
+            date!(2025 - 01 - 01),
+            date!(2025 - 07 - 01),
+            date!(2026 - 01 - 01),
+        ]
+    );
+    assert_eq!(
+        dates(CFKind::Floating),
+        [
+            date!(2024 - 04 - 01),
+            date!(2024 - 07 - 01),
+            date!(2024 - 10 - 01),
+            date!(2025 - 01 - 01),
+            date!(2025 - 04 - 01),
+            date!(2025 - 07 - 01),
+            date!(2025 - 10 - 01),
+            date!(2026 - 01 - 01),
+        ]
     );
 }
 
@@ -722,57 +748,6 @@ fn test_regular_eom_schedule_under_stub_rule_is_not_tagged_stub() {
         fixed_stub_count, 0,
         "regular EOM fixed coupons should not be classified as stub cashflows"
     );
-}
-
-#[test]
-fn test_irs_different_frequencies() {
-    // Fixed semiannual, float quarterly
-    let swap = InterestRateSwap::builder()
-        .id("IRS-DIFF-FREQ".into())
-        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .side(PayReceive::Receive)
-        .fixed_leg(finstack_quant_valuations_rates::FixedLegSpec {
-            discount_curve_id: "USD_OIS".into(),
-            rate: rust_decimal::Decimal::try_from(0.05).expect("valid"),
-            frequency: Tenor::semi_annual(),
-            day_count: DayCount::Thirty360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: None,
-            stub: StubKind::None,
-            start: date!(2024 - 01 - 01),
-            end: date!(2026 - 01 - 01),
-
-            payment_lag_days: 0,
-            end_of_month: false,
-        })
-        .float_leg(finstack_quant_valuations_rates::FloatLegSpec {
-            discount_curve_id: "USD_OIS".into(),
-            index_id: "USD_LIBOR_3M".into(),
-            forward_curve_id: "USD_LIBOR_3M".into(),
-            spread_bp: rust_decimal::Decimal::try_from(0.0).expect("valid"),
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: None,
-            fixing_calendar_id: None,
-            stub: StubKind::None,
-            reset_lag_days: 0, // Use 0 for spot-starting swaps to avoid needing historical fixings
-            compounding: Default::default(),
-            payment_lag_days: 0,
-            end_of_month: false,
-            start: date!(2024 - 01 - 01),
-            end: date!(2026 - 01 - 01),
-        })
-        .build()
-        .unwrap();
-
-    let market = build_test_curves();
-    let as_of = date!(2024 - 01 - 01);
-
-    let schedule = swap.dated_cashflows(&market, as_of).unwrap();
-
-    // 2 years: 4 semiannual fixed + 8 quarterly float = 12
-    assert!(schedule.len() >= 4, "Should have multiple cashflows");
 }
 
 #[test]

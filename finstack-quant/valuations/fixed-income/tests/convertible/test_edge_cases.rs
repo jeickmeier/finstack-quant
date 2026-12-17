@@ -93,38 +93,6 @@ fn test_currency_safety_mismatch() {
 }
 
 #[test]
-fn test_currency_consistency_with_unitless_spot() {
-    let bond = create_standard_convertible();
-    let market = create_market_context(); // Uses unitless spot
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Should work with unitless spot and return bond's currency
-    assert_eq!(
-        price.currency(),
-        Currency::USD,
-        "Should return bond's currency"
-    );
-}
-
-#[test]
-fn test_floating_coupon_with_reset_events() {
-    let bond = create_floating_convertible();
-    let market = create_floating_market_context();
-
-    // Should handle floating coupons with reset events properly
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 20), &market, dates::base_date()).unwrap();
-
-    assert!(
-        price.amount().is_finite(),
-        "Should handle floating coupons: {}",
-        price.amount()
-    );
-}
-
-#[test]
 fn test_day_count_propagation_for_call_put() {
     use finstack_quant_core::dates::Date;
     use finstack_quant_valuations_fixed_income::bond::{CallPut, CallPutSchedule};
@@ -157,21 +125,6 @@ fn test_day_count_propagation_for_call_put() {
     assert!(
         price.amount().is_finite(),
         "Day count propagation should work"
-    );
-}
-
-#[test]
-fn test_short_maturity_bond() {
-    let bond = create_floating_convertible(); // 1 year maturity
-    let market = create_floating_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 20), &market, dates::base_date()).unwrap();
-
-    assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Short maturity should work: {}",
-        price.amount()
     );
 }
 

@@ -251,39 +251,6 @@ mod tests {
     use std::sync::Arc;
     use time::macros::date;
 
-    /// 2-year 10% semi-annual bullet at par-100.
-    ///
-    /// 4 coupons × 5.0 = 20.0, plus 100 redemption = 120.0 total inflow.
-    /// MOIC = 120 / 100 = 1.20.
-    #[test]
-    fn moic_to_maturity_for_par_10pct_2y_is_1_20() {
-        let bond = Bond::fixed(
-            "L",
-            Money::from((100_i64, Currency::USD)),
-            Rate::from_percent(10.0).expect("valid rate fixture"),
-            date!(2024 - 01 - 15),
-            date!(2026 - 01 - 15),
-            finstack_quant_core::dates::StubKind::ShortFront,
-            "USD-OIS",
-        )
-        .unwrap();
-
-        let curves = Arc::new(MarketContext::new());
-        let mut ctx = MetricContext::new(
-            Arc::new(bond),
-            curves,
-            date!(2024 - 01 - 15),
-            Money::from((100_i64, Currency::USD)),
-            MetricContext::default_config(),
-        );
-
-        let moic = MoicCalculator.calculate(&mut ctx).unwrap();
-        assert!(
-            (moic - 1.20).abs() < 1e-3,
-            "expected MOIC ≈ 1.20, got {moic}"
-        );
-    }
-
     #[test]
     fn lifetime_moic_retains_already_paid_coupons() {
         let bond = Bond::fixed(
@@ -343,6 +310,11 @@ mod tests {
         );
 
         let moic_mat = MoicCalculator.calculate(&mut ctx).unwrap();
+        // Four semiannual coupons of 5 plus a par redemption of 100.
+        assert!(
+            (moic_mat - 1.20).abs() < 1e-3,
+            "expected MOIC of 1.20, got {moic_mat}"
+        );
         let moic_worst = MoicToWorstCalculator.calculate(&mut ctx).unwrap();
         assert!(
             (moic_mat - moic_worst).abs() < 1e-9,

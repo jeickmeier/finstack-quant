@@ -1,7 +1,7 @@
 # Valuations Benchmarks
 
-Criterion benchmarks for valuation pricing, cashflows, and risk. Cross-family
-and umbrella-risk targets (5) are declared in [`Cargo.toml`](../Cargo.toml),
+Criterion benchmarks for valuation pricing, cashflows, risk and schema validation.
+The six umbrella targets are declared in [`Cargo.toml`](../Cargo.toml),
 while family-specific targets (32) live in their owning family crate's
 `benches/` directory and `Cargo.toml` (`rates`, `fixed-income`, `credit`,
 `equity`, `fx`, `exotics`, `structured-credit`). Calibrated credit CS01
@@ -18,6 +18,9 @@ Run commands from the repository root. Prefer the scoped task while iterating:
 ```bash
 # Measure one target
 mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing
+
+# Compare fresh compilation with a warmed bond validator
+mise run rust-bench-crate -- finstack-quant-valuations validator_cache
 
 # Select case IDs with a regular expression
 mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing --filter '^bond_pv/5Y$'
@@ -90,6 +93,7 @@ are tracked separately from performance measurements.
 | `swaption_pricing` | `rates` | Black-76 PV, SABR-implied volatility, Greeks, forward swap rate, and annuity |
 | `fourier_var_pricing` | umbrella | Taylor historical VaR for a bond with 250/1,000 single-tenor scenarios and 1,000 three-tenor scenarios with alternating rate grids and rotating factor order |
 | `cashflow_generation` | umbrella | Bond/swap cashflows, fixed schedule construction, and compensated summation |
+| `validator_cache` | umbrella | Compile and validate the published bond example on each call, then measure the warmed public lookup and validation on the same payload. Both cases render the schema and check the verdict outside the timing loop. |
 | `linear_rates` | `rates` | Deposit, FRA, basis swap, cap/floor PV and Greeks, repo, and interest-rate future |
 | `mc_pricing` | `rates` | Hull-White Bermudan swaption LSMC and tree pricing, with per-price preparation versus a prepared tree |
 | `mc_exotics_pricing` | `exotics` | Explicit GBM Asian MC, lookback MC, continuous/quarterly barriers with GBM/Heston/PDE, and analytical barrier FD Greeks |

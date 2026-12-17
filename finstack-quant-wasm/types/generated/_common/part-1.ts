@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeedWire, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeedWire, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis, WaterfallStyle, WeightingMethod } from './part-0.js';
 
 /**
  * Interest Rate Future instrument.
@@ -930,14 +930,14 @@ export interface CollateralSpec {
  * - Business-day rule and payment calendar from the region's record in the
  *   CDS convention registry (North America: Following on `usny`)
  * - Accrual-on-default included in premium leg
- * - Settlement: T+3 (North America), T+1 (Europe post-2009)
+ * - Standard spot cash settles at T+3 business days and protection pays at default.
  *
  * ## Integration Method
  *
- * Protection and accrual-on-default legs use one piecewise-analytical
- * integration engine. Hazard- and discount-curve knots are mandatory
- * boundaries; configurable intra-knot substeps control the additional
- * resolution between those boundaries.
+ * The standard clean model integrates default and accrual together over
+ * civil days, splitting at intensity changes and interpolating log discount
+ * factors. Explicit payment delays shift default-contingent cash flows
+ * by the requested number of business days.
  *
  * ## References
  *
@@ -1115,7 +1115,8 @@ export interface ProtectionLegSpec {
    */
   recovery_rate: number;
   /**
-   * Settlement delay in business days.
+   * Business days from default to protection payment. Standard CDS pay
+   * at default (zero). Spot upfront and accrued cash settle independently.
    */
   settlement_delay: number;
 }
@@ -1434,10 +1435,8 @@ export interface CdsOption {
    * (e.g., `100` for the standard CDX.NA.IG coupon, `500` for the
    * standard CDX.NA.HY coupon). When `None`, the synthetic underlying
    * CDS uses `strike` as its running coupon — the appropriate single-name
-   * SNAC default where the trade is struck at the par spread. For CDS
-   * index options where the index has a fixed standard coupon different
-   * from the option strike, set this explicitly so the strike-adjustment
-   * term `H(K) = ξN(c − K)A(K)` (DOCS 2055833 Eq. 2.4) is populated.
+   * default when the trade is struck at the underlying spread. For
+   * index options supply the coupon explicitly.
    */
   coupon_bp?: DecimalWire | null;
   /**
@@ -1466,8 +1465,7 @@ export interface CdsOption {
    * Current index factor `f` at valuation: the surviving fraction of the
    * original index notional, in `(0, 1]`. Defaults to `1.0` (no settled
    * defaults) and scales the notional only when `underlying_is_index`.
-   * See [`Self::strike_index_factor`] for the original factor `f0`
-   * attached to a clean-price strike.
+   * See [`Self::strike_index_factor`] for the original factor at inception.
    */
   index_factor?: number;
   /**
@@ -1502,10 +1500,8 @@ export interface CdsOption {
    * valuation date, as a decimal fraction of the original index notional
    * in `[0, 1]`. Defaults to `0.0`.
    *
-   * Bloomberg CDSO treats index options as no-knockout. Settled losses
-   * after option inception are therefore deterministic payoff adjustments
-   * at exercise (DOCS 2055833 Eq. 2.5 and DOCS 2151513). Single-name
-   * options knock out instead and must leave this at `0.0`.
+   * Exercise-entitled loss cannot exceed the decrease in the index
+   * factor since inception. Single-name options must leave this at zero.
    */
   realized_loss?: number;
   /**
@@ -1521,21 +1517,21 @@ export interface CdsOption {
    */
   settlement: SettlementType;
   /**
+   * Spread-to-cash mapping, variance clock and risk quotation convention.
+   * Non-knockout indices default to CDX market quotes. Single names
+   * and knockout contracts default to full dated CDS valuation.
+   */
+  spread_model?: CdsOptionSpreadModel | null;
+  /**
    * Typed option strike: a decimal forward spread (`{"spread": "0.0325"}`)
    * or a clean price in percentage points (`{"clean_price_pct": "107.0"}`).
    */
   strike: CdsOptionStrike;
   /**
-   * Original index factor `f0` attached to the option strike.
-   *
-   * Distinct from [`Self::index_factor`], which is the current factor
-   * `f` at valuation: defaults settled between option strike and
-   * valuation reduce `f` below `f0`. A clean-price strike quotes the
-   * price on `f0` notional, so its deterministic payoff term scales by
-   * `f0 / f`; the strike factor is therefore required for clean-price
-   * strikes (`CdsOptionStrike::CleanPricePct`) and must not be inferred
-   * from the current factor after a default. Rejected for spread
-   * strikes, whose payoff does not reference it.
+   * Original surviving fraction `f0` at strike inception, in
+   * `[index_factor, 1]`. Required for both strike types on indices.
+   * It scales contractual exercise cash and stays fixed after defaults.
+   * Omit for a single name.
    */
   strike_index_factor?: number | null;
   /**
@@ -1549,11 +1545,9 @@ export interface CdsOption {
   /**
    * If true, the underlying is a CDS index; else single-name CDS.
    *
-   * The Bloomberg CDSO model treats the two cases differently in the
-   * no-knockout calibration `F_0 = E[V_te]` (DOCS 2055833 §1.2): index
-   * options trade no-knockout and the calibration target includes the
-   * `(1−R)·(1−q_te)` FEP-equivalent contribution; single-name options
-   * knock out on default and skip it.
+   * A non-knockout index includes expected front-end loss in the
+   * calibration target. For a single name, any protection on a default
+   * before expiry is a separate contingent payment to the payer.
    */
   underlying_is_index?: boolean;
   /**
@@ -9616,6 +9610,85 @@ export interface PiecewiseLinearAdjustment {
   segments: CurveAdjustmentSegment[];
 }
 /**
+ * Short-end quotes supplied alongside a projection curve for market quote risk.
+ *
+ * These observations describe the inputs to a reconstruction. They do not
+ * certify that an earlier calibration ran or matched the stored factors.
+ */
+export interface ShortRateQuotes {
+  /**
+   * Cash and basis quotes for term projection from the overnight curve.
+   */
+  basis?: TermBasisQuotes | null;
+  /**
+   * Common currency of the quotes and linked curves.
+   */
+  currency: Currency;
+  /**
+   * Identifier of the discount curve used with this projection curve.
+   */
+  discount_curve_id: Id;
+  /**
+   * ACT/360 quotes in strictly increasing maturity order. Accruals may
+   * overlap. These are overnight swap quotes when `basis` is present,
+   * otherwise they are direct term-index cash and forward rates.
+   */
+  periods: ShortRatePeriod[];
+}
+/**
+ * Cash deposit and term-versus-overnight basis swap with two regular quarters.
+ * The term schedule uses unadjusted accrual boundaries. Only overnight
+ * payments use the supplied business-day lag and calendar.
+ */
+export interface TermBasisQuotes {
+  /**
+   * Registered holiday calendar used to advance overnight payment dates.
+   */
+  calendar_id: Id;
+  /**
+   * Annual simple deposit rate in decimal units on ACT/360.
+   */
+  cash_rate: number;
+  /**
+   * Second accrual end and basis swap maturity, six months after spot.
+   */
+  end: DateWire;
+  /**
+   * Deposit maturity and first accrual end, three months after spot.
+   */
+  first_end: DateWire;
+  /**
+   * Business days from each overnight accrual end to its payment date.
+   */
+  overnight_payment_lag: number;
+  /**
+   * Spot date shared by the deposit and basis swap.
+   */
+  spot: DateWire;
+  /**
+   * Annual spread added to the overnight leg, in decimal units on ACT/360
+   * (e.g. `0.0001` for one basis point).
+   */
+  spread: number;
+}
+/**
+ * One market quote over an explicitly dated ACT/360 accrual period.
+ */
+export interface ShortRatePeriod {
+  /**
+   * Adjusted accrual end date, exclusive.
+   */
+  end: DateWire;
+  /**
+   * Annual simple ACT/360 rate in decimal units, e.g. `0.04` for 4%.
+   */
+  rate: number;
+  /**
+   * Adjusted accrual start date, inclusive.
+   */
+  start: DateWire;
+}
+/**
  * Source interpolation and a single accumulated transformation, never a chain
  * of nested curves. The adjustment is stored as its piecewise-linear derivative
  * so evaluating beyond a completed triangular shock does not subtract large
@@ -9652,7 +9725,7 @@ export interface HazardCalibrationRecipe {
     [k: string]: unknown;
   };
   /**
-   * Original par-spread or upfront inputs used to calibrate the curve.
+   * Original par-spread, conventional quoted-spread or upfront inputs.
    */
   calibration_inputs: HazardCalibrationInput[];
   /**

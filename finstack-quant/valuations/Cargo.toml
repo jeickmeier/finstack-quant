@@ -62,6 +62,10 @@ harness = false
 name = "fd_greeks"
 harness = false
 
+[[bench]]
+name = "validator_cache"
+harness = false
+
 [[bin]]
 name = "gen_schemas"
 path = "src/bin/gen_schemas.rs"

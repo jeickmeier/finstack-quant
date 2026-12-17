@@ -15,19 +15,6 @@ fn make_phi_points() -> Vec<(f64, f64)> {
 }
 
 #[test]
-fn test_valid_params() {
-    let params = CheyetteRoughVolParams::new(
-        0.03,
-        make_sigma_base(),
-        make_hurst(0.1),
-        1.5,
-        -0.3,
-        &make_phi_points(),
-    );
-    assert!(params.is_ok());
-}
-
-#[test]
 fn serde_round_trip_preserves_required_curves_and_path_state() {
     let params = CheyetteRoughVolParams::new(
         0.03,
@@ -274,7 +261,7 @@ fn test_phi_points_values_must_be_finite() {
 }
 
 #[test]
-fn test_phi_flat_extrapolation_left() {
+fn test_phi_flat_extrapolation_at_both_ends() {
     let params = CheyetteRoughVolParams::new(
         0.03,
         make_sigma_base(),
@@ -287,20 +274,6 @@ fn test_phi_flat_extrapolation_left() {
 
     assert!((params.phi(0.0) - 0.02).abs() < 1e-15);
     assert!((params.phi(0.5) - 0.02).abs() < 1e-15);
-}
-
-#[test]
-fn test_phi_flat_extrapolation_right() {
-    let params = CheyetteRoughVolParams::new(
-        0.03,
-        make_sigma_base(),
-        make_hurst(0.1),
-        1.5,
-        -0.3,
-        &[(1.0, 0.02), (5.0, 0.03)],
-    )
-    .expect("valid");
-
     assert!((params.phi(10.0) - 0.03).abs() < 1e-15);
 }
 
@@ -351,6 +324,7 @@ fn test_process_dim() {
 
     assert_eq!(process.dim(), 2);
     assert_eq!(process.num_factors(), 3);
+    assert_eq!(process.metadata().process_type, "CheyetteRoughVol");
 }
 
 #[test]
@@ -429,21 +403,4 @@ fn test_populate_path_state_at_t_zero() {
         (short_rate - 0.02).abs() < 1e-14,
         "Expected short_rate = 0.02, got {short_rate}"
     );
-}
-
-#[test]
-fn test_metadata() {
-    let params = CheyetteRoughVolParams::new(
-        0.03,
-        make_sigma_base(),
-        make_hurst(0.1),
-        1.5,
-        -0.3,
-        &make_phi_points(),
-    )
-    .expect("valid");
-    let process = CheyetteRoughVolProcess::new(params);
-    let meta = process.metadata();
-
-    assert_eq!(meta.process_type, "CheyetteRoughVol");
 }

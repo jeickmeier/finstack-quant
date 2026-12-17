@@ -326,50 +326,6 @@ fn test_params_validate_default_succeeds() {
 }
 
 #[test]
-fn test_standard_gearing_applies_to_spread() {
-    // Standard: (Index + Spread) * Gearing
-    let params = FloatingRateParams {
-        spread_bp: 100.0,
-        gearing: 2.0,
-        gearing_includes_spread: true,
-        ..Default::default()
-    };
-    assert!(params.gearing_includes_spread);
-    assert_eq!(params.spread_bp, 100.0);
-    assert_eq!(params.gearing, 2.0);
-
-    // 3% index + 1% spread = 4%, then * 2 = 8%
-    let rate = calculate_floating_rate(0.03, &params);
-    assert!(
-        (rate - 0.08).abs() < 0.0001,
-        "Standard: (3% + 1%) * 2 = 8%, got {}",
-        rate
-    );
-}
-
-#[test]
-fn test_affine_gearing_applies_only_to_index() {
-    // Affine: (Index * Gearing) + Spread
-    let params = FloatingRateParams {
-        spread_bp: 100.0,
-        gearing: 2.0,
-        gearing_includes_spread: false,
-        ..Default::default()
-    };
-    assert!(!params.gearing_includes_spread);
-    assert_eq!(params.spread_bp, 100.0);
-    assert_eq!(params.gearing, 2.0);
-
-    // (3% * 2) + 1% = 6% + 1% = 7%
-    let rate = calculate_floating_rate(0.03, &params);
-    assert!(
-        (rate - 0.07).abs() < 0.0001,
-        "Affine: (3% * 2) + 1% = 7%, got {}",
-        rate
-    );
-}
-
-#[test]
 fn test_standard_vs_affine_difference() {
     // The difference between standard and affine is: Spread * (Gearing - 1)
     // With 100 bp spread and 2x gearing: 100 * (2 - 1) = 100 bp = 1%
@@ -388,6 +344,14 @@ fn test_standard_vs_affine_difference() {
 
     let rate_standard = calculate_floating_rate(0.03, &standard);
     let rate_affine = calculate_floating_rate(0.03, &affine);
+    assert!(
+        (rate_standard - 0.08).abs() < 0.0001,
+        "Expected (3% + 1%) × 2 = 8%, got {rate_standard}"
+    );
+    assert!(
+        (rate_affine - 0.07).abs() < 0.0001,
+        "Expected (3% × 2) + 1% = 7%, got {rate_affine}"
+    );
 
     // Standard is higher by exactly Spread * (Gearing - 1) = 1%
     let diff = rate_standard - rate_affine;

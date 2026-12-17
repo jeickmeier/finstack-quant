@@ -905,8 +905,23 @@ class PortfolioOptimizationResult(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.portfolio import PortfolioOptimizationResult
-        >>> restored = PortfolioOptimizationResult.from_json(result.to_json())  # doctest: +SKIP
+        >>> from finstack_quant import portfolio
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant.valuations.instruments import Bond
+        >>> bond = Bond.example()
+        >>> holding = portfolio.Position("B", bond, 1.0)
+        >>> book = portfolio.Portfolio.builder("book", "USD", "2025-01-15").position(holding).build()
+        >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, book.as_of, 0.04, "act_365f"))
+        >>> objective = portfolio.Objective.maximize(
+        ...     portfolio.MetricExpr.weighted_sum(portfolio.PerPositionMetric.pv_base())
+        ... )
+        >>> spec = portfolio.PortfolioOptimizationSpec(book, objective).with_constraint(
+        ...     portfolio.Constraint.budget(1.0)
+        ... )
+        >>> result = portfolio.optimize_portfolio(spec, market)
+        >>> restored = portfolio.PortfolioOptimizationResult.from_json(result.to_json())
+        >>> restored.optimal_weights
+        {'B': 1.0}
         """
         ...
 

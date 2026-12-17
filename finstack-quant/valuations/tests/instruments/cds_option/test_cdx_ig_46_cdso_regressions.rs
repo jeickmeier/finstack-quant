@@ -1,29 +1,51 @@
-//! Public-surface regression for the `cdx_ig_46_payer_atm_jun26` Bloomberg
-//! CDSO golden: supplied-curve NPV and a zero-bump hazard rebootstrap.
+//! Regression checks through the IG 46 instrument and calibrated market.
+//! The golden runner compares the original ticket to the archived screen.
 
-#![allow(clippy::expect_used)]
-
-use super::common::cdx_ig_46_fixture;
-use finstack_quant_calibration::recalibration::bump_hazard_spreads;
+use super::cdx_ig_46::cdx_ig_46_fixture;
+use finstack_quant_calibration::recalibration::{bump_hazard_spreads, pricing_options};
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
+    CdsOptionSpreadModel, CdsOptionStrike,
+};
 use finstack_quant_valuations::market::conventions::CdsValuationConvention;
 use finstack_quant_valuations::market::conventions::ids::CdsDocClause;
+use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::recalibration::QuoteBump;
+use rust_decimal::Decimal;
 use time::macros::date;
 
-/// Internal regression on the single-maturity quote. The external comparison
-/// runs separately in the golden runner with the captured USD 6 tolerance.
+/// The IG 46 coupon gives two directly quoted ways to specify a par strike.
+/// Exercise conversion, including its treatment in risk, belongs to the pricer.
 #[test]
-fn cdx_ig_46_npv_on_supplied_curve() {
-    let (option, market) = cdx_ig_46_fixture();
-    let pv = option
-        .value(&market, date!(2026 - 05 - 07))
-        .expect("price option")
-        .amount();
-    // Independent QuantLib schedules reprice all 15 S531 OIS quotes within 2e-10 bp
-    // using adjusted ACT/360 accruals and a two-business-day payment lag. Rebuilding
-    // S531 with the former swap schedules gives USD 118,354.485647 for the same payer.
-    assert!((pv - 118_354.318_462_527_87).abs() < 1e-4, "CDSO NPV {pv}");
+fn cdx_ig_46_par_spread_and_price_strikes_match() {
+    let as_of = date!(2026 - 05 - 07);
+    let (mut option, market) = cdx_ig_46_fixture();
+    assert_eq!(option.coupon_bp, Some(Decimal::from(100)));
+    let keys = [
+        MetricId::Dv01,
+        MetricId::Recovery01,
+        MetricId::Cs01,
+        MetricId::Delta,
+        MetricId::Gamma,
+        MetricId::Vega,
+    ];
+    for model in [None, Some(CdsOptionSpreadModel::Dated)] {
+        option.spread_model = model;
+        let [spread, price] = [
+            CdsOptionStrike::Spread(Decimal::new(1, 2)),
+            CdsOptionStrike::CleanPricePct(Decimal::from(100)),
+        ]
+        .map(|strike| {
+            option.strike = strike;
+            option
+                .price_with_metrics(&market, as_of, &keys, pricing_options())
+                .expect("IG 46 par strike")
+        });
+        assert_eq!(spread.value, price.value, "{model:?}");
+        for key in &keys {
+            assert_eq!(spread.measures[key], price.measures[key], "{model:?} {key}");
+        }
+    }
 }
 
 #[test]

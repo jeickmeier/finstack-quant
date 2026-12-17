@@ -229,10 +229,11 @@ pub(crate) fn register_bond_metrics(
             (CleanPrice, CleanPriceCalculator),
             (CleanPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Clean),
             (DirtyPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Dirty),
-            (Ytm, YtmCalculator { compounding: YieldCompounding::Street }),
+            (Ytm, YtmCalculator::Bond(YieldCompounding::Street)),
+            (OptionFreeYtm, YtmCalculator::OptionFree),
             (Ytw, YtwCalculator),
             (JapaneseSimpleYield, JapaneseSimpleYieldCalculator),
-            (MoosmullerYtm, YtmCalculator { compounding: YieldCompounding::Moosmuller }),
+            (MoosmullerYtm, YtmCalculator::Bond(YieldCompounding::Moosmuller)),
 
             (DurationMac, MacaulayDurationCalculator),
             (DurationMod, ModifiedDurationCalculator),

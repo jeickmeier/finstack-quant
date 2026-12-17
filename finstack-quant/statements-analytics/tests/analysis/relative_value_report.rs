@@ -199,6 +199,8 @@ fn regression_dimension_matches_the_hand_calculation() {
     close(dim.signal.expect("used"), 52.5 / (350.0_f64 / 3.0).sqrt());
     assert_eq!(dim.excluded_reason, None);
 
+    assert!(report.companies.iter().any(|c| c.id.as_str() == "P5"));
+
     // Subject first, then peers with both metrics; P5 has no point.
     let expected = [
         ("SUBJ", 2.5, 300.0, 247.5),
@@ -273,17 +275,6 @@ fn used_dimensions_agree_exactly_with_the_score() {
     );
     // Spread level is rich when high: its signal is the negated z-score.
     close(signals[1], -used[1].z_score.expect("peers differ"));
-}
-
-#[test]
-fn peer_missing_one_metric_drops_only_its_pair() {
-    let report = report(vec![spread_on_leverage(1.0)]);
-    let dim = &report.dimensions[0];
-    assert!(!dim.points.iter().any(|p| p.company_id.as_str() == "P5"));
-    assert_eq!(dim.regression.as_ref().expect("fit").n, 4);
-    // P5 still counts in the Y statistics and has a row in the table.
-    assert_eq!(dim.peer_stats.as_ref().expect("stats").count, 5);
-    assert!(report.companies.iter().any(|c| c.id.as_str() == "P5"));
 }
 
 fn exclusion_of(

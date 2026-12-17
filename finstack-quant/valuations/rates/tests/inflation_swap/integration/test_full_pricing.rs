@@ -36,7 +36,6 @@ fn test_complete_pricing_workflow() {
     // Price with all metrics
     let metrics = vec![
         MetricId::Dv01,
-        MetricId::Dv01,
         MetricId::ParRate,
         MetricId::Theta,
         MetricId::BucketedDv01,
@@ -55,7 +54,6 @@ fn test_complete_pricing_workflow() {
         .unwrap();
 
     // Verify all metrics are present
-    assert!(result.measures.contains_key("dv01"));
     assert!(result.measures.contains_key("dv01"));
     assert!(result.measures.contains_key("par_rate"));
     assert!(result.measures.contains_key("theta"));
@@ -162,7 +160,7 @@ fn test_portfolio_of_swaps() {
             .price_with_metrics(
                 &ctx,
                 as_of,
-                &[MetricId::Dv01, MetricId::Dv01],
+                &[MetricId::Dv01],
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
@@ -330,12 +328,7 @@ fn test_realistic_market_workflow() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[
-                MetricId::Dv01,
-                MetricId::Dv01,
-                MetricId::Theta,
-                MetricId::Inflation01,
-            ],
+            &[MetricId::Dv01, MetricId::Theta, MetricId::Inflation01],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();

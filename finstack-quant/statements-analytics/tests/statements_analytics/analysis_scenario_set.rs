@@ -94,7 +94,7 @@ fn build_simple_model() -> FinancialModelSpec {
 }
 
 #[test]
-fn evaluate_all_applies_overrides_and_evaluates() {
+fn diff_uses_variance_analyzer() {
     let model = build_simple_model();
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
 
@@ -129,70 +129,30 @@ fn evaluate_all_applies_overrides_and_evaluates() {
         .expect("scenario evaluation should succeed");
 
     assert_eq!(results.len(), 2);
-    let base_results = results
+    let base = results
         .scenarios
         .get("base")
         .expect("base scenario should be present");
-    let downside_results = results
+    let downside = results
         .scenarios
         .get("downside")
         .expect("downside scenario should be present");
-
-    let base_revenue = base_results
-        .get("revenue", &period)
-        .expect("base revenue should exist");
-    let downside_revenue = downside_results
-        .get("revenue", &period)
-        .expect("downside revenue should exist");
-
-    assert_eq!(base_revenue, 100_000.0);
-    assert_eq!(downside_revenue, 90_000.0);
-
-    let base_ebitda = base_results
-        .get("ebitda", &period)
-        .expect("base ebitda should exist");
-    let downside_ebitda = downside_results
-        .get("ebitda", &period)
-        .expect("downside ebitda should exist");
-
-    assert_eq!(base_ebitda, 60_000.0);
-    assert_eq!(downside_ebitda, 54_000.0);
-}
-
-#[test]
-fn diff_uses_variance_analyzer() {
-    let model = build_simple_model();
-    let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-
-    let mut scenarios = IndexMap::new();
-
-    scenarios.insert(
-        "base".to_string(),
-        ScenarioDefinition {
-            parent: None,
-            period_overrides: IndexMap::new(),
-            forecast_overrides: IndexMap::new(),
-            overrides: IndexMap::new(),
-            ..ScenarioDefinition::default()
-        },
+    assert_eq!(
+        base.get("revenue", &period),
+        Some(100_000.0),
+        "base revenue"
     );
-
-    let mut downside_overrides = IndexMap::new();
-    downside_overrides.insert("revenue".to_string(), AmountOrScalar::scalar(90_000.0));
-    scenarios.insert(
-        "downside".to_string(),
-        ScenarioDefinition {
-            parent: Some("base".to_string()),
-            period_overrides: IndexMap::new(),
-            forecast_overrides: IndexMap::new(),
-            overrides: downside_overrides,
-            ..ScenarioDefinition::default()
-        },
+    assert_eq!(
+        downside.get("revenue", &period),
+        Some(90_000.0),
+        "downside revenue"
     );
-
-    let set = ScenarioSet { scenarios };
-    let results = evaluate_scenario_set(&model, &set, None, None, None)
-        .expect("scenario evaluation should succeed");
+    assert_eq!(base.get("ebitda", &period), Some(60_000.0), "base EBITDA");
+    assert_eq!(
+        downside.get("ebitda", &period),
+        Some(54_000.0),
+        "downside EBITDA"
+    );
 
     let metrics = vec!["revenue".to_string(), "ebitda".to_string()];
     let periods = vec![period];

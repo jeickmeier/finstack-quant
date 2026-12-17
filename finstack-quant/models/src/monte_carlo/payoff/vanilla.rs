@@ -493,10 +493,14 @@ mod tests {
         // Simulate path with terminal spot = 110
         let mut state = create_terminal_state(10, 110.0);
         call.on_event(&mut state).expect("valid payoff event");
+        assert_eq!(call.terminal_spot, Some(110.0));
 
         let value = call.value(Currency::USD).expect("valid payoff");
         assert_eq!(value.amount(), 10.0); // max(110 - 100, 0)
         assert_eq!(value.currency(), Currency::USD);
+
+        call.reset();
+        assert_eq!(call.terminal_spot, None);
     }
 
     #[test]
@@ -594,18 +598,6 @@ mod tests {
         check(European::new(OptionType::Put, 100.0, 1.0, 1));
         check(Digital::put(100.0, 100.0, 1));
         check(Forward::short(100.0, 1.0, 1));
-    }
-
-    #[test]
-    fn test_payoff_reset() {
-        let mut call = European::new(OptionType::Call, 100.0, 1.0, 10);
-
-        let mut state = create_terminal_state(10, 110.0);
-        call.on_event(&mut state).expect("valid payoff event");
-        assert_eq!(call.terminal_spot, Some(110.0));
-
-        call.reset();
-        assert_eq!(call.terminal_spot, None);
     }
 
     #[test]

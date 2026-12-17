@@ -198,13 +198,6 @@ fn a_target_period_with_any_forecast_source_is_not_actual() {
 }
 
 #[test]
-fn an_evaluated_result_carries_the_model_periods() {
-    let model = quarterly_model();
-    let quarterly = Evaluator::new().evaluate(&model).expect("evaluation");
-    assert_eq!(quarterly.periods.as_ref(), Some(&model.periods));
-}
-
-#[test]
 fn a_declared_method_applies_with_an_empty_spec() {
     let model = declared_model();
     let quarterly = Evaluator::new().evaluate(&model).expect("evaluation");
@@ -217,6 +210,13 @@ fn a_declared_method_applies_with_an_empty_spec() {
     close(annual.get("total_debt", &year), 10.0);
     close(annual.get("margin", &year), 0.25);
     close(annual.get("debt_draws", &year), 10.0);
+
+    // Explicit sums take precedence over the balance and ratio tags.
+    close(annual.get("revenue", &year), 460.0);
+    close(annual.get("ebitda", &year), 115.0);
+    close(annual.get("tagged_balance", &year), 4.0);
+    let summed_ratio = 10.0 / 100.0 + 20.0 / 110.0 + 30.0 / 120.0 + 40.0 / 130.0;
+    close(annual.get("tagged_ratio", &year), summed_ratio);
 }
 
 /// Every line built through the public builder can declare its method: mixed
@@ -279,22 +279,6 @@ fn a_rollup_declared_on_an_unknown_node_is_an_error_naming_it() {
         .expect_err("unknown node rejected")
         .to_string();
     assert!(error.contains("ghost"), "{error}");
-}
-
-#[test]
-fn a_declared_sum_sums_whatever_the_tags_say() {
-    let model = declared_model();
-    let quarterly = Evaluator::new().evaluate(&model).expect("evaluation");
-    let annual = quarterly
-        .rollup(&model, &empty_annual_spec())
-        .expect("annual rollup");
-    let year = PeriodId::annual(2024).expect("valid annual period");
-
-    close(annual.get("revenue", &year), 460.0);
-    close(annual.get("ebitda", &year), 115.0);
-    close(annual.get("tagged_balance", &year), 4.0);
-    let summed_ratio = 10.0 / 100.0 + 20.0 / 110.0 + 30.0 / 120.0 + 40.0 / 130.0;
-    close(annual.get("tagged_ratio", &year), summed_ratio);
 }
 
 #[test]
@@ -434,6 +418,7 @@ fn a_declared_method_round_trips_through_the_model_wire_format() {
 fn quarterly_results_roll_up_to_annual_flows_balances_and_ratios() {
     let model = quarterly_model();
     let quarterly = Evaluator::new().evaluate(&model).expect("evaluation");
+    assert_eq!(quarterly.periods.as_ref(), Some(&model.periods));
     let annual = quarterly
         .rollup(&model, &annual_spec())
         .expect("annual rollup");

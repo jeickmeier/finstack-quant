@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
+from matplotlib import pyplot as plt
 import pytest
 
 # Run by `mise run python-test --doctest`, with the stub doctests.
@@ -36,7 +37,18 @@ def _blocks() -> list[tuple[str, str]]:
 _BLOCKS = _blocks()
 
 
+def _show_figures() -> None:
+    """Exercise the renderer without opening a GUI or waiting for a window to close."""
+    for number in plt.get_fignums():
+        plt.figure(number).canvas.draw()
+
+
 @pytest.mark.parametrize("code", [code for _, code in _BLOCKS], ids=[where for where, _ in _BLOCKS])
-def test_readme_python_block_runs(code: str) -> None:
+def test_readme_python_block_runs(code: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """One README sample executes in a fresh namespace."""
-    exec(compile(code, "<readme>", "exec"), {"__name__": "__readme__"})
+    plt.switch_backend("Agg")
+    monkeypatch.setattr(plt, "show", _show_figures)
+    try:
+        exec(compile(code, "<readme>", "exec"), {"__name__": "__readme__"})
+    finally:
+        plt.close("all")

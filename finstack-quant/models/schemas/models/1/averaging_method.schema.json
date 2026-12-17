@@ -2,6 +2,9 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/averaging_method.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Asian averaging method.",
+  "examples": [
+    "arithmetic"
+  ],
   "oneOf": [
     {
       "const": "arithmetic",

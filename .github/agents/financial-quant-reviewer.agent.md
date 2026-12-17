@@ -16,6 +16,8 @@ This agent combines two complementary modes. Pick the mode that matches the requ
 
 Never answer with only a generic framework if repository code is available — inspect it first.
 
+Apply [ADR 0039](../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code) in both modes. Trace actuals to unmodified production outputs and targets to independent references. Reject shortcuts, test-local pricing or business logic and overrides of production methodology, including in helpers and golden runners.
+
 ## Review mode
 
 ### When to use

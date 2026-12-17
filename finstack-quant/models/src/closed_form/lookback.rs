@@ -379,13 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn test_fixed_strike_lookback_call_positive() {
-        let price = fixed_strike_lookback_call(100.0, 100.0, 1.0, 0.05, 0.02, 0.2, 100.0);
-        assert!(price > 0.0);
-        assert!(price < 150.0);
-    }
-
-    #[test]
     fn test_fixed_strike_lookback_put_positive() {
         let price = fixed_strike_lookback_put(100.0, 100.0, 1.0, 0.05, 0.02, 0.2, 100.0);
         assert!(price > 0.0);
@@ -437,6 +430,10 @@ mod tests {
         let vol = 0.2;
 
         let lookback = fixed_strike_lookback_call(spot, strike, time, rate, div_yield, vol, spot);
+        assert!(
+            lookback > 0.0 && lookback < 150.0,
+            "lookback price {lookback}"
+        );
 
         let sqrt_t = time.sqrt();
         let d1 =
@@ -455,48 +452,6 @@ mod tests {
     }
 
     // ==================== R = Q EDGE CASE TESTS ====================
-
-    #[test]
-    fn test_floating_call_r_equals_q() {
-        let spot = 100.0;
-        let s_min = 95.0;
-        let time = 1.0;
-        let rate = 0.05;
-        let div_yield = 0.05; // r = q
-        let vol = 0.2;
-
-        let price = floating_strike_lookback_call(spot, time, rate, div_yield, vol, s_min);
-
-        assert!(price.is_finite(), "Price should be finite when r = q");
-        assert!(price > 0.0, "Price should be positive");
-        assert!(
-            price >= (spot - s_min),
-            "Price {} should be >= intrinsic {}",
-            price,
-            spot - s_min
-        );
-    }
-
-    #[test]
-    fn test_floating_put_r_equals_q() {
-        let spot = 100.0;
-        let s_max = 105.0;
-        let time = 1.0;
-        let rate = 0.05;
-        let div_yield = 0.05; // r = q
-        let vol = 0.2;
-
-        let price = floating_strike_lookback_put(spot, time, rate, div_yield, vol, s_max);
-
-        assert!(price.is_finite(), "Price should be finite when r = q");
-        assert!(price > 0.0, "Price should be positive");
-        assert!(
-            price >= (s_max - spot),
-            "Price {} should be >= intrinsic {}",
-            price,
-            s_max - spot
-        );
-    }
 
     #[test]
     fn test_fixed_call_r_equals_q() {
@@ -528,32 +483,6 @@ mod tests {
 
         assert!(price.is_finite(), "Price should be finite when r = q");
         assert!(price > 0.0, "Price should be positive");
-    }
-
-    #[test]
-    fn test_r_equals_q_continuity() {
-        // Prices should be continuous as r approaches q.
-        let spot = 100.0;
-        let s_min = 95.0;
-        let time = 1.0;
-        let vol = 0.2;
-        let q = 0.05;
-
-        let price_at_q = floating_strike_lookback_call(spot, time, q, q, vol, s_min);
-        let price_near_q = floating_strike_lookback_call(spot, time, q + 0.02, q, vol, s_min);
-
-        let diff = (price_at_q - price_near_q).abs();
-        // The lookback premium component varies with drift (r-q), so a 2% drift
-        // difference (0.02) can produce noticeable price changes. Accept up to
-        // 50% relative difference for this edge case.
-        let rel_diff = diff / price_at_q;
-        assert!(
-            rel_diff < 0.5,
-            "Prices should be continuous near r=q: at_q={}, near_q={}, rel_diff={:.1}%",
-            price_at_q,
-            price_near_q,
-            rel_diff * 100.0
-        );
     }
 
     // ==================== SEASONED OPTION TESTS ====================
@@ -640,6 +569,15 @@ mod tests {
 
         // --- Floating-strike lookback CALL ---
         let call_limit = floating_strike_lookback_call(spot, time, q, q, vol, s_min);
+        assert!(
+            call_limit.is_finite() && call_limit > 0.0,
+            "invalid call price at r=q: {call_limit}"
+        );
+        assert!(
+            call_limit >= spot - s_min,
+            "call price {call_limit} below intrinsic {}",
+            spot - s_min
+        );
         let r_outside = q + 2e-7;
         let call_general = floating_strike_lookback_call(spot, time, r_outside, q, vol, s_min);
 
@@ -650,8 +588,25 @@ mod tests {
              rel_diff={rel_diff_call:.2e} (must be < 1e-4)"
         );
 
+        // A wider drift change can move the lookback premium substantially.
+        let call_shifted = floating_strike_lookback_call(spot, time, q + 0.02, q, vol, s_min);
+        let rel_shift = (call_limit - call_shifted).abs() / call_limit;
+        assert!(
+            rel_shift < 0.5,
+            "call at r=q {call_limit} vs r=q+0.02 {call_shifted}, relative change {rel_shift}"
+        );
+
         // --- Floating-strike lookback PUT ---
         let put_limit = floating_strike_lookback_put(spot, time, q, q, vol, s_max);
+        assert!(
+            put_limit.is_finite() && put_limit > 0.0,
+            "invalid put price at r=q: {put_limit}"
+        );
+        assert!(
+            put_limit >= s_max - spot,
+            "put price {put_limit} below intrinsic {}",
+            s_max - spot
+        );
         let put_general = floating_strike_lookback_put(spot, time, r_outside, q, vol, s_max);
 
         let rel_diff_put = (put_limit - put_general).abs() / put_general.abs().max(1e-10);

@@ -55,6 +55,18 @@ test('evaluateLbo sizes the deal and withholds the funded return', () => {
   assert.equal(result.checks, null);
   assert.equal(result.run.source_snapshot, 'training-borrower-2025-close');
   assert.deepEqual(result.run.observation_cutoff, { through: '2025-12-31' });
+
+  const table = sa.lboResultTable(result);
+  const columns = Object.fromEntries(table.columns.map(({ name, data }) => [name, data.values]));
+  const sponsorCash = columns.measure.indexOf('required_sponsor_cash');
+  const fundedMoic = columns.measure.indexOf('funded_moic');
+  const sizedMoic = columns.measure.indexOf('sized_moic');
+  assert.equal(columns.date[sponsorCash], '2025-12-31');
+  assert.equal(typeof columns.amount[sponsorCash], 'string');
+  assert.equal(columns.amount[sponsorCash], result.funding.required_sponsor_cash.amount);
+  assert.equal(columns.currency[sponsorCash], 'USD');
+  assert.equal(columns.multiple[fundedMoic], null);
+  assert.equal(columns.multiple[sizedMoic], 2.125);
 });
 
 test('evaluateLbo reports a funding gap, a funded return and a floored exit', () => {
@@ -65,6 +77,8 @@ test('evaluateLbo reports a funding gap, a funded return and a floored exit', ()
   const funded = sa.evaluateLbo(model(), request(commit(320)));
   assert.equal(amount(funded.funding.funding_gap), 0);
   assert.equal(funded.exit.funded_moic, 2.125);
+  const fromText = sa.evaluateLbo(JSON.stringify(model()), JSON.stringify(request(commit(320))));
+  assert.deepEqual(fromText, funded);
 
   const distressed = sa.evaluateLbo(
     model(),
@@ -93,12 +107,6 @@ test('a deal may close after the accounts it is priced on', () => {
   assert.equal(later.exit.funded_moic, 2.125);
   // The same money over a shorter holding period is a higher rate.
   assert.ok(later.exit.funded_irr > atClose.exit.funded_irr);
-});
-
-test('evaluateLbo takes the model and the request as objects or JSON text', () => {
-  const fromObjects = sa.evaluateLbo(model(), request(commit(320)));
-  const fromText = sa.evaluateLbo(JSON.stringify(model()), JSON.stringify(request(commit(320))));
-  assert.deepEqual(fromText, fromObjects);
 });
 
 test('evaluateLbo refuses a request or model outside the dated contract', () => {
@@ -244,18 +252,4 @@ test('evaluateLbo runs the LBO model check suite on standard taxonomy ids', () =
     () => sa.evaluateLbo(model(), untagged),
     (error) => /missing field `kind`/.test(error.message)
   );
-});
-
-test('the dated LBO table retains exact amount strings and nullable multiples', () => {
-  const result = sa.evaluateLbo(model(), request());
-  const table = sa.lboResultTable(result);
-  const columns = Object.fromEntries(table.columns.map(({ name, data }) => [name, data.values]));
-  const sponsorCash = columns.measure.indexOf('required_sponsor_cash');
-  const fundedMoic = columns.measure.indexOf('funded_moic');
-  const sizedMoic = columns.measure.indexOf('sized_moic');
-  assert.equal(columns.date[sponsorCash], '2025-12-31');
-  assert.equal(columns.amount[sponsorCash], result.funding.required_sponsor_cash.amount);
-  assert.equal(columns.currency[sponsorCash], 'USD');
-  assert.equal(columns.multiple[fundedMoic], null);
-  assert.equal(columns.multiple[sizedMoic], 2.125);
 });

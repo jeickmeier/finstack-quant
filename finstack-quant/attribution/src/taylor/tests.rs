@@ -20,17 +20,12 @@ use std::sync::Arc;
 use time::macros::date;
 
 #[test]
-fn test_taylor_config_default() {
-    let config = TaylorAttributionConfig::default();
+fn test_taylor_config_validation() {
+    let mut config = TaylorAttributionConfig::default();
     assert!(!config.include_gamma);
     assert_eq!(config.rate_bump_bp, 1.0);
     assert_eq!(config.credit_spread_bump_bp, 1.0);
     assert_eq!(config.vol_bump, 0.01);
-}
-
-#[test]
-fn test_taylor_config_validation() {
-    let mut config = TaylorAttributionConfig::default();
     assert!(config.validate().is_ok());
 
     config.vol_bump = 0.20;

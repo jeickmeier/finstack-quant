@@ -2,6 +2,13 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/correlation_structure.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Correlation structure specification.",
+  "examples": [
+    {
+      "asset_correlation": 0.16,
+      "prepay_default_correlation": -0.2,
+      "structure": "flat"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

@@ -37,15 +37,6 @@ fn test_base_amount_default_notional() {
 }
 
 #[test]
-fn test_base_amount_explicit_notional() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let mut ctx = create_context(fx, test_date());
-
-    let amount = calculate_metric(&mut ctx, MetricId::BaseAmount).unwrap();
-    approx_eq(amount, 1_000_000.0, EPSILON, "Explicit notional");
-}
-
-#[test]
 fn test_base_amount_various_currencies() {
     // EUR base
     let eur_fx = eurusd_with_notional(5_000_000.0, 1.20);

@@ -2,6 +2,9 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/exercise_style.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Exercise schedule convention for option models.",
+  "examples": [
+    "european"
+  ],
   "oneOf": [
     {
       "const": "european",

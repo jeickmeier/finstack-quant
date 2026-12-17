@@ -223,6 +223,7 @@ impl PyCdsQuote {
     fn quote_type(&self) -> &'static str {
         match self.inner {
             CdsQuote::CdsParSpread { .. } => "cds_par_spread",
+            CdsQuote::CdsQuotedSpread { .. } => "cds_quoted_spread",
             CdsQuote::CdsUpfront { .. } => "cds_upfront",
         }
     }

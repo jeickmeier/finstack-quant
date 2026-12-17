@@ -3,16 +3,16 @@
   "metadata": {
     "name": "cds_5y_par_spread",
     "domain": "credit.cds",
-    "description": "Bloomberg CDSW 5Y IBM single-name CDS with standard coupon and quoted spread.",
+    "description": "Buy USD 10 million of IBM senior protection at 60.5000 bp with a 100 bp coupon, maturing June 20, 2031.",
     "valuation_date": "2026-05-02",
     "source": "bloomberg-screen",
-    "source_detail": "Bloomberg CDSW IBM USD senior CDS, 2014 SNAC XR14, S531 USD Custom Swap Curve - Mid, IBM USD Senior Curve, valuation date 2026-05-02 Canonical typed market inputs are supplied directly; the pricing tolerance contract is preserved.",
+    "source_detail": "CDSW ISDA Standard Upfront Model (I), 2014 SNAC XR14. Use the May 2, 2026 CDSW maturity quote and S531 Mid. The tooltip obscures the 3Y rate, so the fixture retains the existing 3.6810% input. CDSD shows a different spread. Use the May 6 cash calculation date to discount the displayed price. QuantLib 1.43 supplied central PV risk references for CS01 and DV01. See RECONCILIATION.md and instrument attributes for the original cash and risk observations.",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-02",
-    "last_reviewed_by": "jeickmeier",
-    "last_reviewed_on": "2026-05-09",
+    "last_reviewed_by": "codex",
+    "last_reviewed_on": "2026-12-16",
     "review_interval_months": 6,
-    "regen_command": "manual Bloomberg CDSW/CDSD screen transcription; see provenance.screenshots",
+    "regen_command": "Transcribe CDSW and S531, then verify with GOLDEN_IGNORE_NON_EXECUTABLE=1 PYTEST_ADDOPTS='-k cds_5y_par_spread' mise run python-test-file -- finstack-quant-py/tests/golden/test_pricing.py",
     "screenshots": [
       {
         "path": "screenshots/cds_5y_par_spread__main.png",
@@ -24,13 +24,13 @@
         "path": "screenshots/cds_5y_par_spread__swap_curve.png",
         "screen": "CDSW",
         "captured_on": "2026-05-02",
-        "description": "S531 USD Custom Swap Curve - Mid benchmark curve rates used by the CDS valuation screen"
+        "description": "S531 USD Custom Swap Curve Mid. The tooltip obscures the three-year quote."
       },
       {
         "path": "screenshots/cds_5y_par_spread__credit_curve.png",
         "screen": "CDSD",
         "captured_on": "2026-05-02",
-        "description": "IBM USD Senior Curve single-name CDS spread term structure"
+        "description": "IBM USD Senior Curve. The five-year spread of 57.00 bp is separate from the CDSW trade quote."
       }
     ]
   },
@@ -42,17 +42,10 @@
       "schema": "finstack_quant.calibration/1",
       "plan": {
         "id": "cds_5y_par_spread_market",
-        "description": "Bootstrap S531 from the supplied USD deposit and swap quotes, then calibrate IBM senior hazard rates to the CDS spreads. DV01 and CS01 reprice these executed calibrations.",
+        "description": "Bootstrap S531 and fit one hazard rate from the single CDSW conventional spread at maturity.",
         "quote_sets": {
           "ibm_cds": [
-            "IBM-CDS-6M",
-            "IBM-CDS-1Y",
-            "IBM-CDS-2Y",
-            "IBM-CDS-3Y",
-            "IBM-CDS-4Y",
-            "IBM-CDS-5Y",
-            "IBM-CDS-7Y",
-            "IBM-CDS-10Y"
+            "IBM-CDS-5Y"
           ],
           "usd_s531_rates": [
             "USD-S531-SWAP-DEPOSIT-1M",
@@ -83,7 +76,7 @@
             "kind": "discount",
             "curve_id": "USD-S531-SWAP",
             "overnight_projection": {
-              "index_id": "USD-SOFR-OIS",
+              "index_id": "USD-ISDA-OIS",
               "projection_curve_id": "USD-S531-SWAP"
             },
             "currency": "USD",
@@ -108,7 +101,8 @@
             "recovery_rate": 0.4,
             "notional": 1.0,
             "method": "bootstrap",
-            "doc_clause": "isda_na"
+            "doc_clause": "isda_na",
+            "cds_valuation_convention": "bloomberg_cdsw_clean"
           }
         ],
         "settings": {
@@ -123,7 +117,7 @@
           "kind": "rate_quote",
           "type": "deposit",
           "id": "USD-S531-SWAP-DEPOSIT-1M",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 1,
@@ -136,7 +130,7 @@
           "kind": "rate_quote",
           "type": "deposit",
           "id": "USD-S531-SWAP-DEPOSIT-2M",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 2,
@@ -149,7 +143,7 @@
           "kind": "rate_quote",
           "type": "deposit",
           "id": "USD-S531-SWAP-DEPOSIT-3M",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 3,
@@ -162,7 +156,7 @@
           "kind": "rate_quote",
           "type": "deposit",
           "id": "USD-S531-SWAP-DEPOSIT-6M",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 6,
@@ -175,7 +169,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-1Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 1,
@@ -189,7 +183,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-2Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 2,
@@ -203,7 +197,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-3Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 3,
@@ -217,21 +211,21 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-4Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 4,
               "unit": "years"
             }
           },
-          "rate": 0.036840000000000005,
+          "rate": 0.03684,
           "spread_decimal": null
         },
         {
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-5Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 5,
@@ -245,7 +239,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-6Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 6,
@@ -259,7 +253,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-7Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 7,
@@ -273,7 +267,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-8Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 8,
@@ -287,7 +281,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-9Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 9,
@@ -301,21 +295,21 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-10Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 10,
               "unit": "years"
             }
           },
-          "rate": 0.039369999999999995,
+          "rate": 0.03937,
           "spread_decimal": null
         },
         {
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-12Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 12,
@@ -329,7 +323,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-15Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 15,
@@ -343,7 +337,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-20Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 20,
@@ -357,7 +351,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-25Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 25,
@@ -371,7 +365,7 @@
           "kind": "rate_quote",
           "type": "swap",
           "id": "USD-S531-SWAP-SWAP-30Y",
-          "index": "USD-SOFR-OIS",
+          "index": "USD-ISDA-OIS",
           "pillar": {
             "tenor": {
               "count": 30,
@@ -383,97 +377,7 @@
         },
         {
           "kind": "cds_quote",
-          "type": "cds_par_spread",
-          "id": "IBM-CDS-6M",
-          "entity": "IBM",
-          "convention": {
-            "currency": "USD",
-            "doc_clause": "isda_na"
-          },
-          "pillar": {
-            "tenor": {
-              "count": 6,
-              "unit": "months"
-            }
-          },
-          "spread_bp": 60.472879,
-          "recovery_rate": 0.4
-        },
-        {
-          "kind": "cds_quote",
-          "type": "cds_par_spread",
-          "id": "IBM-CDS-1Y",
-          "entity": "IBM",
-          "convention": {
-            "currency": "USD",
-            "doc_clause": "isda_na"
-          },
-          "pillar": {
-            "tenor": {
-              "count": 1,
-              "unit": "years"
-            }
-          },
-          "spread_bp": 60.472879,
-          "recovery_rate": 0.4
-        },
-        {
-          "kind": "cds_quote",
-          "type": "cds_par_spread",
-          "id": "IBM-CDS-2Y",
-          "entity": "IBM",
-          "convention": {
-            "currency": "USD",
-            "doc_clause": "isda_na"
-          },
-          "pillar": {
-            "tenor": {
-              "count": 2,
-              "unit": "years"
-            }
-          },
-          "spread_bp": 60.472879,
-          "recovery_rate": 0.4
-        },
-        {
-          "kind": "cds_quote",
-          "type": "cds_par_spread",
-          "id": "IBM-CDS-3Y",
-          "entity": "IBM",
-          "convention": {
-            "currency": "USD",
-            "doc_clause": "isda_na"
-          },
-          "pillar": {
-            "tenor": {
-              "count": 3,
-              "unit": "years"
-            }
-          },
-          "spread_bp": 60.472879,
-          "recovery_rate": 0.4
-        },
-        {
-          "kind": "cds_quote",
-          "type": "cds_par_spread",
-          "id": "IBM-CDS-4Y",
-          "entity": "IBM",
-          "convention": {
-            "currency": "USD",
-            "doc_clause": "isda_na"
-          },
-          "pillar": {
-            "tenor": {
-              "count": 4,
-              "unit": "years"
-            }
-          },
-          "spread_bp": 60.472879,
-          "recovery_rate": 0.4
-        },
-        {
-          "kind": "cds_quote",
-          "type": "cds_par_spread",
+          "type": "cds_quoted_spread",
           "id": "IBM-CDS-5Y",
           "entity": "IBM",
           "convention": {
@@ -481,49 +385,11 @@
             "doc_clause": "isda_na"
           },
           "pillar": {
-            "tenor": {
-              "count": 5,
-              "unit": "years"
-            }
+            "date": "2031-06-20"
           },
-          "spread_bp": 60.472879,
-          "recovery_rate": 0.4
-        },
-        {
-          "kind": "cds_quote",
-          "type": "cds_par_spread",
-          "id": "IBM-CDS-7Y",
-          "entity": "IBM",
-          "convention": {
-            "currency": "USD",
-            "doc_clause": "isda_na"
-          },
-          "pillar": {
-            "tenor": {
-              "count": 7,
-              "unit": "years"
-            }
-          },
-          "spread_bp": 60.472879,
-          "recovery_rate": 0.4
-        },
-        {
-          "kind": "cds_quote",
-          "type": "cds_par_spread",
-          "id": "IBM-CDS-10Y",
-          "entity": "IBM",
-          "convention": {
-            "currency": "USD",
-            "doc_clause": "isda_na"
-          },
-          "pillar": {
-            "tenor": {
-              "count": 10,
-              "unit": "years"
-            }
-          },
-          "spread_bp": 60.472879,
-          "recovery_rate": 0.4
+          "spread_bp": 60.5,
+          "recovery_rate": 0.4,
+          "coupon_bp": 100.0
         }
       ],
       "prior_market": []
@@ -549,21 +415,17 @@
             "count": 3,
             "unit": "months"
           },
-          "calendar_id": "nyse",
+          "calendar_id": "usny",
           "day_count": "act_360",
           "coupon_bp": "100.0",
           "discount_curve_id": "USD-S531-SWAP",
-          "date_regime": "standard"
+          "date_regime": "standard",
+          "business_day_convention": "following"
         },
         "protection_leg": {
           "credit_curve_id": "IBM-USD-SENIOR",
           "recovery_rate": 0.4,
-          "settlement_delay": 2
-        },
-        "instrument_pricing_overrides": {
-          "market_quotes": {
-            "cds_quote_bp": 60.5
-          }
+          "settlement_delay": 0
         },
         "valuation_convention": "bloomberg_cdsw_clean",
         "doc_clause": "xr14",
@@ -588,56 +450,60 @@
             "cash_calculated_date": "2026-05-06",
             "curve_date": "2026-05-02",
             "swap_curve": "S531 USD Custom Swap Curve - Mid",
-            "cds_curve": "IBM USD Senior Curve"
+            "cds_curve": "IBM USD Senior Curve",
+            "price_pct": "101.81992197",
+            "points_upfront": "-1.81992197",
+            "default_probability": "0.0509",
+            "accrued_days": "44",
+            "principal_usd": "-181992",
+            "accrued_usd": "-12222",
+            "cash_amount_usd": "-194214",
+            "default_exposure_usd": "6181992",
+            "spread_dv01_usd": "4680.88",
+            "ir_dv01_usd": "45.91",
+            "recovery_risk_usd": "76.03"
           }
         }
       }
     }
   },
   "expected": {
-    "npv": -181992.0,
+    "npv": -181918.6406192684,
     "par_spread": 60.5,
-    "dv01": 45.91,
-    "cs01": 4680.88,
+    "dv01": 46.1,
+    "cs01": 4680.92,
     "recovery01": 76.03,
     "jump_to_default": 5988055.555555556,
-    "default_exposure": 6181992.0
+    "default_exposure": 6181918.640619269
   },
   "tolerances": {
     "npv": {
-      "abs": 6.0,
-      "rel": 1e-08,
-      "tolerance_reason": "Bloomberg displays Principal rounded to whole USD; widened slightly to allow the remaining model-vs-screen convention residual, transcribed curve input noise, and deterministic protection-leg integration rounding while preserving Bloomberg expected_outputs. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic. Widened 5.0 -> 6.0 on 2026-10-01: the 2026-09-30 rate-calculation and interpolation changes moved the residual to 5.83."
+      "abs": 0.0005,
+      "tolerance_reason": "Half the last digit of the eight-decimal CDSW price is USD 0.0005 on USD 10 million before discounting from May 6."
     },
     "par_spread": {
-      "abs": 0.02,
-      "rel": 1e-08,
-      "tolerance_reason": "Bloomberg displays spread to four decimal places in bp, but executable par_spread recomputes from a transcribed survival/discount curve proxy rather than Bloomberg's internal curve object. Allow the documented sub-0.02bp curve-construction residual while preserving Bloomberg expected_outputs. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic."
+      "abs": 5e-05,
+      "tolerance_reason": "Half the last displayed digit of the 60.5000 bp CDSW spread."
     },
     "dv01": {
-      "abs": 1.5,
-      "rel": 1e-08,
-      "tolerance_reason": "Bloomberg displays IR DV01 to cents; widened to allow the remaining Rust/Python rate-shock convention residual while preserving Bloomberg expected_outputs. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic."
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent per bp on the QuantLib central PV change after parallel S531 quote bumps. The displayed IR DV01 refers to settlement cash."
     },
     "cs01": {
-      "abs": 0.6,
-      "rel": 1e-08,
-      "tolerance_reason": "Bloomberg displays Spread DV01 to cents; widened to allow the remaining CDS curve/bootstrap convention residual while preserving Bloomberg expected_outputs. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic. Widened 0.5 -> 0.6 on 2026-10-01: the same changes moved the residual to 0.53."
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent per bp on the QuantLib central PV change. The displayed spread DV01 refers to a one-sided move in settlement cash."
     },
     "recovery01": {
-      "abs": 0.3,
-      "rel": 1e-08,
-      "tolerance_reason": "Bloomberg displays Rec Risk (1%) to cents; widened to allow the remaining recovery-risk convention residual while preserving Bloomberg expected_outputs. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic."
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent per percentage point of recovery on the displayed CDSW recovery risk at fixed conventional spread."
     },
     "jump_to_default": {
       "abs": 1e-06,
-      "rel": 1e-12,
-      "tolerance_reason": "The screenshot does not display accrued-premium-adjusted JTD; this asserts finstack JTD exactly while default_exposure below checks Bloomberg Def Exposure. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic."
+      "tolerance_reason": "USD numerical precision on loss given default less 43 days of accrued coupon before trade day. This is a separate calculation from the displayed default exposure."
     },
     "default_exposure": {
-      "abs": 6.0,
-      "rel": 1e-08,
-      "tolerance_reason": "Bloomberg displays Def Exposure rounded to whole USD; widened slightly to allow the remaining model-vs-screen convention residual, transcribed curve input noise, and deterministic protection-leg integration rounding while preserving Bloomberg expected_outputs. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic. Widened 5.0 -> 6.0 on 2026-10-01: the 2026-09-30 rate-calculation and interpolation changes moved the residual to 5.83."
+      "abs": 0.0005,
+      "tolerance_reason": "Loss given default less the clean valuation-date mark inherits the USD 0.0005 price rounding bound. The screen shows exposure using settlement principal."
     }
   }
 }

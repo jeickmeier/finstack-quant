@@ -623,47 +623,6 @@ mod tests {
     }
 
     #[test]
-    fn bridge_decomposition_reports_unexplained_residual() {
-        let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-
-        let baseline = make_results(&[
-            ("ebitda", period, 100.0),
-            ("revenue", period, 200.0),
-            ("cogs", period, 80.0),
-        ]);
-        let comparison = make_results(&[
-            ("ebitda", period, 110.0),
-            ("revenue", period, 210.0),
-            ("cogs", period, 75.0),
-        ]);
-
-        let chart = variance_bridge(
-            &baseline,
-            &comparison,
-            "ebitda",
-            period,
-            &["revenue", "cogs"],
-            "base",
-            "cmp",
-        )
-        .expect("bridge");
-
-        // Target delta = 10; driver deltas = +10 (revenue) and -5 (cogs).
-        let explained: f64 = chart.steps.iter().map(|s| s.contribution).sum();
-        assert!((explained - 5.0).abs() < 1e-12);
-        assert!(
-            (chart.unexplained - 5.0).abs() < 1e-12,
-            "unexplained must close the bridge: got {}",
-            chart.unexplained
-        );
-        assert!(
-            ((chart.comparison_value - chart.baseline_value) - (explained + chart.unexplained))
-                .abs()
-                < 1e-12
-        );
-    }
-
-    #[test]
     fn bridge_decomposition_produces_expected_contributions() {
         let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
 
@@ -700,5 +659,18 @@ mod tests {
 
         assert_eq!(chart.steps[1].driver, "cogs");
         assert!((chart.steps[1].contribution - (-5.0)).abs() < 1e-12);
+
+        let explained: f64 = chart.steps.iter().map(|s| s.contribution).sum();
+        assert!((explained - 5.0).abs() < 1e-12);
+        assert!(
+            (chart.unexplained - 5.0).abs() < 1e-12,
+            "unexplained must close the bridge: got {}",
+            chart.unexplained
+        );
+        assert!(
+            ((chart.comparison_value - chart.baseline_value) - (explained + chart.unexplained))
+                .abs()
+                < 1e-12
+        );
     }
 }

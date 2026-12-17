@@ -2,6 +2,9 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/option_type.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Option payoff direction used by analytical and numerical model engines.",
+  "examples": [
+    "call"
+  ],
   "oneOf": [
     {
       "const": "call",

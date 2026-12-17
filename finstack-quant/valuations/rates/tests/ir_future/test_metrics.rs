@@ -1,6 +1,7 @@
 //! Comprehensive IR Future metrics tests.
 
 use super::utils::*;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::Position;
 use finstack_quant_valuations_core::metrics::MetricId;
@@ -24,38 +25,18 @@ fn test_pv_value() {
     let pv_result = result.value.amount();
 
     // Should match direct value calculation
-    let pv_direct = future.value(&market, as_of).unwrap().amount();
+    let direct = future.value(&market, as_of).unwrap();
+    assert_eq!(direct.currency(), Currency::USD);
+    let pv_direct = direct.amount();
+    assert!(
+        pv_direct.abs() < 100_000.0,
+        "Unexpected futures PV {pv_direct}"
+    );
     assert!(
         (pv_result - pv_direct).abs() < 1e-9,
         "Result.value should match direct calculation: {} vs {}",
         pv_result,
         pv_direct
-    );
-}
-
-#[test]
-fn test_dv01_metric() {
-    let (as_of, start, end) = standard_dates();
-    let future = create_standard_future(start, end);
-    let market = build_standard_market(as_of, 0.05);
-
-    let result = future
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // DV01 for 3-month future on $1MM should be reasonable
-    // Face × tau × 1bp ≈ 1MM × 0.25 × 0.0001 = $25
-    assert!(
-        dv01.abs() > 10.0 && dv01.abs() < 500.0,
-        "DV01 should be reasonable: got {}",
-        dv01
     );
 }
 
@@ -218,27 +199,6 @@ fn test_dv01_near_vs_far() {
 }
 
 #[test]
-fn test_theta_metric() {
-    let (as_of, start, end) = standard_dates();
-    let future = create_standard_future(start, end);
-    let market = build_standard_market(as_of, 0.05);
-
-    let result = future
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Theta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let theta = *result.measures.get("theta").unwrap();
-
-    // Theta measures time decay
-    assert!(theta.is_finite(), "Theta should be finite");
-}
-
-#[test]
 fn test_theta_long_vs_short() {
     let (as_of, start, end) = standard_dates();
     let market = build_standard_market(as_of, 0.05);
@@ -338,26 +298,6 @@ fn test_bucketed_dv01_metric() {
 }
 
 #[test]
-fn test_empty_metrics() {
-    let (as_of, start, end) = standard_dates();
-    let future = create_standard_future(start, end);
-    let market = build_standard_market(as_of, 0.05);
-
-    let result = future
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    // Should still have value
-    assert!(result.value.amount().is_finite());
-    // measures might be empty or contain only base metrics
-}
-
-#[test]
 fn test_metrics_with_very_short_tau() {
     let (as_of, _, _) = standard_dates();
     let market = build_standard_market(as_of, 0.05);
@@ -430,6 +370,10 @@ fn test_metrics_consistency() {
     let pv_both = result_both.value.amount();
 
     let dv01_separate = *result_dv01.measures.get("dv01").unwrap();
+    assert!(
+        dv01_separate.abs() > 10.0 && dv01_separate.abs() < 500.0,
+        "Unexpected DV01 for a three-month USD 1M future: {dv01_separate}"
+    );
     let dv01_together = *result_both.measures.get("dv01").unwrap();
 
     // Should be consistent

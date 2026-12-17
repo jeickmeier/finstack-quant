@@ -125,6 +125,7 @@ The common book is the base book of lesson 3.3 with the loan added. The loan pri
 from _shared.analyst_book import build_market, expected_metrics, instruments
 
 from finstack_quant.portfolio import Portfolio, Position, value_portfolio
+from finstack_quant.reporting import tables
 
 AS_OF = date(2025, 1, 15)
 
@@ -139,7 +140,7 @@ for contract_id, contract in base_contracts.items():
 builder.position(Position("BORROWER-TL", borrower_loan, 1.0, entity_id="FUND"))
 common_book = builder.build()
 
-print(common_book.positions_table().to_pandas().drop(columns="book_id").to_string(index=False))
+tables.show(common_book.positions_table().to_pandas().drop(columns="book_id"), index=False)
 
 metric_applicability = expected_metrics("common")
 requested_metrics = sorted({
@@ -206,7 +207,7 @@ underwriting = ScenarioSet({
 })
 credit_scenarios = evaluate_scenario_set(credit_model, underwriting)
 
-print(credit_scenarios.to_pandas(["net_leverage", "dscr"]).to_string(index=False))
+tables.show(credit_scenarios.to_pandas(["net_leverage", "dscr"]), index=False)
 ```
 {/* /notebook-block */}
 
@@ -271,7 +272,7 @@ covenant_table = pd.concat(
 
 # `headroom_raw` is in ratio units; `headroom` is that amount as a fraction of the threshold.
 
-print(covenant_table.drop(columns=["covenant_type", "details"]).to_string(index=False))
+tables.show(covenant_table.drop(columns=["covenant_type", "details"]), index=False)
 print(
     "Run-rate EBITDA is current quarter x4; DSCR includes cash taxes, capex and working capital over cash interest plus amortization."
 )
@@ -328,7 +329,7 @@ for node, amount in annual_balances_and_flows.items():
     annual.value_money(node, [(annual_period, Money(amount, "USD"))])
 annual_statement = Evaluator().evaluate(annual.build())
 
-print(annual_statement.to_pandas(orient="wide").to_string(float_format="{:,.2f}".format))
+tables.show(annual_statement.to_pandas(orient="wide"), float_format="{:,.2f}".format)
 ```
 {/* /notebook-block */}
 
@@ -599,7 +600,7 @@ print(
     weighted_native.ecl,
     joint_pd_lgd_ecl,
 )
-print(base_ecl.to_pandas().to_string(index=False))
+tables.show(base_ecl.to_pandas(), index=False)
 print(
     "Constant EAD, EIR and conditional annual PD are controlled impairment assumptions, not the loan pricer's amortizing market cash flows."
 )
@@ -772,7 +773,7 @@ bear_values = evaluate_scenario_set(credit_model, bear).get("bear")
 bear_tests = covenant_tests(bear_values)
 
 columns = ["as_of", "covenant", "actual_value", "headroom_raw", "passed"]
-print(bear_tests[columns].to_string(index=False))
+tables.show(bear_tests[columns], index=False)
 print(
     "Covenant breach is a contractual test result. Waivers, cure rights, acceleration and impairment judgement require the actual agreement and evidence."
 )

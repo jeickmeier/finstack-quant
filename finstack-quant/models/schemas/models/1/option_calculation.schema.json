@@ -278,6 +278,23 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One closed-form option calculation: a model with its terms and a price or implied-volatility solve.",
+  "examples": [
+    {
+      "model": {
+        "div_yield": 0.01,
+        "expiry": 1.0,
+        "is_call": true,
+        "kind": "black_scholes",
+        "rate": 0.04,
+        "spot": 100.0,
+        "strike": 100.0
+      },
+      "solve": {
+        "kind": "price",
+        "vol": 0.2
+      }
+    }
+  ],
   "properties": {
     "model": {
       "$ref": "#/$defs/OptionModel",

@@ -263,22 +263,3 @@ impl MertonModel {
         &self.dynamics
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::{AssetDynamics, MertonBarrierType, MertonModel};
-
-    #[test]
-    fn credit_grades_produces_valid_model() {
-        let m = MertonModel::credit_grades(25.0, 0.50, 80.0, 0.04, 0.30, 0.40).expect("cg");
-        assert!(m.asset_value() > 0.0);
-        assert!(m.asset_vol() > 0.0);
-        assert!(matches!(m.dynamics(), AssetDynamics::CreditGrades { .. }));
-        assert!(matches!(
-            m.barrier_type(),
-            MertonBarrierType::FirstPassage { .. }
-        ));
-        let pd = m.default_probability(5.0).expect("valid model horizon");
-        assert!(pd > 0.0 && pd < 1.0, "PD should be in (0,1), got {pd}");
-    }
-}

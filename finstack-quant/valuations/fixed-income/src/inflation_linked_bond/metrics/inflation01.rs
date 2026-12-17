@@ -202,29 +202,6 @@ mod tests {
             (reported - buggy_per_unit).abs() > expected_per_1bp.abs() * 100.0,
             "Inflation01 {reported} must NOT equal the per-unit (10 000×-inflated) value {buggy_per_unit}"
         );
-    }
-
-    /// Inflation01 sign: a long inflation-linked bond benefits from rising inflation,
-    /// so Inflation01 must be positive for a standard long position.
-    #[test]
-    fn inflation01_sign_positive_for_long_ilb() {
-        let as_of = date!(2024 - 01 - 15);
-        let bond = sample_bond();
-        let market = market(as_of);
-
-        let result = bond
-            .price_with_metrics(
-                &market,
-                as_of,
-                &[MetricId::Inflation01],
-                PricingOptions::default(),
-            )
-            .expect("price with metrics");
-        let reported = *result
-            .measures
-            .get("inflation01")
-            .expect("inflation01 measure");
-
         assert!(
             reported > 0.0,
             "Long ILB Inflation01 should be positive (higher inflation → higher PV), got {reported}"

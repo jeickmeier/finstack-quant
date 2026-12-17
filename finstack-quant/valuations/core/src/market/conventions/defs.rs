@@ -193,7 +193,8 @@ pub struct CdsConventionSpec {
     pub business_day_convention: BusinessDayConvention,
     /// Stub convention used when constructing the premium schedule.
     pub stub: StubKind,
-    /// The number of business days for settlement.
+    /// Regional registry settlement lag in business days. The standard CDS
+    /// model prices protection at default and settles spot cash at T+3.
     pub settlement_days: u16,
     /// The payment frequency of the premium leg.
     pub frequency: Tenor,
@@ -369,10 +370,11 @@ pub enum CdsValuationConvention {
     ///   follows the business-day convention independently.
     /// - The final coupon period is inclusive of the maturity date (extra
     ///   day) per CDSW convention.
-    /// - The reported NPV is the clean principal value (Bloomberg
-    ///   "Principal" line). Cash settlement is `Principal + Accrued`.
-    /// - Par spread uses the risky annuity denominator (matches the CDSW
-    ///   screen for investment-grade credits).
+    /// - NPV is the valuation-date PV of clean principal. Standard spot
+    ///   cash includes the accrued rebate at T+3 business days. Protection
+    ///   pays at default independently of that cash date.
+    /// - Par spread uses the running annuity including accrual-on-default,
+    ///   less the discounted accrued rebate.
     /// - Hazard rebootstrap inside risk metrics (CS01, recovery01, etc.)
     ///   inherits the same CDSW pricer convention so sensitivities are
     ///   self-consistent with the base PV.
@@ -381,10 +383,8 @@ pub enum CdsValuationConvention {
     /// Bloomberg CDSW clean principal with full premium leg in the par-spread
     /// denominator (distressed-credit variant).
     ///
-    /// Identical to [`Self::BloombergCdswClean`] except the par spread
-    /// denominator includes accrual-on-default. The difference vs. risky
-    /// annuity is typically < 1bp for investment grade and 2-5bps for
-    /// distressed credits (hazard rate > 3%).
+    /// Par spread uses the full running premium including accrual-on-default
+    /// before deducting the accrued rebate. Clean NPV is unchanged.
     BloombergCdswCleanFullPremium,
     /// QuantLib `IsdaCdsEngine` parity convention.
     ///

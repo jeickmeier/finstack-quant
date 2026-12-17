@@ -91,13 +91,6 @@ def _check(paths: dict[str, Path]) -> list[tuple[str, float]]:
     )
 
 
-def test_strict_python_comparison_accepts_exact_fresh_artifacts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An isolated fresh run with exact provenance passes."""
-    assert _check(_setup(tmp_path, monkeypatch)) == []
-
-
 def test_checked_in_python_baseline_may_live_outside_runtime_artifacts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

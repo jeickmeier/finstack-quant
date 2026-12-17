@@ -597,51 +597,49 @@ mod tests {
     }
 
     #[test]
-    fn test_cecl_immediate_reversion() {
+    fn lifetime_loss_distinguishes_immediate_and_linear_reversion() {
         let curve = make_pd_curve();
         let scenario = MacroScenario {
             id: "base".into(),
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let pd_sources = vec![(&scenario, &curve)];
 
-        let config = CeclConfig {
-            forecast_horizon_years: 1.0,
-            reversion_method: ReversionMethod::Immediate,
-            historical_annual_pd: 0.03,
-            ..CeclConfig::default()
+        // Year one has 2% default risk. Year two either switches to 3%
+        // immediately or uses the midpoint of the two annual hazards.
+        let forecast_survival = 0.98_f64;
+        let historical_survival = 0.97_f64;
+        let midpoint_survival = (forecast_survival * historical_survival).sqrt();
+        let linear = ReversionMethod::Linear {
+            reversion_years: 1.0,
         };
-        let engine = CeclEngine::new(config, pd_sources).unwrap();
-        let exposure = make_exposure();
-        let result = engine.compute_cecl(&exposure).unwrap();
-
-        assert!(result.ecl > 0.0);
-    }
-
-    #[test]
-    fn test_cecl_linear_reversion() {
-        let curve = make_pd_curve();
-        let scenario = MacroScenario {
-            id: "base".into(),
-            weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
-            lgd_override: None,
-        };
-        let pd_sources = vec![(&scenario, &curve)];
-
-        let config = CeclConfig {
-            forecast_horizon_years: 1.0,
-            reversion_method: ReversionMethod::Linear {
-                reversion_years: 1.0,
-            },
-            historical_annual_pd: 0.03,
-            ..CeclConfig::default()
-        };
-        let engine = CeclEngine::new(config, pd_sources).unwrap();
-        let exposure = make_exposure();
-        let result = engine.compute_cecl(&exposure).unwrap();
-
-        assert!(result.ecl > 0.0);
+        for (reversion_method, years, survival_after_forecast) in [
+            (ReversionMethod::Immediate, 2.0, historical_survival),
+            (linear, 2.0, midpoint_survival),
+            // After the blend ends, year three uses only historical risk.
+            (linear, 3.0, midpoint_survival * historical_survival),
+        ] {
+            let exposure = Exposure {
+                remaining_maturity_years: years,
+                ..make_exposure()
+            };
+            let config = CeclConfig {
+                bucket_width_years: 1.0,
+                forecast_horizon_years: 1.0,
+                reversion_method,
+                historical_annual_pd: 0.03,
+                discount_expected_losses: false,
+                ..CeclConfig::default()
+            };
+            let engine = CeclEngine::new(config, vec![(&scenario, &curve)]).unwrap();
+            let loss = engine.compute_cecl(&exposure).unwrap().ecl;
+            let expected =
+                exposure.ead * exposure.lgd * (1.0 - forecast_survival * survival_after_forecast);
+            assert!(
+                (loss - expected).abs() < 1e-9,
+                "{reversion_method:?} loss over {years} years {loss}, expected {expected}"
+            );
+        }
     }
 
     #[test]

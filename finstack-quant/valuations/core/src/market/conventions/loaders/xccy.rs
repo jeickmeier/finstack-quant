@@ -71,21 +71,6 @@ pub(crate) fn load_registry() -> Result<FxHashMap<XccyConventionId, XccyConventi
 #[cfg(test)]
 mod mtm_reset_loader_tests {
     use super::*;
-    use crate::instruments::{NotionalExchange, ResettingSide};
-
-    #[test]
-    fn eur_usd_xccy_convention_defaults_to_mtm_resetting_on_usd_leg2() {
-        let registry = load_registry().expect("xccy registry loads");
-        let conv = registry
-            .get(&XccyConventionId::new("EUR/USD-XCCY"))
-            .expect("EUR/USD-XCCY convention present");
-        assert_eq!(
-            conv.notional_exchange,
-            NotionalExchange::MtmResetting {
-                resetting_side: ResettingSide::Leg2,
-            },
-        );
-    }
 
     #[test]
     fn xccy_convention_record_requires_explicit_notional_exchange() {
@@ -110,6 +95,7 @@ mod mtm_reset_loader_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instruments::{NotionalExchange, ResettingSide};
 
     #[test]
     fn eurusd_xccy_conventions_are_available() {
@@ -125,5 +111,11 @@ mod tests {
         assert_eq!(conv.settlement_days, 2);
         assert_eq!(conv.base_calendar_id, "target2");
         assert_eq!(conv.quote_calendar_id, "usny");
+        assert_eq!(
+            conv.notional_exchange,
+            NotionalExchange::MtmResetting {
+                resetting_side: ResettingSide::Leg2,
+            },
+        );
     }
 }

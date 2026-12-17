@@ -55,62 +55,6 @@ fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> V
 }
 
 #[test]
-fn test_quantlib_parity_atm_cap() {
-    // Test ATM cap pricing matches expected Black model results
-    // Reference: QuantLib's testVega test case
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let cap = CapFloor {
-        id: "ATM_CAP".into(),
-        rate_option_type: RateOptionType::Cap,
-        notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        strike: Decimal::try_from(0.05).expect("valid decimal"),
-        start_date: as_of,
-        maturity: end,
-        frequency: Tenor::quarterly(),
-        day_count: DayCount::Act360,
-        stub: StubKind::None,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: None,
-        discount_curve_id: "USD_OIS".into(),
-        index_id: None,
-        forward_curve_id: "USD_LIBOR_3M".into(),
-        vol_surface_id: "USD_CAP_VOL".into(),
-        vol_type: CapFloorVolType::Lognormal,
-        vol_shift: 0.0,
-        overnight_coupon: None,
-        premium: None,
-        spread_bp: Decimal::ZERO,
-        instrument_pricing_overrides: Default::default(),
-        metric_pricing_overrides: Default::default(),
-        scenario_pricing_overrides: Default::default(),
-        attributes: Default::default(),
-    };
-
-    let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
-
-    let pv = cap.value(&market, as_of).unwrap().amount();
-
-    // ATM cap with 30% vol over 5Y should have meaningful value
-    // Typical range: $20k-$40k per $1MM notional
-    assert!(
-        pv > 15_000.0 && pv < 45_000.0,
-        "ATM cap PV should be in typical range: {}",
-        pv
-    );
-}
-
-#[test]
 fn test_quantlib_parity_cap_floor_parity() {
     // Test cap-floor parity: Cap - Floor = Swap
     // Reference: QuantLib's testParity test case
@@ -434,6 +378,11 @@ fn test_quantlib_parity_moneyness() {
     let itm_pv = itm_cap.value(&market, as_of).unwrap().amount();
     let atm_pv = atm_cap.value(&market, as_of).unwrap().amount();
     let otm_pv = otm_cap.value(&market, as_of).unwrap().amount();
+
+    assert!(
+        atm_pv > 15_000.0 && atm_pv < 45_000.0,
+        "ATM cap PV should be in typical range: {atm_pv}"
+    );
 
     // ITM > ATM > OTM
     assert!(

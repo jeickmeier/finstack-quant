@@ -271,21 +271,18 @@ def test_rust_umbrella_reexports_match_contract() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("crate_name", "module_name", "module_path", "status"),
-    PUBLIC_MODULES,
-)
-def test_contract_public_modules_are_importable(
-    crate_name: str,
-    module_name: str,
-    module_path: str,
-    status: str,
-) -> None:
-    """``exists`` and ``flattened`` contract entries should resolve in Python."""
-    assert crate_name
-    assert module_name
-    assert status in {"exists", "flattened"}
-    importlib.import_module(module_path)
+def test_contract_public_modules_are_importable() -> None:
+    """Validate every contract row, then import each distinct public path once."""
+    paths: set[str] = set()
+    for crate_name, module_name, module_path, status in PUBLIC_MODULES:
+        assert crate_name
+        assert module_name
+        assert status in {"exists", "flattened"}
+        assert module_path.startswith("finstack_quant."), module_path
+        paths.add(module_path)
+    assert paths
+    for module_path in sorted(paths):
+        importlib.import_module(module_path)
 
 
 @pytest.mark.parametrize(

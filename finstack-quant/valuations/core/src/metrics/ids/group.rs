@@ -92,6 +92,7 @@ impl MetricGroup {
                 MetricId::ConversionFactor,
                 MetricId::Accrued,
                 MetricId::Ytm,
+                MetricId::OptionFreeYtm,
                 MetricId::Ytw,
                 MetricId::JapaneseSimpleYield,
                 MetricId::MoosmullerYtm,

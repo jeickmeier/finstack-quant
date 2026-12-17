@@ -291,16 +291,12 @@ def _waterfall() -> recovery_waterfall.RecoveryWaterfallResult:
     return recovery_waterfall.allocate_recovery(120.0, _claims())
 
 
-def test_recovery_waterfall_to_dataframe_is_one_row_per_claim() -> None:
+def test_recovery_waterfall_to_dataframe_is_ordered_by_priority() -> None:
     result = _waterfall()
     df = result.to_pandas()
     assert isinstance(df, pd.DataFrame)
     assert len(df) == len(result.allocations) == 3
     assert set(_ALLOCATION_COLUMNS) <= set(df.columns)
-
-
-def test_recovery_waterfall_to_dataframe_is_ordered_by_priority() -> None:
-    df = _waterfall().to_pandas()
     assert list(df["priority"]) == sorted(df["priority"]) == [1, 2, 3]
     assert list(df["id"]) == ["SEN", "MEZZ", "SUB"]
     # 120 of value against 250 of claims: senior is made whole, mezz takes the

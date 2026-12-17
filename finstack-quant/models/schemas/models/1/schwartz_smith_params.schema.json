@@ -3,6 +3,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Schwartz-Smith process parameters.",
+  "examples": [
+    {
+      "kappa": 1.5,
+      "lambda_x": 0.0,
+      "mu_y": 0.02,
+      "rho_xy": 0.3,
+      "sigma_x": 0.25,
+      "sigma_y": 0.15
+    }
+  ],
   "properties": {
     "kappa": {
       "description": "Mean reversion speed for short-term deviation (κ_X)",

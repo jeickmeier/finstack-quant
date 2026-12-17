@@ -11,6 +11,8 @@ Review code from the perspective of an experienced developer encountering it for
 
 This is an **advisory, read-only** review. Do not edit, format, stage, reset, commit, or delete project files. Do not execute project code, tests, installs, migrations, or build scripts unless the user explicitly authorizes it. Running the provided read-only inventory helper and non-mutating Git/search commands is permitted. If asked to implement recommendations afterward, treat that as a separate task.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Flag test helpers that hide pricing, business rules or methodology overrides. Readers should be able to trace each assertion to the production call and the fixed reference.
+
 ## Select a review mode
 
 | User intent | Mode | Read these references |

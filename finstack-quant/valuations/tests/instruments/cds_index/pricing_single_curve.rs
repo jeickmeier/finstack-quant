@@ -22,96 +22,32 @@ use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations_test_support::assertions::assert_positive;
 use time::macros::date;
 
-fn metric_value(
-    index: &CdsIndex,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-    metric: MetricId,
-) -> f64 {
-    let result = index
-        .price_with_metrics(
-            market,
-            as_of,
-            std::slice::from_ref(&metric),
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .expect("metric should compute");
-    result.measures[&metric]
-}
-
-#[test]
-fn test_single_curve_npv_calculation() {
-    // Test: NPV calculation in single-curve mode
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-NPV", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let npv = idx.value(&ctx, as_of).unwrap();
-
-    assert_eq!(npv.currency(), Currency::USD);
-    assert!(npv.amount().is_finite());
-}
-
 #[test]
 fn test_single_curve_npv_components() {
-    // Test: NPV = Protection PV - Premium PV (for protection buyer)
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-COMPONENTS", start, end, 10_000_000.0);
+    // T+3 skips Thanksgiving and the weekend.
+    let start = date!(2025 - 09 - 22);
+    let end = date!(2030 - 12 - 20);
+    let as_of = date!(2025 - 11 - 26);
+    let idx = standard_single_curve_index("CDX-COMPONENTS", start, end, 2_750_000.0);
+    assert_spot_settlement(&idx, as_of, date!(2025 - 12 - 02));
+    assert_eq!(idx.pricing, IndexPricing::SingleCurve);
+    assert!(idx.constituents.is_empty());
     let ctx = standard_market_context(as_of);
 
     let npv = idx.value(&ctx, as_of).unwrap();
     let pv_prot = metric_value(&idx, &ctx, as_of, MetricId::ProtectionLegPv);
     let pv_prem = metric_value(&idx, &ctx, as_of, MetricId::PremiumLegPv);
 
-    let expected_npv = pv_prot - pv_prem;
-    assert!(
-        (npv.amount() - expected_npv).abs() < 1.0,
-        "NPV = Protection - Premium"
+    let expected = schedule_reference("index_usd");
+    approx_eq(
+        pv_prot,
+        expected["protection_leg_pv"],
+        1e-6,
+        "Protection leg PV",
     );
-}
-
-#[test]
-fn test_single_curve_protection_leg_positive() {
-    // Test: Protection leg PV should be positive for protection buyer
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-PROT", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let pv_prot = metric_value(&idx, &ctx, as_of, MetricId::ProtectionLegPv);
-
-    assert!(
-        pv_prot > 0.0,
-        "Protection leg PV should be positive, got {}",
-        pv_prot
-    );
-}
-
-#[test]
-fn test_single_curve_premium_leg_positive() {
-    // Test: Premium leg PV should be positive
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-PREM", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let pv_prem = metric_value(&idx, &ctx, as_of, MetricId::PremiumLegPv);
-
-    assert!(
-        pv_prem > 0.0,
-        "Premium leg PV should be positive, got {}",
-        pv_prem
-    );
+    approx_eq(pv_prem, expected["premium_leg_pv"], 1e-6, "Premium leg PV");
+    // Clean USD reference including the December 2 rebate.
+    approx_eq(npv.amount(), expected["npv"], 1e-6, "Clean USD PV");
 }
 
 #[test]
@@ -135,40 +71,6 @@ fn test_single_curve_par_spread() {
         expected * 1.15,
         "Par spread near flat-hazard analytic",
     );
-}
-
-#[test]
-fn test_single_curve_risky_pv01() {
-    // Test: Risky PV01 calculation
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-RPV01", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let rpv01 = metric_value(&idx, &ctx, as_of, MetricId::RiskyPv01);
-
-    assert_positive(rpv01, "Risky PV01");
-    // For $10MM, 5Y: expect $4,000-$5,000
-    in_range(rpv01, 3_500.0, 5_500.0, "Risky PV01 magnitude");
-}
-
-#[test]
-fn test_single_curve_cs01() {
-    // Test: par-spread sensitivity on a replayable calibrated curve
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-CS01", start, end, 10_000_000.0);
-    let ctx = replayable_standard_market_context(as_of);
-
-    let cs01 = metric_value(&idx, &ctx, as_of, MetricId::Cs01);
-
-    assert_positive(cs01, "CS01");
-    // CS01 should be positive and reasonable
-    assert!(cs01 > 100.0, "CS01 should be meaningful for $10MM notional");
 }
 
 #[test]
@@ -245,6 +147,7 @@ fn test_single_curve_risky_pv01_scales_with_notional() {
     let rpv01_10mm = metric_value(&idx_10mm, &ctx, as_of, MetricId::RiskyPv01);
     let rpv01_20mm = metric_value(&idx_20mm, &ctx, as_of, MetricId::RiskyPv01);
 
+    in_range(rpv01_10mm, 3_500.0, 5_500.0, "Risky PV01 for $10MM, 5Y");
     assert_linear_scaling(
         rpv01_10mm,
         10_000_000.0,
@@ -269,6 +172,10 @@ fn test_single_curve_cs01_scales_with_notional() {
     let cs01_10mm = metric_value(&idx_10mm, &ctx, as_of, MetricId::Cs01);
     let cs01_20mm = metric_value(&idx_20mm, &ctx, as_of, MetricId::Cs01);
 
+    assert!(
+        cs01_10mm > 100.0,
+        "CS01 should be meaningful for $10MM notional, got {cs01_10mm}"
+    );
     assert_linear_scaling(
         cs01_10mm,
         10_000_000.0,
@@ -299,18 +206,6 @@ fn test_single_curve_par_spread_independent_of_notional() {
         0.001,
         "Par spread should be notional-independent",
     );
-}
-
-#[test]
-fn test_single_curve_pricing_mode_verification() {
-    // Test: Single-curve index has correct pricing mode
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    let idx = standard_single_curve_index("CDX-MODE", start, end, 10_000_000.0);
-
-    assert_eq!(idx.pricing, IndexPricing::SingleCurve);
-    assert!(idx.constituents.is_empty());
 }
 
 #[test]
@@ -360,14 +255,14 @@ fn test_single_curve_risky_pv01_maturity_impact() {
 }
 
 #[test]
-fn test_single_curve_synthetic_cds_pricing_equivalence() {
-    // Test: Direct pricing matches synthetic CDS pricing
+fn test_delayed_single_curve_synthetic_cds_pricing_equivalence() {
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
     let ctx = standard_market_context(as_of);
 
-    let idx = standard_single_curve_index("CDX-EQUIV", start, end, 10_000_000.0);
+    let mut idx = standard_single_curve_index("CDX-EQUIV", start, end, 10_000_000.0);
+    idx.protection_leg.settlement_delay = 3;
     let synthetic_cds = idx
         .to_synthetic_cds()
         .expect("valid to_synthetic_cds fixture");
@@ -378,7 +273,7 @@ fn test_single_curve_synthetic_cds_pricing_equivalence() {
     assert_money_approx_eq(
         idx_npv,
         cds_npv,
-        50.0,
+        1e-6,
         "Index and synthetic CDS NPV should match",
     );
 }

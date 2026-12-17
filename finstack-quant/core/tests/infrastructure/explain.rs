@@ -94,22 +94,6 @@ fn test_computation_step_extensibility() {
     assert!(json.contains("bump_size_bp"));
 }
 
-#[test]
-fn test_zero_overhead_when_disabled() {
-    // When explanation is disabled, we should not create traces
-    let opts = ExplainOpts::default();
-    assert!(!opts.enabled);
-
-    // This pattern should be used in production code:
-    let trace: Option<ExplanationTrace> = if opts.enabled {
-        Some(ExplanationTrace::new("test"))
-    } else {
-        None
-    };
-
-    assert!(trace.is_none());
-}
-
 #[cfg(test)]
 mod property_tests {
     use super::*;

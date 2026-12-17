@@ -742,7 +742,7 @@
       "marketPatches": [],
       "request": {
         "asOf": "2023-12-28",
-        "model": "bloomberg_cdso",
+        "model": "cds_spread_quadrature",
         "metrics": [],
         "metricPricingOverrides": null,
         "marketHistory": null

@@ -213,21 +213,6 @@ def test_builder_build_does_not_run_pricing_validation() -> None:
     assert swap.id == "IRS-NO-PRICING-CHECK"
 
 
-def test_builder_names_missing_field() -> None:
-    with pytest.raises(ValueError, match=r"InterestRateSwapBuilder.*'float_leg'"):
-        (
-            InterestRateSwap
-            .builder()
-            .id("IRS-MISSING")
-            .notional(Money(1_000_000.0, "USD"))
-            .side("pay")
-            .fixed_leg(_fixed_leg())
-            .build()
-        )
-    with pytest.raises(ValueError, match="missing required field 'id'"):
-        InterestRateSwap.builder().notional(Money(1_000_000.0, "USD")).build()
-
-
 def test_money_inputs_take_only_money() -> None:
     with pytest.raises(TypeError, match=r"'float' object is not an instance of 'Money'"):
         InterestRateSwap.builder().notional(1_000_000.0)

@@ -13,7 +13,6 @@ use crate::cds::metrics::market_doc_clause;
 use crate::cds_option::CdsOption;
 use crate::cds_option::pricer::synthetic_underlying_cds;
 use finstack_quant_core::Result;
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::recovery01::{
     RecoveryReplayTerms, market_with_recovery, recovery01_fd,
 };
@@ -27,6 +26,12 @@ impl MetricCalculator for Recovery01Calculator {
         let option: &CdsOption = context.instrument_as()?;
         let as_of = context.as_of;
         let synthetic = synthetic_underlying_cds(option, as_of)?;
+        let exercise = crate::cds_option::spread_quadrature::Exercise::for_risk(
+            option,
+            &synthetic,
+            &context.curves,
+            as_of,
+        )?;
         let terms = RecoveryReplayTerms {
             discount_curve_id: option.discount_curve_id.clone(),
             doc_clause: Some(market_doc_clause(&synthetic)),
@@ -47,7 +52,8 @@ impl MetricCalculator for Recovery01Calculator {
                     &terms,
                     "CDS option Recovery01",
                 )?;
-                Ok(bumped_option.value(&market, as_of)?.amount())
+                let bumped_cds = synthetic_underlying_cds(&bumped_option, as_of)?;
+                exercise.reprice(&bumped_option, &bumped_cds, &market, as_of)
             },
         )
     }

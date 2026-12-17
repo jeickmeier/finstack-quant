@@ -86,6 +86,51 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Per-position attribution of portfolio losses in tail scenarios.",
+  "examples": [
+    {
+      "n_tail_scenarios": 2,
+      "position_contributions": [
+        {
+          "avg_tail_pnl": -4.5,
+          "position_id": "ACME",
+          "tail_loss_share": 0.75,
+          "worst_scenario_pnl": -6.0
+        },
+        {
+          "avg_tail_pnl": -1.5,
+          "position_id": "BOREAS",
+          "tail_loss_share": 0.25,
+          "worst_scenario_pnl": -2.0
+        }
+      ],
+      "position_ids": [
+        "ACME",
+        "BOREAS"
+      ],
+      "tail_mass": 2.0,
+      "tail_scenarios": [
+        {
+          "portfolio_pnl": -8.0,
+          "position_pnls": [
+            -6.0,
+            -2.0
+          ],
+          "scenario_index": 0,
+          "weight": 1.0
+        },
+        {
+          "portfolio_pnl": -4.0,
+          "position_pnls": [
+            -3.0,
+            -1.0
+          ],
+          "scenario_index": 1,
+          "weight": 1.0
+        }
+      ],
+      "var_threshold": -4.0
+    }
+  ],
   "properties": {
     "n_tail_scenarios": {
       "description": "Number of tail scenarios analyzed: every scenario carrying tail\nweight. The tail holds exactly `(1 − confidence)·n` of probability\nmass, as historical expected shortfall does, so scenarios tied at the\nboundary P&L share a fractional weight.",

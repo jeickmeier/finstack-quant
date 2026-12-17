@@ -60,6 +60,26 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "rBergomi model parameters.",
+  "examples": [
+    {
+      "eta": 1.9,
+      "hurst": {
+        "h": 0.1
+      },
+      "q": 0.01,
+      "r": 0.03,
+      "rho": -0.7,
+      "xi": {
+        "interpolation": "linear",
+        "times": [
+          0.0
+        ],
+        "values": [
+          0.04
+        ]
+      }
+    }
+  ],
   "properties": {
     "eta": {
       "description": "Vol-of-vol scaling (η > 0).",

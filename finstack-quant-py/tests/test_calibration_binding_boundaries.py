@@ -343,6 +343,10 @@ def test_typed_quotes_expose_fields_and_reject_invalid_inputs() -> None:
     assert (cds.entity, cds.recovery_rate) == ("ACME", 0.4)
     assert cds.convention == {"currency": "USD", "doc_clause": "xr14"}
     assert cds.pillar == {"tenor": {"count": 5, "unit": "years"}}
+    wire = json.loads(cds.to_json()) | {"type": "cds_quoted_spread", "coupon_bp": 100.0}
+    quoted = CdsQuote.from_json(json.dumps(wire))
+    assert (quoted.type, quoted.coupon_bp) == ("cds_quoted_spread", 100.0)
+    assert json.loads(quoted.to_json()) == wire
     assert PriceDatum("AAPL", 187.5, "USD").currency == "USD"
     assert FxSpotDatum("EURUSD", "EUR", "USD", 1.1).from_ == "EUR"
 

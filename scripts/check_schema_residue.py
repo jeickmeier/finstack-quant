@@ -798,50 +798,25 @@ def _reference_blind(node: object) -> object:
     return node
 
 
-def _schema_signature(node: object) -> object:
-    """Hashable structural signature isomorphic to canonical reference-blind JSON."""
-    if isinstance(node, dict):
-        return (
-            "D",
-            tuple(
-                sorted(
-                    (key, (str, "<ref>") if key == "$ref" else _schema_signature(value)) for key, value in node.items()
-                )
-            ),
-        )
-    if isinstance(node, list):
-        return ("L", tuple(_schema_signature(value) for value in node))
-    if isinstance(node, float):
-        return (float, repr(node))
-    return (type(node), node)
+def _conflicting_definitions(batches: list[dict[str, dict[bytes, str]]]) -> list[str]:
+    """Report each name with multiple digests, naming its first file per digest in path order."""
+    bodies: dict[str, dict[bytes, str]] = {}
+    for batch in batches:
+        for name, signatures in batch.items():
+            merged = bodies.setdefault(name, {})
+            for digest, path in signatures.items():
+                merged[digest] = min(path, merged.get(digest, path))
 
-
-def _format_conflicting_definitions(bodies: dict[str, dict[object, list[str]]]) -> list[str]:
     findings: list[str] = []
     for name, signatures in sorted(bodies.items()):
         if len(signatures) < 2:
             continue
-        owners = "; ".join(sorted(files[0] for files in signatures.values()))
+        owners = "; ".join(sorted(signatures.values()))
         findings.append(
             f"`$defs` name {name!r} describes {len(signatures)} different types "
             f"({owners}): rename all but one with #[schemars(rename = ...)]"
         )
     return findings
-
-
-def conflicting_schema_definition_findings(artifacts: list[tuple[Path, dict]]) -> list[str]:
-    """Reject one `$defs` name standing for two different types across artifacts.
-
-    A consumer that caches `Severity` from one artifact and applies it to
-    another gets a silently wrong contract.
-    """
-    bodies: dict[str, dict[object, list[str]]] = {}
-    for path, document in artifacts:
-        relative = path.relative_to(ROOT).as_posix()
-        for name, body in document.get("$defs", {}).items():
-            signature = _schema_signature(body)
-            bodies.setdefault(name, {}).setdefault(signature, []).append(relative)
-    return _format_conflicting_definitions(bodies)
 
 
 def is_explicit_rejection_test(contents: str, match: re.Match[str]) -> bool:
@@ -1100,7 +1075,7 @@ def main() -> int:
     con_buckets: list[tuple[int, list[str]]] = []
     pos_buckets: list[tuple[int, list[str]]] = []
     spell_buckets: list[tuple[int, list[str]]] = []
-    defs_bodies: dict[str, dict[object, list[str]]] = {}
+    definitions: list[dict[str, dict[bytes, str]]] = []
 
     if len(batches) <= 1:
         batch_results = [_scan_batch_worker(batch) for batch in batches]
@@ -1117,12 +1092,7 @@ def main() -> int:
         con_buckets.extend(con_b)
         pos_buckets.extend(pos_b)
         spell_buckets.extend(spell_b)
-        for name, by_sig in defs_b.items():
-            merged = defs_bodies.setdefault(name, {})
-            for digest, rel in by_sig.items():
-                owners = merged.setdefault(digest, [])
-                if not owners or rel < owners[0]:
-                    owners.insert(0, rel)
+        definitions.append(defs_b)
 
     enum_all = _flatten_indexed(enum_buckets)
     for relative, name in sorted(ENUM_NAMING_EXCEPTIONS.keys() - enum_reviewed):
@@ -1136,7 +1106,7 @@ def main() -> int:
         *_flatten_indexed(con_buckets),
         *_flatten_indexed(pos_buckets),
         *_flatten_indexed(spell_buckets),
-        *_format_conflicting_definitions(defs_bodies),
+        *_conflicting_definitions(definitions),
     ]
 
     findings.extend(f"retired path still exists: {path.relative_to(ROOT)}" for path in RETIRED_PATHS if path.exists())

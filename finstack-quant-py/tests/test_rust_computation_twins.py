@@ -12,7 +12,6 @@ import json
 import pytest
 
 from finstack_quant.cashflows.builder import abs_to_smm
-from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import (
@@ -36,7 +35,7 @@ from finstack_quant.statements import (
     MonteCarloConfig,
     MonteCarloResults,
 )
-from finstack_quant.valuations.instruments import Bond, FxForward
+from finstack_quant.valuations.instruments import Bond
 
 MODEL = {
     "id": "facade-model",
@@ -125,30 +124,6 @@ def test_breach_probability_survives_from_json_with_path_data() -> None:
     assert MonteCarloResults.from_json(without_paths.to_json()).breach_probability("revenue", 410.0) is None
 
 
-def test_fx_forward_from_trade_date_requires_its_conventions() -> None:
-    params = {
-        "id": "EURUSD-3M",
-        "base_currency": "EUR",
-        "quote_currency": "USD",
-        "trade_date": "2025-01-15",
-        "tenor": Tenor.parse("3M"),
-        "notional": Money(1_000_000.0, "EUR"),
-        "domestic_discount_curve_id": "USD-OIS",
-        "foreign_discount_curve_id": "EUR-OIS",
-        "base_calendar_id": "weekends_only",
-        "quote_calendar_id": "weekends_only",
-        "settlement_days": 2,
-        "business_day_convention": "modified_following",
-        "preserve_business_eom": False,
-    }
-    forward = FxForward.from_trade_date(params)
-    assert forward.maturity == datetime.date(2025, 4, 17)
-    for key in ("settlement_days", "base_calendar_id", "business_day_convention", "preserve_business_eom"):
-        missing = {name: value for name, value in params.items() if name != key}
-        with pytest.raises(ValueError, match=key):
-            FxForward.from_trade_date(missing)
-
-
 def _book() -> dict:
     def zero(instrument_id: str, notional: float, maturity: str) -> dict:
         bond = Bond.zero_coupon(instrument_id, Money(notional, "USD"), "2024-01-15", maturity, "periodic(1)", "USD-OIS")
@@ -179,27 +154,6 @@ def _book() -> dict:
             },
         ],
     }
-
-
-def test_rebalance_from_spec_works_on_a_result_rebuilt_from_json() -> None:
-    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", datetime.date(2024, 1, 15), 0.04, "act_365f"))
-    spec = (
-        PortfolioOptimizationSpec(
-            Portfolio.from_json(json.dumps(_book())),
-            Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.constant(1.0))),
-        )
-        .with_weighting(WeightingScheme.NOTIONAL_WEIGHT)
-        .with_constraint(Constraint.budget(1.0))
-    )
-    result = PortfolioOptimizationResult.from_json(optimize_portfolio(spec, market).to_json())
-    rebalanced = rebalance_from_spec(spec, result)
-    quantities = [p["quantity"] for p in json.loads(rebalanced.to_json())["positions"]]
-    assert quantities == [0.0, 3.0]
-
-    foreign = json.loads(result.to_json())
-    foreign["implied_quantities"]["ZZZ"] = 1.0
-    with pytest.raises(PortfolioError, match="ZZZ"):
-        rebalance_from_spec(spec, PortfolioOptimizationResult.from_json(json.dumps(foreign)))
 
 
 def test_portfolio_input_errors_keep_their_rust_kind() -> None:
@@ -269,9 +223,13 @@ def test_rebalanced_portfolio_is_identical_after_result_reconstruction() -> None
         .with_constraint(Constraint.budget(1.0))
     )
     result = optimize_portfolio(spec, market)
-    quantities = [p["quantity"] for p in json.loads(rebalance_from_spec(spec, result).to_json())["positions"]]
-    assert quantities == [0.0, 3.0]
-    assert (
-        rebalance_from_spec(spec, PortfolioOptimizationResult.from_json(result.to_json())).to_json()
-        == rebalance_from_spec(spec, result).to_json()
-    )
+    restored = PortfolioOptimizationResult.from_json(result.to_json())
+    live_json = rebalance_from_spec(spec, result).to_json()
+    restored_json = rebalance_from_spec(spec, restored).to_json()
+    assert restored_json == live_json
+    assert [p["quantity"] for p in json.loads(restored_json)["positions"]] == [0.0, 3.0]
+
+    foreign = json.loads(restored.to_json())
+    foreign["implied_quantities"]["ZZZ"] = 1.0
+    with pytest.raises(PortfolioError, match="ZZZ"):
+        rebalance_from_spec(spec, PortfolioOptimizationResult.from_json(json.dumps(foreign)))

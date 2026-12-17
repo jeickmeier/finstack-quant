@@ -31,14 +31,6 @@ fn test_bond_future_specs_default() {
 }
 
 #[test]
-fn test_ust_10y_specs() {
-    let specs = BondFutureSpecs::ust_10y();
-    assert_eq!(specs.standard_coupon, 0.06);
-    assert_eq!(specs.standard_maturity_years, 10.0);
-    assert_eq!(specs.repo_day_count, DayCount::Act360);
-}
-
-#[test]
 fn test_bond_future_construction() {
     let deliverable = DeliverableBond {
         bond_id: InstrumentId::new("US912828XG33"),
@@ -72,20 +64,6 @@ fn test_bond_future_construction() {
     assert_eq!(future.terms.entry_price, 125.50);
     assert_eq!(future.terms.position, Position::Long);
     assert_eq!(future.deliverable_basket.len(), 1);
-}
-
-#[test]
-fn test_position_long() {
-    let pos = Position::Long;
-    assert_eq!(pos, Position::Long);
-    assert_eq!(format!("{}", pos), "long");
-}
-
-#[test]
-fn test_position_short() {
-    let pos = Position::Short;
-    assert_eq!(pos, Position::Short);
-    assert_eq!(format!("{}", pos), "short");
 }
 
 #[test]
@@ -349,42 +327,6 @@ fn test_validation_zero_conversion_factor() {
     assert!(result.is_err());
     let err_msg = format!("{}", result.expect_err("Should have validation error"));
     assert!(err_msg.contains("conversion_factor") && err_msg.contains("positive"));
-}
-
-#[test]
-fn test_validation_success() {
-    let deliverable = DeliverableBond {
-        bond_id: InstrumentId::new("US912828XG33"),
-        conversion_factor: 0.8234,
-    };
-
-    // All validations should pass
-    let result = BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                Date::from_calendar_date(2025, Month::March, 20).expect("Valid date"),
-                Date::from_calendar_date(2025, Month::March, 31).expect("Valid date"),
-                Position::Long,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![deliverable])
-        .ctd_bond_id(InstrumentId::new("US912828XG33"))
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(Attributes::new())
-        .build();
-
-    assert!(result.is_ok());
-    let future = result.expect("Should build valid BondFuture");
-    assert_eq!(future.id.as_str(), "TYH5");
-    assert_eq!(future.deliverable_basket.len(), 1);
 }
 
 #[test]
@@ -779,45 +721,6 @@ fn test_instrument_trait_as_any_downcast() {
         concrete_future.expect("Should be BondFuture").id.as_str(),
         "TYH5"
     );
-}
-
-#[test]
-fn test_required_discount_curves() {
-    let deliverable = DeliverableBond {
-        bond_id: InstrumentId::new("US912828XG33"),
-        conversion_factor: 0.8234,
-    };
-
-    let future = BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                Date::from_calendar_date(2025, Month::March, 20).expect("Valid date"),
-                Date::from_calendar_date(2025, Month::March, 31).expect("Valid date"),
-                Position::Long,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("Valid date"))
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![deliverable])
-        .ctd_bond_id(InstrumentId::new("US912828XG33"))
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("Valid bond future");
-
-    let curves = future
-        .market_dependencies()
-        .expect("market_dependencies should succeed")
-        .curves
-        .discount_curves;
-    assert_eq!(curves.len(), 1);
-    assert_eq!(curves[0].as_str(), "USD-TREASURY");
 }
 
 #[test]

@@ -96,6 +96,9 @@ def statements_cases() -> dict[str, Any]:
 
     config = st.NormalizationConfig.from_json(json.dumps(INPUTS["normalization_config"]))
     normalized = st.normalize(result, config)
+    assert isinstance(normalized, list)
+    assert normalized
+    assert all(isinstance(row, st.NormalizationResult) for row in normalized)
 
     one_off = st.Adjustment.fixed("one_off", "One-off cost", {Q1: 5.0})
     synergy = st.Adjustment.fraction("synergy", "Synergies", "revenue", 0.1)
@@ -265,21 +268,21 @@ def analytics_cases() -> dict[str, Any]:
         return st.Evaluator().evaluate(model).get(node, period)
 
     roll_builder = st.ModelBuilder.from_spec(MODEL)
-    sa.add_roll_forward(roll_builder, "debt", ["revenue"], ["cogs"], 10.0)
+    assert sa.add_roll_forward(roll_builder, "debt", ["revenue"], ["cogs"], 10.0) is None
     rolled = roll_builder.build()
     vintage_builder = st.ModelBuilder.from_spec(MODEL)
-    sa.add_vintage_buildup(vintage_builder, "book", "revenue", [1.0, 0.5])
+    assert sa.add_vintage_buildup(vintage_builder, "book", "revenue", [1.0, 0.5]) is None
     vintage = vintage_builder.build()
     cash_builder = st.ModelBuilder.from_spec(MODEL)
-    sa.add_noi_buildup(cash_builder, "total_rev", ["revenue"], "total_exp", ["cogs"], "noi")
-    sa.add_ncf_buildup(cash_builder, "noi", ["cogs"], "ncf")
+    assert sa.add_noi_buildup(cash_builder, "total_rev", ["revenue"], "total_exp", ["cogs"], "noi") is None
+    assert sa.add_ncf_buildup(cash_builder, "noi", ["cogs"], "ncf") is None
     ncf = cash_builder.build()
     lease = sa.LeaseSpec.from_json(json.dumps(INPUTS["lease"]))
     rent_builder = st.ModelBuilder.from_spec(MODEL)
-    sa.add_rent_roll(rent_builder, [lease])
+    assert sa.add_rent_roll(rent_builder, [lease]) is None
     rent_roll = rent_builder.build()
     property_builder = st.ModelBuilder.from_spec(MODEL)
-    sa.add_property_operating_statement(property_builder, [lease], [], ["cogs"], [])
+    assert sa.add_property_operating_statement(property_builder, [lease], [], ["cogs"], []) is None
     property_model = property_builder.build()
 
     exposure = sa.Exposure(

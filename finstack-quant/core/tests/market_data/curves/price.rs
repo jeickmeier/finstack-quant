@@ -87,17 +87,12 @@ fn sample_wti_curve() -> PriceCurve {
 #[test]
 fn interpolates_forward_price() {
     let curve = sample_wti_curve();
+    assert!((curve.price(0.0).unwrap() - 75.0).abs() < 1e-10);
     // At 0.25Y, should be 76.5
     assert!((curve.price(0.25).unwrap() - 76.5).abs() < 1e-10);
     // At 0.125Y (midpoint of first segment), should be ~75.75
     let mid = curve.price(0.125).unwrap();
     assert!((mid - 75.75).abs() < 0.01, "Expected ~75.75, got {}", mid);
-}
-
-#[test]
-fn explicit_origin_is_a_price_pillar() {
-    let curve = sample_wti_curve();
-    assert!((curve.price(0.0).unwrap() - 75.0).abs() < 1e-10);
 }
 
 #[test]

@@ -65,8 +65,11 @@ export type {
   Seniority,
   SeriesExtrapolation,
   SeriesInterpolation,
+  ShortRatePeriod,
+  ShortRateQuotes,
   StudentTFit,
   SviParams,
+  TermBasisQuotes,
   ToleranceConfig,
   TraceEntry,
   TrancheCorrelationBinding,
@@ -252,6 +255,39 @@ export type MarketDatum =
            */
           spread_bp: number;
           type: "cds_par_spread";
+          [k: string]: unknown;
+        }
+      | {
+          kind: "cds_quote";
+          /**
+           * Contract currency and documentation clause.
+           */
+          convention: CdsConventionKey;
+          /**
+           * Contractual running coupon in basis points (25, 100, 500 or 1000).
+           */
+          coupon_bp: number;
+          /**
+           * Reference entity or index name.
+           */
+          entity: string;
+          /**
+           * Unique identifier for the quote.
+           */
+          id: QuoteId;
+          /**
+           * Contract maturity as a tenor or an explicit calendar date.
+           */
+          pillar: Pillar;
+          /**
+           * Recovery assumption as a decimal fraction.
+           */
+          recovery_rate: number;
+          /**
+           * Positive conventional spread in basis points, used only for conversion.
+           */
+          spread_bp: number;
+          type: "cds_quoted_spread";
           [k: string]: unknown;
         }
       | {
@@ -1775,6 +1811,10 @@ export type PriorMarketObject =
        */
       rate_calibration?: _common.RateCalibrationRecipe | null;
       /**
+       * Dated short-end quotes, mutually exclusive with `rate_calibration`.
+       */
+      short_rate_quotes?: _common.ShortRateQuotes | null;
+      /**
        * Canonical source interpolation and accumulated continuous transformations.
        */
       transform?: _common.ForwardCurveTransform | null;
@@ -2281,6 +2321,37 @@ export type CdsQuote =
     }
   | {
       /**
+       * Contract currency and documentation clause.
+       */
+      convention: CdsConventionKey;
+      /**
+       * Contractual running coupon in basis points (25, 100, 500 or 1000).
+       */
+      coupon_bp: number;
+      /**
+       * Reference entity or index name.
+       */
+      entity: string;
+      /**
+       * Unique identifier for the quote.
+       */
+      id: QuoteId;
+      /**
+       * Contract maturity as a tenor or an explicit calendar date.
+       */
+      pillar: Pillar;
+      /**
+       * Recovery assumption as a decimal fraction.
+       */
+      recovery_rate: number;
+      /**
+       * Positive conventional spread in basis points, used only for conversion.
+       */
+      spread_bp: number;
+      type: "cds_quoted_spread";
+    }
+  | {
+      /**
        * Convention key.
        */
       convention: CdsConventionKey;
@@ -2516,6 +2587,39 @@ export type MarketQuote =
            */
           spread_bp: number;
           type: "cds_par_spread";
+          [k: string]: unknown;
+        }
+      | {
+          class: "cds";
+          /**
+           * Contract currency and documentation clause.
+           */
+          convention: CdsConventionKey;
+          /**
+           * Contractual running coupon in basis points (25, 100, 500 or 1000).
+           */
+          coupon_bp: number;
+          /**
+           * Reference entity or index name.
+           */
+          entity: string;
+          /**
+           * Unique identifier for the quote.
+           */
+          id: QuoteId;
+          /**
+           * Contract maturity as a tenor or an explicit calendar date.
+           */
+          pillar: Pillar;
+          /**
+           * Recovery assumption as a decimal fraction.
+           */
+          recovery_rate: number;
+          /**
+           * Positive conventional spread in basis points, used only for conversion.
+           */
+          spread_bp: number;
+          type: "cds_quoted_spread";
           [k: string]: unknown;
         }
       | {
@@ -3927,6 +4031,12 @@ export interface HazardCurveSolveConfig {
    * Minimum allowed hazard rate (must be non-negative for survival monotonicity).
    */
   hazard_hard_min?: number;
+  /**
+   * Use the fixed-coupon ISDA quote converter for every pillar of a clean
+   * CDS curve. A conventional single-name or index spread activates this
+   * automatically. The resolved setting persists for par-spread replay.
+   */
+  index_settlement?: boolean;
   /**
    * Tolerance for determining calibration *success* (applied to residuals).
    *

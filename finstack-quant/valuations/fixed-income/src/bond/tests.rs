@@ -931,27 +931,14 @@ fn bond_value_applies_scenario_spread_shock_as_flat_z_spread() {
         (shocked_pv - z_quoted_pv).abs() < 1e-6,
         "spread shock must match quoted Z-spread repricing: {shocked_pv} vs {z_quoted_pv}"
     );
-}
-
-#[test]
-fn bond_scenario_spread_shock_composes_with_quoted_z_spread() {
-    let market = flat_discount_market(0.04);
-    let as_of = date!(2025 - 01 - 01);
-
     let mut combined =
         build_test_bond(InstrumentPricingOverrides::default().with_quoted_z_spread(0.0050));
     combined.scenario_pricing_overrides =
         ScenarioPricingOverrides::default().with_scenario_spread_shock_bp(50.0);
     let combined_pv = combined.value(&market, as_of).expect("combined").amount();
-    let equivalent_pv =
-        build_test_bond(InstrumentPricingOverrides::default().with_quoted_z_spread(0.01))
-            .value(&market, as_of)
-            .expect("equivalent")
-            .amount();
-
     assert!(
-        (combined_pv - equivalent_pv).abs() < 1e-6,
-        "50bp quoted + 50bp shock must equal 100bp quoted: {combined_pv} vs {equivalent_pv}"
+        (combined_pv - z_quoted_pv).abs() < 1e-6,
+        "50bp quoted + 50bp shock must equal 100bp quoted, got {combined_pv} vs {z_quoted_pv}"
     );
 }
 

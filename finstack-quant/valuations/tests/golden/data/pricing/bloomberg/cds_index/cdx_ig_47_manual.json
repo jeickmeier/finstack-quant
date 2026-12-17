@@ -1,0 +1,485 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "cdx_ig_47_manual",
+    "domain": "credit.cds_index",
+    "valuation_date": "2026-12-16",
+    "description": "Buy USD 10 million of CDX.NA.IG.47 protection maturing December 20, 2031. The user-entered quote is 65.00 bp.",
+    "source": "bloomberg-screen",
+    "source_detail": "CDSW ISDA Standard Upfront Model (I), CDX.NA.IG.47, user-entered. Bootstrap USD S531 Mid from 19 SWCR quotes. Convert the fixed-coupon CDSW conventional spread at maturity to clean settlement cash and fit the hazard curve. The spread is 65.0000 bp. The IG trade is quoted in spread. The CDSD matrix is context only. CDSW cash risks are recorded in the trade metadata. An independent QuantLib run supplied the central PV references for CS01 and DV01. See RECONCILIATION.md.",
+    "captured_by": "jeickmeier",
+    "captured_on": "2026-12-16",
+    "last_reviewed_by": "codex",
+    "last_reviewed_on": "2026-12-16",
+    "review_interval_months": 6,
+    "regen_command": "Transcribe CDSW and S531, then verify with GOLDEN_IGNORE_NON_EXECUTABLE=1 PYTEST_ADDOPTS='-k cdx_ig_47_manual' mise run python-test-file -- finstack-quant-py/tests/golden/test_pricing.py",
+    "screenshots": [
+      {
+        "path": "screenshots/cdx_ig_47_manual__main.png",
+        "screen": "CDSW",
+        "captured_on": "2026-12-16",
+        "description": "CDX.NA.IG.47 user-entered 65.00 bp, settlement amounts, probability and risks"
+      },
+      {
+        "path": "screenshots/usd_s531_mid_20261216.png",
+        "screen": "SWCR",
+        "captured_on": "2026-12-16",
+        "description": "December 16 S531 USD Custom Swap Curve Mid, one month to 30 years"
+      },
+      {
+        "path": "screenshots/cdx_ig_47__index_curve.png",
+        "screen": "CDSD",
+        "captured_on": "2026-12-16",
+        "description": "CDX.NA.IG.47 series and spread quotation, separate from the deal quote"
+      }
+    ]
+  },
+  "kind": "pricing",
+  "model": "hazard_rate",
+  "market": {
+    "envelope": {
+      "schema": "finstack_quant.calibration/1",
+      "plan": {
+        "id": "cdx_ig_47_manual_market",
+        "description": "Bootstrap S531 and fit one hazard rate to the CDSW maturity quote.",
+        "quote_sets": {
+          "s531_rates": [
+            "USD-S531-DEP-1M",
+            "USD-S531-DEP-2M",
+            "USD-S531-DEP-3M",
+            "USD-S531-DEP-6M",
+            "USD-S531-SWAP-1Y",
+            "USD-S531-SWAP-2Y",
+            "USD-S531-SWAP-3Y",
+            "USD-S531-SWAP-4Y",
+            "USD-S531-SWAP-5Y",
+            "USD-S531-SWAP-6Y",
+            "USD-S531-SWAP-7Y",
+            "USD-S531-SWAP-8Y",
+            "USD-S531-SWAP-9Y",
+            "USD-S531-SWAP-10Y",
+            "USD-S531-SWAP-12Y",
+            "USD-S531-SWAP-15Y",
+            "USD-S531-SWAP-20Y",
+            "USD-S531-SWAP-25Y",
+            "USD-S531-SWAP-30Y"
+          ],
+          "index_quote": [
+            "CDX.NA.IG.47-MANUAL-5Y"
+          ]
+        },
+        "steps": [
+          {
+            "id": "USD-S531",
+            "quote_set": "s531_rates",
+            "kind": "discount",
+            "curve_id": "USD-S531",
+            "overnight_projection": {
+              "index_id": "USD-ISDA-OIS",
+              "projection_curve_id": "USD-S531"
+            },
+            "currency": "USD",
+            "base_date": "2026-12-16",
+            "method": "bootstrap",
+            "interpolation": "log_linear",
+            "extrapolation": "extend",
+            "conventions": {
+              "curve_day_count": "act_365f"
+            }
+          },
+          {
+            "id": "CDX.NA.IG.47-MANUAL",
+            "quote_set": "index_quote",
+            "kind": "hazard",
+            "curve_id": "CDX.NA.IG.47-MANUAL",
+            "entity": "CDX.NA.IG.47",
+            "seniority": "senior",
+            "currency": "USD",
+            "base_date": "2026-12-16",
+            "discount_curve_id": "USD-S531",
+            "recovery_rate": 0.4,
+            "notional": 1.0,
+            "method": "bootstrap",
+            "doc_clause": "isda_na",
+            "cds_valuation_convention": "bloomberg_cdsw_clean"
+          }
+        ],
+        "settings": {
+          "fx": {
+            "pivot_currency": "USD",
+            "cache_capacity": 256
+          }
+        }
+      },
+      "market_data": [
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-S531-DEP-1M",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "months"
+            }
+          },
+          "rate": 0.04194
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-S531-DEP-2M",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "months"
+            }
+          },
+          "rate": 0.042605
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-S531-DEP-3M",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "months"
+            }
+          },
+          "rate": 0.043095
+        },
+        {
+          "kind": "rate_quote",
+          "type": "deposit",
+          "id": "USD-S531-DEP-6M",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 6,
+              "unit": "months"
+            }
+          },
+          "rate": 0.044725
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-1Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 1,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04627
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-2Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 2,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04535
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-3Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 3,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04449
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-4Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 4,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043985
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-5Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 5,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043755
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-6Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 6,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04372
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-7Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 7,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043795
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-8Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 8,
+              "unit": "years"
+            }
+          },
+          "rate": 0.043965
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-9Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 9,
+              "unit": "years"
+            }
+          },
+          "rate": 0.044175
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-10Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 10,
+              "unit": "years"
+            }
+          },
+          "rate": 0.044435
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-12Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 12,
+              "unit": "years"
+            }
+          },
+          "rate": 0.044995
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-15Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 15,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04575
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-20Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 20,
+              "unit": "years"
+            }
+          },
+          "rate": 0.04636
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-25Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 25,
+              "unit": "years"
+            }
+          },
+          "rate": 0.046265
+        },
+        {
+          "kind": "rate_quote",
+          "type": "swap",
+          "id": "USD-S531-SWAP-30Y",
+          "index": "USD-ISDA-OIS",
+          "pillar": {
+            "tenor": {
+              "count": 30,
+              "unit": "years"
+            }
+          },
+          "rate": 0.045825
+        },
+        {
+          "kind": "cds_quote",
+          "type": "cds_quoted_spread",
+          "id": "CDX.NA.IG.47-MANUAL-5Y",
+          "entity": "CDX.NA.IG.47",
+          "convention": {
+            "currency": "USD",
+            "doc_clause": "isda_na"
+          },
+          "pillar": {
+            "date": "2031-12-20"
+          },
+          "spread_bp": 65.0,
+          "recovery_rate": 0.4,
+          "coupon_bp": 100.0
+        }
+      ],
+      "prior_market": []
+    },
+    "kind": "envelope"
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "tags": [
+            "golden",
+            "bloomberg",
+            "cdsw",
+            "cds-index"
+          ],
+          "meta": {
+            "trade_date": "2026-12-16",
+            "cash_settle_date": "2026-12-21",
+            "bloomberg_screen": "CDSW",
+            "quote_source": "user-entered",
+            "price_pct": "101.54737328",
+            "points_upfront": "-1.54737328",
+            "default_probability": "0.0533",
+            "accrued_days": "87",
+            "accrued_usd": "-24167",
+            "principal_usd": "-154737",
+            "cash_amount_usd": "-178904",
+            "default_exposure_usd": "6154737",
+            "spread_dv01_usd": "4481.48",
+            "ir_dv01_usd": "37.57",
+            "recovery_risk_usd": "67.37"
+          }
+        },
+        "constituents": [],
+        "convention": "isda_na",
+        "id": "CDX-IG-47-MANUAL",
+        "include_valuation_date_cashflows": false,
+        "index_factor": 1.0,
+        "index_name": "CDX.NA.IG",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "num_constituents": 125,
+        "premium_leg": {
+          "business_day_convention": "following",
+          "calendar_id": "usny",
+          "coupon_bp": "100.0",
+          "date_regime": "standard",
+          "day_count": "act_360",
+          "discount_curve_id": "USD-S531",
+          "end": "2031-12-20",
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "start": "2026-09-21"
+        },
+        "pricing": "single_curve",
+        "protection_leg": {
+          "credit_curve_id": "CDX.NA.IG.47-MANUAL",
+          "recovery_rate": 0.4,
+          "settlement_delay": 0
+        },
+        "series": 47,
+        "side": "pay",
+        "valuation_convention": "bloomberg_cdsw_clean",
+        "version": 1
+      },
+      "type": "cds_index"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "expected": {
+    "npv": -154647.382028,
+    "par_spread": 65.0,
+    "cs01": 4480.67,
+    "dv01": 37.76,
+    "recovery01": 67.37,
+    "expected_loss": 319800
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 0.0005,
+      "tolerance_reason": "USD clean PV. Half the last digit of the eight-decimal CDSW price on USD 10 million before discounting."
+    },
+    "par_spread": {
+      "abs": 1e-08,
+      "tolerance_reason": "Numerical tolerance in bp for refitting the input IG conventional spread."
+    },
+    "cs01": {
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent per bp on the QuantLib central spread change in PV. CDSW displays a one-sided increase in settlement principal."
+    },
+    "dv01": {
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent per bp on the QuantLib central change in PV under parallel S531 quote bumps at fixed spread. CDSW displays the change in settlement principal."
+    },
+    "recovery01": {
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent per percentage point on the CDSW recovery risk at fixed spread, measured as a central change in PV."
+    },
+    "expected_loss": {
+      "abs": 300.0,
+      "tolerance_reason": "USD face times loss given default times CDSW Prob. Allow half a unit in the fourth probability decimal for display rounding."
+    }
+  }
+}

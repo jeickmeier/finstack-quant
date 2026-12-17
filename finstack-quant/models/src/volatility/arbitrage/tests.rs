@@ -355,6 +355,15 @@ fn calendar_spread_violation_detected() {
         "Should detect calendar spread violation"
     );
 
+    assert_eq!(
+        report
+            .counts_by_type
+            .get(&ArbitrageType::CalendarSpread)
+            .copied(),
+        Some(calendar_violations.len()),
+        "counts_by_type should match actual violation count"
+    );
+
     // Violation should reference T=2.0
     assert!(
         calendar_violations
@@ -434,51 +443,6 @@ fn two_strikes_no_butterfly_violations() {
 }
 
 #[test]
-fn report_severity_filtering() {
-    let surface = calendar_spread_violation_surface();
-    let config_all = ArbitrageCheckConfig {
-        total_variance_abs_tol: Some(1e-10),
-        check_butterfly: true,
-        check_local_vol_density: true,
-        forward_prices: Some(vec![100.0; surface.expiries().len()]),
-        ..Default::default()
-    };
-    let report = check_surface(&surface, &config_all).expect("arbitrage check should succeed");
-
-    // Should have some violations
-    assert!(
-        !report.violations.is_empty(),
-        "Should have violations on dirty surface"
-    );
-}
-
-#[test]
-fn report_has_correct_counts() {
-    let surface = calendar_spread_violation_surface();
-    let config = ArbitrageCheckConfig {
-        check_butterfly: false,
-        total_variance_abs_tol: Some(1e-10),
-        check_local_vol_density: false,
-        forward_prices: Some(vec![100.0; surface.expiries().len()]),
-        ..Default::default()
-    };
-    let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
-
-    let type_count = report.counts_by_type.get(&ArbitrageType::CalendarSpread);
-    let total_calendar: usize = report
-        .violations
-        .iter()
-        .filter(|v| v.violation_type == ArbitrageType::CalendarSpread)
-        .count();
-
-    assert_eq!(
-        type_count.copied().unwrap_or(0),
-        total_calendar,
-        "counts_by_type should match actual violation count"
-    );
-}
-
-#[test]
 fn bounds_only_accepts_a_normal_volatility_tenor_surface() {
     let surface = VolSurface::builder("normal-swaptions")
         .expiries(&[1.0, 2.0])
@@ -535,6 +499,11 @@ fn report_serialization_round_trip() {
         ..Default::default()
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
+
+    assert!(
+        !report.violations.is_empty(),
+        "Should have violations on dirty surface"
+    );
 
     // Serialize to JSON
     let json = serde_json::to_string(&report).expect("report should serialize");

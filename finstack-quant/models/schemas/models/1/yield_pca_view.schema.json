@@ -2,6 +2,47 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca_view.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Serializable view of the leading components of a `YieldPca` fit.",
+  "examples": [
+    {
+      "cumulative_variance": [
+        1.0
+      ],
+      "eigenvalues": [
+        0.0000152587890625
+      ],
+      "explained_variance_ratio": [
+        1.0
+      ],
+      "loadings": [
+        [
+          1.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "mean_change": [
+        0.0,
+        0.0
+      ],
+      "scores": [
+        [
+          7.08197893495e-19
+        ],
+        [
+          0.00390625
+        ],
+        [
+          -0.00390625
+        ]
+      ],
+      "tenors": [
+        1.0,
+        5.0
+      ],
+      "total_variance": 0.0000152587890625
+    }
+  ],
   "properties": {
     "cumulative_variance": {
       "description": "Cumulative explained-variance fraction through each leading component.",

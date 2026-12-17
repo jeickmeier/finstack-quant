@@ -885,205 +885,95 @@ fn make_overnight_float_spec(
     method: FloatingLegCompounding,
     spread_bp: Decimal,
 ) -> FloatingCouponSpec {
-    FloatingCouponSpec {
-        rate_spec: FloatingRateSpec {
-            index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
-            spread_bp,
-            gearing: Decimal::ONE,
-            gearing_includes_spread: true,
-            index_floor_bp: None,
-            all_in_cap_bp: None,
-            all_in_floor_bp: None,
-            index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
-            reset_lag_days: 0,
-            fixing_calendar_id: None,
-            compounding: Some(method),
-            overnight_basis: None,
-            index_day_count: None,
-        },
-        coupon_type: CouponType::Cash,
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::Following,
-            calendar_id: "weekends_only".into(),
-            stub: StubKind::None,
-            end_of_month: false,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
-    }
+    let mut spec = make_float_spec(spread_bp);
+    spec.rate_spec.compounding = Some(method);
+    spec
 }
 
-/// Overnight compounding (CompoundedInArrears) with a flat curve should produce
-/// approximately the same rate as the flat forward rate.
-///
-/// With a flat curve at 4.5%, daily compounding produces a rate very close to 4.5%
-/// (the compounding effect on such small daily increments is negligible).
-/// All-in rate = ~4.5% + 2% spread = ~6.5%.
-#[test]
-fn test_overnight_compounding_flat_curve() {
+fn check_flat_overnight_schedule(method: FloatingLegCompounding) {
     let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
-
-    let spec = make_overnight_float_spec(
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        dec!(200.0), // 200 bp spread
-    );
+    let spec = make_overnight_float_spec(method, dec!(200.0));
     let market = make_flat_forward_market(issue, 0.045);
-
-    let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
-
-    let schedule = b
-        .build(Some(&market))
-        .expect("Overnight compounding with flat curve should succeed");
-
-    let float_flows: Vec<_> = schedule
+    let mut builder = CashFlowSchedule::builder();
+    let _ = builder.principal(init, issue, maturity).floating_cf(spec);
+    let schedule = builder.build(Some(&market)).expect("overnight schedule");
+    let coupons: Vec<_> = schedule
         .get_flows()
         .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
+        .filter(|flow| flow.get_kind() == CFKind::Floating)
         .collect();
-
-    assert_eq!(
-        float_flows.len(),
-        4,
-        "Expected 4 quarterly Floating flows, got {}",
-        float_flows.len()
-    );
-
-    // Flat curve: compounded rate is very close to the flat rate (4.5%).
-    // All-in = ~4.5% + 2% = ~6.5%.
-    // Allow a small tolerance for compounding effects on flat curve.
-    let expected_rate = 0.065;
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
+    assert_eq!(coupons.len(), 4, "expected four quarterly coupons");
+    for (i, coupon) in coupons.iter().enumerate() {
+        let rate = coupon.get_rate().expect("floating rate");
+        // 4.5% flat forward plus 200 bp, allowing for daily compounding.
         assert!(
-            (rate - expected_rate).abs() < 0.001,
-            "Flow {}: overnight compounded rate should be ~{} (flat 4.5% + 200bp), got {}",
-            i,
-            expected_rate,
-            rate
+            (rate - 0.065).abs() < 0.001,
+            "{method:?} coupon {i}: {rate}"
         );
-
-        let amount = cf.get_amount().amount().abs();
-        let expected_amount = notional * rate * cf.get_accrual_factor();
+        let amount = coupon.get_amount().amount().abs();
+        let expected = notional * rate * coupon.get_accrual_factor();
         assert!(
-            (amount - expected_amount).abs() < 1.0,
-            "Flow {}: amount {:.2} should match rate * notional * accrual ({:.2})",
-            i,
-            amount,
-            expected_amount
+            (amount - expected).abs() < 1.0,
+            "{method:?} coupon {i}: {amount} vs {expected}"
         );
     }
 }
 
-/// Simple average should produce an identical rate to the flat forward rate.
-///
-/// With a flat curve at 4.5%, the simple average of daily rates is exactly 4.5%.
-/// All-in rate = 4.5% + 2% spread = 6.5%.
-#[test]
-fn test_overnight_simple_average_flat() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let notional = 1_000_000.0;
-    let init = Money::new(notional, Currency::USD).expect("valid money fixture");
+fn overnight_rate_from_varying_fixings(method: FloatingLegCompounding) -> f64 {
+    use time::macros::date;
 
-    let spec = make_overnight_float_spec(
-        FloatingLegCompounding::SimpleAverage,
-        dec!(200.0), // 200 bp spread
-    );
-    let market = make_flat_forward_market(issue, 0.045);
-
-    let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
-
-    let schedule = b
-        .build(Some(&market))
-        .expect("Overnight simple average with flat curve should succeed");
-
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert_eq!(
-        float_flows.len(),
-        4,
-        "Expected 4 quarterly Floating flows, got {}",
-        float_flows.len()
-    );
-
-    // Simple average of a flat rate == that flat rate.
-    // All-in = 4.5% + 2% = 6.5%.
-    let expected_rate = 0.065;
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < 0.001,
-            "Flow {}: simple average rate should be ~{} (flat 4.5% + 200bp), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-    }
+    // Monday through Friday with three days of interest on Friday's fixing.
+    let issue = date!(2025 - 06 - 02);
+    let maturity = date!(2025 - 06 - 09);
+    let fixings = [
+        (issue, 0.02),
+        (date!(2025 - 06 - 03), 0.03),
+        (date!(2025 - 06 - 04), 0.04),
+        (date!(2025 - 06 - 05), 0.06),
+        (date!(2025 - 06 - 06), 0.08),
+    ];
+    let market = make_market_with_fixings(maturity, 0.09, &fixings);
+    build_single_overnight_coupon(method, issue, maturity, &market).expect("seasoned coupon")
 }
 
-/// Overnight compounding with lockout on a flat curve should produce
-/// approximately the same rate as the flat forward rate.
 #[test]
-fn test_overnight_lockout_flat_curve() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let notional = 1_000_000.0;
-    let init = Money::new(notional, Currency::USD).expect("valid money fixture");
-
-    let spec = make_overnight_float_spec(
-        FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
-        dec!(200.0),
+fn overnight_compounding_matches_daily_product() {
+    let method = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
+    check_flat_overnight_schedule(method);
+    let rate = overnight_rate_from_varying_fixings(method);
+    let expected = expected_compounded(&[(0.02, 1), (0.03, 1), (0.04, 1), (0.06, 1), (0.08, 3)], 7);
+    assert!(
+        (rate - expected).abs() < RATE_TOLERANCE,
+        "{rate} vs {expected}"
     );
-    let market = make_flat_forward_market(issue, 0.045);
+}
 
-    let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
-
-    let schedule = b
-        .build(Some(&market))
-        .expect("Overnight lockout with flat curve should succeed");
-
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert_eq!(
-        float_flows.len(),
-        4,
-        "Expected 4 quarterly Floating flows, got {}",
-        float_flows.len()
+#[test]
+fn overnight_simple_average_weights_calendar_days() {
+    let method = FloatingLegCompounding::SimpleAverage;
+    check_flat_overnight_schedule(method);
+    let rate = overnight_rate_from_varying_fixings(method);
+    let expected = (0.02 + 0.03 + 0.04 + 0.06 + 3.0 * 0.08) / 7.0;
+    assert!(
+        (rate - expected).abs() < RATE_TOLERANCE,
+        "{rate} vs {expected}"
     );
+}
 
-    // Lockout on a flat curve has no effect — rate is still ~4.5% + 2% = 6.5%.
-    let expected_rate = 0.065;
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < 0.001,
-            "Flow {}: lockout rate should be ~{} (flat 4.5% + 200bp), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-    }
+#[test]
+fn overnight_lockout_repeats_the_preceding_fixing() {
+    let method = FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 };
+    check_flat_overnight_schedule(method);
+    let rate = overnight_rate_from_varying_fixings(method);
+    // Thursday and Friday take Wednesday's rate, retaining their own weights.
+    let expected = expected_compounded(&[(0.02, 1), (0.03, 1), (0.04, 1), (0.04, 1), (0.04, 3)], 7);
+    assert!(
+        (rate - expected).abs() < RATE_TOLERANCE,
+        "{rate} vs {expected}"
+    );
 }
 
 /// ISDA 2021 observation-shift must move the observation window *before*

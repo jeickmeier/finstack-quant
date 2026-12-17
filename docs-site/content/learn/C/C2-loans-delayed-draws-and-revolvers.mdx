@@ -141,6 +141,7 @@ The high-utilization state has 25% probability and default has 10% probability. 
 {/* notebook-block notebook="02_pricing/instruments/loans_and_credit_facilities.ipynb" cell="conditional-ead-proof" role="build" */}
 ```python exec id=conditional-ead-proof role=build
 from finstack_quant.models.correlation import CorrelatedBernoulli
+from finstack_quant.reporting import tables
 
 wwr_rows = []
 for rho in [0.0, 0.30]:
@@ -154,7 +155,7 @@ for rho in [0.0, 0.30]:
         "E_U_given_default": utilization_at_default,
         "expected_loss_usd": expected_loss,
     })
-print(pd.DataFrame(wwr_rows))
+tables.show(pd.DataFrame(wwr_rows))
 ```
 {/* /notebook-block */}
 
@@ -194,7 +195,7 @@ for rho in [0.0, 0.30]:
     ).value.amount
     mc_rows.append({"correlation": rho, "seeded_native_pv_usd": first})
 
-print(pd.DataFrame(mc_rows))
+tables.show(pd.DataFrame(mc_rows))
 ```
 {/* /notebook-block */}
 
@@ -308,7 +309,8 @@ margin_step_only = (
 for name, instrument in [("contract", contract), ("penalty_and_toggle", penalty)]:
     env = instrument_cashflows(instrument, credit_market, AS_OF, "discounting")
     flows = env.to_pandas()
-    print(name, flows[["date", "kind", "amount"]].head(10))
+    print(name)
+    tables.show(flows[["date", "kind", "amount"]].head(10))
 
 # Seasoned floating PIK needs an updated balance, not replay, so the dated comparison
 # uses the margin step alone.
@@ -318,7 +320,7 @@ for name, instrument in [("contract", contract), ("margin_step_only", margin_ste
         pv = price_instrument(instrument, build_market("common", day), day).value.amount
         event_rows.append({"contract": name, "valuation_date": day, "pv_usd": pv})
 
-print(pd.DataFrame(event_rows))
+tables.show(pd.DataFrame(event_rows))
 ```
 {/* /notebook-block */}
 
@@ -438,7 +440,7 @@ Solve `f*(1-u)=g` on the common commitment base. At lower utilization the undraw
 commitment_fee, facility_fee = 0.005, 0.002
 breakeven = 1 - facility_fee / commitment_fee
 utilizations = np.array([0.2, 0.4, breakeven, 0.8])
-print(
+tables.show(
     pd.DataFrame({
         "utilization": utilizations,
         "undrawn_fee_usd": 10_000_000 * commitment_fee * (1 - utilizations),

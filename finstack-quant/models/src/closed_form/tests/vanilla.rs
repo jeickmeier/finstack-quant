@@ -37,15 +37,10 @@ fn put_tail_price_and_greeks_retain_small_normal_probabilities() {
 }
 
 #[test]
-fn test_bs_price_call_atm() {
-    let price = bs_price_unchecked(100.0, 100.0, 0.05, 0.02, 0.20, 1.0, OptionType::Call);
-    assert!(price > 8.0 && price < 12.0, "price = {}", price);
-}
-
-#[test]
 fn test_bs_price_put_atm() {
     let price = bs_price_unchecked(100.0, 100.0, 0.05, 0.02, 0.20, 1.0, OptionType::Put);
     let call = bs_price_unchecked(100.0, 100.0, 0.05, 0.02, 0.20, 1.0, OptionType::Call);
+    assert!(call > 8.0 && call < 12.0, "ATM call price = {call}");
     let parity = call - price - 100.0 * (-0.02_f64).exp() + 100.0 * (-0.05_f64).exp();
     assert!(parity.abs() < 1e-10, "Put-call parity violated: {}", parity);
 }

@@ -1,0 +1,165 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "usd_fra_2x5_par_20261216",
+    "domain": "rates.fra",
+    "description": "Bloomberg SWPM USD 2M x 5M sell/lend FRA at 4.526182% fixed.",
+    "valuation_date": "2026-12-18",
+    "source": "bloomberg-screen",
+    "source_detail": "Initial par solve before the refresh. Only the five-place market rate (4.52618%) and discount (0.99269) were captured. They define a conditional market independent of the six-place strike. Screen quote risks and risk conventions are recorded in fra/RECONCILIATION.md.",
+    "captured_by": "jeickmeier",
+    "captured_on": "2026-12-16",
+    "last_reviewed_by": "Codex",
+    "last_reviewed_on": "2026-12-16",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync pytest finstack-quant-py/tests/golden/test_pricing.py -k fra",
+    "screenshots": [
+      {
+        "path": "screenshots/usd_fra_2x5_par_20261216__terms.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "USD 2M x 5M original trade terms with six-decimal percent strike"
+      },
+      {
+        "path": "screenshots/usd_fra_2x5_par_20261216__main.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "Initial par solve and valuation before the refresh"
+      }
+    ]
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "market": {
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "type": "forward",
+          "id": "USD-3M-CME-TERM-SOFR",
+          "base": "2026-12-18",
+          "day_count": "act_365f",
+          "index_tenor": {
+            "count": 3,
+            "unit": "months"
+          },
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.16986301369863013,
+              0.99269
+            ],
+            [
+              0.4136986301369863,
+              0.9817049932756848
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "error",
+          "rate_calibration": null,
+          "fx_policy": null
+        },
+        {
+          "type": "discount",
+          "id": "USD-SOFR",
+          "base": "2026-12-18",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.16986301369863013,
+              0.99269
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "error",
+          "rate_calibration": null,
+          "fx_policy": null
+        }
+      ],
+      "fx": null,
+      "surfaces": [],
+      "prices": {},
+      "series": [],
+      "inflation_indices": [],
+      "dividends": [],
+      "credit_indices": [],
+      "fx_delta_vol_surfaces": [],
+      "vol_cubes": [],
+      "hierarchy": null
+    }
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "forward_rate_agreement",
+      "spec": {
+        "id": "USD-FRA-2X5-PAR-20261216",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "fixing_date": "2027-02-16",
+        "start_date": "2027-02-18",
+        "maturity": "2027-05-18",
+        "fixed_rate": "0.04526182",
+        "day_count": "act_360",
+        "reset_lag_days": 2,
+        "fixing_calendar_id": "sofr",
+        "fixing_business_day_convention": "modified_following",
+        "discount_curve_id": "USD-SOFR",
+        "forward_curve_id": "USD-3M-CME-TERM-SOFR",
+        "side": "receive",
+        "attributes": {
+          "tags": [
+            "golden",
+            "bloomberg",
+            "swpm"
+          ],
+          "meta": {
+            "bloomberg_screen": "SWPM",
+            "bloomberg_side": "Sell (Lend)",
+            "curve_number_discount": "490",
+            "curve_name_discount": "USD SOFR",
+            "curve_number_forward": "559",
+            "curve_name_forward": "USD 3M CME Term SOFR",
+            "fra_type": "2M x 5M",
+            "calendar": "GT"
+          }
+        }
+      }
+    }
+  },
+  "expected": {
+    "npv": 0,
+    "par_rate": 0.0452618,
+    "pv01": -242.0531792898,
+    "forward_pv01": -242.0531792898,
+    "dv01": -242.0531801993
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 0.05,
+      "tolerance_reason": "The displayed market rate is 0.000002 percentage points below the solved strike. That precision gap is worth just under five cents on this ticket."
+    },
+    "par_rate": {
+      "abs": 5e-08
+    },
+    "pv01": {
+      "abs": 1e-06
+    },
+    "forward_pv01": {
+      "abs": 1e-06
+    },
+    "dv01": {
+      "abs": 1e-06
+    }
+  }
+}

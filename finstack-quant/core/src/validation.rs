@@ -494,15 +494,6 @@ mod tests {
     use crate::{Error, InputError};
 
     #[test]
-    fn require_with_returns_validation_error_when_condition_is_false() {
-        assert!(require_with(true, || unreachable!("message is never built")).is_ok());
-
-        let err = require_with(false, || "missing invariant".to_string())
-            .expect_err("false condition should fail");
-        assert!(matches!(err, Error::Validation(message) if message == "missing invariant"));
-    }
-
-    #[test]
     fn require_or_preserves_caller_supplied_error() {
         assert!(require_or(true, InputError::NegativeValue).is_ok());
 

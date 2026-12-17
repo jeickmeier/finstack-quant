@@ -275,30 +275,6 @@ impl StmtExpr {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn test_literal() {
-        let expr = StmtExpr::literal(42.0);
-        assert_eq!(expr, StmtExpr::Literal(42.0));
-    }
-
-    #[test]
-    fn test_node_ref() {
-        let expr = StmtExpr::NodeRef("revenue".into());
-        assert_eq!(expr, StmtExpr::NodeRef(NodeId::new("revenue")));
-    }
-
-    #[test]
-    fn test_bin_op() {
-        let expr = StmtExpr::bin_op(BinOp::Add, StmtExpr::literal(1.0), StmtExpr::literal(2.0));
-
-        match expr {
-            StmtExpr::BinOp { op, .. } => assert_eq!(op, BinOp::Add),
-            _ => panic!("Expected BinOp"),
-        }
-    }
-
     /// The canonical rendering must re-parse to the same AST, with
     /// parentheses only where precedence demands them.
     #[test]
@@ -330,22 +306,6 @@ mod tests {
             assert_eq!(rendered, expected, "rendering of {source:?}");
             let reparsed = crate::dsl::parse_formula(&rendered).expect("rendered text re-parses");
             assert_eq!(reparsed, ast, "round trip of {source:?}");
-        }
-    }
-
-    #[test]
-    fn test_function_call() {
-        let expr = StmtExpr::call(
-            "lag",
-            vec![StmtExpr::NodeRef("revenue".into()), StmtExpr::literal(1.0)],
-        );
-
-        match expr {
-            StmtExpr::Call { func, args } => {
-                assert_eq!(func, "lag");
-                assert_eq!(args.len(), 2);
-            }
-            _ => panic!("Expected Call"),
         }
     }
 }

@@ -21,7 +21,7 @@
 //!
 //! | Convention | Denominator |
 //! |------------|-------------|
-//! | `BloombergCdswClean` (default) | Premium-leg annuity including accrual-on-default, minus the accrued fraction |
+//! | `BloombergCdswClean` (default) | Premium-leg annuity including accrual-on-default, less the accrued rebate PV |
 //! | `BloombergCdswCleanFullPremium` | Premium-leg annuity including accrual-on-default, no accrued subtraction |
 //! | `QuantLibIsdaParity` | Premium-leg annuity including accrual-on-default, no accrued subtraction |
 //! | `IsdaDirty` | Risky annuity `RPV01` excluding accrual-on-default |
@@ -79,14 +79,15 @@ mod metrics;
 mod tests;
 
 pub(crate) use conventions::date_from_hazard_time;
+pub(super) use conventions::validate_recovery_consistency;
 pub use engine::PreparedCds;
+pub(crate) use engine::{pv_premium_leg, pv_protection_leg};
 #[cfg(test)]
-pub(crate) use engine::pv_premium_leg_raw;
-pub(crate) use engine::{pv_premium_leg, pv_protection_leg, pv_protection_leg_raw};
+pub(crate) use engine::{pv_premium_leg_raw, pv_protection_leg_raw};
+pub(super) use metrics::step_in_accrual;
 pub(crate) use metrics::{
-    clean_quote_accrual_fraction, coupon_periods, default_accrued_fraction, npv_full, par_spread,
-    par_spread_denominator, premium_cashflow_accruals, risky_annuity, risky_pv01,
-    zero_upfront_spread,
+    clean_quote_accrual_fraction, coupon_periods, default_accrued_fraction, npv_full, par_legs,
+    par_spread, premium_cashflow_accruals, risky_annuity, risky_pv01, zero_upfront_spread,
 };
 #[cfg(test)]
 pub(crate) use metrics::{generate_isda_schedule, premium_leg_annuity};

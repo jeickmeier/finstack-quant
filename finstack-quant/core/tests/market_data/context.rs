@@ -1191,13 +1191,8 @@ fn market_context_getters_type_mismatch_and_not_found() {
     assert!(ctx.get_series("MISSING").is_err());
     assert!(ctx.get_credit_index("MISSING").is_err());
     assert!(ctx.get_inflation_index("MISSING").is_err());
-    assert!(ctx.get_inflation_index("MISSING").is_err());
-    assert!(ctx.dividends_iter().all(|(id, _)| id.as_str() != "MISSING"));
-    assert!(ctx.dividends_iter().all(|(id, _)| id.as_str() != "MISSING"));
 
     // Type mismatch cases (ensure the "mismatch" branches are exercised)
-    assert!(ctx.get_forward("USD-OIS").is_err());
-    assert!(ctx.get_discount("USD-LIBOR").is_err());
     assert!(ctx.get_forward("USD-OIS").is_err());
     assert!(ctx.get_discount("USD-LIBOR").is_err());
 }
@@ -1231,12 +1226,11 @@ fn market_context_surface_and_dividends_arc_variants_preserve_identity() {
     let got_surface = ctx.get_surface("EQ-VOL").unwrap();
     assert_eq!(got_surface.id(), surface.id());
 
-    let got_divs = ctx
-        .dividends_iter()
-        .find(|(id, _)| id.as_str() == "AAPL-DIVS")
-        .map(|(_, schedule)| schedule)
-        .unwrap();
+    let mut schedules = ctx.dividends_iter();
+    let (id, got_divs) = schedules.next().expect("populated dividend schedule");
+    assert_eq!(id.as_str(), "AAPL-DIVS");
     assert_eq!(got_divs.get_id(), dividends.get_id());
+    assert!(schedules.next().is_none(), "unexpected dividend schedule");
 }
 
 #[test]

@@ -43,7 +43,9 @@ fn test_put_call_parity_atm() {
     let lhs = call_pv.amount() - put_pv.amount();
     let rhs = parity_rhs(&call, strike, params, as_of);
 
-    // Assert
+    assert_eq!(strike, params.spot);
+    assert!(call_pv.amount() > 0.0, "Exactly ATM call has time value");
+    assert!(put_pv.amount() > 0.0, "Exactly ATM put has time value");
     assert_approx_eq(lhs, rhs, 1e-6, 1.0, "Put-call parity should hold ATM");
 }
 

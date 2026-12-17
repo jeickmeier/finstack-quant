@@ -141,30 +141,6 @@ fn create_fx_option(expiry: Date, option_type: OptionType) -> FxOption {
         .expect("FX option should build")
 }
 
-/// Test: GK call price matches known reference value.
-#[test]
-fn test_gk_call_price_matches_reference() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let expiry = Date::from_calendar_date(2025, Month::July, 1).expect("valid date");
-
-    let market = create_market(as_of);
-    let call = create_fx_option(expiry, OptionType::Call);
-
-    let pv = call.value(&market, as_of).expect("pricing should succeed");
-
-    let price = pv.amount();
-
-    // Allow 10% relative tolerance (small absolute value, day count effects matter)
-    let relative_error = ((price - EXPECTED_GK_CALL_APPROX) / EXPECTED_GK_CALL_APPROX).abs();
-    assert!(
-        relative_error < 0.15,
-        "GK call price should match reference. Expected ~{:.4}, got {:.4}, error = {:.2}%",
-        EXPECTED_GK_CALL_APPROX,
-        price,
-        relative_error * 100.0
-    );
-}
-
 /// Test: FX put-call parity: C - P = S×e^{-r_f×T} - K×e^{-r_d×T}
 ///
 /// This is the Garman-Kohlhagen put-call parity, which differs from the
@@ -186,6 +162,15 @@ fn test_fx_put_call_parity() {
         .value(&market, as_of)
         .expect("put pricing should succeed")
         .amount();
+
+    let relative_error = ((call_pv - EXPECTED_GK_CALL_APPROX) / EXPECTED_GK_CALL_APPROX).abs();
+    assert!(
+        relative_error < 0.15,
+        "GK call price should match reference. Expected ~{:.4}, got {:.4}, error = {:.2}%",
+        EXPECTED_GK_CALL_APPROX,
+        call_pv,
+        relative_error * 100.0
+    );
 
     // Expected: C - P = S*e^(-r_f*T) - K*e^(-r_d*T)
     let expected_diff = SPOT * (-R_F * T).exp() - STRIKE * (-R_D * T).exp();

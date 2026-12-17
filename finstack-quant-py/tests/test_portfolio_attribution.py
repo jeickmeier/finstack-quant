@@ -114,20 +114,6 @@ def test_attribute_portfolio_pnl_returns_typed_aggregate_money_and_nested_json()
     assert restored["total_pnl"]["currency"] == "USD"
 
 
-def test_nested_attribution_json_preserves_portfolio_insertion_order() -> None:
-    result = attribute_portfolio_pnl(
-        Portfolio.from_json(_ordered_two_position_portfolio_json()),
-        _market("USD", AS_OF_T0),
-        _market("USD", AS_OF_T1, shift=0.002),
-        AS_OF_T0,
-        AS_OF_T1,
-        "parallel",
-    )
-
-    assert list(result.by_position) == ["USD-POS-Z", "USD-POS-A"]
-    assert list(json.loads(result.to_json())["by_position"]) == ["USD-POS-Z", "USD-POS-A"]
-
-
 def test_attribute_portfolio_pnl_accepts_loaded_inputs_and_tracks_fx_translation() -> None:
     market_t0 = _market("EUR", AS_OF_T0, fx=1.10)
     market_t1 = _market("EUR", AS_OF_T1, fx=1.12)
@@ -193,11 +179,15 @@ def test_position_dataframe_is_position_id_plus_the_rust_wide_row() -> None:
         "parallel",
     )
 
+    position_ids = ["USD-POS-Z", "USD-POS-A"]
+    assert list(result.by_position) == position_ids
+    assert list(json.loads(result.to_json())["by_position"]) == position_ids
+
     frame = result.to_position_table().to_pandas()
     wide = result.by_position["USD-POS-Z"].to_pandas()
 
     assert list(frame.columns) == ["position_id", *wide.columns]
-    assert list(frame["position_id"]) == ["USD-POS-Z", "USD-POS-A"]
+    assert list(frame["position_id"]) == position_ids
     assert list(frame["instrument_id"]) == ["USD-DEP", "USD-DEP-2"]
     assert frame["num_repricings"].dtype == "int64"
     assert frame["result_invalid"].dtype == "bool"

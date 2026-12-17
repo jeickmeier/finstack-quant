@@ -9,6 +9,7 @@ impl ForwardCurve {
     /// Create a builder pre-populated with this curve's data under a new ID.
     pub fn to_builder_with_id(&self, new_id: impl Into<CurveId>) -> ForwardCurveBuilder {
         let mut builder = self.metadata_builder(new_id).knots(self.core.knot_points());
+        builder.short_rate_quotes = self.short_rate_quotes.clone();
         builder.transform = self.core.transform_for_builder();
         builder
     }
@@ -55,6 +56,7 @@ impl ForwardCurve {
     pub(crate) fn bump_in_place(&mut self, spec: &BumpSpec) -> crate::Result<()> {
         if self.core.bump_in_place("ForwardCurve", spec)? {
             self.rate_calibration = None;
+            self.short_rate_quotes = None;
         }
         Ok(())
     }
@@ -110,6 +112,7 @@ impl ForwardCurve {
             core,
             index_tenor: self.index_tenor,
             rate_calibration: None,
+            short_rate_quotes: None,
             fx_policy: self.fx_policy.clone(),
         })
     }

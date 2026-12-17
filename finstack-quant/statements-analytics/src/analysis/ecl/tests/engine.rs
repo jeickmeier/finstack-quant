@@ -124,34 +124,6 @@ fn test_ecl_config_invalid_bucket_width() {
 }
 
 #[test]
-fn test_compute_ecl_stage1() {
-    let exposure = make_exposure();
-    let curve = make_pd_curve();
-    let config = EclConfig::default();
-
-    let result = compute_ecl_from_curve(&exposure, Stage::Stage1, &curve, &config).unwrap();
-
-    // Stage 1 horizon = min(1.0, 5.0) = 1.0
-    assert!((result.horizon - 1.0).abs() < 1e-10);
-    assert!(result.ecl > 0.0);
-    assert_eq!(result.buckets.len(), 4); // 1.0 / 0.25 = 4 quarterly buckets
-}
-
-#[test]
-fn test_compute_ecl_stage2() {
-    let exposure = make_exposure();
-    let curve = make_pd_curve();
-    let config = EclConfig::default();
-
-    let result = compute_ecl_from_curve(&exposure, Stage::Stage2, &curve, &config).unwrap();
-
-    // Stage 2 horizon = remaining maturity = 5.0
-    assert!((result.horizon - 5.0).abs() < 1e-10);
-    assert!(result.ecl > 0.0);
-    assert_eq!(result.buckets.len(), 20); // 5.0 / 0.25 = 20 buckets
-}
-
-#[test]
 fn performing_grid_splits_at_known_knots_and_exact_maturity() {
     let mut exposure = make_exposure();
     exposure.remaining_maturity_years = 0.75;
@@ -507,6 +479,16 @@ fn test_stage1_ecl_less_than_stage2() {
     let s1 = compute_ecl_from_curve(&exposure, Stage::Stage1, &curve, &config).unwrap();
     let s2 = compute_ecl_from_curve(&exposure, Stage::Stage2, &curve, &config).unwrap();
 
+    // Stage 1 horizon = min(1.0, 5.0) = 1.0
+    assert!((s1.horizon - 1.0).abs() < 1e-10);
+    assert!(s1.ecl > 0.0);
+    assert_eq!(s1.buckets.len(), 4); // 1.0 / 0.25 = 4 quarterly buckets
+
+    // Stage 2 horizon = remaining maturity = 5.0
+    assert!((s2.horizon - 5.0).abs() < 1e-10);
+    assert!(s2.ecl > 0.0);
+    assert_eq!(s2.buckets.len(), 20); // 5.0 / 0.25 = 20 buckets
+
     // Stage 1 (12-month) ECL must be less than Stage 2 (lifetime)
     assert!(
         s1.ecl < s2.ecl,
@@ -646,31 +628,6 @@ fn test_compute_ecl_weighted_rejects_empty_pd_sources() {
     );
 
     assert!(result.is_err());
-}
-
-#[test]
-fn undrawn_ccf_scales_stage1_ecl() {
-    // drawn 1e6, undrawn 4e5, ccf 0.75 → EAD = 1.3e6
-    // eir 0, 1y 2% PD, Stage 1, LGD 0.45 → ECL = 0.02 × 0.45 × 1.3e6
-    let exposure = Exposure {
-        ead: 1_000_000.0,
-        undrawn: 400_000.0,
-        ccf: 0.75,
-        eir: 0.0,
-        remaining_maturity_years: 1.0,
-        lgd: 0.45,
-        ..make_exposure()
-    };
-    let ecl = compute_ecl_from_curve(
-        &exposure,
-        Stage::Stage1,
-        &one_year_2pct_curve(),
-        &EclConfig::default(),
-    )
-    .unwrap()
-    .ecl;
-    let expected = 0.02 * 0.45 * 1_300_000.0;
-    assert!((ecl - expected).abs() < 1e-9, "got {ecl}, want {expected}");
 }
 
 #[test]

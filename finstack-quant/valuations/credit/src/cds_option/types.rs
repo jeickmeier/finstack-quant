@@ -2,32 +2,26 @@
 //! typed strike — a forward spread, or a clean index price (CDX HY
 //! convention).
 //!
-//! Pricing is performed by the Bloomberg CDSO numerical-quadrature model
-//! ([`super::pricer`] / [`super::bloomberg_quadrature`]) per *Pricing Credit
-//! Index Options* (Bloomberg L.P. Quantitative Analytics, DOCS 2055833). The
-//! legacy closed-form Black-on-spreads pricer was removed when the Bloomberg
-//! model became the default; see DOCS 2055833 §1.2 ("the Black model will be
-//! decommissioned").
+//! The spread quadrature model fits the expiry distribution to the
+//! delivered CDS cash flows. Exercise cash is resolved on the base market
+//! and remains fixed when market curves or model parameters move.
 //!
 //! # Validation
 //!
 //! `CdsOption::validate` (run automatically on deserialization and pricing) checks:
-//! - Spread strikes must be positive and within the distressed-credit bound;
-//!   clean-price strikes must be positive percentage points (values above
-//!   100 are valid)
-//! - Clean-price strikes require an index underlying, no-knockout terms, an
-//!   explicit positive coupon, both index factors in (0, 1] with
-//!   `f <= f0`, and realized loss bounded by the removed original notional
+//! - Spread strikes must be positive. Clean-price strikes are positive
+//!   percentage points and require an index with no knockout.
+//! - Index options require an explicit positive coupon, both index factors
+//!   in (0, 1] with `f <= f0`, and loss bounded by removed original notional.
 //! - Option expiry must precede underlying CDS maturity
 //! - Recovery rate must be in [0, 1)
-//! - Implied volatility override must be in (0, 5] when specified
+//! - Implied volatility override must be in [0, 5] when specified
 //! - Only European exercise is supported; settlement may be cash or physical
 //!
 //! # Volatility convention
 //!
 //! Volatilities are lognormal (Black) forward-spread model volatilities in
-//! decimal form (e.g. 0.30 for 30%) for both strike conventions. The
-//! Bloomberg CDSO terminal expects the same.
+//! decimal form (e.g. 0.30 for 30%) for both strike conventions.
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -39,10 +33,6 @@ use rust_decimal::Decimal;
 
 use finstack_quant_valuations_core::impl_instrument_base;
 
-/// Spread-strike upper bound — `0.10` decimal = 1000 bp = 10% spread,
-/// matching the Bloomberg CDSO calibration guard for distressed credit.
-const MAX_STRIKE: f64 = 0.10;
-
 /// Serde default for `index_factor`: a full index (no defaults settled).
 fn default_index_factor() -> f64 {
     1.0
@@ -51,11 +41,20 @@ fn default_index_factor() -> f64 {
 /// Maximum valid implied volatility (inclusive upper bound).
 /// 500% lognormal vol is extremely high but theoretically valid.
 pub(crate) const MAX_IMPLIED_VOL: f64 = 5.0;
-/// Numerical tolerance for index factor/loss consistency checks. Factors and
-/// realized losses are market data quoted to ~6 decimal places; the tolerance
-/// absorbs the resulting rounding without admitting economically inconsistent
-/// state.
-pub(crate) const FACTOR_TOLERANCE: f64 = 1e-6;
+
+/// Mapping from lognormal exercise spreads to clean index or CDS values.
+/// Both models resolve the legal strike and forward from dated CDS legs.
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum CdsOptionSpreadModel {
+    /// Refit the dated CDS at every exercise spread with ACT/365F variance.
+    Dated,
+    /// Non-knockout index quotes with ACT/360 variance, protection paid at
+    /// default and a continuously paid risky annuity for the spread states.
+    CdxMarket,
+}
 
 /// Accrual-start convention for the synthetic underlying CDS used by CDSO.
 #[derive(
@@ -145,6 +144,12 @@ pub struct CdsOption {
     #[serde(default)]
     #[builder(default)]
     pub knockout: bool,
+    /// Spread-to-cash mapping, variance clock and risk quotation convention.
+    /// Non-knockout indices default to CDX market quotes. Single names
+    /// and knockout contracts default to full dated CDS valuation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[builder(default)]
+    pub spread_model: Option<CdsOptionSpreadModel>,
     /// Recovery rate assumption
     pub recovery_rate: f64,
     /// Discount curve identifier
@@ -191,32 +196,23 @@ pub struct CdsOption {
     pub attributes: Attributes,
     /// If true, the underlying is a CDS index; else single-name CDS.
     ///
-    /// The Bloomberg CDSO model treats the two cases differently in the
-    /// no-knockout calibration `F_0 = E[V_te]` (DOCS 2055833 §1.2): index
-    /// options trade no-knockout and the calibration target includes the
-    /// `(1−R)·(1−q_te)` FEP-equivalent contribution; single-name options
-    /// knock out on default and skip it.
+    /// A non-knockout index includes expected front-end loss in the
+    /// calibration target. For a single name, any protection on a default
+    /// before expiry is a separate contingent payment to the payer.
     #[serde(default)]
     #[builder(default)]
     pub underlying_is_index: bool,
     /// Current index factor `f` at valuation: the surviving fraction of the
     /// original index notional, in `(0, 1]`. Defaults to `1.0` (no settled
     /// defaults) and scales the notional only when `underlying_is_index`.
-    /// See [`Self::strike_index_factor`] for the original factor `f0`
-    /// attached to a clean-price strike.
+    /// See [`Self::strike_index_factor`] for the original factor at inception.
     #[serde(default = "default_index_factor")]
     #[builder(default = 1.0)]
     pub index_factor: f64,
-    /// Original index factor `f0` attached to the option strike.
-    ///
-    /// Distinct from [`Self::index_factor`], which is the current factor
-    /// `f` at valuation: defaults settled between option strike and
-    /// valuation reduce `f` below `f0`. A clean-price strike quotes the
-    /// price on `f0` notional, so its deterministic payoff term scales by
-    /// `f0 / f`; the strike factor is therefore required for clean-price
-    /// strikes (`CdsOptionStrike::CleanPricePct`) and must not be inferred
-    /// from the current factor after a default. Rejected for spread
-    /// strikes, whose payoff does not reference it.
+    /// Original surviving fraction `f0` at strike inception, in
+    /// `[index_factor, 1]`. Required for both strike types on indices.
+    /// It scales contractual exercise cash and stays fixed after defaults.
+    /// Omit for a single name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[builder(default)]
     pub strike_index_factor: Option<f64>,
@@ -224,10 +220,8 @@ pub struct CdsOption {
     /// valuation date, as a decimal fraction of the original index notional
     /// in `[0, 1]`. Defaults to `0.0`.
     ///
-    /// Bloomberg CDSO treats index options as no-knockout. Settled losses
-    /// after option inception are therefore deterministic payoff adjustments
-    /// at exercise (DOCS 2055833 Eq. 2.5 and DOCS 2151513). Single-name
-    /// options knock out instead and must leave this at `0.0`.
+    /// Exercise-entitled loss cannot exceed the decrease in the index
+    /// factor since inception. Single-name options must leave this at zero.
     #[serde(default)]
     #[builder(default)]
     pub realized_loss: f64,
@@ -235,10 +229,8 @@ pub struct CdsOption {
     /// (e.g., `100` for the standard CDX.NA.IG coupon, `500` for the
     /// standard CDX.NA.HY coupon). When `None`, the synthetic underlying
     /// CDS uses `strike` as its running coupon — the appropriate single-name
-    /// SNAC default where the trade is struck at the par spread. For CDS
-    /// index options where the index has a fixed standard coupon different
-    /// from the option strike, set this explicitly so the strike-adjustment
-    /// term `H(K) = ξN(c − K)A(K)` (DOCS 2055833 Eq. 2.4) is populated.
+    /// default when the trade is struck at the underlying spread. For
+    /// index options supply the coupon explicitly.
     #[serde(default)]
     #[builder(default)]
     #[serde(with = "finstack_quant_core::wire::optional_decimal")]
@@ -251,35 +243,8 @@ finstack_quant_valuations_core::validate_on_deserialize!(CdsOption);
 impl CdsOption {
     /// Validate the CdsOption parameters.
     fn validate(&self) -> finstack_quant_core::Result<()> {
-        use super::strike::CdsOptionStrike;
         use finstack_quant_core::validation;
 
-        match &self.strike {
-            CdsOptionStrike::Spread(spread) => {
-                let strike_f64 = spread.as_f64();
-                if strike_f64 <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "strike must be positive, got {}",
-                        spread
-                    )));
-                }
-                if strike_f64 > MAX_STRIKE {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "strike {} exceeds maximum {}",
-                        spread, MAX_STRIKE
-                    )));
-                }
-            }
-            CdsOptionStrike::CleanPricePct(price_pct) => {
-                let price_f64 = price_pct.as_f64();
-                if price_f64 <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "clean-price strike must be positive percentage points, got {}",
-                        price_pct
-                    )));
-                }
-            }
-        }
         if self.expiry >= self.underlying_maturity {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "option expiry ({}) must be before CDS maturity ({})",
@@ -292,7 +257,6 @@ impl CdsOption {
                 self.index_factor
             )));
         }
-        self.validate_strike_state()?;
         validation::validate_money_gt(self.notional, 0.0, "CDS option notional")?;
 
         if let Some(exercise_settlement) = self.exercise_settlement_date {
@@ -347,15 +311,18 @@ impl CdsOption {
             )));
         }
 
+        self.validate_spread_model()?;
+        self.validate_strike_state()?;
+
         // Implied volatility override validation
         if let Some(vol) = self
             .instrument_pricing_overrides
             .market_quotes
             .implied_volatility
         {
-            if !vol.is_finite() || vol <= 0.0 {
+            if !vol.is_finite() || vol < 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "implied_volatility must be finite and positive, got {}",
+                    "implied_volatility must be finite and nonnegative, got {}",
                     vol
                 )));
             }
@@ -370,72 +337,65 @@ impl CdsOption {
         Ok(())
     }
 
-    /// Validate index-state requirements that depend on the strike kind.
-    ///
-    /// Clean-price strikes require the full index state — index underlying,
-    /// no-knockout, both factors — because the deterministic payoff term
-    /// `ξ (K − 1) f0 / f` and the realized-loss settlement reference it
-    /// directly. Spread strikes reject `strike_index_factor` as an inert
-    /// input.
+    /// Check strike representation and original and surviving notionals.
     fn validate_strike_state(&self) -> finstack_quant_core::Result<()> {
         use super::strike::CdsOptionStrike;
+        use finstack_quant_core::Error::Validation;
 
-        match &self.strike {
-            CdsOptionStrike::Spread(_) => {
-                if self.strike_index_factor.is_some() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "strike_index_factor is only meaningful for clean-price strikes; \
-                         remove it from this spread-struck option"
-                            .to_string(),
-                    ));
+        match self.strike {
+            CdsOptionStrike::Spread(strike) => {
+                if strike <= Decimal::ZERO {
+                    return Err(Validation(format!("strike must be positive, got {strike}")));
                 }
-                Ok(())
             }
-            CdsOptionStrike::CleanPricePct(_) => {
+            CdsOptionStrike::CleanPricePct(price) => {
+                if price <= Decimal::ZERO {
+                    return Err(Validation(format!(
+                        "clean-price strike must be positive percentage points, got {price}"
+                    )));
+                }
                 if !self.underlying_is_index {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "clean-price strikes are an index-option convention; \
-                         set underlying_is_index = true"
-                            .to_string(),
+                    return Err(Validation(
+                        "clean-price strikes require an index underlying".to_string(),
                     ));
                 }
                 if self.knockout {
-                    return Err(finstack_quant_core::Error::Validation(
+                    return Err(Validation(
                         "clean-price-struck index options must be no-knockout".to_string(),
                     ));
                 }
-                let Some(f0) = self.strike_index_factor else {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "strike_index_factor (original factor f0) is required for \
-                         clean-price strikes and must not be inferred from the \
-                         current index_factor"
-                            .to_string(),
-                    ));
-                };
-                if !f0.is_finite() || f0 <= 0.0 || f0 > 1.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "strike_index_factor must be finite and in (0, 1], got {f0}"
-                    )));
-                }
-                let f = self.index_factor;
-                if f > f0 + FACTOR_TOLERANCE {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "current index_factor {f} exceeds strike_index_factor {f0}; \
-                         the factor cannot rise after defaults"
-                    )));
-                }
-                let loss = self.realized_loss;
-                let removed_notional = (f0 - f).max(0.0);
-                if loss > removed_notional + FACTOR_TOLERANCE {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "realized_loss {loss} exceeds removed original notional \
-                         {removed_notional} (f0 − f = {f0} − {f}); loss cannot exceed \
-                         the defaulted weight"
-                    )));
-                }
-                Ok(())
             }
         }
+
+        if !self.underlying_is_index {
+            if self.strike_index_factor.is_some() {
+                return Err(Validation(
+                    "strike_index_factor is only meaningful for index options".to_string(),
+                ));
+            }
+            return Ok(());
+        }
+        let f0 = self.strike_index_factor.ok_or_else(|| {
+            Validation("strike_index_factor is required for index options".to_string())
+        })?;
+        if !f0.is_finite() || f0 <= 0.0 || f0 > 1.0 {
+            return Err(Validation(format!(
+                "strike_index_factor must be finite and in (0, 1], got {f0}"
+            )));
+        }
+        let f = self.index_factor;
+        if f > f0 {
+            return Err(Validation(format!(
+                "current index_factor {f} exceeds strike_index_factor {f0}"
+            )));
+        }
+        let loss = self.realized_loss;
+        if f + loss > f0 {
+            return Err(Validation(format!(
+                "realized_loss {loss} exceeds removed original notional (f0 − f = {f0} − {f})"
+            )));
+        }
+        Ok(())
     }
 
     /// Create a canonical example CDS option (call on CDS spread).
@@ -460,11 +420,36 @@ impl CdsOption {
         Ok(option)
     }
 
-    /// Actual/365F time from current valuation date to legal option expiry.
+    /// Resolve a missing spread convention from the payoff. Only a
+    /// non-knockout index integrates pre-exercise losses into the forward.
+    pub fn effective_spread_model(&self) -> CdsOptionSpreadModel {
+        self.spread_model
+            .unwrap_or(if self.underlying_is_index && !self.knockout {
+                CdsOptionSpreadModel::CdxMarket
+            } else {
+                CdsOptionSpreadModel::Dated
+            })
+    }
+
+    pub(crate) fn is_cdx_market(&self) -> bool {
+        self.effective_spread_model() == CdsOptionSpreadModel::CdxMarket
+    }
+
+    pub(crate) fn validate_spread_model(&self) -> finstack_quant_core::Result<()> {
+        if self.is_cdx_market() && (!self.underlying_is_index || self.knockout) {
+            return Err(finstack_quant_core::Error::Validation(
+                "cdx_market requires a non-knockout index option".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Model years from the current valuation date to legal option expiry.
     /// Premium and exercise settlement dates govern cash payments, not the
     /// interval over which spread variance accumulates.
     pub(crate) fn time_to_expiry(&self, as_of: Date) -> finstack_quant_core::Result<f64> {
-        Ok(((self.expiry - as_of).whole_days() as f64 / 365.0).max(0.0))
+        let basis = if self.is_cdx_market() { 360.0 } else { 365.0 };
+        Ok(((self.expiry - as_of).whole_days() as f64 / basis).max(0.0))
     }
 
     /// Effective contractual running coupon `c` of the synthetic underlying
@@ -484,7 +469,13 @@ impl CdsOption {
             return Ok(coupon_bp);
         }
         match &self.strike {
-            super::strike::CdsOptionStrike::Spread(s) => Ok(*s * Decimal::new(10_000, 0)),
+            super::strike::CdsOptionStrike::Spread(s) => {
+                s.checked_mul(Decimal::new(10_000, 0)).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "spread strike cannot be expressed in coupon basis points".to_string(),
+                    )
+                })
+            }
             super::strike::CdsOptionStrike::CleanPricePct(p) => {
                 Err(finstack_quant_core::Error::Validation(format!(
                     "CDS option '{}' has clean-price strike {p} and no explicit \
@@ -527,9 +518,9 @@ impl CdsOption {
         }
     }
 
-    /// Solve for the Bloomberg CDSO implied volatility `σ` that reproduces
+    /// Solve for the annual spread volatility `σ` that reproduces
     /// the observed `target_price` under the same numerical-quadrature
-    /// pricer used for valuation. Brent root finding in log-σ space.
+    /// pricer used for valuation. Brent root finding on the annual volatility interval [0, 5].
     pub fn implied_vol(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -573,7 +564,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CdsOption {
     }
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
-        finstack_quant_valuations_core::pricer::ModelKey::BloombergCdso
+        finstack_quant_valuations_core::pricer::ModelKey::CdsSpreadQuadrature
     }
 
     fn base_value(
@@ -590,7 +581,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CdsOption {
         _as_of: finstack_quant_core::dates::Date,
     ) -> Option<finstack_quant_valuations_core::results::ValuationDetails> {
         crate::family::credit_derivative_details(
-            finstack_quant_valuations_core::pricer::ModelKey::BloombergCdso,
+            finstack_quant_valuations_core::pricer::ModelKey::CdsSpreadQuadrature,
             None,
         )
     }
@@ -694,49 +685,33 @@ mod tests {
         assert!(error.to_string().contains("on or after legal expiry"));
     }
 
-    /// Clean-price strikes need a recalibration provider; the internal entry
-    /// points fail closed with `recalibration_provider_missing` when none is supplied.
     #[test]
-    fn delta_gamma_with_provider_reject_clean_price_strikes_without_provider() {
+    fn dated_delta_and_gamma_require_quote_replay_for_both_strike_types() {
+        use super::super::metrics::{delta::delta_with_provider, gamma::gamma_with_provider};
         use finstack_quant_core::market_data::context::MarketContext;
 
         let as_of = date!(2025 - 01 - 02);
-        let option = CdsOption::builder()
-            .id(InstrumentId::new("CDSO-PRICE-STRIKE"))
-            .strike(CdsOptionStrike::CleanPricePct(Decimal::new(1070, 1)))
-            .option_type(OptionType::Call)
-            .expiry(date!(2026 - 01 - 02))
-            .underlying_maturity(date!(2030 - 01 - 02))
-            .notional(Money::from((10_000_000_i64, Currency::USD)))
-            .settlement(SettlementType::Cash)
-            .recovery_rate(0.40)
-            .discount_curve_id(CurveId::new("USD-OIS"))
-            .credit_curve_id(CurveId::new("HZ-SN"))
-            .vol_surface_id(CurveId::new("CDSO-VOL"))
-            .underlying_is_index(true)
-            .index_factor(1.0)
-            .strike_index_factor(1.0)
-            .coupon_bp(Decimal::new(500, 0))
-            .build()
-            .expect("valid option");
-        option.validate().expect("valid option invariants");
         let market = MarketContext::new();
-
-        for (name, result) in [
-            (
-                "delta",
-                super::super::metrics::delta::delta_with_provider(&option, &market, as_of, None),
-            ),
-            (
-                "gamma",
-                super::super::metrics::gamma::gamma_with_provider(&option, &market, as_of, None),
-            ),
+        let mut option = CdsOption::example().expect("example");
+        option.spread_model = Some(super::CdsOptionSpreadModel::Dated);
+        option.underlying_is_index = true;
+        option.strike_index_factor = Some(1.0);
+        option.coupon_bp = Some(Decimal::new(100, 0));
+        for strike in [
+            CdsOptionStrike::Spread(Decimal::new(1, 2)),
+            CdsOptionStrike::CleanPricePct(Decimal::new(107, 0)),
         ] {
-            match result {
-                Err(finstack_quant_core::Error::Calibration { category, .. }) => {
-                    assert_eq!(category, "recalibration_provider_missing", "{name}");
-                }
-                other => panic!("{name}: expected recalibration_provider_missing, got {other:?}"),
+            option.strike = strike;
+            option.validate().expect("valid option");
+            for result in [
+                delta_with_provider(&option, &market, as_of, None, 1.0),
+                gamma_with_provider(&option, &market, as_of, None, 1.0),
+            ] {
+                assert!(matches!(
+                    result,
+                    Err(finstack_quant_core::Error::Calibration { category, .. })
+                        if category == "recalibration_provider_missing"
+                ));
             }
         }
     }

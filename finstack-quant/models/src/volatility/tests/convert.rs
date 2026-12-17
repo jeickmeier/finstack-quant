@@ -31,43 +31,49 @@ fn assert_price_matched(
 
 #[test]
 fn test_normal_vs_lognormal_atm_conversion() {
-    let forward = 0.05; // 5% forward rate
-    let normal_vol = 0.01; // 100bp normal vol
+    let round_trip = |forward, normal_vol| {
+        let lognormal_vol = convert_atm_volatility(
+            normal_vol,
+            VolatilityConvention::Normal,
+            VolatilityConvention::Lognormal,
+            forward,
+            1.0,
+            1e-12,
+            1e-9,
+        )
+        .expect("conversion should succeed");
+        assert_price_matched(
+            VolatilityConvention::Normal,
+            VolatilityConvention::Lognormal,
+            forward,
+            1.0,
+            normal_vol,
+            lognormal_vol,
+        );
 
-    // Convert to lognormal
-    let lognormal_vol = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed");
+        let recovered_normal = convert_atm_volatility(
+            lognormal_vol,
+            VolatilityConvention::Lognormal,
+            VolatilityConvention::Normal,
+            forward,
+            1.0,
+            1e-12,
+            1e-9,
+        )
+        .expect("conversion should succeed");
+        assert!(
+            (recovered_normal - normal_vol).abs() < 1e-10,
+            "Round-trip at forward {forward} gave {recovered_normal}, expected {normal_vol}"
+        );
+        lognormal_vol
+    };
 
-    assert_price_matched(
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        1.0,
-        normal_vol,
-        lognormal_vol,
+    let lognormal = round_trip(0.05, 0.01);
+    assert!(
+        lognormal > 0.15 && lognormal < 0.25,
+        "lognormal vol {lognormal} out of range"
     );
-
-    // Convert back
-    let recovered_normal = convert_atm_volatility(
-        lognormal_vol,
-        VolatilityConvention::Lognormal,
-        VolatilityConvention::Normal,
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed");
-
-    assert!((recovered_normal - normal_vol).abs() < 1e-10);
+    round_trip(0.045, 0.012);
 }
 
 #[test]
@@ -158,25 +164,23 @@ fn test_round_trip_lognormal_to_shifted_lognormal() {
 
 #[test]
 fn test_negative_forward_lognormal_errors() {
-    let forward = -0.01; // -1% forward rate
-    let normal_vol = 0.01;
-
-    let result = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    );
-
-    let err = result.expect_err("expected error for negative forward");
-    assert!(
-        err.to_string()
-            .contains("Lognormal volatility requires positive forward"),
-        "Expected NonPositiveForwardForLognormal error, got: {err}"
-    );
+    for forward in [-0.01, 0.0] {
+        let err = convert_atm_volatility(
+            0.01,
+            VolatilityConvention::Normal,
+            VolatilityConvention::Lognormal,
+            forward,
+            1.0,
+            1e-12,
+            1e-9,
+        )
+        .expect_err("expected error for nonpositive forward");
+        assert!(
+            err.to_string()
+                .contains("Lognormal volatility requires positive forward"),
+            "Expected a positive-forward error for {forward}, got {err}"
+        );
+    }
 }
 
 #[test]

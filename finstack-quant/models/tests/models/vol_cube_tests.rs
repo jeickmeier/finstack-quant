@@ -660,20 +660,13 @@ fn test_vol_source_surface_ignores_tenor() {
 // MarketContext integration tests (Task 6)
 
 #[test]
-fn test_market_context_vol_cube_insert_and_get() {
+fn test_market_context_cube_builds_vol_source() {
     let p = SabrParameterData::new(0.035, 0.5, 0.4, -0.2, None).unwrap();
     let cube = VolCube::from_grid("USD-SWPT", &[1.0], &[5.0], &[p], &[0.03]).unwrap();
     let ctx = MarketContext::new().insert_vol_cube(cube);
     let retrieved = ctx.get_vol_cube("USD-SWPT").unwrap();
     assert_eq!(retrieved.id().as_str(), "USD-SWPT");
-}
-
-#[test]
-fn test_market_context_cube_builds_vol_source() {
-    let p = SabrParameterData::new(0.035, 0.5, 0.4, -0.2, None).unwrap();
-    let cube = VolCube::from_grid("USD-SWPT", &[1.0], &[5.0], &[p], &[0.03]).unwrap();
-    let ctx = MarketContext::new().insert_vol_cube(cube);
-    let provider = VolSource::Cube(ctx.get_vol_cube("USD-SWPT").unwrap());
+    let provider = VolSource::Cube(retrieved);
     let vol = provider.get_vol(1.0, 5.0, 0.03).unwrap();
     assert!(vol.is_finite() && vol > 0.0);
 }

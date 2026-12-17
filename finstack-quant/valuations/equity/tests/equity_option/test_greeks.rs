@@ -215,7 +215,7 @@ fn test_gamma_always_positive() {
 
     let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
 
-    for strike in strikes {
+    let [itm, _, atm, _, otm] = strikes.map(|strike| {
         let call = create_call(as_of, expiry, strike);
         let result = call
             .price_with_metrics(
@@ -228,71 +228,17 @@ fn test_gamma_always_positive() {
 
         let gamma = *result.measures.get("gamma").unwrap();
         assert_non_negative(gamma, &format!("Gamma at strike {}", strike));
-    }
-}
+        gamma
+    });
 
-#[test]
-fn test_atm_gamma_highest() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let spot = 100.0;
-
-    // Use strikes further apart to ensure ATM has highest gamma
-    // Maximum gamma occurs when d1 ≈ 0, which for r=0.05, q=0.0, σ=0.25, T=1.0
-    // occurs at K ≈ S * exp(0.08125) ≈ 108.46. Using 80/100/120 ensures ATM is highest.
-    let atm_call = create_call(as_of, expiry, 100.0);
-    let itm_call = create_call(as_of, expiry, 80.0);
-    let otm_call = create_call(as_of, expiry, 120.0);
-
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
-
-    let atm_gamma = *atm_call
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Gamma],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("gamma")
-        .unwrap();
-
-    let itm_gamma = *itm_call
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Gamma],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("gamma")
-        .unwrap();
-
-    let otm_gamma = *otm_call
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Gamma],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("gamma")
-        .unwrap();
-
+    // Compare only the wide wings because the gamma peak is near strike 108.
     assert!(
-        atm_gamma > itm_gamma,
-        "ATM gamma ({}) should exceed ITM gamma ({})",
-        atm_gamma,
-        itm_gamma
+        atm > itm,
+        "ATM gamma ({atm}) should exceed ITM gamma ({itm})"
     );
     assert!(
-        atm_gamma > otm_gamma,
-        "ATM gamma ({}) should exceed OTM gamma ({})",
-        atm_gamma,
-        otm_gamma
+        atm > otm,
+        "ATM gamma ({atm}) should exceed OTM gamma ({otm})"
     );
 }
 
@@ -347,7 +293,7 @@ fn test_vega_always_positive() {
 
     let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
 
-    for strike in strikes {
+    let [itm, _, atm, _, otm] = strikes.map(|strike| {
         let call = create_call(as_of, expiry, strike);
         let result = call
             .price_with_metrics(
@@ -360,72 +306,12 @@ fn test_vega_always_positive() {
 
         let vega = *result.measures.get("vega").unwrap();
         assert_positive(vega, &format!("Vega at strike {}", strike));
-    }
-}
+        vega
+    });
 
-#[test]
-fn test_atm_vega_highest() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let spot = 100.0;
-
-    // Use strikes further apart to ensure ATM has highest vega
-    // Maximum vega occurs when d1 ≈ 0, which for r=0.05, q=0.0, σ=0.25, T=1.0
-    // occurs at K ≈ S * exp(0.08125) ≈ 108.46. Using 80/100/120 ensures ATM is highest.
-    let atm_call = create_call(as_of, expiry, 100.0);
-    let itm_call = create_call(as_of, expiry, 80.0);
-    let otm_call = create_call(as_of, expiry, 120.0);
-
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
-
-    let atm_vega = *atm_call
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("vega")
-        .unwrap();
-
-    let itm_vega = *itm_call
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("vega")
-        .unwrap();
-
-    let otm_vega = *otm_call
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("vega")
-        .unwrap();
-
-    assert!(
-        atm_vega > itm_vega,
-        "ATM vega ({}) should exceed ITM vega ({})",
-        atm_vega,
-        itm_vega
-    );
-    assert!(
-        atm_vega > otm_vega,
-        "ATM vega ({}) should exceed OTM vega ({})",
-        atm_vega,
-        otm_vega
-    );
+    // Compare only the wide wings because the vega peak is near strike 108.
+    assert!(atm > itm, "ATM vega ({atm}) should exceed ITM vega ({itm})");
+    assert!(atm > otm, "ATM vega ({atm}) should exceed OTM vega ({otm})");
 }
 
 #[test]

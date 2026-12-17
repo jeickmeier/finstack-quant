@@ -149,7 +149,7 @@ mod scalar_curve_invariants {
     }
 
     #[test]
-    fn triangular_key_rate_bump_does_not_shift_spot() {
+    fn triangular_key_rate_bump_full_at_peak() {
         let pc = price_curve();
         let vc = vol_curve();
 
@@ -162,19 +162,6 @@ mod scalar_curve_invariants {
 
         assert!((bumped_pc.price(0.0).unwrap() - pc.price(0.0).unwrap()).abs() < TOL);
         assert!((bumped_vc.price(0.0).unwrap() - vc.price(0.0).unwrap()).abs() < TOL);
-    }
-
-    #[test]
-    fn triangular_key_rate_bump_full_at_peak() {
-        let pc = price_curve();
-        let vc = vol_curve();
-
-        let bumped_pc = pc
-            .apply_bump(key_rate(Some(0.25), 0.5, Some(1.0), 3.0))
-            .unwrap();
-        let bumped_vc = vc
-            .apply_bump(key_rate(Some(0.25), 0.5, Some(1.0), 3.0))
-            .unwrap();
 
         let idx_pc = pc
             .knots()

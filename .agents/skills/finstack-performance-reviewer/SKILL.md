@@ -5,6 +5,8 @@ description: Reviews code for performance issues focusing on algorithmic complex
 
 # Performance Reviewer
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Verify that performance tests measure the standard production path and check its raw results against fixed values. Reject shortcuts, simplified test pricers and test-only methodology overrides.
+
 ## Quick start
 
 When reviewing code for performance, produce a review with:

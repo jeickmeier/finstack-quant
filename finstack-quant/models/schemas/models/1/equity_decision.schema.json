@@ -70,6 +70,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Paired cash and PIK action comparison at one eligible coupon.",
+  "examples": [
+    {
+      "cash_breached": false,
+      "controls": {
+        "asset_vol": 0.0,
+        "horizon": 1.0,
+        "paths": 1,
+        "risk_free_rate": 0.03,
+        "seed": "42",
+        "steps": 1,
+        "stream": "0",
+        "work_budget": 1
+      },
+      "mean_difference": -0.408636398139,
+      "pik_breached": false,
+      "should_pik": false
+    }
+  ],
   "properties": {
     "cash_breached": {
       "description": "Whether the cash action touched or breached its barrier at origin.",

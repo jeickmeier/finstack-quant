@@ -38,6 +38,19 @@
 //! **Advantages**: Fast, uses directly quoted index spread
 //! **Disadvantages**: Ignores dispersion of constituent spreads
 //!
+//! Presets use `BloombergCdswClean` and pay protection at default.
+//! The clean upfront and accrued rebate settle at T+3 business days on
+//! the regional calendar. Calibrate conventional index quotes with
+//! `cds_quoted_spread` and the fixed coupon, or use `cds_upfront` with
+//! `hazard_curve.index_settlement = true`. A positive contractual default
+//! delay shifts only default-contingent payments.
+//!
+//! Single-curve indices calibrated from upfront quotes hold the fitted
+//! par spread of each pillar fixed for parallel DV01, bucketed DV01 and
+//! Recovery01. The price quotes still determine the base valuation. DV01
+//! measures the change in valuation-date PV, including settlement discounting.
+//! Constituent pricing preserves each name's own calibration quotes.
+//!
 //! # Default Handling
 //!
 //! When a constituent defaults:

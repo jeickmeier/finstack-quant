@@ -3,6 +3,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "SVI (Stochastic Volatility Inspired) raw parameterization.",
+  "examples": [
+    {
+      "a": 0.02,
+      "b": 0.1,
+      "m": 0.0,
+      "rho": -0.3,
+      "sigma": 0.2
+    }
+  ],
   "properties": {
     "a": {
       "description": "Overall variance level.",

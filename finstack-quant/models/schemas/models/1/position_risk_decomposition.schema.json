@@ -96,6 +96,46 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Complete position-level risk decomposition of a portfolio.",
+  "examples": [
+    {
+      "confidence": 0.75,
+      "es_contributions": [
+        {
+          "component_es": -4.5,
+          "marginal_es": null,
+          "position_id": "ACME",
+          "relative_es": 0.75
+        },
+        {
+          "component_es": -1.5,
+          "marginal_es": null,
+          "position_id": "BOREAS",
+          "relative_es": 0.25
+        }
+      ],
+      "euler_residual": null,
+      "method": "historical",
+      "n_positions": 2,
+      "portfolio_es": -6.0,
+      "portfolio_var": -4.0,
+      "var_contributions": [
+        {
+          "component_var": -3.0,
+          "incremental_var": null,
+          "marginal_var": null,
+          "position_id": "ACME",
+          "relative_var": 0.75
+        },
+        {
+          "component_var": -1.0,
+          "incremental_var": null,
+          "marginal_var": null,
+          "position_id": "BOREAS",
+          "relative_var": 0.25
+        }
+      ]
+    }
+  ],
   "properties": {
     "confidence": {
       "description": "Confidence level used for both VaR and ES.",

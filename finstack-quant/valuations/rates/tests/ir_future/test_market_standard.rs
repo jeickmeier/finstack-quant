@@ -8,7 +8,6 @@ use finstack_quant_core::dates::{DayCount, DayCountContext};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::Position;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_rates::ir_future::FutureContractSpecs;
 use time::macros::date;
 
 #[test]
@@ -74,15 +73,8 @@ fn test_dv01_finite_difference() {
     let bump = 0.0001; // 1 bp
 
     let market_base = build_standard_market(as_of, base_rate);
-    let market_up = build_standard_market(as_of, base_rate + bump);
-
     let future = create_standard_future(start, end);
-
     let pv_base = future.value(&market_base, as_of).unwrap().amount();
-    let pv_up = future.value(&market_up, as_of).unwrap().amount();
-
-    // Finite difference DV01
-    let dv01_fd = pv_up - pv_base;
 
     // Analytical DV01
     let result = future
@@ -95,22 +87,21 @@ fn test_dv01_finite_difference() {
         .unwrap();
     let dv01_analytical = *result.measures.get("dv01").unwrap();
 
-    // Both finite difference and analytical should have the same sign
-    // (both measure the same parallel rate sensitivity)
-    assert!(
-        dv01_fd.signum() == dv01_analytical.signum(),
-        "Finite difference DV01 {} and analytical {} should have same sign",
-        dv01_fd,
-        dv01_analytical
-    );
-
-    // Magnitudes should be similar
-    assert!(
-        (dv01_fd.abs() - dv01_analytical.abs()).abs() < dv01_analytical.abs() * 0.10,
-        "Magnitudes should match: {} vs {}",
-        dv01_fd.abs(),
-        dv01_analytical.abs()
-    );
+    // Addition and the quoted decimal differ by one ULP. Check both
+    // representations of the one-basis-point move against the same base.
+    for bumped_rate in [base_rate + bump, 0.0501] {
+        let market_up = build_standard_market(as_of, bumped_rate);
+        let dv01_fd = future.value(&market_up, as_of).unwrap().amount() - pv_base;
+        assert_eq!(
+            dv01_fd.signum(),
+            dv01_analytical.signum(),
+            "DV01 sign mismatch at {bumped_rate}: finite difference {dv01_fd}, analytical {dv01_analytical}"
+        );
+        assert!(
+            (dv01_fd.abs() - dv01_analytical.abs()).abs() < dv01_analytical.abs() * 0.05,
+            "DV01 magnitude mismatch at {bumped_rate}: finite difference {dv01_fd}, analytical {dv01_analytical}"
+        );
+    }
 }
 
 #[test]
@@ -243,39 +234,6 @@ fn test_rate_scenario_parallel_shift() {
 }
 
 #[test]
-fn test_basis_point_value() {
-    let (as_of, start, end) = standard_dates();
-    let market = build_standard_market(as_of, 0.05);
-
-    let future = create_standard_future(start, end);
-
-    // DV01 should match 1bp move magnitude
-    let result = future
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    // Move market by 1bp
-    let market_up_1bp = build_standard_market(as_of, 0.0501);
-    let pv_base = future.value(&market, as_of).unwrap().amount();
-    let pv_up = future.value(&market_up_1bp, as_of).unwrap().amount();
-    let actual_change = pv_up - pv_base;
-
-    // Magnitudes should match (signs may differ based on convention)
-    assert!(
-        (actual_change.abs() - dv01.abs()).abs() < dv01.abs() * 0.05,
-        "1bp move magnitude should match DV01: |{}| vs |{}|",
-        actual_change,
-        dv01
-    );
-}
-
-#[test]
 fn test_day_count_impact() {
     let (as_of, start, end) = standard_dates();
     let market = build_standard_market(as_of, 0.05);
@@ -326,6 +284,7 @@ fn test_theta_time_decay() {
         )
         .unwrap();
     let theta = *result.measures.get("theta").unwrap();
+    assert!(theta.is_finite(), "Theta should be finite");
     let pv_t0 = future.value(&market, as_of).unwrap().amount();
 
     // Move forward 1 day
@@ -345,21 +304,4 @@ fn test_theta_time_decay() {
             theta
         );
     }
-}
-
-#[test]
-fn test_standard_contract_specifications() {
-    let specs = FutureContractSpecs::default();
-
-    // Verify market-standard defaults
-    assert_eq!(specs.face_value, 1_000_000.0, "Standard face value is $1MM");
-    assert_eq!(
-        specs.tick_size, 0.0025,
-        "Standard tick size is 0.25bp (in price points)"
-    );
-    assert_eq!(specs.delivery_months, 3, "Standard delivery is quarterly");
-    assert!(
-        specs.convexity_adjustment.is_none(),
-        "Convexity should be computed automatically by default"
-    );
 }

@@ -49,14 +49,14 @@ def test_theta_bridge_includes_settled_premium_and_native_horizon(
     np.testing.assert_allclose([bar.get_y() for bar in bars], [0, mark["theta_carry"], 0])
 
 
-def test_theta_bridge_shows_cds_option_fractional_horizon_and_no_cash(market: MarketContext) -> None:
+def test_theta_bridge_shows_cds_option_daily_diffusion_and_no_cash(market: MarketContext) -> None:
     option = CdsOption.example()
     mark = price_instrument(option, market, _DAY, metrics=_KEYS)
     assert mark["theta_carry"] == 0.0
     assert mark["theta_roll_down"] == mark["theta"]
-    assert 0.0 < mark["theta_period_days"] < 1.0
+    assert mark["theta_period_days"] == 1.0
     ax = plots.theta_bridge(mark, ax=Figure().subplots())
-    assert ax.get_ylabel() == f"USD over {mark['theta_period_days']:g} days"
+    assert ax.get_ylabel() == "USD over 1 day"
     bars = [bar for bar in ax.patches if isinstance(bar, Rectangle)]
     np.testing.assert_allclose([bar.get_height() for bar in bars], [0.0, mark["theta"], mark["theta"]])
 

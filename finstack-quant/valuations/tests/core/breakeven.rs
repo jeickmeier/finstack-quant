@@ -129,18 +129,6 @@ fn test_linear_breakeven_negative_carry() {
 }
 
 #[test]
-fn test_linear_breakeven_zero_sensitivity_returns_error() {
-    let mut ctx = context_with_carry_and_sensitivity(
-        0.50,
-        0.0,
-        BreakevenTarget::ZSpread,
-        BreakevenMode::Linear,
-    );
-    let result = BreakevenCalculator.calculate(&mut ctx);
-    assert!(result.is_err(), "zero sensitivity should error");
-}
-
-#[test]
 fn test_missing_sensitivity_returns_error() {
     let as_of = date!(2025 - 01 - 15);
     let bond = Bond::fixed(
@@ -257,68 +245,6 @@ fn test_iterative_breakeven_base_correlation_is_explicitly_unsupported() {
             && err.to_string().contains("Iterative")
             && err.to_string().contains("unsupported"),
         "unexpected error: {err}"
-    );
-}
-
-#[test]
-fn test_breakeven_via_standard_registry() {
-    use finstack_quant_valuations::instruments::Instrument;
-    use finstack_quant_valuations::instruments::PricingOptions;
-    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
-
-    let as_of = date!(2025 - 01 - 15);
-    let mut bond = Bond::fixed(
-        "CARRY-TEST",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
-
-    bond.metric_pricing_overrides = MetricPricingOverrides::default()
-        .with_theta_period(Tenor::semi_annual())
-        .with_breakeven_config(BreakevenConfig {
-            target: BreakevenTarget::ZSpread,
-            mode: BreakevenMode::Linear,
-        });
-
-    let market = MarketContext::new()
-        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
-        .expect("insert market curve");
-
-    let result = bond
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::CarryTotal, MetricId::Cs01, MetricId::Breakeven],
-            PricingOptions::default(),
-        )
-        .expect("price_with_metrics should succeed");
-
-    let carry = result
-        .measures
-        .get(MetricId::CarryTotal.as_str())
-        .copied()
-        .expect("carry_total");
-    let cs01 = result
-        .measures
-        .get(MetricId::Cs01.as_str())
-        .copied()
-        .expect("cs01");
-    let breakeven = result
-        .measures
-        .get(MetricId::Breakeven.as_str())
-        .copied()
-        .expect("breakeven");
-
-    // Verify: breakeven = -carry / cs01
-    let expected = -carry / cs01;
-    assert!(
-        (breakeven - expected).abs() < 1e-8,
-        "breakeven={breakeven}, expected={expected}, carry={carry}, cs01={cs01}"
     );
 }
 

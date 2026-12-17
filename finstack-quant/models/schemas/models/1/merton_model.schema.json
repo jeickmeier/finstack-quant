@@ -115,6 +115,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Merton structural credit model.",
+  "examples": [
+    {
+      "asset_value": 100.0,
+      "asset_vol": 0.25,
+      "barrier_type": "terminal",
+      "debt_barrier": 60.0,
+      "dynamics": "geometric_brownian",
+      "payout_rate": 0.0,
+      "risk_free_rate": 0.03
+    }
+  ],
   "properties": {
     "asset_value": {
       "description": "Current firm asset value `V_0`, in the issuer's reporting currency.\nStrictly positive.",

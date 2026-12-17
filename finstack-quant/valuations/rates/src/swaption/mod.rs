@@ -21,7 +21,7 @@
 //! # Settlement Types
 //!
 //! - **Physical**: Deliver the underlying swap upon exercise (uses Physical Annuity)
-//! - **Cash**: Cash settlement based on swap present value (uses Par Yield Annuity)
+//! - **Cash**: Collateralized cash price uses the discounted fixed-leg annuity by default.
 //!
 //! # Pricing Models
 //!
@@ -64,6 +64,12 @@
 //! - **EUR**: 1Y, 2Y, 5Y, 10Y expiries into various tenors
 //! - **Volatility**: Quoted as lognormal (Black) or normal (Bachelier)
 //! - **Daycount**: Follow underlying swap conventions
+//!
+//! European USD overnight swaptions adjust accruals on both legs. Normal
+//! quotes default to ACT/ACT ISDA for option time. A dated SABR cube retains
+//! its calibrated ACT/365F clock. Normal USD overnight rate risk uses a central 10 bp shift,
+//! reported per 1 bp increase. A calibrated curve is rebuilt from its quotes.
+//! The sensitivities configuration or a trade bump can override that shift.
 //!
 //! # References
 //!
@@ -126,4 +132,4 @@ pub use pricing::tree_valuator::BermudanSwaptionTreeValuator;
 pub use tenor::contractual_swap_tenor_years;
 pub use types::bermudan::{BermudanSwaption, BermudanSwaptionBuilder, BermudanSwaptionParams};
 pub use types::definitions::{BermudanSchedule, CashSettlementMethod};
-pub use types::swaption::{GreekInputs, Swaption, SwaptionBuilder};
+pub use types::swaption::{GreekInputs, Swaption, SwaptionBuilder, is_usd_overnight};

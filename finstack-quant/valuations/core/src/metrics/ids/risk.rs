@@ -71,15 +71,16 @@ impl MetricId {
 
     /// Dollar value of 01 (DV01) for a parallel rates bump.
     ///
-    /// Measures the change in present value for a **+1bp parallel shift** of the
+    /// Measures the change in present value for a **1bp parallel shift** of the
     /// relevant rates curve set under the instrument's pricing convention.
     ///
     /// Units: currency per 1bp.
     ///
     /// # Sign Convention
     ///
-    /// Positive means the position gains value when rates rise; negative means it
-    /// loses value when rates rise.
+    /// Positive means a gain when rates rise, except for an FRA with a dated
+    /// short-rate strip. Its `PrimaryQuoteDown` convention measures the gain
+    /// when primary quotes fall, refitting the linked term projection.
     ///
     /// # Note
     ///

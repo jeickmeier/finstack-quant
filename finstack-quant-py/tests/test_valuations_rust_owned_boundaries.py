@@ -32,7 +32,6 @@ from finstack_quant.valuations.instruments import (
     AmortizationEvent,
     Bond,
     ConcentrationLimit,
-    TermLoan,
     list_standard_metrics,
     metric_metadata,
 )
@@ -69,11 +68,6 @@ def test_bond_floating_rejects_numeric_spreads(quote: int | float | Bps) -> None
 def test_bond_floating_rejects_a_non_finite_spread() -> None:
     with pytest.raises(ValueError, match="non-finite float"):
         _frn(float("inf"))
-
-
-def test_typed_from_json_reports_the_rust_type_mismatch() -> None:
-    with pytest.raises(ValueError, match=r"expected instrument type `bond`, got `term_loan`"):
-        Bond.from_json(TermLoan.example().to_json())
 
 
 def _equity_envelope(instrument_id: str, price: float) -> dict:

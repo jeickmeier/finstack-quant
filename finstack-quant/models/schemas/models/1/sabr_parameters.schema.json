@@ -3,6 +3,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "SABR model parameters",
+  "examples": [
+    {
+      "alpha": 0.04,
+      "beta": 0.5,
+      "nu": 0.3,
+      "rho": -0.25
+    }
+  ],
   "properties": {
     "alpha": {
       "description": "Initial volatility level, strictly positive.",

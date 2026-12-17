@@ -278,20 +278,7 @@ fn test_expected_loss_distressed_credit() {
     );
 }
 
-/// Test that par spread and NPV are consistent
-///
-/// This test validates the fundamental CDS pricing identity:
-/// If we calculate the par spread (the spread at which NPV = 0), then
-/// repricing the same CDS at that spread should give NPV ≈ 0.
-///
-/// ## Methodology Note
-///
-/// By default, there's a mismatch between par spread calculation (ISDA standard:
-/// risky annuity only, no AoD) and NPV calculation (includes AoD). This test uses
-/// the CDS pricer directly with consistent settings to achieve a true roundtrip.
-///
-/// Key: We CLONE the CDS and modify only the spread, preserving all schedule
-/// parameters. Creating a new CDS could introduce schedule differences.
+/// The par spread uses the clean risky annuity, including the opening-day rebate.
 #[test]
 fn test_par_spread_npv_consistency() {
     use rust_decimal::Decimal;
@@ -302,7 +289,7 @@ fn test_par_spread_npv_consistency() {
     let recovery = 0.40;
     let initial_spread = 150.0;
 
-    let cds = crate::instruments::test_support::credit::cds_buy_protection(
+    let mut cds = crate::instruments::test_support::credit::cds_buy_protection(
         "CDS-CONSISTENCY",
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         initial_spread,
@@ -313,8 +300,7 @@ fn test_par_spread_npv_consistency() {
     )
     .unwrap();
 
-    let mut cds_test = cds;
-    cds_test.protection_leg.recovery_rate = recovery;
+    cds.protection_leg.recovery_rate = recovery;
 
     let disc = create_discount_curve(base);
     let hazard = create_hazard_curve(base, recovery);
@@ -324,37 +310,21 @@ fn test_par_spread_npv_consistency() {
         .insert(hazard)
         .expect("insert market curve");
 
-    // Derive par spread from protection PV and risky annuity (consistent with NPV logic)
-    let result = cds_test
+    let result = cds
         .price_with_metrics(
             &market,
             base,
-            &[MetricId::ProtectionLegPv, MetricId::PremiumLegPv],
+            &[MetricId::ParSpread],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("ParSpread inputs should compute");
-    let protection_pv = result.measures[&MetricId::ProtectionLegPv];
-    let premium_pv = result.measures[&MetricId::PremiumLegPv];
-    let par_spread = protection_pv / premium_pv * initial_spread;
-
-    // Clone the CDS and update only the spread (preserving schedule)
-    let mut cds_at_par = cds_test;
-    cds_at_par.premium_leg.coupon_bp = Decimal::try_from(par_spread).expect("valid par_spread");
-
-    // NPV at par spread should be approximately zero
-    let npv_at_par = cds_at_par
-        .value(&market, base)
-        .expect("NPV should compute")
-        .amount();
-
-    // Tolerance: 0.001% of notional (= $100 on $10M)
-    // With consistent AoD treatment, the only error is numerical precision
-    let tolerance = 10_000_000.0 * 0.00001;
+    let par_spread = result.measures[&MetricId::ParSpread];
+    assert!((par_spread - cds.zero_upfront_spread(&market, base).unwrap()).abs() < 1e-9);
+    cds.premium_leg.coupon_bp = Decimal::try_from(par_spread).expect("valid par_spread");
+    let npv = cds.value_raw(&market, base).expect("NPV should compute");
     assert!(
-        npv_at_par.abs() < tolerance,
-        "NPV at par spread should be ~0, got: {:.2} (tolerance: {:.2})",
-        npv_at_par,
-        tolerance
+        npv.abs() < 1e-6,
+        "NPV at par spread should be zero, got {npv}"
     );
 }
 

@@ -1,10 +1,7 @@
 //! Python bindings for `finstack_quant::schema`, the whole-workspace registry.
 //!
-//! The per-domain `finstack_quant.<domain>.schema` namespaces each list only
-//! their own crate's contracts, which means a caller wanting to advertise every
-//! contract has to already know the domain list. This namespace is the one that
-//! does not: it merges all fourteen domain registries and labels every row with
-//! the domain that owns it.
+//! Each index row names its domain, including domains such as `models` that
+//! have no dedicated Python schema submodule.
 
 use pyo3::prelude::*;
 use pyo3::types::PyModule;

@@ -323,6 +323,13 @@ def test_application_result_preserves_statement_node_order_and_contract() -> Non
 # ---------------------------------------------------------------------------
 
 
+def _assert_wasm_horizon_summary(result: HorizonResult) -> None:
+    # The Node facade pins these same summary values in scenarios.test.mjs.
+    assert result.total_return == pytest.approx(0.0023899669679482228, abs=1e-12)
+    assert result.annualized_return == pytest.approx(0.028505070795274978, abs=1e-12)
+    assert result.factor_contribution("carry") == pytest.approx(0.0034203488888837974, abs=1e-12)
+
+
 def test_compute_horizon_return_typed_inputs_and_result_surface() -> None:
     spec = ScenarioSpec(
         "hold_1m_up25",
@@ -357,6 +364,7 @@ def test_compute_horizon_return_typed_inputs_and_result_surface() -> None:
     assert result.horizon_days == 31
     assert result.total_return == pytest.approx(result.attribution.total_pnl / result.initial_value)
     assert result.annualized_return is not None
+    _assert_wasm_horizon_summary(result)
     assert isinstance(result.scenario_report, ApplicationReport)
     assert result.scenario_report.user_operations == 2
     assert result.warnings == result.scenario_report.warnings
@@ -543,22 +551,6 @@ def test_scenario_attribution_accepts_method_labels_without_json(monkeypatch: py
     assert attribute_scenario_pnl(portfolio, scenario, market, method="parallel").total_pnl.amount == 0.0
 
 
-def test_compute_horizon_return_matches_the_wasm_summary() -> None:
-    # finstack-quant-wasm/tests/facade/scenarios.test.mjs pins the same values
-    # from computeHorizonReturn(...).summary on these inputs.
-    spec = ScenarioSpec(
-        "hold_1m_up25",
-        [
-            OperationSpec.time_roll_forward("1M", roll_mode="calendar_days"),
-            OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0),
-        ],
-    )
-    result = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec)
-    assert result.total_return == pytest.approx(0.0023899669679482228, abs=1e-12)
-    assert result.annualized_return == pytest.approx(0.028505070795274978, abs=1e-12)
-    assert result.factor_contribution("carry") == pytest.approx(0.0034203488888837974, abs=1e-12)
-
-
 def test_horizon_annualization_preserves_losses_beyond_initial_capital() -> None:
     result = compute_horizon_return(_deposit_json(), _market(), AS_OF, _up_25())
     payload = json.loads(result.to_json())
@@ -633,6 +625,7 @@ def test_parallel_bp_many_expands_curve_ids() -> None:
     ops = parallel_bp_many("discount", ["USD-OIS", "EUR-OIS"], 25.0)
     assert isinstance(ops, list)
     assert len(ops) == 2
+    assert all(isinstance(op, OperationSpec) for op in ops)
     assert [json.loads(o.to_json())["curve_id"] for o in ops] == ["USD-OIS", "EUR-OIS"]
     with pytest.raises(TypeError, match="curve_id"):
         OperationSpec.curve_parallel_bp("discount", 5, 25.0)
@@ -777,8 +770,10 @@ def test_scenario_add_uses_existing_priority_and_leaves_specs_unchanged() -> Non
     later = ScenarioSpec("rates", [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 11.0)])
     earlier = ScenarioSpec("vol", [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", -7.0)], priority=-1)
     snapshot = (later.to_json(), earlier.to_json())
-    assert later + earlier == compose_scenarios([later, earlier])
-    assert (later + earlier).id == "vol+rates"
+    composed = compose_scenarios([later, earlier])
+    assert isinstance(composed, ScenarioSpec)
+    assert composed.id == "vol+rates"
+    assert later + earlier == composed
     assert (later.to_json(), earlier.to_json()) == snapshot
 
 

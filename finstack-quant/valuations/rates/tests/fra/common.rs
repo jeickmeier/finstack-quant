@@ -7,6 +7,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 pub use finstack_quant_test_utils::assert::{approx_eq, in_range};
@@ -36,7 +37,7 @@ pub fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> F
         let yf = DayCount::Act360
             .year_fraction(prev, next, DayCountContext::default())
             .expect("valid quarterly accrual");
-        factor /= 1.0 + rate * yf;
+        factor *= Compounding::Simple.df_from_rate(rate, yf).unwrap();
         points.push((next, factor));
         prev = next;
     }
@@ -54,20 +55,7 @@ pub fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> F
 
 /// Creates a flat discount curve at the given rate
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    // DF = exp(-rate * time)
-    let builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(InterpStyle::Linear)
-        // Long-tenor risk buckets must see positive DFs beyond the last pillar.
-        .extrapolation(ExtrapolationPolicy::Flat);
-    builder.build().unwrap()
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act360).unwrap()
 }
 
 /// Creates an upward sloping forward curve (normal term structure)

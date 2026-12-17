@@ -1,15 +1,15 @@
 //! Forward Rate Agreement (FRA) instrument types and trait implementations.
-//!
-//! Defines the `ForwardRateAgreement` instrument in the modern instrument style
-//! used across valuations. Core PV logic is delegated to the pricing engine in
-//! `pricing::engine`, and metrics are provided in the `metrics` submodule.
 
-use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, adjust, calendar_by_id_strict,
+use finstack_quant_cashflows::builder::{
+    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, rate_publication_date, term_reset_date,
 };
+use finstack_quant_cashflows::fixings::ProjectedFixing;
+use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::fixings::{fixing_series_id, require_fixing_value_exact};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::IndexId;
@@ -21,18 +21,14 @@ use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use rust_decimal::Decimal;
 use time::macros::date;
 
-/// Minimum denominator for settlement adjustment to avoid division issues.
-/// When 1 + F × τ is below this threshold, the forward rate is considered invalid.
-const MIN_SETTLEMENT_DENOM: f64 = 1e-12;
-
-/// Minimum period length (in year fractions) for a valid FRA.
-const MIN_PERIOD_LENGTH: f64 = 1e-12;
-
-/// Minimum reasonable forward rate for validation warnings (-10%).
-const MIN_REASONABLE_RATE: f64 = -0.10;
-
-/// Maximum reasonable forward rate for validation warnings (50%).
-const MAX_REASONABLE_RATE: f64 = 0.50;
+/// One outstanding payment, before conversion to Money or discounting.
+struct Settlement {
+    amount: f64,
+    fixing_date: Date,
+    rate: f64,
+    accrual: f64,
+    projected: bool,
+}
 
 /// Forward Rate Agreement instrument.
 ///
@@ -70,10 +66,10 @@ pub struct ForwardRateAgreement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub fixing_date: Option<Date>,
-    /// Interest period start date
+    /// Business-day adjusted accrual start and upfront payment date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start_date: Date,
-    /// Interest period end date
+    /// Business-day adjusted accrual end, exclusive.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Fixed rate (decimal, e.g., 0.05 for 5%)
@@ -90,7 +86,7 @@ pub struct ForwardRateAgreement {
     /// Optional business day convention for fixing date adjustment (default: ModifiedFollowing)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixing_business_day_convention: Option<BusinessDayConvention>,
-    /// Optional observed fixing (locked rate) when known
+    /// Annual decimal fixing, eligible only once the benchmark has been published.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_fixing: Option<f64>,
     /// Discount curve identifier
@@ -215,170 +211,143 @@ impl ForwardRateAgreement {
     /// Return the contractual index fixing date, using an explicit fixing date
     /// when present or applying the configured reset lag and fixing calendar.
     pub fn resolved_fixing_date(&self) -> finstack_quant_core::Result<Date> {
-        use finstack_quant_core::dates::DateExt;
-
-        match self.fixing_date {
-            Some(explicit_date) => Ok(explicit_date),
-            None => {
-                let business_day_convention = self
-                    .fixing_business_day_convention
-                    .unwrap_or(BusinessDayConvention::ModifiedFollowing);
-                let resolved_cal_id = self.resolved_fixing_calendar_id();
-
-                let cal_id = resolved_cal_id.as_deref().ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "FRA '{}': fixing calendar is required to apply business-day reset lag",
-                        self.id
-                    ))
-                })?;
-                let cal = calendar_by_id_strict(cal_id).map_err(|_| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "FRA '{}': fixing calendar '{}' could not be resolved",
-                        self.id, cal_id
-                    ))
-                })?;
-                let base_fixing_date = self
-                    .start_date
-                    .add_business_days(-(self.reset_lag_days), cal)?;
-                adjust(base_fixing_date, business_day_convention, cal)
-            }
+        if let Some(date) = self.fixing_date {
+            return Ok(date);
         }
+        let calendar = self.resolved_fixing_calendar_id().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "FRA '{}': fixing calendar is required to apply business-day reset lag",
+                self.id
+            ))
+        })?;
+        let fixing = term_reset_date(
+            self.forward_curve_id.as_str(),
+            self.start_date,
+            self.reset_lag_days,
+            Some(
+                self.fixing_business_day_convention
+                    .unwrap_or(BusinessDayConvention::ModifiedFollowing),
+            ),
+            Some(calendar.as_str()),
+        )?;
+        validation::require_with(fixing <= self.start_date, || {
+            format!("FRA reset {fixing} falls after payment {}", self.start_date)
+        })?;
+        Ok(fixing)
     }
 
-    pub(crate) fn resolved_forward_rate(
+    pub(super) fn is_projected(
         &self,
-        context: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<(f64, f64)> {
+        market: &MarketContext,
+        as_of: Date,
+        fixing_date: Date,
+    ) -> finstack_quant_core::Result<bool> {
+        let index = self.forward_curve_id.as_str();
+        let publication = rate_publication_date(index, fixing_date)?;
+        Ok(publication > as_of
+            || (publication == as_of && !market.get_fixing_published(index, as_of)))
+    }
+
+    fn published_rate(
+        &self,
+        market: &MarketContext,
+        fixing_date: Date,
+    ) -> finstack_quant_core::Result<f64> {
+        let index = self.forward_curve_id.as_str();
+        let series = crate::swap_legs::optional_fixing_series(market, index)?;
+        let Some(observed) = self.observed_fixing else {
+            return require_fixing_value_exact(series, index, fixing_date);
+        };
+        // A neighboring series value cannot confirm or contradict this reset.
+        if let Some(history) = series {
+            match history.get_value_exact(fixing_date) {
+                Ok(value) => validation::require_with(value.total_cmp(&observed).is_eq(), || {
+                    format!(
+                        "Conflicting FRA fixings for {index} on {fixing_date}: {observed} and {value}"
+                    )
+                })?,
+                Err(err) if err.kind() == finstack_quant_core::ErrorKind::NotFound => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(observed)
+    }
+
+    fn settlement(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Settlement>> {
+        self.validate()?;
+        if as_of >= self.start_date {
+            return Ok(None);
+        }
+
         let fixing_date = self.resolved_fixing_date()?;
-        let tau = self
-            .day_count
-            .year_fraction(
+        let accrual =
+            self.day_count
+                .year_fraction(self.start_date, self.maturity, Default::default())?;
+        validation::validate_f64_positive(accrual, "FRA accrual year fraction")?;
+
+        let index = self.forward_curve_id.as_str();
+        let projected = self.is_projected(market, as_of, fixing_date)?;
+        let rate = if projected {
+            market.validate_term_projection(&self.forward_curve_id)?;
+            market.get_forward(index)?.rate_between_dates(
                 self.start_date,
                 self.maturity,
-                finstack_quant_core::dates::DayCountContext::default(),
+                accrual,
             )?
-            .max(0.0);
-        if tau < MIN_PERIOD_LENGTH {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FRA '{}' accrual period must have positive year fraction, got {tau}",
-                self.id
-            )));
-        }
-        let forward_rate = if fixing_date < as_of {
-            if let Some(obs) = self.observed_fixing {
-                obs
-            } else if let Some(series) =
-                crate::swap_legs::optional_fixing_series(context, self.forward_curve_id.as_str())?
-            {
-                finstack_quant_core::market_data::fixings::require_fixing_value_exact(
-                    Some(series),
-                    self.forward_curve_id.as_str(),
-                    fixing_date,
-                )?
-            } else {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "FRA '{}': fixing date {} has passed (as_of={}) but no observed_fixing provided",
-                    self.id, fixing_date, as_of
-                )));
-            }
-        } else if let Ok(fwd) = context.get_forward(&self.forward_curve_id) {
-            context.validate_term_projection(&self.forward_curve_id)?;
-            fwd.as_ref()
-                .rate_between_dates(self.start_date, self.maturity, tau)?
-        } else if let Some(obs) = self.observed_fixing {
-            obs
         } else {
-            let fwd = context.get_forward(&self.forward_curve_id)?;
-            fwd.as_ref()
-                .rate_between_dates(self.start_date, self.maturity, tau)?
+            self.published_rate(market, fixing_date)?
         };
-        Ok((forward_rate, tau))
+
+        // Receive-fixed earns K - F. The floating reset discounts that interest
+        // from accrual end to start, independently of the PV discount curve.
+        let growth = 1.0 + rate * accrual;
+        validation::validate_f64_positive(growth, "FRA settlement denominator")?;
+        let net_rate = self.side.sign() * (self.fixed_rate.as_f64() - rate);
+        let amount = self.notional.amount() * (net_rate / growth * accrual);
+        validation::validate_f64_finite(amount, "FRA settlement amount")?;
+        Ok(Some(Settlement {
+            amount,
+            fixing_date,
+            rate,
+            accrual,
+            projected,
+        }))
     }
 
-    fn settlement_amount_raw(
+    pub(super) fn par_rate(
         &self,
-        context: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
+        market: &MarketContext,
+        as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        self.validate()?;
+        self.settlement(market, as_of)?
+            .map(|cash| cash.rate)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "FRA '{}' has settled and no longer has a unique par rate",
+                    self.id
+                ))
+            })
+    }
 
-        if as_of >= self.start_date {
+    /// Discount the unrounded upfront settlement to the valuation date.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Projection factors or a published fixing for the index and
+    ///   discount factors for the settlement currency. Settled trades need neither.
+    /// * `as_of` - Valuation and fixing availability date. A payment on this
+    ///   date is already settled and contributes zero.
+    pub fn npv_raw(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
+        let Some(cash) = self.settlement(market, as_of)? else {
             return Ok(0.0);
-        }
-
-        let (forward_rate, tau) = self.resolved_forward_rate(context, as_of)?;
-
-        // Warn if forward rate is outside reasonable bounds (likely data error)
-        if crate::rate_validation::rate_outside_range(
-            forward_rate,
-            MIN_REASONABLE_RATE,
-            MAX_REASONABLE_RATE,
-        ) {
-            tracing::warn!(
-                instrument_id = %self.id.as_str(),
-                forward_rate,
-                min_bound = MIN_REASONABLE_RATE,
-                max_bound = MAX_REASONABLE_RATE,
-                "FRA forward rate outside typical bounds; possible market data error"
-            );
-        }
-
-        // Market-standard FRA settlement at period start includes the
-        // settlement discounting adjustment 1 / (1 + F × τ).
-        let fixed_rate = self.fixed_rate.as_f64();
-        let rate_diff = forward_rate - fixed_rate;
-        let denom = 1.0_f64 + forward_rate * tau;
-
-        // Non-positive or near-zero denominator indicates pathological forward rate (F <= -1/τ)
-        if denom <= MIN_SETTLEMENT_DENOM {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FRA '{}': settlement denominator near zero (forward_rate={}, tau={}); \
-                 forward rate implies F ≈ {:.2}% which is pathological",
-                self.id,
-                forward_rate,
-                tau,
-                -100.0 / tau
-            )));
-        }
-
-        let settlement = self.notional.amount() * rate_diff * tau / denom;
-
-        // Apply direction: Receive means we receive K and pay F
-        // When F > K: rate_diff > 0, settlement > 0 (we owe money)
-        // So negate when Receive
-        Ok(match self.side {
-            PayReceive::Receive => -settlement,
-            PayReceive::Pay => settlement,
-        })
-    }
-
-    /// Calculate the raw net present value of this FRA (unrounded f64)
-    ///
-    /// # Reset Lag Handling
-    ///
-    /// The fixing date is inferred from `start_date - reset_lag_days` using **business days**
-    /// when a calendar is available, or weekday-only subtraction otherwise. This aligns
-    /// with market conventions where reset lag is specified in business days (e.g., T-2).
-    ///
-    /// The inferred date is then adjusted according to `fixing_business_day_convention` (defaults to ModifiedFollowing).
-    pub fn npv_raw(
-        &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<f64> {
-        self.validate()?;
+        };
         let disc = market.get_discounting(&self.discount_curve_id)?;
-        let flows = self.dated_cashflows(market, as_of)?;
-
-        if flows.is_empty() {
-            return Ok(0.0);
-        }
-
-        flows.into_iter().try_fold(0.0, |acc, (date, amount)| {
-            let df = disc.df_between_dates(as_of, date)?;
-            Ok(acc + amount.amount() * df)
-        })
+        let df = disc.df_between_dates(as_of, self.start_date)?;
+        validation::require_finite_f64(cash.amount * df, "FRA present value")
     }
 }
 
@@ -406,13 +375,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for ForwardRateAgre
     {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.discount_curve_id.clone());
-        // A FRA with fixing_date >= as_of still reads the forward curve even if observed_fixing is populated.
+        // Before publication even an explicitly supplied fixing cannot replace projection.
         deps.add_forward_curve(self.forward_curve_id.clone());
-        if self.observed_fixing.is_none() {
-            deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
-                self.forward_curve_id.as_str(),
-            ));
-        }
+        deps.add_series_id(fixing_series_id(self.forward_curve_id.as_str()));
         Ok(deps)
     }
 
@@ -441,6 +406,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for ForwardRateAgre
         Ok((self.npv_raw(curves, as_of)?, self.notional.currency()))
     }
 
+    fn last_payment_date(
+        &self,
+        _curves: &MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        // The whole rate differential is paid in advance at the accrual start.
+        Ok(Some(self.start_date))
+    }
+
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {
         Some(self.maturity)
     }
@@ -457,44 +431,52 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ForwardRateAgreement {
         &self,
         curves: &MarketContext,
         as_of: Date,
-    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        self.validate()?;
-        // Settlement at start of accrual period; if already settled, no flows
-        if self.start_date <= as_of {
-            return finstack_quant_cashflows::schedule_from_classified_flows(
-                Vec::new(),
+    ) -> finstack_quant_core::Result<CashFlowSchedule> {
+        let mut meta = CashFlowMeta {
+            representation: CashflowRepresentation::NoResidual,
+            ..Default::default()
+        };
+        let mut flows = Vec::new();
+        if let Some(cash) = self.settlement(curves, as_of)? {
+            meta.representation = if cash.projected {
+                meta.projected_fixings.push(ProjectedFixing {
+                    series_id: fixing_series_id(self.forward_curve_id.as_str()),
+                    date: cash.fixing_date,
+                    value: Some(cash.rate),
+                });
+                CashflowRepresentation::Projected
+            } else {
+                CashflowRepresentation::Contractual
+            };
+            let accrual = CashFlowAccrual::new(
+                self.start_date,
+                self.maturity,
                 self.day_count,
-                finstack_quant_cashflows::ScheduleBuildOpts {
-                    notional_hint: self.notional()?,
-                    meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                        representation:
-                            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
-                        ..Default::default()
-                    },
-                },
+                cash.projected.then_some(cash.rate),
+                Default::default(),
+            )?;
+            // The reset is an input to a net settlement, not an all-in coupon.
+            flows.push(
+                CashFlowParams::new(
+                    self.start_date,
+                    Some(cash.fixing_date),
+                    Money::from_model_value(cash.amount, self.notional.currency())?,
+                    CFKind::Floating,
+                    cash.accrual,
+                    None,
+                )
+                .with_accrual(accrual)
+                .build()?,
             );
         }
-
-        let flows = {
-            let settlement = self.settlement_amount_raw(curves, as_of)?;
-            vec![(
-                self.start_date,
-                Money::from_model_value(settlement, self.notional.currency())?,
-            )]
-        };
-
-        let schedule = finstack_quant_cashflows::schedule_from_dated_flows(
+        schedule_from_classified_flows(
             flows,
-            finstack_quant_core::cashflow::CFKind::Fixed,
             self.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
+            ScheduleBuildOpts {
                 notional_hint: self.notional()?,
-                ..Default::default()
+                meta,
             },
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        )
     }
 }
 
@@ -502,186 +484,59 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ForwardRateAgreement {
 mod tests {
     use super::*;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DateExt, DayCountContext};
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
-    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
     use time::Month;
 
-    #[test]
-    fn fra_par_pv_near_zero_with_settlement_adjustment() {
-        // Build simple flat curves: 5% forward, discount with reasonable decay
-        let base = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-        let disc = DiscountCurve::builder("DISC")
-            .base_date(base)
-            .knots([(0.0, 1.0), (5.0, 0.78)])
-            .interp(InterpStyle::Linear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("FRA builder should succeed in test");
-
-        let fwd = ForwardCurve::flat(
-            "FWD-3M",
-            base,
-            0.05,
-            finstack_quant_core::dates::DayCount::Act365F,
-        )
-        .expect("FRA builder should succeed in test");
-
-        // FRA 3M x 6M
-        let start = base + time::Duration::days(90);
-        let end = base + time::Duration::days(180);
-        let fixing = start.add_weekdays(-2).expect("valid date shift"); // 2 business days before start for reset_lag_days
-        let t_start = fwd
-            .day_count()
-            .year_fraction(base, start, DayCountContext::default())
-            .expect("valid start time");
-        let t_end = fwd
-            .day_count()
-            .year_fraction(base, end, DayCountContext::default())
-            .expect("valid end time");
-        let accrual = DayCount::Act360
-            .year_fraction(start, end, DayCountContext::default())
-            .expect("valid contractual accrual");
-        // Projection DFs use the curve clock; the FRA rate is annualized on
-        // its contractual ACT/360 accrual rather than the curve time span.
-        let par_forward = (fwd.df(t_start).expect("start projection DF")
-            / fwd.df(t_end).expect("end projection DF")
-            - 1.0)
-            / accrual;
-        let ctx = MarketContext::new()
-            .insert(disc)
-            .expect("insert market curve")
-            .insert(fwd)
-            .expect("insert market curve");
+    fn mixed_clocks() -> (ForwardRateAgreement, MarketContext, Date) {
+        let base = date!(2025 - 01 - 01);
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("DISC", base, 0.05, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert(ForwardCurve::flat("FWD-3M", base, 0.05, DayCount::Act365F).unwrap())
+            .unwrap();
         let fra = ForwardRateAgreement::builder()
             .id("FRA-3x6".into())
             .notional(Money::from((1_000_000_i64, Currency::USD)))
-            .fixing_date(fixing)
-            .start_date(start)
-            .maturity(end)
-            .fixed_rate(
-                finstack_quant_core::decimal::f64_to_decimal(par_forward)
-                    .expect("fixed rate should convert in test"),
-            )
-            .day_count(finstack_quant_core::dates::DayCount::Act360)
-            .reset_lag_days(2)
-            .discount_curve_id("DISC".into())
-            .forward_curve_id("FWD-3M".into())
-            .side(PayReceive::Pay) // Pay fixed, receive floating
-            .build()
-            .expect("FRA builder should succeed in test");
-
-        let pv = fra
-            .value(&ctx, base)
-            .expect("FRA valuation should succeed in test");
-        // With settlement adjustment PV should be very close to zero at par
-        assert!(
-            pv.amount().abs() < 0.01,
-            "FRA PV not near zero: {}",
-            pv.amount()
-        );
-    }
-
-    #[test]
-    fn fra_par_rate_metric() {
-        // Build simple flat curves
-        let base = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-        let disc = DiscountCurve::builder("DISC")
-            .base_date(base)
-            .knots([(0.0, 1.0), (5.0, 0.78)])
-            .interp(InterpStyle::Linear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("FRA builder should succeed in test");
-
-        let fwd_rate = 0.05;
-        let fwd = ForwardCurve::flat(
-            "FWD-3M",
-            base,
-            fwd_rate,
-            finstack_quant_core::dates::DayCount::Act365F,
-        )
-        .expect("FRA builder should succeed in test");
-
-        let start = base + time::Duration::days(90);
-        let end = base + time::Duration::days(180);
-        let fixing = start.add_weekdays(-2).expect("valid date shift");
-        let t_start = fwd
-            .day_count()
-            .year_fraction(base, start, DayCountContext::default())
-            .expect("valid start time");
-        let t_end = fwd
-            .day_count()
-            .year_fraction(base, end, DayCountContext::default())
-            .expect("valid end time");
-        let accrual = DayCount::Act360
-            .year_fraction(start, end, DayCountContext::default())
-            .expect("valid contractual accrual");
-        let expected_par_rate = (fwd.df(t_start).expect("start projection DF")
-            / fwd.df(t_end).expect("end projection DF")
-            - 1.0)
-            / accrual;
-        let ctx = MarketContext::new()
-            .insert(disc)
-            .expect("insert market curve")
-            .insert(fwd)
-            .expect("insert market curve");
-
-        let fra = ForwardRateAgreement::builder()
-            .id("FRA-TEST".into())
-            .notional(Money::from((1_000_000_i64, Currency::USD)))
-            .fixing_date(fixing)
-            .start_date(start)
-            .maturity(end)
-            .fixed_rate(
-                finstack_quant_core::decimal::f64_to_decimal(0.04)
-                    .expect("fixed rate should convert in test"),
-            ) // Different from market rate
-            .day_count(finstack_quant_core::dates::DayCount::Act360)
+            .fixing_date(date!(2025 - 03 - 28))
+            .start_date(date!(2025 - 04 - 01))
+            .maturity(date!(2025 - 06 - 30))
+            .fixed_rate(Decimal::new(4, 2))
+            .day_count(DayCount::Act360)
             .reset_lag_days(2)
             .discount_curve_id("DISC".into())
             .forward_curve_id("FWD-3M".into())
             .side(PayReceive::Receive)
             .build()
-            .expect("Builder failed");
+            .unwrap();
+        (fra, market, base)
+    }
 
-        use crate::fra::metrics::FraParRateCalculator;
-        use finstack_quant_valuations_core::instruments::Instrument;
-        use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
-        use std::sync::Arc;
+    #[test]
+    fn fra_par_pv_near_zero_with_settlement_adjustment() {
+        let (mut fra, market, base) = mixed_clocks();
+        fra.side = PayReceive::Pay;
+        fra.fixed_rate = Decimal::try_from(fra.par_rate(&market, base).unwrap()).unwrap();
+        let pv = fra.value(&market, base).unwrap();
+        assert!(pv.amount().abs() < 1e-8, "{pv:?}");
+    }
 
-        // Wrap in Arc for metric context
-        let fra_arc = Arc::new(fra);
-        let ctx_arc = Arc::new(ctx);
-
-        // Calculate base PV
-        let base_pv = fra_arc
-            .value(&ctx_arc, base)
-            .expect("PV calculation failed");
-
-        let calc = FraParRateCalculator;
-        let mut m_ctx = MetricContext::new(
-            fra_arc as Arc<dyn Instrument>,
-            ctx_arc,
-            base,
-            base_pv,
-            MetricContext::default_config(),
-        );
-
-        let par_rate = calc
-            .calculate(&mut m_ctx)
-            .expect("Par rate calculation failed");
-
-        assert!(
-            (par_rate - expected_par_rate).abs() < 1e-10,
-            "Par rate {} should equal forward rate {}",
-            par_rate,
-            expected_par_rate
-        );
+    #[test]
+    fn fra_par_rate_metric() {
+        let (fra, market, base) = mixed_clocks();
+        let result = fra
+            .price_with_metrics(
+                &market,
+                base,
+                &[MetricId::ParRate],
+                PricingOptions::default(),
+            )
+            .unwrap();
+        // QuantLib 1.43 dated ForwardRateAgreement.forwardRate() on ACT/360
+        // with a continuously compounded 5% ACT/365F projection curve.
+        let par = result.measures["par_rate"];
+        assert!((par - 0.049_620_318_653_546_214).abs() < 1e-14, "{par}");
     }
 
     #[test]

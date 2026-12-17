@@ -404,30 +404,23 @@ fn mc_config(num_paths: usize, antithetic: bool, seed: u64) -> CovenantForecastC
 }
 
 #[test]
-fn num_paths_zero_selects_analytic_mode() {
-    // Hand calculation of the analytic answer:
-    //   T = 90/365.25 = 0.2464066, sigma = 0.25, base = thr = 1.0
-    //   z = (ln(thr/base) + 0.5*sigma^2*T) / (sigma*sqrt(T))
-    //     = 0.5 * 0.25 * sqrt(0.2464066) = 0.0620492
-    //   p = 1 - Phi(0.0620492) ≈ 0.47526
-    let (spec, mts, periods) = atm_spec_and_model();
-    let fc = forecast_covenant_generic(&spec, &mts, &periods, mc_config(0, false, 42))
-        .expect("num_paths = 0 must select analytic mode, not error");
-    let p = fc.breach_probability[0];
-    assert!((p - 0.47526).abs() < 1e-3, "analytic p = {p}");
-    assert_eq!(fc.breach_probability_stderr[0], 0.0);
-}
-
-#[test]
 fn mc_converges_to_analytic_lognormal_probability() {
     let (spec, mts, periods) = atm_spec_and_model();
 
     let analytic = forecast_covenant_generic(&spec, &mts, &periods, mc_config(0, false, 42))
         .expect("analytic");
+    // At the threshold, z = 0.5 × 0.25 × sqrt(90 / 365.25) ≈ 0.06205.
+    // The lognormal upper tail 1 - Φ(z) is approximately 0.47526.
+    let p_analytic = analytic.breach_probability[0];
+    assert!(
+        (p_analytic - 0.47526).abs() < 1e-3,
+        "analytic p = {p_analytic}"
+    );
+    assert_eq!(analytic.breach_probability_stderr[0], 0.0);
+
     let mc =
         forecast_covenant_generic(&spec, &mts, &periods, mc_config(200_000, true, 42)).expect("mc");
 
-    let p_analytic = analytic.breach_probability[0];
     let p_mc = mc.breach_probability[0];
     let se = mc.breach_probability_stderr[0];
 

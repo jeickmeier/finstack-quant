@@ -3,6 +3,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A claim participating in a recovery waterfall.",
+  "examples": [
+    {
+      "accrued": 2.0,
+      "collateral_haircut": 0.2,
+      "collateral_value": 60.0,
+      "id": "term-loan",
+      "penalties": 0.0,
+      "principal": 80.0,
+      "priority": 1,
+      "seniority": "secured"
+    }
+  ],
   "properties": {
     "accrued": {
       "description": "Accrued amount.",

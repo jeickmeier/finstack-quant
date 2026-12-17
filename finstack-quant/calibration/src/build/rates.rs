@@ -724,9 +724,11 @@ mod tests {
         Ok(())
     }
 
-    /// Test that swap with no spread works correctly
+    /// A swap without a spread defaults to zero spread and short front stubs.
     #[test]
     fn test_swap_no_spread() -> Result<()> {
+        use finstack_quant_core::dates::StubKind;
+
         let ctx = usd_build_ctx();
 
         let quote = RateQuote::Swap {
@@ -758,6 +760,9 @@ mod tests {
             rust_decimal::Decimal::ZERO,
             "Expected default spread_bp to be 0.0"
         );
+
+        assert_eq!(swap.fixed_leg.stub, StubKind::ShortFront);
+        assert_eq!(swap.float_leg.stub, StubKind::ShortFront);
 
         Ok(())
     }
@@ -930,43 +935,6 @@ mod tests {
                 days_diff
             );
         }
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_swap_defaults_to_short_front_stub() -> Result<()> {
-        let ctx = usd_build_ctx();
-
-        let quote = RateQuote::Swap {
-            id: QuoteId::new("USD-SOFR-OIS-SWAP-5Y"),
-            index: IndexId::new("USD-SOFR-OIS"),
-            pillar: Pillar::Tenor(
-                finstack_quant_core::dates::Tenor::new(
-                    5,
-                    finstack_quant_core::dates::TenorUnit::Years,
-                )
-                .expect("valid tenor fixture"),
-            ),
-            rate: 0.0450,
-            spread_decimal: None,
-        };
-
-        let instrument = build_rate_instrument(&quote, &ctx)?;
-        use finstack_quant_valuations_rates::irs::InterestRateSwap;
-        let swap = instrument
-            .as_any()
-            .downcast_ref::<InterestRateSwap>()
-            .expect("Expected InterestRateSwap");
-
-        assert_eq!(
-            swap.fixed_leg.stub,
-            finstack_quant_core::dates::StubKind::ShortFront
-        );
-        assert_eq!(
-            swap.float_leg.stub,
-            finstack_quant_core::dates::StubKind::ShortFront
-        );
 
         Ok(())
     }

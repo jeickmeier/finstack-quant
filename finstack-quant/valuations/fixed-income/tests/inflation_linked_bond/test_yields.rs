@@ -237,29 +237,6 @@ fn test_real_yield_extreme_prices_produce_valid_results() {
 }
 
 #[test]
-fn test_breakeven_inflation_basic() {
-    // Arrange
-    let mut ilb = sample_tips();
-    ilb.instrument_pricing_overrides
-        .market_quotes
-        .quoted_clean_price_pct = Some(100.0);
-    ilb.real_coupon = Decimal::try_from(0.01).expect("valid decimal"); // 1% real yield at par
-    ilb.issue_date = d(2025, 1, 2);
-    ilb.maturity = d(2030, 1, 2);
-
-    let as_of = d(2025, 1, 2);
-    let nominal_yield = 0.03; // 3% nominal yield
-
-    // Act
-    let breakeven = ilb.breakeven_inflation(nominal_yield, as_of).unwrap();
-
-    // Assert - Fisher approximation: breakeven ≈ nominal - real
-    // Breakeven should be finite and reasonable
-    assert!(breakeven.is_finite());
-    assert!(breakeven > -0.05 && breakeven < 0.10); // Reasonable range
-}
-
-#[test]
 fn test_breakeven_inflation_fisher_equation() {
     // Arrange
     let mut ilb = sample_tips();
@@ -314,6 +291,14 @@ fn test_breakeven_inflation_varies_with_nominal_yield() {
     let be_high = ilb.breakeven_inflation(0.04, as_of).unwrap();
 
     // Assert - higher nominal yield → higher breakeven (real stays constant)
+    assert!(
+        be_mid.is_finite(),
+        "Non-finite breakeven at 3% nominal yield"
+    );
+    assert!(
+        be_mid > -0.05 && be_mid < 0.10,
+        "Unexpected breakeven at 3% nominal yield: {be_mid}"
+    );
     assert!(be_mid > be_low);
     assert!(be_high > be_mid);
 }

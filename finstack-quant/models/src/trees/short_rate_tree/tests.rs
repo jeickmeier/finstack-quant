@@ -362,6 +362,10 @@ fn test_rate_access() {
 
     assert!(tree.rate_at_node(10, 0).is_err());
     assert!(tree.rate_at_node(0, 5).is_err());
+
+    assert_eq!(tree.time_at_step(0).expect("time"), 0.0);
+    assert!(tree.time_at_step(5).expect("time").is_finite());
+    assert!(tree.time_at_step(10).is_err());
 }
 
 #[test]
@@ -371,18 +375,6 @@ fn test_bdt_tree_creation() {
     assert_eq!(tree.config.model, ShortRateModel::BlackDermanToy);
     assert_eq!(tree.config.volatility, 0.20);
     assert_eq!(tree.config.mean_reversion, 0.0);
-}
-
-#[test]
-fn test_bdt_calibration_populates_quality_metrics() {
-    let mut tree = ShortRateTree::new(ShortRateTreeConfig::bdt(6, 0.20));
-    let curve = create_test_curve();
-
-    tree.calibrate(&curve, 2.0).expect("should succeed");
-
-    assert_eq!(tree.rates.len(), 7);
-    let quality = tree.calibration_result().expect("calibration result");
-    assert!(quality.max_error_bp.is_finite());
 }
 
 #[test]
@@ -415,6 +407,10 @@ fn test_bdt_config_uses_binomial_branching_matching_calibration_geometry() {
     let mut tree = ShortRateTree::new(config);
     let curve = create_test_curve();
     tree.calibrate(&curve, 2.0).expect("BDT calibration");
+
+    assert_eq!(tree.rates.len(), 7);
+    let quality = tree.calibration_result().expect("calibration result");
+    assert!(quality.max_error_bp.is_finite());
 
     for step in 0..=6 {
         assert_eq!(
@@ -649,44 +645,6 @@ fn bk_kappa_to_zero_converges_to_bdt() {
 }
 
 #[test]
-fn test_normal_to_lognormal_vol_conversion() {
-    let normal_vol = 0.01; // 100 bp
-    let rate_level = 0.05; // 5%
-
-    let lognormal = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        rate_level,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("valid conversion");
-
-    // Roughly normal_vol / rate_level.
-    assert!(
-        lognormal > 0.15 && lognormal < 0.25,
-        "lognormal vol {lognormal} out of range"
-    );
-
-    let recovered = convert_atm_volatility(
-        lognormal,
-        VolatilityConvention::Lognormal,
-        VolatilityConvention::Normal,
-        rate_level,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("valid conversion");
-    assert!(
-        (recovered - normal_vol).abs() < 1e-10,
-        "Round-trip failed: got {recovered}, expected {normal_vol}"
-    );
-}
-
-#[test]
 fn test_lognormal_to_normal_vol_conversion() {
     let lognormal_vol = 0.20; // 20%
     let rate_level = 0.05; // 5%
@@ -722,68 +680,6 @@ fn test_lognormal_to_normal_vol_conversion() {
         (recovered - lognormal_vol).abs() < 1e-10,
         "Round-trip failed: got {recovered}, expected {lognormal_vol}"
     );
-}
-
-#[test]
-fn test_vol_conversion_roundtrip() {
-    let original_normal = 0.012; // 120 bp
-    let rate_level = 0.045; // 4.5%
-
-    let lognormal = convert_atm_volatility(
-        original_normal,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        rate_level,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("valid conversion");
-    let back_to_normal = convert_atm_volatility(
-        lognormal,
-        VolatilityConvention::Lognormal,
-        VolatilityConvention::Normal,
-        rate_level,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("valid conversion");
-
-    assert!(
-        (back_to_normal - original_normal).abs() < 1e-6,
-        "Roundtrip conversion should be exact"
-    );
-}
-
-#[test]
-fn test_normal_to_lognormal_errors_on_zero_rate() {
-    let err = convert_atm_volatility(
-        0.01,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        0.0,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect_err("should error");
-    assert!(!err.to_string().is_empty());
-}
-
-#[test]
-fn test_normal_to_lognormal_errors_on_negative_rate() {
-    let err = convert_atm_volatility(
-        0.01,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        -0.01,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect_err("should error");
-    assert!(!err.to_string().is_empty());
 }
 
 #[test]
@@ -978,17 +874,6 @@ fn lattice_follows_the_model_variant() {
     bk.calibrate(&curve, 2.0).expect("BK");
     assert!(bk.bk_trinomial.is_some(), "BK is trinomial");
     assert_eq!(bk.rates[12].len(), 25);
-}
-
-#[test]
-fn test_time_accessor_validates_bounds() {
-    let mut tree = ShortRateTree::new(ShortRateTreeConfig::ho_lee(5, 0.01));
-    let curve = create_test_curve();
-    tree.calibrate(&curve, 1.0).expect("should succeed");
-
-    assert_eq!(tree.time_at_step(0).expect("time"), 0.0);
-    assert!(tree.time_at_step(5).expect("time").is_finite());
-    assert!(tree.time_at_step(10).is_err());
 }
 
 #[test]

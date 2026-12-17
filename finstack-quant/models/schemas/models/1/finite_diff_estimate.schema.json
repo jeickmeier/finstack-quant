@@ -835,6 +835,36 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Paired finite-difference sensitivity, Student-t interval, actual stencil and work counts.",
+  "examples": [
+    {
+      "antithetic": false,
+      "bump_fraction": 0.01,
+      "chunk_size": 2,
+      "ci_95": [
+        0.5,
+        0.5
+      ],
+      "currency": "USD",
+      "down_spot": 99.0,
+      "down_width": 1.0,
+      "grid": [
+        0.0,
+        1.0
+      ],
+      "initial_spot": 100.0,
+      "mean": 0.5,
+      "num_paths": 2,
+      "num_simulated_paths": 2,
+      "num_valuations": 4,
+      "seed": "42",
+      "std_dev": 0.0,
+      "stderr": 0.0,
+      "unit": "currency_per_spot",
+      "up_spot": 101.0,
+      "up_width": 1.0,
+      "use_parallel": false
+    }
+  ],
   "properties": {
     "antithetic": {
       "description": "Whether every primary path was paired with a reflected path.",

@@ -1,5 +1,5 @@
 {
-  "description": "Input-only 125-name Gaussian pool (CDX-sized): 1% one-year PD, 40% recovery, 30% correlation. The index hazard curve is the calibrator's bootstrap from one 1Y par CDS quote, 59.47759784492173 bp, the spread that gives exactly 1% default probability to the tranche maturity on the curve's ACT/360 clock, so it carries the recipe that quote-space CS01 and recovery01 replay; portfolio notional 1,000,000 USD. n > SMALL_POOL_THRESHOLD (64) uses the large-homogeneous-pool closed form; expected loss is the LHP pin in production_tranche_loss_reference.json.",
+  "description": "Input-only 125-name Gaussian pool (CDX-sized): 1% one-year PD, 40% recovery, 30% correlation. The index hazard curve is the calibrator's bootstrap from one 1Y par CDS quote, 59.47514129038538 bp, the spread that gives exactly 1% default probability to the tranche maturity on the curve's ACT/360 clock, so it carries the recipe that quote-space CS01 and recovery01 replay; portfolio notional 1,000,000 USD. n > SMALL_POOL_THRESHOLD (64) uses the large-homogeneous-pool closed form; expected loss is the LHP pin in production_tranche_loss_reference.json.",
   "as_of": "2025-01-01",
   "instrument": {
     "instrument": {
@@ -74,7 +74,7 @@
         "knot_points": [
           [
             0.9805555555555555,
-            0.009912660019891599
+            0.009912660019891842
           ]
         ],
         "issuer": "HZ",
@@ -108,7 +108,7 @@
                   }
                 },
                 "recovery_rate": 0.4,
-                "spread_bp": 59.47759784492173,
+                "spread_bp": 59.47514129038538,
                 "type": "cds_par_spread"
               },
               "pillar_date": "2025-12-20",
@@ -131,7 +131,7 @@
                   }
                 },
                 "recovery_rate": 0.4,
-                "spread_bp": 59.47759784492173,
+                "spread_bp": 59.47514129038538,
                 "type": "cds_par_spread"
               },
               "pillar_date": "2025-12-20",

@@ -8,6 +8,7 @@ runs a diff-selected subset of the same stages (`test_slice_gate.py`).
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from typing import NamedTuple
 
 import pytest
 
@@ -27,6 +29,14 @@ TASKS = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]
 # CI job builds what it runs itself.
 LOCAL_BUILD = {"rust-build-tests"}
 MISE_RUN = re.compile(r"mise run ([a-z0-9-]+(?: --[a-z-]+)*)")
+
+
+class _GateCall(NamedTuple):
+    command: str
+    gen_skip: str
+    skip_build: str
+    dts_passed: str
+    pytest_passed: str
 
 
 @pytest.mark.parametrize(("coverage", "slow"), [(False, False), (True, False), (True, True)])
@@ -71,17 +81,39 @@ def test_rust_coverage_selects_its_budget_without_changing_test_selection(
     assert ("--profile slow" in command) == slow
 
 
-def _record_pr_gate(
-    tmp_path: Path,
-    resume_from: str = "",
-    failing_stage: str = "",
-    *,
-    full: bool = False,
-) -> tuple[list[list[str]], subprocess.CompletedProcess[str]]:
-    """Execute the real gate orchestration with a recording mise stub."""
-    records, result = _record_gate_calls(tmp_path, resume_from=resume_from, failing_stage=failing_stage, full=full)
-    groups = [cmd.removeprefix("run ").split(" ::: ") for cmd, _gen_skip, _skip_build in records]
-    return groups, result
+def test_nextest_limits_macos_spawners_without_limiting_test_processes(tmp_path: Path) -> None:
+    """Exercise the workspace and scoped launchers with a recording Cargo stub."""
+    shell = shutil.which("sh")
+    assert shell
+    cargo = tmp_path / "cargo"
+    cargo.write_text(
+        '#!/bin/sh\nprintf "%s %s\\n" "${TOKIO_WORKER_THREADS-unset}" "$NEXTEST_TEST_THREADS"\n',
+        encoding="utf-8",
+    )
+    cargo.chmod(0o755)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("usage_")}
+    env.update({
+        "PATH": f"{tmp_path}{os.pathsep}{env['PATH']}",
+        "NEXTEST_TEST_THREADS": "8",
+        "usage_package": "test-package",
+        "usage_test": "integration",
+        "usage_filter": "example",
+    })
+    for system, override, expected in (("Darwin", None, "1"), ("Darwin", "4", "4"), ("Linux", None, "unset")):
+        if override is None:
+            env.pop("TOKIO_WORKER_THREADS", None)
+        else:
+            env["TOKIO_WORKER_THREADS"] = override
+        for task in ("rust-test", "rust-test-crate", "rust-test-integration", "rust-test-filter"):
+            command = f"uname() {{ echo {system}; }}\n" + TASKS[task]["run"]
+            result = subprocess.run(  # noqa: S603 -- fixed local task with a recording stub.
+                [shell, "-eu", "-c", command], cwd=tmp_path, env=env, capture_output=True, text=True, check=True
+            )
+            assert result.stdout.strip() == f"{expected} 8", (system, task, override)
+
+
+def _stage_groups(records: list[_GateCall]) -> list[list[str]]:
+    return [call.command.removeprefix("run ").split(" ::: ") for call in records]
 
 
 def _record_gate_calls(
@@ -90,23 +122,31 @@ def _record_gate_calls(
     failing_stage: str = "",
     *,
     full: bool = False,
-) -> tuple[list[tuple[str, str, str]], subprocess.CompletedProcess[str]]:
-    """Execute `tasks.all` with a recording mise stub capturing command and skip-build env."""
+    release: bool = False,
+    skip_build: str = "",
+) -> tuple[list[_GateCall], subprocess.CompletedProcess[str]]:
+    """Record stage commands, build reuse and proof of completed checks."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     mise = tmp_path / "mise"
     mise.write_text(
         "#!/bin/sh\n"
-        'printf "%s\\t%s\\t%s\\n" "$*" "${FQ_GEN_SKIP_BUILD:-}" "${FQ_SKIP_BUILD:-}" >> "$FQ_TEST_MISE_CALLS"\n'
+        'printf "%s\\t%s\\t%s\\t%s\\t%s\\n" "$*" "${FQ_GEN_SKIP_BUILD:-}" "${FQ_SKIP_BUILD:-}" '
+        '"${FQ_ALL_DTS_PASSED:-}" "${FQ_ALL_PYTEST_PASSED:-}" >> "$FQ_TEST_MISE_CALLS"\n'
         '[ "$2" != "$FQ_TEST_FAILING_STAGE" ]\n',
         encoding="utf-8",
     )
     mise.chmod(0o755)
+    if release:
+        for command, output in (("git", "echo v0.1.0"), ("cargo", 'echo "$@"')):
+            stub = tmp_path / command
+            stub.write_text(f"#!/bin/sh\n{output}\n", encoding="utf-8")
+            stub.chmod(0o755)
     calls = tmp_path / "mise-calls"
-    calls.touch()
+    calls.write_text("", encoding="utf-8")
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("usage_") and key not in {"FQ_GEN_SKIP_BUILD", "FQ_SKIP_BUILD"}
+        if not key.startswith(("usage_", "FQ_ALL_")) and key not in {"FQ_GEN_SKIP_BUILD", "FQ_SKIP_BUILD"}
     }
     env.update({
         "PATH": f"{tmp_path}{os.pathsep}{env.get('PATH', '')}",
@@ -114,6 +154,8 @@ def _record_gate_calls(
         "FQ_TEST_FAILING_STAGE": failing_stage,
         "usage_from": resume_from,
         "usage_full": str(full).lower(),
+        "usage_release": str(release).lower(),
+        "FQ_SKIP_BUILD": skip_build,
     })
     shell = shutil.which("sh")
     assert shell, "a POSIX shell is required"
@@ -125,8 +167,7 @@ def _record_gate_calls(
         text=True,
         check=False,
     )
-    records = [tuple(line.split("\t")) for line in calls.read_text(encoding="utf-8").splitlines()]
-    return [(r[0], r[1], r[2]) for r in records], result
+    return [_GateCall(*line.split("\t")) for line in calls.read_text(encoding="utf-8").splitlines()], result
 
 
 def _workflow_runs(name: str) -> list[str]:
@@ -137,8 +178,10 @@ def _workflow_runs(name: str) -> list[str]:
 
 def test_all_runs_exactly_the_checks_workflow(tmp_path: Path) -> None:
     """The full gate, CI and the slice gate have the same check stages."""
-    groups, result = _record_pr_gate(tmp_path)
+    records, result = _record_gate_calls(tmp_path)
     assert result.returncode == 0, result.stderr
+    groups = _stage_groups(records)
+    assert [call.gen_skip for call in records if call.command == "run gen-check"] == ["1"]
     local = {task for group in groups for task in group} - LOCAL_BUILD
     ci = {run.split()[0] for run in _workflow_runs("checks.yml")}
     assert local == ci, f"only in `all`: {sorted(local - ci)}; only in checks.yml: {sorted(ci - local)}"
@@ -177,25 +220,30 @@ def test_all_runs_exactly_the_checks_workflow(tmp_path: Path) -> None:
 )
 def test_all_resumes_at_the_selected_pr_stage(tmp_path: Path, start: str, expected: list[list[str]]) -> None:
     """Earlier stages are skipped, including earlier members of a parallel group."""
-    groups, result = _record_pr_gate(tmp_path, resume_from=start)
+    records, result = _record_gate_calls(tmp_path, resume_from=start)
     assert result.returncode == 0, result.stderr
-    assert groups == expected
+    assert _stage_groups(records) == expected
+    if start == "gen-check":
+        assert records[0].gen_skip == ""
 
 
 @pytest.mark.parametrize("stage", ["typo", ":::"])
 def test_all_rejects_an_unknown_stage(tmp_path: Path, stage: str) -> None:
     """An invalid stage or parallel separator token fails before invoking any checks."""
-    groups, result = _record_pr_gate(tmp_path, resume_from=stage)
+    records, result = _record_gate_calls(tmp_path, resume_from=stage)
     assert result.returncode == 2
     assert f"Unknown PR gate stage: {stage}" in result.stderr
-    assert groups == []
+    assert records == []
 
 
-def test_all_stops_on_stage_failure(tmp_path: Path) -> None:
-    """A failing stage prevents later groups from starting."""
-    groups, result = _record_pr_gate(tmp_path, failing_stage="wasm-test")
+@pytest.mark.parametrize("stage", ["wasm-test", "python-test"])
+def test_all_stops_on_stage_failure(tmp_path: Path, stage: str) -> None:
+    """A failing stage prevents later groups, including documentation, from starting."""
+    records, result = _record_gate_calls(tmp_path, failing_stage=stage, full=True)
+    groups = _stage_groups(records)
     assert result.returncode == 1
-    assert groups == [["pre-commit-run", "all-audit"], ["wasm-test"]]
+    assert groups[-1] == [stage]
+    assert ["all-doc"] not in groups
 
 
 def test_full_tier_runs_the_full_checks_workflow() -> None:
@@ -342,36 +390,75 @@ def test_every_generated_root_is_marked_generated() -> None:
     assert unmarked == [], f"add a linguist-generated pattern to .gitattributes for: {unmarked}"
 
 
-def test_all_sets_gen_skip_build_only_after_rust_build_tests(tmp_path: Path) -> None:
-    """`all` skips redundant gen-check Cargo builds after `rust-build-tests`, never on `--from gen-check`."""
-    full_records, full_res = _record_gate_calls(tmp_path / "full")
-    assert full_res.returncode == 0, full_res.stderr
-    gen_full = {cmd: gen_skip for cmd, gen_skip, _skip_build in full_records}
-    assert gen_full["run gen-check"] == "1"
+@pytest.mark.parametrize(
+    ("start", "release", "skip_build", "dts", "fast_pytest"),
+    [
+        ("", False, "", "1", "1"),
+        ("", True, "", "1", "1"),
+        ("python-test", False, "", "0", "1"),
+        ("python-examples", False, "", "0", "0"),
+        ("python-examples", False, "1", "0", "0"),
+    ],
+)
+def test_docs_reuse_only_checks_completed_in_this_gate(
+    tmp_path: Path, start: str, release: bool, skip_build: str, dts: str, fast_pytest: str
+) -> None:
+    """Resuming after a stage cannot substitute its build for a successful test run."""
+    records, result = _record_gate_calls(tmp_path, start, full=not release, release=release, skip_build=skip_build)
+    assert result.returncode == 0, result.stderr
+    assert [call for call in records if call.dts_passed or call.pytest_passed] == [
+        _GateCall("run all-doc", "", skip_build or dts, dts, fast_pytest)
+    ]
+    skips = {call.command: call.skip_build for call in records}
+    assert skips["run python-test --doctest"] == (skip_build or fast_pytest)
+    assert skips["run wasm-test --doctest"] == "1"
+    assert skips["run python-test --slow"] == "1"
+    if release:
+        assert "run rust-publish-checks" in skips
+        assert "semver-checks check-release" in result.stdout
 
-    resume_records, resume_res = _record_gate_calls(tmp_path / "resume", resume_from="gen-check")
-    assert resume_res.returncode == 0, resume_res.stderr
-    gen_resume = {cmd: gen_skip for cmd, gen_skip, _skip_build in resume_records}
-    assert gen_resume["run gen-check"] == ""
+
+@pytest.mark.parametrize(
+    ("skip_build", "passed", "expected"),
+    [
+        ("0", "0", ["run wasm-build", "docs:check"]),
+        ("1", "0", ["docs:check"]),
+        ("1", "1", ["docs:lint"]),
+        ("0", "1", ["run wasm-build", "docs:check"]),
+    ],
+)
+def test_wasm_docs_recheck_declarations_on_rebuild(
+    tmp_path: Path, skip_build: str, passed: str, expected: list[str]
+) -> None:
+    """Standalone or rebuilt packages require the declaration suite as well as the docs checks."""
+    for command, output in (("mise", "$*"), ("npm", "$4")):
+        stub = tmp_path / command
+        stub.write_text(f'#!/bin/sh\necho "{output}"\n', encoding="utf-8")
+        stub.chmod(0o755)
+    shell = shutil.which("sh")
+    assert shell
+    result = subprocess.run(  # noqa: S603 -- fixed task against recording tools.
+        [shell, "-c", TASKS["wasm-doc"]["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": str(tmp_path),
+            "FQ_SKIP_BUILD": skip_build,
+            "FQ_ALL_DTS_PASSED": passed,
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.splitlines() == expected
 
 
-def test_all_full_propagates_skip_build_for_pr_built_and_late_resume(tmp_path: Path) -> None:
-    """`all --full` skips redundant nightly rebuilds after PR builds and rebuilds once on late resume."""
-    full_records, full_res = _record_gate_calls(tmp_path / "full", full=True)
-    assert full_res.returncode == 0, full_res.stderr
-    skip_by_cmd = {cmd: skip_build for cmd, _gen_skip, skip_build in full_records}
-    assert skip_by_cmd["run all-doc"] == "1"
-    assert skip_by_cmd["run python-test --doctest"] == "1"
-    assert skip_by_cmd["run wasm-test --doctest"] == "1"
-    assert skip_by_cmd["run python-test --slow"] == "1"
-
-    late_records, late_res = _record_gate_calls(tmp_path / "late", resume_from="python-examples", full=True)
-    assert late_res.returncode == 0, late_res.stderr
-    late_by_cmd = {cmd: skip_build for cmd, _gen_skip, skip_build in late_records}
-    assert late_by_cmd["run all-doc"] == "0"
-    assert late_by_cmd["run wasm-test --doctest"] == "1"
-    assert late_by_cmd["run python-test --doctest"] == "0"
-    assert late_by_cmd["run python-test --slow"] == "1"
+def test_standalone_docs_keep_both_declaration_and_tooling_tests() -> None:
+    """The separate docs CI job must remain complete without a preceding gate."""
+    scripts = json.loads((ROOT / "finstack-quant-wasm/package.json").read_text(encoding="utf-8"))["scripts"]
+    assert "wasm-doc" in TASKS["all-doc"]["depends"]
+    assert scripts["docs:check"] == "npm run docs:lint && npm run test:dts"
+    assert "npm run test:docs-tools" in scripts["docs:lint"]
+    assert "test:dts" not in scripts["docs:lint"]
 
 
 def test_pre_commit_run_overlaps_domain_linters_without_dropping_hooks() -> None:

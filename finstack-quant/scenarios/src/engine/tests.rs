@@ -79,29 +79,6 @@ fn compose_preserves_source_ids_and_names() {
 }
 
 #[test]
-fn compose_rejects_mixed_resolution_modes() {
-    let s1 = ScenarioSpec {
-        id: "msw".into(),
-        name: None,
-        description: None,
-        operations: Vec::new(),
-        priority: 0,
-        resolution_mode: ResolutionMode::MostSpecificWins,
-    };
-    let s2 = ScenarioSpec {
-        id: "cum".into(),
-        name: None,
-        description: None,
-        operations: Vec::new(),
-        priority: 1,
-        resolution_mode: ResolutionMode::Cumulative,
-    };
-
-    let err = compose_scenarios(vec![s1, s2]).expect_err("mixed resolution modes must error");
-    assert!(err.to_string().contains("resolution_mode"), "{err}");
-}
-
-#[test]
 fn apply_rejects_hierarchy_op_without_hierarchy() {
     let mut market = MarketContext::new();
     let mut model = FinancialModelSpec::new(

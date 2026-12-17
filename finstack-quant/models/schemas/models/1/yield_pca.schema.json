@@ -2,6 +2,44 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "PCA decomposition of yield curve changes.",
+  "examples": [
+    {
+      "loadings": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        2,
+        2
+      ],
+      "mean_change": [
+        [
+          0.0,
+          0.0
+        ],
+        2,
+        null
+      ],
+      "scores": [
+        [
+          7.08197893495e-19,
+          0.00390625,
+          -0.00390625,
+          0.0,
+          0.0,
+          0.0
+        ],
+        3,
+        2
+      ],
+      "tenors": [
+        1.0,
+        5.0
+      ]
+    }
+  ],
   "properties": {
     "loadings": {
       "description": "Loadings matrix: N tenors x K components (columns are eigenvectors).",

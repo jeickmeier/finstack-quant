@@ -2,43 +2,42 @@
 //!
 //! Provides shared helpers for creating market data, instruments, and assertions.
 
+pub(super) use crate::instruments::test_support::credit::schedule_reference;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount, calendar_by_id_strict};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::money::Money;
-pub use finstack_quant_test_utils::assert::{in_range, relative_eq};
-use finstack_quant_valuations::instruments::PayReceive;
+pub use finstack_quant_test_utils::assert::{approx_eq, in_range, relative_eq};
 use finstack_quant_valuations::instruments::credit_derivatives::CreditParams;
+use finstack_quant_valuations::instruments::credit_derivatives::cds::IsdaCdsSchedule;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
     CdsIndex, CdsIndexConstituent, CdsIndexParams,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
+use finstack_quant_valuations::instruments::{Instrument, PayReceive};
+use finstack_quant_valuations::metrics::MetricId;
 
 pub const STANDARD_HAZARD_RATE: f64 = 0.015;
 
+/// Check the preset's calendar through the same ISDA schedule used by the pricer.
+pub(super) fn assert_spot_settlement(index: &CdsIndex, trade: Date, expected: Date) {
+    let calendar =
+        calendar_by_id_strict(index.premium_leg.calendar_id.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        IsdaCdsSchedule::spot_settlement(trade, calendar).unwrap(),
+        expected
+    );
+}
+
 /// Create a flat discount curve for testing
 pub fn flat_discount_curve(id: &str, base: Date, rate: f64) -> DiscountCurve {
-    let df_10y = (-rate * 10.0).exp();
-    DiscountCurve::builder(id)
-        .base_date(base)
-        .day_count(DayCount::Act360)
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp()), (10.0, df_10y)])
-        .build()
-        .unwrap()
+    DiscountCurve::flat(id, base, rate, DayCount::Act360).unwrap()
 }
 
 /// Create a flat hazard curve for testing
 pub fn flat_hazard_curve(id: &str, base: Date, recovery: f64, hazard_rate: f64) -> HazardCurve {
-    HazardCurve::builder(id)
-        .base_date(base)
-        .day_count(DayCount::Act365F)
-        .recovery_rate(recovery)
-        .knots([(1.0, hazard_rate), (5.0, hazard_rate), (10.0, hazard_rate)])
-        .build()
-        .unwrap()
+    HazardCurve::flat(id, base, hazard_rate, recovery, DayCount::Act365F).unwrap()
 }
 
 /// Create a standard market context for testing
@@ -185,6 +184,30 @@ pub fn standard_constituents_index(
     )
     .expect("valid test parameters")
     .with_constituents(equal_weight_constituents(num_constituents))
+}
+
+/// Price a single metric and check the public string keys used for spread sensitivities.
+pub(super) fn metric_value(
+    index: &CdsIndex,
+    market: &MarketContext,
+    as_of: Date,
+    metric: MetricId,
+) -> f64 {
+    let result = index
+        .price_with_metrics(
+            market,
+            as_of,
+            std::slice::from_ref(&metric),
+            crate::instruments::test_support::credit::pricing_options(),
+        )
+        .expect("metric should compute");
+    let value = result.measures[&metric];
+    if metric == MetricId::RiskyPv01 {
+        assert_eq!(result.measures.get("risky_pv01"), Some(&value));
+    } else if metric == MetricId::Cs01 {
+        assert_eq!(result.measures.get("cs01"), Some(&value));
+    }
+    value
 }
 
 /// Analytical par spread for a flat hazard rate and constant recovery (bp)

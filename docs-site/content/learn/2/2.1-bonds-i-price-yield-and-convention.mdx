@@ -256,6 +256,7 @@ The coupon changes from 5.5% to 6.5% in January 2027. Exported flows make the co
 {/* notebook-block notebook="02_pricing/instruments/bonds_and_fixed_income.ipynb" cell="bond-step-up-yield" role="build" */}
 ```python exec id=bond-step-up-yield role=build
 from finstack_quant.cashflows.builder import CashFlowSchedule, StepUpCouponSpec
+from finstack_quant.reporting import tables
 from finstack_quant.valuations.instruments import instrument_cashflows
 
 step_schedule = (
@@ -286,10 +287,9 @@ print({
 
 # The coupons either side of the step: the one paid in July 2027 is the first at 6.5%.
 step_flows = instrument_cashflows(step_bond, market, AS_OF, "discounting").to_pandas()
-print(
-    step_flows.loc[
-        3:5, ["date", "kind", "amount", "rate", "accrual_start", "accrual_end", "pv"]
-    ].to_string(index=False)
+tables.show(
+    step_flows.loc[3:5, ["date", "kind", "amount", "rate", "accrual_start", "accrual_end", "pv"]],
+    index=False,
 )
 ```
 {/* /notebook-block */}

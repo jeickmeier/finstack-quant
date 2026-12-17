@@ -212,7 +212,7 @@
             "$id": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
             "type_name": "MarketContextState",
             "kind": "input",
-            "bytes": 150223
+            "bytes": 154519
           },
           {
             "path": "schemas/market_data/1/vol_cube_expiry_slice.schema.json",
@@ -310,14 +310,14 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1303283
+            "bytes": 1308053
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 246844
+            "bytes": 251140
           },
           {
             "path": "schemas/attribution/1/attribution_options.schema.json",
@@ -460,6 +460,7 @@
           "CdsIndex",
           "CdsIndexConstituent",
           "CdsOption",
+          "CdsOptionSpreadModel",
           "CdsOptionStrike",
           "CdsTranche",
           "CdsValuationConvention",
@@ -838,6 +839,8 @@
           "ShiftMode",
           "ShiftingInterestSpec",
           "ShiftingInterestStep",
+          "ShortRatePeriod",
+          "ShortRateQuotes",
           "ShortRateTreeModel",
           "SifmaSettlementClass",
           "SimmCreditClassification",
@@ -865,6 +868,7 @@
           "TbaTerm",
           "Tenor",
           "TenorUnit",
+          "TermBasisQuotes",
           "TermLoan",
           "TermLoanCovenantEvents",
           "TermOutSpec",
@@ -1048,10 +1052,13 @@
           "Seniority",
           "SeriesExtrapolation",
           "SeriesInterpolation",
+          "ShortRatePeriod",
+          "ShortRateQuotes",
           "StudentTFit",
           "TaylorAttributionConfig",
           "Tenor",
           "TenorUnit",
+          "TermBasisQuotes",
           "TrancheCorrelationBinding",
           "UnmatchedPolicy",
           "VolCube",
@@ -1089,14 +1096,14 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
             "type_name": "CalibrationEnvelope",
             "kind": "input",
-            "bytes": 241458
+            "bytes": 248481
           },
           {
             "path": "schemas/calibration/1/calibration_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
             "type_name": "CalibrationResultEnvelope",
             "kind": "output",
-            "bytes": 151502
+            "bytes": 156162
           },
           {
             "path": "schemas/calibration/1/calibration_validation_report.schema.json",
@@ -1138,14 +1145,14 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",
             "type_name": "StepParams",
             "kind": "component",
-            "bytes": 65306
+            "bytes": 65264
           },
           {
             "path": "schemas/market/1/cds_quote.schema.json",
             "$id": "https://finstack_quant.dev/schemas/market/1/cds_quote.schema.json",
             "type_name": "CdsQuote",
             "kind": "component",
-            "bytes": 9913
+            "bytes": 11641
           },
           {
             "path": "schemas/market/1/cds_tranche_quote.schema.json",
@@ -1173,7 +1180,7 @@
             "$id": "https://finstack_quant.dev/schemas/market/1/market_quote.schema.json",
             "type_name": "MarketQuote",
             "kind": "component",
-            "bytes": 33603
+            "bytes": 35498
           },
           {
             "path": "schemas/market/1/rate_quote.schema.json",
@@ -1285,10 +1292,13 @@
           "Seniority",
           "SeriesExtrapolation",
           "SeriesInterpolation",
+          "ShortRatePeriod",
+          "ShortRateQuotes",
           "SolverConfig",
           "SurfaceExtrapolationPolicy",
           "SwaptionConventionId",
           "SwaptionVolConvention",
+          "TermBasisQuotes",
           "TrancheCorrelationBinding",
           "TrancheCreditEvent",
           "ValidationConfig",
@@ -1367,9 +1377,12 @@
           "RateQuoteBinding",
           "ResidualWeightingScheme",
           "Seniority",
+          "ShortRatePeriod",
+          "ShortRateQuotes",
           "SolverConfig",
           "Tenor",
           "TenorUnit",
+          "TermBasisQuotes",
           "ValidationConfig",
           "ValidationMode",
           "VolInterpolationMode",
@@ -3532,7 +3545,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
             "type_name": "MetricSeriesEntry",
             "kind": "output",
-            "bytes": 27378
+            "bytes": 27809
           },
           {
             "path": "schemas/portfolio/1/portfolio_cashflows.schema.json",
@@ -3595,7 +3608,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 62512
+            "bytes": 62943
           },
           {
             "path": "schemas/portfolio/1/portfolio_spec.schema.json",
@@ -3637,14 +3650,14 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 99577
+            "bytes": 100008
           },
           {
             "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 150939
+            "bytes": 151370
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
@@ -3658,7 +3671,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 93885
+            "bytes": 94316
           },
           {
             "path": "schemas/portfolio/1/sector_period.schema.json",
@@ -3771,7 +3784,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1178994
+            "bytes": 1179468
           },
           {
             "path": "schemas/scenarios/1/horizon_result.schema.json",
@@ -4586,7 +4599,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/cds_convention_spec.schema.json",
             "type_name": "CdsConventionSpec",
             "kind": "component",
-            "bytes": 5789
+            "bytes": 5879
           },
           {
             "path": "schemas/common/1/cds_index_params.schema.json",
@@ -4719,7 +4732,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1072931
+            "bytes": 1073405
           },
           {
             "path": "schemas/common/1/instrument_pricing_overrides.schema.json",
@@ -4901,21 +4914,21 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1080806
+            "bytes": 1081280
           },
           {
             "path": "schemas/instruments/1/credit_derivatives/cds_index.schema.json",
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_index.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 46669
+            "bytes": 46731
           },
           {
             "path": "schemas/instruments/1/credit_derivatives/cds_option.schema.json",
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_option.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 14931
+            "bytes": 15222
           },
           {
             "path": "schemas/instruments/1/credit_derivatives/cds_tranche.schema.json",
@@ -4929,7 +4942,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/credit_default_swap.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 47182
+            "bytes": 47283
           },
           {
             "path": "schemas/instruments/1/equity/autocallable.schema.json",
@@ -5055,7 +5068,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1079810
+            "bytes": 1080284
           },
           {
             "path": "schemas/instruments/1/exotics/callable_range_accrual.schema.json",
@@ -5279,7 +5292,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1177372
+            "bytes": 1177846
           },
           {
             "path": "schemas/instruments/1/rates/basis_swap.schema.json",
@@ -5335,7 +5348,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/forward_rate_agreement.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 7655
+            "bytes": 7737
           },
           {
             "path": "schemas/instruments/1/rates/inflation_cap_floor.schema.json",
@@ -5440,7 +5453,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1082414
+            "bytes": 1082888
           },
           {
             "path": "schemas/results/1/convertible_greeks.schema.json",
@@ -5622,7 +5635,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 191577
+            "bytes": 191450
           },
           {
             "path": "schemas/results/1/var_result.schema.json",
@@ -5936,7 +5949,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1303283
+            "bytes": 1308053
           },
           {
             "domain": "attribution",
@@ -5944,7 +5957,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 246844
+            "bytes": 251140
           },
           {
             "domain": "attribution",
@@ -5992,7 +6005,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
             "type_name": "CalibrationEnvelope",
             "kind": "input",
-            "bytes": 241458
+            "bytes": 248481
           },
           {
             "domain": "calibration",
@@ -6000,7 +6013,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
             "type_name": "CalibrationResultEnvelope",
             "kind": "output",
-            "bytes": 151502
+            "bytes": 156162
           },
           {
             "domain": "calibration",
@@ -6048,7 +6061,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",
             "type_name": "StepParams",
             "kind": "component",
-            "bytes": 65306
+            "bytes": 65264
           },
           {
             "domain": "calibration",
@@ -6056,7 +6069,7 @@
             "$id": "https://finstack_quant.dev/schemas/market/1/cds_quote.schema.json",
             "type_name": "CdsQuote",
             "kind": "component",
-            "bytes": 9913
+            "bytes": 11641
           },
           {
             "domain": "calibration",
@@ -6088,7 +6101,7 @@
             "$id": "https://finstack_quant.dev/schemas/market/1/market_quote.schema.json",
             "type_name": "MarketQuote",
             "kind": "component",
-            "bytes": 33603
+            "bytes": 35498
           },
           {
             "domain": "calibration",
@@ -6280,7 +6293,7 @@
             "$id": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
             "type_name": "MarketContextState",
             "kind": "input",
-            "bytes": 150223
+            "bytes": 154519
           },
           {
             "domain": "core",
@@ -8099,6 +8112,1030 @@
             "bytes": 31237
           },
           {
+            "domain": "models",
+            "path": "schemas/models/1/almgren_chriss_model.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/almgren_chriss_model.schema.json",
+            "type_name": "AlmgrenChrissModel",
+            "kind": "input",
+            "bytes": 1021
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/altman_z_double_prime_input.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/altman_z_double_prime_input.schema.json",
+            "type_name": "AltmanZDoublePrimeInput",
+            "kind": "input",
+            "bytes": 1370
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/altman_z_prime_input.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/altman_z_prime_input.schema.json",
+            "type_name": "AltmanZPrimeInput",
+            "kind": "input",
+            "bytes": 1548
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/altman_z_score_input.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/altman_z_score_input.schema.json",
+            "type_name": "AltmanZScoreInput",
+            "kind": "input",
+            "bytes": 1555
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/arbitrage_check_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_check_config.schema.json",
+            "type_name": "ArbitrageCheckConfig",
+            "kind": "input",
+            "bytes": 2018
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/arbitrage_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json",
+            "type_name": "ArbitrageReport",
+            "kind": "output",
+            "bytes": 6897
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/asian_mc_settings.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/asian_mc_settings.schema.json",
+            "type_name": "AsianMcSettings",
+            "kind": "input",
+            "bytes": 4552
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/asian_price_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/asian_price_params.schema.json",
+            "type_name": "AsianPriceParams",
+            "kind": "input",
+            "bytes": 4185
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/averaging_method.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/averaging_method.schema.json",
+            "type_name": "AveragingMethod",
+            "kind": "component",
+            "bytes": 522
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/brownian_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/brownian_params.schema.json",
+            "type_name": "BrownianParams",
+            "kind": "input",
+            "bytes": 703
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/bs_greeks.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/bs_greeks.schema.json",
+            "type_name": "BsGreeks",
+            "kind": "component",
+            "bytes": 1571
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/capture_request.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/capture_request.schema.json",
+            "type_name": "CaptureRequest",
+            "kind": "input",
+            "bytes": 5350
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/cheyette_rough_vol_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/cheyette_rough_vol_params.schema.json",
+            "type_name": "CheyetteRoughVolParams",
+            "kind": "input",
+            "bytes": 4586
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/cir_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/cir_params.schema.json",
+            "type_name": "CirParams",
+            "kind": "input",
+            "bytes": 799
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/correlation_structure.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/correlation_structure.schema.json",
+            "type_name": "CorrelationStructure",
+            "kind": "component",
+            "bytes": 2075
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/cos_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/cos_config.schema.json",
+            "type_name": "CosConfig",
+            "kind": "input",
+            "bytes": 1069
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/credit_exposure.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/credit_exposure.schema.json",
+            "type_name": "CreditExposure",
+            "kind": "component",
+            "bytes": 1418
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/credit_score_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/credit_score_report.schema.json",
+            "type_name": "CreditScoreReport",
+            "kind": "output",
+            "bytes": 4195
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/credit_score_request.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/credit_score_request.schema.json",
+            "type_name": "CreditScoreRequest",
+            "kind": "input",
+            "bytes": 12721
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/credit_state.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/credit_state.schema.json",
+            "type_name": "CreditState",
+            "kind": "component",
+            "bytes": 3186
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/diebold_li.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/diebold_li.schema.json",
+            "type_name": "DieboldLi",
+            "kind": "component",
+            "bytes": 5902
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/distribution_summary.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/distribution_summary.schema.json",
+            "type_name": "DistributionSummary",
+            "kind": "output",
+            "bytes": 21365
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/downturn_lgd.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/downturn_lgd.schema.json",
+            "type_name": "DownturnLgd",
+            "kind": "component",
+            "bytes": 3849
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/dynamic_recovery_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/dynamic_recovery_spec.schema.json",
+            "type_name": "DynamicRecoverySpec",
+            "kind": "input",
+            "bytes": 3650
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/ead_calculator.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/ead_calculator.schema.json",
+            "type_name": "EadCalculator",
+            "kind": "component",
+            "bytes": 1525
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/endogenous_hazard_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/endogenous_hazard_spec.schema.json",
+            "type_name": "EndogenousHazardSpec",
+            "kind": "input",
+            "bytes": 3599
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/equity_comparison_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/equity_comparison_params.schema.json",
+            "type_name": "EquityComparisonParams",
+            "kind": "input",
+            "bytes": 3082
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/equity_decision.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/equity_decision.schema.json",
+            "type_name": "EquityDecision",
+            "kind": "output",
+            "bytes": 4503
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/estimate.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/estimate.schema.json",
+            "type_name": "Estimate",
+            "kind": "output",
+            "bytes": 2450
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/exchange_offer.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/exchange_offer.schema.json",
+            "type_name": "ExchangeOffer",
+            "kind": "input",
+            "bytes": 25098
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/exchange_offer_analysis.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/exchange_offer_analysis.schema.json",
+            "type_name": "ExchangeOfferAnalysis",
+            "kind": "output",
+            "bytes": 27104
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/execution_trajectory.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/execution_trajectory.schema.json",
+            "type_name": "ExecutionTrajectory",
+            "kind": "output",
+            "bytes": 1641
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/exercise_style.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/exercise_style.schema.json",
+            "type_name": "ExerciseStyle",
+            "kind": "component",
+            "bytes": 677
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/fbm_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/fbm_spec.schema.json",
+            "type_name": "FbmSpec",
+            "kind": "component",
+            "bytes": 2062
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/finite_diff_estimate.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/finite_diff_estimate.schema.json",
+            "type_name": "FiniteDiffEstimate",
+            "kind": "output",
+            "bytes": 25677
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/forward_greeks.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/forward_greeks.schema.json",
+            "type_name": "ForwardGreeks",
+            "kind": "component",
+            "bytes": 1112
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/gbm_european_fd_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/gbm_european_fd_spec.schema.json",
+            "type_name": "GbmEuropeanFdSpec",
+            "kind": "input",
+            "bytes": 23856
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/gbm_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/gbm_params.schema.json",
+            "type_name": "GbmParams",
+            "kind": "input",
+            "bytes": 789
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/heston_mc_settings.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/heston_mc_settings.schema.json",
+            "type_name": "HestonMcSettings",
+            "kind": "input",
+            "bytes": 26039
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/heston_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/heston_params.schema.json",
+            "type_name": "HestonParams",
+            "kind": "input",
+            "bytes": 1108
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/hull_white1_f_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/hull_white1_f_params.schema.json",
+            "type_name": "HullWhite1FParams",
+            "kind": "input",
+            "bytes": 1747
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/hull_white_calibration_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/hull_white_calibration_params.schema.json",
+            "type_name": "HullWhiteCalibrationParams",
+            "kind": "input",
+            "bytes": 618
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/hull_white_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/hull_white_params.schema.json",
+            "type_name": "HullWhiteParams",
+            "kind": "input",
+            "bytes": 1408
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/impact_estimate.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/impact_estimate.schema.json",
+            "type_name": "ImpactEstimate",
+            "kind": "output",
+            "bytes": 1403
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/kyle_lambda_model.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/kyle_lambda_model.schema.json",
+            "type_name": "KyleLambdaModel",
+            "kind": "input",
+            "bytes": 550
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/latent_factor_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/latent_factor_spec.schema.json",
+            "type_name": "LatentFactorSpec",
+            "kind": "input",
+            "bytes": 3169
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/levels_at_date.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/levels_at_date.schema.json",
+            "type_name": "LevelsAtDate",
+            "kind": "component",
+            "bytes": 4016
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/liquidation_horizon.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/liquidation_horizon.schema.json",
+            "type_name": "LiquidationHorizon",
+            "kind": "output",
+            "bytes": 1170
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/liquidity_profile.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/liquidity_profile.schema.json",
+            "type_name": "LiquidityProfile",
+            "kind": "input",
+            "bytes": 2903
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/liquidity_tier.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/liquidity_tier.schema.json",
+            "type_name": "LiquidityTier",
+            "kind": "component",
+            "bytes": 931
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/lme_analysis.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lme_analysis.schema.json",
+            "type_name": "LmeAnalysis",
+            "kind": "output",
+            "bytes": 4578
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/lme_terms.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lme_terms.schema.json",
+            "type_name": "LmeTerms",
+            "kind": "input",
+            "bytes": 5240
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/lmm_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lmm_params.schema.json",
+            "type_name": "LmmParams",
+            "kind": "input",
+            "bytes": 2857
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/local_vol_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/local_vol_params.schema.json",
+            "type_name": "LocalVolParams",
+            "kind": "input",
+            "bytes": 5515
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/local_vol_surface.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/local_vol_surface.schema.json",
+            "type_name": "LocalVolSurface",
+            "kind": "component",
+            "bytes": 2537
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/lrm_greeks.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lrm_greeks.schema.json",
+            "type_name": "LrmGreeks",
+            "kind": "output",
+            "bytes": 35984
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/lsmc_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
+            "type_name": "LsmcResult",
+            "kind": "output",
+            "bytes": 158962
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/lsmc_settings.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_settings.schema.json",
+            "type_name": "LsmcSettings",
+            "kind": "input",
+            "bytes": 24968
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/lvar_bangia_scalar.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lvar_bangia_scalar.schema.json",
+            "type_name": "LvarBangiaScalar",
+            "kind": "output",
+            "bytes": 1134
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/market_dependency.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/market_dependency.schema.json",
+            "type_name": "MarketDependency",
+            "kind": "component",
+            "bytes": 25514
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/master_scale.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/master_scale.schema.json",
+            "type_name": "MasterScale",
+            "kind": "component",
+            "bytes": 2305
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/master_scale_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/master_scale_result.schema.json",
+            "type_name": "MasterScaleResult",
+            "kind": "output",
+            "bytes": 1044
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/merton_model.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/merton_model.schema.json",
+            "type_name": "MertonModel",
+            "kind": "input",
+            "bytes": 6111
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/merton_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/merton_report.schema.json",
+            "type_name": "MertonReport",
+            "kind": "output",
+            "bytes": 12627
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/merton_report_request.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/merton_report_request.schema.json",
+            "type_name": "MertonReportRequest",
+            "kind": "input",
+            "bytes": 10915
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/migration_simulator.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/migration_simulator.schema.json",
+            "type_name": "MigrationSimulator",
+            "kind": "component",
+            "bytes": 4006
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/monte_carlo_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
+            "type_name": "MonteCarloResult",
+            "kind": "output",
+            "bytes": 154496
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/multi_ou_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/multi_ou_params.schema.json",
+            "type_name": "MultiOuParams",
+            "kind": "input",
+            "bytes": 1474
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/ohlson_o_score_input.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/ohlson_o_score_input.schema.json",
+            "type_name": "OhlsonOScoreInput",
+            "kind": "input",
+            "bytes": 3923
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/option_calculation.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/option_calculation.schema.json",
+            "type_name": "OptionCalculation",
+            "kind": "input",
+            "bytes": 9526
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/option_calculation_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/option_calculation_result.schema.json",
+            "type_name": "OptionCalculationResult",
+            "kind": "output",
+            "bytes": 4270
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/option_contract_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/option_contract_params.schema.json",
+            "type_name": "OptionContractParams",
+            "kind": "input",
+            "bytes": 1921
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/option_market_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/option_market_params.schema.json",
+            "type_name": "OptionMarketParams",
+            "kind": "input",
+            "bytes": 2107
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/option_type.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/option_type.schema.json",
+            "type_name": "OptionType",
+            "kind": "component",
+            "bytes": 500
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/path_dataset.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
+            "type_name": "PathDataset",
+            "kind": "output",
+            "bytes": 134849
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/path_request.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/path_request.schema.json",
+            "type_name": "PathRequest",
+            "kind": "input",
+            "bytes": 3255
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/path_simulation_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/path_simulation_spec.schema.json",
+            "type_name": "PathSimulationSpec",
+            "kind": "input",
+            "bytes": 47193
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/path_summary.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/path_summary.schema.json",
+            "type_name": "PathSummary",
+            "kind": "output",
+            "bytes": 2037
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/pd_cycle_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/pd_cycle_params.schema.json",
+            "type_name": "PdCycleParams",
+            "kind": "input",
+            "bytes": 963
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/period_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/period_decomposition.schema.json",
+            "type_name": "PeriodDecomposition",
+            "kind": "output",
+            "bytes": 3894
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/pool_granularity.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/pool_granularity.schema.json",
+            "type_name": "PoolGranularity",
+            "kind": "component",
+            "bytes": 633
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/portfolio_loss_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/portfolio_loss_config.schema.json",
+            "type_name": "PortfolioLossConfig",
+            "kind": "input",
+            "bytes": 5643
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/portfolio_loss_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/portfolio_loss_result.schema.json",
+            "type_name": "PortfolioLossResult",
+            "kind": "output",
+            "bytes": 1500
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/position_risk_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_decomposition.schema.json",
+            "type_name": "PositionRiskDecomposition",
+            "kind": "output",
+            "bytes": 7953
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/position_risk_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
+            "type_name": "PositionRiskReport",
+            "kind": "output",
+            "bytes": 21469
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/position_risk_request.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_request.schema.json",
+            "type_name": "PositionRiskRequest",
+            "kind": "input",
+            "bytes": 5006
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/pricing_capture.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
+            "type_name": "PricingCapture",
+            "kind": "output",
+            "bytes": 148225
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/process_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/process_spec.schema.json",
+            "type_name": "ProcessSpec",
+            "kind": "input",
+            "bytes": 35084
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/rating_factor_table.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/rating_factor_table.schema.json",
+            "type_name": "RatingFactorTable",
+            "kind": "component",
+            "bytes": 1540
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/rating_path.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/rating_path.schema.json",
+            "type_name": "RatingPath",
+            "kind": "component",
+            "bytes": 2933
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/rating_paths.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/rating_paths.schema.json",
+            "type_name": "RatingPaths",
+            "kind": "output",
+            "bytes": 3842
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/recovery_claim.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_claim.schema.json",
+            "type_name": "RecoveryClaim",
+            "kind": "component",
+            "bytes": 1833
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/recovery_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_spec.schema.json",
+            "type_name": "RecoverySpec",
+            "kind": "input",
+            "bytes": 2107
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/recovery_waterfall_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_waterfall_result.schema.json",
+            "type_name": "RecoveryWaterfallResult",
+            "kind": "output",
+            "bytes": 3700
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/risk_budget_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/risk_budget_result.schema.json",
+            "type_name": "RiskBudgetResult",
+            "kind": "output",
+            "bytes": 4881
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/risk_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/risk_decomposition.schema.json",
+            "type_name": "RiskDecomposition",
+            "kind": "output",
+            "bytes": 14993
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/rough_bergomi_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/rough_bergomi_params.schema.json",
+            "type_name": "RoughBergomiParams",
+            "kind": "input",
+            "bytes": 3621
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/rough_heston_controls.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/rough_heston_controls.schema.json",
+            "type_name": "RoughHestonControls",
+            "kind": "input",
+            "bytes": 955
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/rough_heston_fourier_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/rough_heston_fourier_params.schema.json",
+            "type_name": "RoughHestonFourierParams",
+            "kind": "input",
+            "bytes": 1299
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/rough_heston_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/rough_heston_params.schema.json",
+            "type_name": "RoughHestonParams",
+            "kind": "input",
+            "bytes": 2369
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/sabr_calibration_outcome.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/sabr_calibration_outcome.schema.json",
+            "type_name": "SabrCalibrationOutcome",
+            "kind": "output",
+            "bytes": 4159
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/sabr_parameters.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/sabr_parameters.schema.json",
+            "type_name": "SabrParameters",
+            "kind": "input",
+            "bytes": 1429
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/sampling.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/sampling.schema.json",
+            "type_name": "Sampling",
+            "kind": "output",
+            "bytes": 5270
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/scheme_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/scheme_spec.schema.json",
+            "type_name": "SchemeSpec",
+            "kind": "component",
+            "bytes": 1238
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/schwartz_smith_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/schwartz_smith_params.schema.json",
+            "type_name": "SchwartzSmithParams",
+            "kind": "input",
+            "bytes": 1646
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/scoring_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/scoring_result.schema.json",
+            "type_name": "ScoringResult",
+            "kind": "output",
+            "bytes": 2003
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/seniority_calibration.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/seniority_calibration.schema.json",
+            "type_name": "SeniorityCalibration",
+            "kind": "component",
+            "bytes": 3762
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/simulated_paths.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/simulated_paths.schema.json",
+            "type_name": "SimulatedPaths",
+            "kind": "component",
+            "bytes": 1102
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/sobol_profile.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/sobol_profile.schema.json",
+            "type_name": "SobolProfile",
+            "kind": "input",
+            "bytes": 2884
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/stochastic_default_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_default_spec.schema.json",
+            "type_name": "StochasticDefaultSpec",
+            "kind": "input",
+            "bytes": 15648
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/stochastic_prepay_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_prepay_spec.schema.json",
+            "type_name": "StochasticPrepaySpec",
+            "kind": "input",
+            "bytes": 12141
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/stress_attribution.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/stress_attribution.schema.json",
+            "type_name": "StressAttribution",
+            "kind": "output",
+            "bytes": 6073
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/svi_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/svi_params.schema.json",
+            "type_name": "SviParams",
+            "kind": "input",
+            "bytes": 1083
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/time_grid_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/time_grid_spec.schema.json",
+            "type_name": "TimeGridSpec",
+            "kind": "input",
+            "bytes": 1625
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/toggle_exercise_model.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/toggle_exercise_model.schema.json",
+            "type_name": "ToggleExerciseModel",
+            "kind": "input",
+            "bytes": 6533
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/trade_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/trade_params.schema.json",
+            "type_name": "TradeParams",
+            "kind": "input",
+            "bytes": 1230
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/tranche_loss_statistics.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/tranche_loss_statistics.schema.json",
+            "type_name": "TrancheLossStatistics",
+            "kind": "output",
+            "bytes": 3010
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/transition_matrix.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/transition_matrix.schema.json",
+            "type_name": "TransitionMatrix",
+            "kind": "component",
+            "bytes": 2659
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/tree_dataset.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/tree_dataset.schema.json",
+            "type_name": "TreeDataset",
+            "kind": "output",
+            "bytes": 13578
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/tree_window.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/tree_window.schema.json",
+            "type_name": "TreeWindow",
+            "kind": "input",
+            "bytes": 1124
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/volatility_convention.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/volatility_convention.schema.json",
+            "type_name": "VolatilityConvention",
+            "kind": "component",
+            "bytes": 1254
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/workout_lgd.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/workout_lgd.schema.json",
+            "type_name": "WorkoutLgd",
+            "kind": "component",
+            "bytes": 4582
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/workout_lgd_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/workout_lgd_result.schema.json",
+            "type_name": "WorkoutLgdResult",
+            "kind": "output",
+            "bytes": 1077
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/yield_forecast.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/yield_forecast.schema.json",
+            "type_name": "YieldForecast",
+            "kind": "output",
+            "bytes": 1906
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/yield_panel.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/yield_panel.schema.json",
+            "type_name": "YieldPanel",
+            "kind": "component",
+            "bytes": 1874
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/yield_pca.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca.schema.json",
+            "type_name": "YieldPca",
+            "kind": "component",
+            "bytes": 2612
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/yield_pca_view.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca_view.schema.json",
+            "type_name": "YieldPcaView",
+            "kind": "output",
+            "bytes": 2898
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/zmijewski_input.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/zmijewski_input.schema.json",
+            "type_name": "ZmijewskiInput",
+            "kind": "input",
+            "bytes": 1189
+          },
+          {
             "domain": "portfolio",
             "path": "schemas/portfolio/1/carino_linked_attribution.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/carino_linked_attribution.schema.json",
@@ -8336,7 +9373,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
             "type_name": "MetricSeriesEntry",
             "kind": "output",
-            "bytes": 27378
+            "bytes": 27809
           },
           {
             "domain": "portfolio",
@@ -8408,7 +9445,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 62512
+            "bytes": 62943
           },
           {
             "domain": "portfolio",
@@ -8456,7 +9493,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 99577
+            "bytes": 100008
           },
           {
             "domain": "portfolio",
@@ -8464,7 +9501,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 150939
+            "bytes": 151370
           },
           {
             "domain": "portfolio",
@@ -8480,7 +9517,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 93885
+            "bytes": 94316
           },
           {
             "domain": "portfolio",
@@ -8552,7 +9589,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1178994
+            "bytes": 1179468
           },
           {
             "domain": "scenarios",
@@ -9488,7 +10525,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/cds_convention_spec.schema.json",
             "type_name": "CdsConventionSpec",
             "kind": "component",
-            "bytes": 5789
+            "bytes": 5879
           },
           {
             "domain": "valuations",
@@ -9640,7 +10677,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1072931
+            "bytes": 1073405
           },
           {
             "domain": "valuations",
@@ -9848,7 +10885,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1080806
+            "bytes": 1081280
           },
           {
             "domain": "valuations",
@@ -9856,7 +10893,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_index.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 46669
+            "bytes": 46731
           },
           {
             "domain": "valuations",
@@ -9864,7 +10901,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_option.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 14931
+            "bytes": 15222
           },
           {
             "domain": "valuations",
@@ -9880,7 +10917,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/credit_default_swap.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 47182
+            "bytes": 47283
           },
           {
             "domain": "valuations",
@@ -10024,7 +11061,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1079810
+            "bytes": 1080284
           },
           {
             "domain": "valuations",
@@ -10280,7 +11317,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1177372
+            "bytes": 1177846
           },
           {
             "domain": "valuations",
@@ -10344,7 +11381,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/forward_rate_agreement.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 7655
+            "bytes": 7737
           },
           {
             "domain": "valuations",
@@ -10464,7 +11501,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1082414
+            "bytes": 1082888
           },
           {
             "domain": "valuations",
@@ -10672,7 +11709,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 191577
+            "bytes": 191450
           },
           {
             "domain": "valuations",
@@ -10869,6 +11906,7 @@
     "factor_model",
     "features",
     "margin",
+    "models",
     "portfolio",
     "scenarios",
     "statements",

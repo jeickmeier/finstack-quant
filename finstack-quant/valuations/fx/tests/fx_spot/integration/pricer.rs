@@ -40,6 +40,8 @@ fn test_registry_prices_fx_spot() {
         .unwrap();
 
     assert_eq!(result.instrument_id, "EURUSD");
+    assert_eq!(result.value.currency(), Currency::USD);
+    assert!(result.measures.is_empty(), "No metrics by default");
     approx_eq(result.value.amount(), 1_200_000.0, EPSILON, "PV");
 }
 
@@ -135,28 +137,4 @@ fn test_pricer_with_fx_matrix() {
         LARGE_EPSILON,
         "FX matrix pricing",
     );
-}
-
-#[test]
-fn test_pricer_valuation_result_structure() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let registry = FX.pricers();
-    let market = MarketContext::new();
-    let as_of = finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
-        .unwrap();
-
-    let result = registry
-        .price_with_metrics(
-            &fx,
-            ModelKey::Discounting,
-            &market,
-            as_of,
-            &[],
-            Default::default(),
-        )
-        .unwrap();
-
-    assert_eq!(result.instrument_id, "EURUSD");
-    assert_eq!(result.value.currency(), Currency::USD);
-    assert!(result.measures.is_empty(), "No metrics by default");
 }

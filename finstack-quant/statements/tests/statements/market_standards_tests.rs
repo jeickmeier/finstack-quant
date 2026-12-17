@@ -835,59 +835,6 @@ fn test_seasonal_decomposition_requires_season_length() {
 // Period Stepping Tests (Core API Usage)
 
 #[test]
-fn test_lag_quarterly_periods() {
-    let model = {
-        let mut model_builder = ModelBuilder::new("test");
-        model_builder.periods("2025Q1..2025Q4", None).unwrap();
-        model_builder.value(
-            "revenue",
-            &[
-                (
-                    PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                    AmountOrScalar::scalar(100.0),
-                ),
-                (
-                    PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                    AmountOrScalar::scalar(110.0),
-                ),
-                (
-                    PeriodId::quarter(2025, 3).expect("valid period fixture"),
-                    AmountOrScalar::scalar(120.0),
-                ),
-                (
-                    PeriodId::quarter(2025, 4).expect("valid period fixture"),
-                    AmountOrScalar::scalar(130.0),
-                ),
-            ],
-        );
-        model_builder.compute("lagged", "lag(revenue, 1)").unwrap();
-        model_builder.build().unwrap()
-    };
-
-    let mut evaluator = Evaluator::new();
-    let results = evaluator.evaluate(&model).unwrap();
-
-    assert_eq!(
-        results
-            .get(
-                "lagged",
-                &PeriodId::quarter(2025, 2).expect("valid period fixture")
-            )
-            .unwrap(),
-        100.0
-    );
-    assert_eq!(
-        results
-            .get(
-                "lagged",
-                &PeriodId::quarter(2025, 4).expect("valid period fixture")
-            )
-            .unwrap(),
-        120.0
-    );
-}
-
-#[test]
 fn test_lag_monthly_periods() {
     let model = {
         let mut model_builder = ModelBuilder::new("test");

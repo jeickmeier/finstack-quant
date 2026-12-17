@@ -31,6 +31,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Exposure at Default calculator.",
+  "examples": [
+    {
+      "ccf": {
+        "ccf": 0.5
+      },
+      "drawn": 80.0,
+      "undrawn": 40.0
+    }
+  ],
   "properties": {
     "ccf": {
       "$ref": "#/$defs/CreditConversionFactor"

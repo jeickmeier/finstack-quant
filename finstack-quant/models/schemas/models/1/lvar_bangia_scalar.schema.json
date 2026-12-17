@@ -3,6 +3,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Single-position VaR adjusted for a supplied stressed full spread.",
+  "examples": [
+    {
+      "lvar": -21000.0,
+      "lvar_ratio": 1.05,
+      "spread_cost": 1000.0,
+      "var": -20000.0
+    }
+  ],
   "properties": {
     "lvar": {
       "description": "Adjusted VaR in currency.",

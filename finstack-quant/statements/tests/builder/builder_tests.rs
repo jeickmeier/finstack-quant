@@ -105,6 +105,8 @@ fn test_model_serialization() {
         model_builder.build().unwrap()
     };
 
+    assert_eq!(u32::from(model.schema_version), 1);
+
     // Test JSON serialization roundtrip
     let json = serde_json::to_string(&model).unwrap();
     let deserialized: FinancialModelSpec = serde_json::from_str(&json).unwrap();
@@ -335,18 +337,6 @@ fn test_metadata() {
     assert_eq!(model.meta.len(), 2);
     assert_eq!(model.meta["author"], "Test User");
     assert_eq!(model.meta["version"], "1.0.0");
-}
-
-#[test]
-fn test_schema_version() {
-    let model = {
-        let mut model_builder = ModelBuilder::new("test");
-        model_builder.periods("2025Q1..Q2", None).unwrap();
-        model_builder.value_scalar("placeholder", &[]);
-        model_builder.build().unwrap()
-    };
-
-    assert_eq!(u32::from(model.schema_version), 1);
 }
 
 // Complex Integration Tests

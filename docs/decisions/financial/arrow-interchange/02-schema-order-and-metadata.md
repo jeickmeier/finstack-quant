@@ -46,7 +46,7 @@ No currency, monetary scale, date unit, sign convention or metadata schema is en
 
 - **Implementation:** [metadata constants and export construction](../../../../finstack-quant/arrow-interchange/src/lib.rs); [core `TableColumnRole::as_str`, constructors and `IndexMap` types](../../../../finstack-quant/core/src/table.rs). The complete ordered loop and schema construction were inspected.
 - **Local tests:** `to_record_batch_maps_types_nullability_and_metadata` passed. It asserts all field names/types/nullability, `dimension` and `index` role values, and exact JSON text for one column map and one table map. Core `column_role_as_str_matches_serde_rename` also passed and checks all four role spellings against serde.
-- **Host tests:** `test_field_metadata_carries_roles` checks one `dimension` role through pyarrow; `test_arrow_table_is_reusable_across_consumers` checks repeated consumption of one finite result. [Test source](../../../../finstack-quant-py/tests/test_arrow_interchange.py). Neither covers arbitrary nested metadata, absent keys, all roles through every host, or canonical byte identity.
+- **Host tests:** `test_pyarrow_values_match_pandas_export_exactly` checks one `dimension` role through PyArrow. `test_arrow_table_is_reusable_across_consumers` checks repeated consumption of one finite result. [Test source](../../../../finstack-quant-py/tests/test_arrow_interchange.py). Neither covers arbitrary nested metadata, absent keys, all roles through every host, or canonical byte identity.
 - **Step verdict:** Ordered schema and metadata emission match the accepted contract. Host preservation of annotations remains to be qualified.
 
 ## Follow-up tracking

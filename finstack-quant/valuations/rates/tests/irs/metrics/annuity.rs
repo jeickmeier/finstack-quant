@@ -93,55 +93,6 @@ fn create_standard_swap(as_of: Date, end: Date) -> InterestRateSwap {
 }
 
 #[test]
-fn test_annuity_positive() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_standard_swap(as_of, end);
-    let market = build_market(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Annuity],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let annuity = *result.measures.get("annuity").unwrap();
-
-    assert!(annuity > 0.0, "Annuity should be positive");
-}
-
-#[test]
-fn test_annuity_less_than_maturity() {
-    // Due to discounting, annuity < time to maturity
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_standard_swap(as_of, end);
-    let market = build_market(0.05, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Annuity],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let annuity = *result.measures.get("annuity").unwrap();
-
-    assert!(
-        annuity < 5.0,
-        "Annuity {} should be less than 5-year maturity due to discounting",
-        annuity
-    );
-}
-
-#[test]
 fn test_annuity_five_year_swap() {
     // 5-year swap at 5% should have annuity around 4.48
     //

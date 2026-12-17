@@ -293,14 +293,6 @@ mod tests {
     use super::super::{AssetDynamics, MertonBarrierType, MertonModel};
 
     #[test]
-    fn implied_spread_positive_for_risky_firm() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
-        let spread = m.implied_spread(5.0, 0.40).expect("spread");
-        assert!(spread > 0.0, "Spread should be positive");
-        assert!(spread < 0.20, "Spread should be reasonable, got {spread}");
-    }
-
-    #[test]
     fn implied_spread_rejects_invalid_inputs() {
         let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         assert!(m.implied_spread(0.0, 0.40).is_err(), "horizon = 0");
@@ -333,7 +325,12 @@ mod tests {
         // higher, which is why calibration must not use implied_spread.
         let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let zero_coupon = m.implied_spread(5.0, 0.40).expect("zc");
-        let par = m.cds_par_spread(5.0, 0.40).expect("par");
+        assert!(zero_coupon > 0.0, "Spread should be positive");
+        assert!(
+            zero_coupon < 0.20,
+            "Spread should be reasonable, got {zero_coupon}"
+        );
+        let par = m.cds_par_spread(5.0, 0.40).expect("R=40%");
         assert!(
             par > zero_coupon * 1.02,
             "par spread {par} should exceed zero-coupon spread {zero_coupon} by >2%"
@@ -341,6 +338,14 @@ mod tests {
         assert!(
             par < zero_coupon * 1.30,
             "par spread {par} should stay within 30% of zero-coupon spread {zero_coupon}"
+        );
+
+        // Halving LGD halves the protection leg and leaves the annuity unchanged.
+        let lgd_30 = m.cds_par_spread(5.0, 0.70).expect("R=70%");
+        let ratio = lgd_30 / par;
+        assert!(
+            (ratio - 0.5).abs() < 1e-12,
+            "spread should scale linearly in LGD, got ratio {ratio}"
         );
     }
 
@@ -351,20 +356,6 @@ mod tests {
         assert!(
             high.cds_par_spread(5.0, 0.40).expect("high")
                 > low.cds_par_spread(5.0, 0.40).expect("low")
-        );
-    }
-
-    #[test]
-    fn cds_par_spread_scales_with_loss_given_default() {
-        // Halving LGD roughly halves the par spread: the protection leg is
-        // linear in LGD and the annuity does not depend on it.
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
-        let lgd_60 = m.cds_par_spread(5.0, 0.40).expect("R=40%");
-        let lgd_30 = m.cds_par_spread(5.0, 0.70).expect("R=70%");
-        let ratio = lgd_30 / lgd_60;
-        assert!(
-            (ratio - 0.5).abs() < 1e-12,
-            "spread should scale linearly in LGD, got ratio {ratio}"
         );
     }
 

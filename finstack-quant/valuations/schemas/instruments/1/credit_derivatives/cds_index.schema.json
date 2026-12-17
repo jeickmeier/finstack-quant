@@ -219,12 +219,12 @@
         },
         {
           "const": "bloomberg_cdsw_clean",
-          "description": "Bloomberg CDSW clean principal presentation and premium-leg policy.\n\nThis is the industry-standard convention used by Bloomberg CDSW and\nthe ISDA Standard Upfront Model. It is the default for new\n`CreditDefaultSwap` instances:\n\n- Intermediate premium cashflows accrue between business-day-adjusted\n  dates. Final accrual ends on unadjusted maturity; the final payment\n  follows the business-day convention independently.\n- The final coupon period is inclusive of the maturity date (extra\n  day) per CDSW convention.\n- The reported NPV is the clean principal value (Bloomberg\n  \"Principal\" line). Cash settlement is `Principal + Accrued`.\n- Par spread uses the risky annuity denominator (matches the CDSW\n  screen for investment-grade credits).\n- Hazard rebootstrap inside risk metrics (CS01, recovery01, etc.)\n  inherits the same CDSW pricer convention so sensitivities are\n  self-consistent with the base PV.",
+          "description": "Bloomberg CDSW clean principal presentation and premium-leg policy.\n\nThis is the industry-standard convention used by Bloomberg CDSW and\nthe ISDA Standard Upfront Model. It is the default for new\n`CreditDefaultSwap` instances:\n\n- Intermediate premium cashflows accrue between business-day-adjusted\n  dates. Final accrual ends on unadjusted maturity; the final payment\n  follows the business-day convention independently.\n- The final coupon period is inclusive of the maturity date (extra\n  day) per CDSW convention.\n- NPV is the valuation-date PV of clean principal. Standard spot\n  cash includes the accrued rebate at T+3 business days. Protection\n  pays at default independently of that cash date.\n- Par spread uses the running annuity including accrual-on-default,\n  less the discounted accrued rebate.\n- Hazard rebootstrap inside risk metrics (CS01, recovery01, etc.)\n  inherits the same CDSW pricer convention so sensitivities are\n  self-consistent with the base PV.",
           "type": "string"
         },
         {
           "const": "bloomberg_cdsw_clean_full_premium",
-          "description": "Bloomberg CDSW clean principal with full premium leg in the par-spread\ndenominator (distressed-credit variant).\n\nIdentical to [`Self::BloombergCdswClean`] except the par spread\ndenominator includes accrual-on-default. The difference vs. risky\nannuity is typically < 1bp for investment grade and 2-5bps for\ndistressed credits (hazard rate > 3%).",
+          "description": "Bloomberg CDSW clean principal with full premium leg in the par-spread\ndenominator (distressed-credit variant).\n\nPar spread uses the full running premium including accrual-on-default\nbefore deducting the accrued rebate. Clean NPV is unchanged.",
           "type": "string"
         },
         {
@@ -728,7 +728,7 @@
           "type": "number"
         },
         "settlement_delay": {
-          "description": "Settlement delay in business days.",
+          "description": "Business days from default to protection payment. Standard CDS pay\nat default (zero). Spot upfront and accrued cash settle independently.",
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0,
@@ -978,7 +978,7 @@
           "protection_leg": {
             "credit_curve_id": "CDX.NA.IG.HAZARD",
             "recovery_rate": 0.4,
-            "settlement_delay": 3
+            "settlement_delay": 0
           },
           "series": 42,
           "side": "pay",

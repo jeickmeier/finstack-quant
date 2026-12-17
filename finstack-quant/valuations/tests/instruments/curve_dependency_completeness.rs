@@ -101,6 +101,12 @@ fn test_bond_curve_dependencies_complete() {
         .expect("market_dependencies")
         .curves;
 
+    assert_eq!(deps.discount_curves.len(), 1, "Bond discount curve count");
+    assert!(
+        deps.credit_curves.is_empty(),
+        "Fixed-rate bond has no credit curves"
+    );
+
     // Extract discount curve IDs
     let disc_ids: Vec<&str> = deps.discount_curves.iter().map(|id| id.as_str()).collect();
 
@@ -138,6 +144,9 @@ fn test_cds_curve_dependencies_complete() {
         .market_dependencies()
         .expect("market_dependencies")
         .curves;
+
+    assert_eq!(deps.discount_curves.len(), 1, "CDS discount curve count");
+    assert_eq!(deps.credit_curves.len(), 1, "CDS credit curve count");
 
     // Extract curve IDs
     let disc_ids: Vec<&str> = deps.discount_curves.iter().map(|id| id.as_str()).collect();
@@ -183,74 +192,6 @@ fn test_missing_dependency_fails() {
     assert!(
         result.is_err(),
         "CDS pricing should fail when hazard curve is missing"
-    );
-}
-
-/// Test dependency declaration consistency across instruments.
-///
-/// Verifies that the number of declared dependencies is reasonable
-/// and that instruments don't over-declare (which would be inefficient
-/// for risk calculations).
-#[test]
-fn test_dependency_count_reasonable() {
-    let as_of = date!(2025 - 01 - 01);
-    let maturity = as_of.add_months(60).expect("valid date shift");
-
-    // A simple fixed-rate bond should only need 1 discount curve
-    let bond = Bond::builder()
-        .id("BOND-COUNT-TEST".into())
-        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .issue_date(as_of)
-        .maturity(maturity)
-        .cashflow_spec(
-            CashflowSpec::fixed(0.04, Tenor::semi_annual(), DayCount::Thirty360)
-                .expect("finite test coupon"),
-        )
-        .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
-        .discount_curve_id("USD-OIS".into())
-        .build()
-        .expect("Bond construction should succeed");
-
-    let bond_deps = bond
-        .market_dependencies()
-        .expect("market_dependencies")
-        .curves;
-    assert_eq!(
-        bond_deps.discount_curves.len(),
-        1,
-        "Fixed-rate bond should declare exactly 1 discount curve"
-    );
-    assert_eq!(
-        bond_deps.credit_curves.len(),
-        0,
-        "Fixed-rate bond should not declare credit curves"
-    );
-
-    // A CDS should need 1 discount + 1 credit curve
-    let cds = test_utils::cds_buy_protection(
-        "CDS-COUNT-TEST",
-        Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        100.0,
-        as_of,
-        maturity,
-        "USD-OIS",
-        "TEST-CREDIT",
-    )
-    .expect("CDS construction should succeed");
-
-    let cds_deps = cds
-        .market_dependencies()
-        .expect("market_dependencies")
-        .curves;
-    assert_eq!(
-        cds_deps.discount_curves.len(),
-        1,
-        "CDS should declare exactly 1 discount curve"
-    );
-    assert_eq!(
-        cds_deps.credit_curves.len(),
-        1,
-        "CDS should declare exactly 1 credit curve"
     );
 }
 

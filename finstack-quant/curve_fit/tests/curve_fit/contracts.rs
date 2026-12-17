@@ -159,15 +159,13 @@ fn serialize_then_load_gives_equal_bytes() {
 }
 
 #[test]
-fn equal_inputs_give_equal_published_bytes() {
-    assert_eq!(bytes(&published()), bytes(&published()));
-}
-
-#[test]
 fn reordering_rows_across_cohorts_does_not_change_the_order_of_results() {
+    let original = rows();
+    let baseline = bytes(&publish(&original));
+    assert_eq!(bytes(&publish(&original)), baseline, "repeated fit");
+
     // The same rows with the cohorts interleaved the other way: each
     // cohort's own rows keep their order, so each cohort's fit is unchanged.
-    let original = rows();
     let mut regrouped: Vec<_> = original
         .iter()
         .filter(|row| row.0 == "BB")
@@ -175,7 +173,7 @@ fn reordering_rows_across_cohorts_does_not_change_the_order_of_results() {
         .collect();
     regrouped.extend(original.iter().filter(|row| row.0 == "BBB").copied());
     regrouped.extend(original.iter().filter(|row| row.0 == "AA").copied());
-    assert_eq!(bytes(&publish(&regrouped)), bytes(&published()));
+    assert_eq!(bytes(&publish(&regrouped)), baseline, "regrouped fit");
 }
 
 #[test]

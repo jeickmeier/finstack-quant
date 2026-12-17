@@ -187,40 +187,29 @@ fn validate_hazard_step(
         ));
     }
 
+    crate::targets::hazard::index_settlement(p, &global_config.hazard_curve, &cds_quotes)?;
     for q in &cds_quotes {
         q.validate()?;
-        match q {
-            crate::quotes::CdsQuote::CdsParSpread {
-                entity,
-                recovery_rate,
-                convention,
-                ..
-            }
-            | crate::quotes::CdsQuote::CdsUpfront {
-                entity,
-                recovery_rate,
-                convention,
-                ..
-            } => {
-                if entity != &p.entity {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Hazard step entity mismatch: params.entity='{}' but quote.entity='{}'",
-                        p.entity, entity
-                    )));
-                }
-                if convention.currency != p.currency {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Hazard step currency mismatch: params.currency='{}' but quote.convention.currency='{}'",
-                        p.currency, convention.currency
-                    )));
-                }
-                if (recovery_rate - p.recovery_rate).abs() > recovery_rate_abs_tolerance {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Hazard step recovery mismatch: params.recovery_rate={} but quote.recovery_rate={}",
-                        p.recovery_rate, recovery_rate
-                    )));
-                }
-            }
+        let entity = q.entity();
+        let recovery_rate = q.recovery_rate();
+        let convention = q.convention();
+        if entity != p.entity {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Hazard step entity mismatch: params.entity='{}' but quote.entity='{}'",
+                p.entity, entity
+            )));
+        }
+        if convention.currency != p.currency {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Hazard step currency mismatch: params.currency='{}' but quote.convention.currency='{}'",
+                p.currency, convention.currency
+            )));
+        }
+        if (recovery_rate - p.recovery_rate).abs() > recovery_rate_abs_tolerance {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Hazard step recovery mismatch: params.recovery_rate={} but quote.recovery_rate={}",
+                p.recovery_rate, recovery_rate
+            )));
         }
     }
     Ok(())

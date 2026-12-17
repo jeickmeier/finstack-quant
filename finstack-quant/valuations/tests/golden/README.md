@@ -118,10 +118,29 @@ source of truth — tests never rewrite it to match model output. `tolerances`
 must cover every `expected` metric, each with an `abs` and/or `rel` bound; a
 `tolerance_reason` is required for any expected risk metric that is exactly zero.
 
+### SWPM FRA risk
+
+The [FRA reconciliation](data/pricing/bloomberg/fra/RECONCILIATION.md)
+lists the quote inputs and shock directions for each ticket. The five
+complete markets compare `dv01` and `gamma` to SWPM. The four with a separate
+term basis compare `pv01` to BR01. All six use `price_instrument` directly,
+including the signed `forward_pv01` check. The [cashflow checks](../../../../finstack-quant-py/tests/golden/test_pricing.py)
+compare `instrument_cashflows` directly with the [screen rows](data/pricing/bloomberg/fra/cashflows.csv).
+The calibration provider rebuilds shifted markets from the archived quotes.
+
+### SWPM swaption risk
+
+The [swaption reconciliation](data/pricing/bloomberg/swaption/RECONCILIATION.md)
+compares six normal USD SOFR tickets. The later receiver includes parallel
+DV01, the key-rate total and 28 individual sensitivities. Both runners pass
+the quoted curve and swaption directly to the valuation engine. The
+[underlying checks](../../../../scripts/tests/test_bloomberg_swaption.py)
+use the swap and cashflow APIs.
+
 ## Metric-specific unresolved comparisons
 
-A few externally sourced metrics retain vendor values that the executable
-runner cannot yet reproduce. Both layers read one strict shared file,
+A few metrics retain vendor or historical reference values that the executable
+runner cannot reproduce. Both layers read one strict shared file,
 [`known_non_executable.json`](known_non_executable.json), with paths relative
 to `data/`:
 
@@ -136,7 +155,8 @@ to `data/`:
         {
           "metric": "dv01",
           "reason": "why the vendor target must remain authoritative",
-          "evidence": "exact expected, actual, difference, and tolerance"
+          "evidence": "Reference USD 100.00 versus USD 99.25 on the reconstructed curve",
+          "max_abs_diff": 0.75
         }
       ]
     }
@@ -149,13 +169,14 @@ invalid types, blank required strings, duplicate fixture paths, and duplicate
 metric keys are fatal. Every path must resolve to a valid fixture and every
 listed metric must exist in that fixture's `expected` map.
 
-Allowlisting is comparison-specific, never fixture-wide:
+Each `max_abs_diff` is the recorded absolute gap rounded up to the next
+display unit (one cent for cash, 0.0001 bp for the forward spread, 0.0001 for
+unitless delta). It limits the discrepancy eligible for a warning. The original
+fixture tolerances still determine the comparison and the CSV pass flag.
 
-- fixture loading, schema validation, and execution errors remain fatal;
-- metrics not listed remain strictly asserted;
-- a listed metric mismatch is emitted as an expected-unresolved diagnostic;
-- a listed metric that now passes is a stale-entry failure;
-- missing fixtures or metrics are stale-entry failures.
+- A larger or non-finite discrepancy fails the test.
+- A listed metric that passes or disappears fails as a stale entry.
+- Unlisted mismatches, missing fixtures and execution errors always fail.
 
 The Rust pricing walk implements this in `known_non_executable`,
 `unresolved_metrics_for_path`, and `classify_fixture_run` in

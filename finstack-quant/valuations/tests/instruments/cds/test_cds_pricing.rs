@@ -6,42 +6,29 @@
 use crate::instruments::test_support::credit as test_utils;
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount, calendar_by_id_strict};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::credit_derivatives::cds::{
+    CdsTradeParams, CreditDefaultSwap, IsdaCdsSchedule,
+};
+use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
+    CdsIndex, CdsIndexParams,
+};
+use finstack_quant_valuations::instruments::{Instrument, PayReceive, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
 use rust_decimal::Decimal;
 use time::macros::date;
 
 /// Build flat discount curve for testing
 fn build_discount_curve(rate: f64, base_date: Date, id: &str) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::flat(id, base_date, rate, DayCount::Act360).unwrap()
 }
 
 /// Build flat hazard curve for testing
 fn build_hazard_curve(hazard_rate: f64, recovery: f64, base_date: Date, id: &str) -> HazardCurve {
-    HazardCurve::builder(id)
-        .base_date(base_date)
-        .recovery_rate(recovery)
-        .knots([(1.0, hazard_rate), (5.0, hazard_rate), (10.0, hazard_rate)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .build()
-        .unwrap()
+    HazardCurve::flat(id, base_date, hazard_rate, recovery, DayCount::Act365F).unwrap()
 }
 
 fn metric_value<I: Instrument>(
@@ -55,10 +42,90 @@ fn metric_value<I: Instrument>(
             market,
             as_of,
             std::slice::from_ref(&metric),
-            finstack_quant_valuations::instruments::PricingOptions::default(),
+            PricingOptions::default(),
         )
         .expect("metric should compute");
     result.measures[&metric]
+}
+
+#[test]
+fn single_name_and_index_share_immediate_protection_and_regional_cash_settlement() {
+    let as_of = date!(2025 - 07 - 02);
+    let start = date!(2025 - 06 - 20);
+    let end = date!(2026 - 06 - 20);
+    let face = 3_700_000.0;
+    let coupon_bp = 237.0;
+    let recovery = 0.35;
+    let rate = 0.072;
+    let hazard = 0.045;
+
+    let expected = test_utils::schedule_reference("spot_protection");
+    // Three business days from Wednesday. July 4 delays USD settlement only.
+    for (currency, preset, settlement) in [
+        (
+            Currency::USD,
+            CdsIndexParams::cdx_na_ig(44, 1, coupon_bp),
+            date!(2025 - 07 - 08),
+        ),
+        (
+            Currency::EUR,
+            CdsIndexParams::itraxx_europe(43, 1, coupon_bp),
+            date!(2025 - 07 - 07),
+        ),
+    ] {
+        let trade = CdsTradeParams {
+            id: "SPOT".into(),
+            notional: Money::new(face, currency).unwrap(),
+            side: PayReceive::Pay,
+            include_valuation_date_cashflows: false,
+            start,
+            end,
+            recovery_rate: recovery,
+            discount_curve_id: "OIS".into(),
+            credit_curve_id: "HAZARD".into(),
+        };
+        let cds = CreditDefaultSwap::from_convention(
+            preset.convention,
+            Decimal::try_from(coupon_bp).unwrap(),
+            trade.clone(),
+        )
+        .unwrap();
+        let index = CdsIndex::from_preset(&preset, trade).unwrap();
+        assert_eq!(cds.protection_leg.settlement_delay, 0);
+        assert_eq!(index.protection_leg.settlement_delay, 0);
+
+        let calendar =
+            calendar_by_id_strict(cds.premium_leg.calendar_id.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            IsdaCdsSchedule::spot_settlement(as_of, calendar).unwrap(),
+            settlement
+        );
+        let market = MarketContext::new()
+            .insert(build_discount_curve(rate, as_of, "OIS"))
+            .unwrap()
+            .insert(build_hazard_curve(hazard, recovery, as_of, "HAZARD"))
+            .unwrap();
+        let metrics = [
+            MetricId::ProtectionLegPv,
+            MetricId::PremiumLegPv,
+            MetricId::ParSpread,
+            MetricId::RiskyPv01,
+        ];
+        let single = cds
+            .price_with_metrics(&market, as_of, &metrics, PricingOptions::default())
+            .unwrap();
+        let basket = index
+            .price_with_metrics(&market, as_of, &metrics, PricingOptions::default())
+            .unwrap();
+        for metric in &metrics {
+            let diff = single.measures[metric] - basket.measures[metric];
+            assert!(diff.abs() < 1e-6, "{currency} {metric:?} difference {diff}");
+        }
+        assert!((single.measures[&MetricId::ProtectionLegPv] - expected["pv"]).abs() < 1e-6);
+        assert!((single.value.amount() - basket.value.amount()).abs() < 1e-6);
+        let par = single.measures[&MetricId::ParSpread];
+        assert!((par - cds.zero_upfront_spread(&market, as_of).unwrap()).abs() < 1e-9);
+    }
 }
 
 #[test]
@@ -196,9 +263,7 @@ fn test_par_spread_increases_with_hazard() {
 }
 
 /// Premium payment dates from the CDS's live cashflow schedule.
-fn premium_payment_dates(
-    cds: &finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap,
-) -> Vec<Date> {
+fn premium_payment_dates(cds: &CreditDefaultSwap) -> Vec<Date> {
     cds.dated_cashflows(&MarketContext::new(), cds.premium_leg.start)
         .expect("premium schedule")
         .into_iter()
@@ -238,20 +303,14 @@ fn test_par_spread_distinguishes_pending_coupon_from_fully_settled_cds() {
             &market,
             as_of,
             &[MetricId::ParSpread],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
+            PricingOptions::default(),
         )
         .expect("pending premium remains priceable after protection expires");
     assert_eq!(result.measures[&MetricId::ParSpread], 0.0);
     let payment_date = date!(2029 - 01 - 02);
     assert_eq!(premium_payment_dates(&cds).last(), Some(&payment_date));
-    let df = market
-        .get_discount("USD_OIS")
-        .expect("discount")
-        .df_between_dates(as_of, payment_date)
-        .expect("discount factor");
-    // December 20 through January 1 inclusive: 13 actual days.
-    let expected_coupon_pv = 10_000_000.0 * 0.01 * 13.0 / 360.0 * df;
-    assert!((result.value.amount() + expected_coupon_pv).abs() < 1e-8);
+    let expected = test_utils::schedule_reference("pending_coupon")["npv"];
+    assert!((result.value.amount() - expected).abs() < 1e-8);
 
     // The same-day settled policy drops that coupon on its payment date.
     // NPV is then zero, but par spread is undefined because its annuity is zero.
@@ -416,12 +475,10 @@ fn test_par_spread_gives_zero_npv() {
     // Set spread to par (convert f64 to Decimal)
     cds.premium_leg.coupon_bp = Decimal::try_from(par_spread).expect("valid par_spread");
 
-    // NPV should be near zero; f64→Decimal rounding introduces ~0.07bp on spread → ~$350 residual on $10M
-    let npv = cds.value(&market, as_of).unwrap();
+    let npv = cds.value_raw(&market, as_of).unwrap();
     assert!(
-        npv.amount().abs() < 400.0,
-        "NPV at par spread should be near zero (f64→Decimal rounding residual), got {}",
-        npv.amount()
+        npv.abs() < 1e-6,
+        "NPV at par spread should be zero, got {npv}"
     );
 }
 
@@ -571,7 +628,7 @@ fn test_cdsw_final_coupon_cashflow_accrual_matches_pricer_premium_pv() {
         .insert(hazard)
         .expect("insert market curve");
 
-    let cds = test_utils::cds_buy_protection(
+    let mut cds = test_utils::cds_buy_protection(
         "CDSW_FINAL_COUPON_CASHFLOW",
         notional,
         spread_bp,
@@ -582,32 +639,39 @@ fn test_cdsw_final_coupon_cashflow_accrual_matches_pricer_premium_pv() {
     )
     .expect("CDS construction should succeed");
 
-    let schedule = cds
-        .cashflow_schedule(&market, as_of)
-        .expect("cashflow schedule should build");
-    let final_coupon = schedule
-        .get_flows()
-        .iter()
-        .find(|flow| flow.get_date() == maturity)
-        .expect("final coupon should be exported");
+    for (day_count, key) in [
+        (DayCount::Act360, "final_act_360"),
+        (DayCount::Act365F, "final_act_365f"),
+    ] {
+        let expected = test_utils::schedule_reference(key);
+        cds.premium_leg.day_count = day_count;
+        let schedule = cds
+            .cashflow_schedule(&market, as_of)
+            .expect("cashflow schedule should build");
+        let final_coupon = schedule
+            .get_flows()
+            .iter()
+            .find(|flow| flow.get_date() == maturity)
+            .expect("final coupon should be exported");
 
-    let expected_accrual = 93.0 / 360.0;
-    assert!(
-        (final_coupon.get_accrual_factor() - expected_accrual).abs() < 1e-12,
-        "exported final coupon accrual should use CDSW inclusive Act/360"
-    );
+        let expected_accrual = expected["accrual"];
+        assert!(
+            (final_coupon.get_accrual_factor() - expected_accrual).abs() < 1e-12,
+            "exported final coupon accrual should use the inclusive final day on {day_count:?}"
+        );
 
-    let expected_coupon = notional.amount() * (spread_bp / 10_000.0) * expected_accrual;
-    assert!(
-        (final_coupon.get_amount().amount() + expected_coupon).abs() < 1e-8,
-        "protection-buyer exported premium cashflow should match signed CDSW coupon"
-    );
+        let expected_coupon = expected["payment"];
+        assert!(
+            (final_coupon.get_amount().amount() - expected_coupon).abs() < 1e-8,
+            "protection-buyer exported premium cashflow should match signed CDSW coupon"
+        );
 
-    let premium_pv = metric_value(&cds, &market, as_of, MetricId::PremiumLegPv);
-    assert!(
-        (premium_pv - expected_coupon).abs() < 1e-8,
-        "premium PV explain should use the same final coupon accrual"
-    );
+        let premium_pv = metric_value(&cds, &market, as_of, MetricId::PremiumLegPv);
+        assert!(
+            (premium_pv - expected["premium_pv"]).abs() < 1e-8,
+            "premium PV explain should use the same final coupon accrual"
+        );
+    }
 }
 
 #[test]
@@ -749,7 +813,7 @@ fn test_settlement_delay_reduces_protection_pv() {
         .insert(hazard)
         .expect("insert market curve");
 
-    let mut cds_no_delay = test_utils::cds_buy_protection(
+    let cds_no_delay = test_utils::cds_buy_protection(
         "NO_DELAY",
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         100.0,
@@ -759,7 +823,7 @@ fn test_settlement_delay_reduces_protection_pv() {
         "CORP",
     )
     .expect("CDS construction should succeed");
-    cds_no_delay.protection_leg.settlement_delay = 0;
+    assert_eq!(cds_no_delay.protection_leg.settlement_delay, 0);
 
     let mut cds_with_delay = cds_no_delay.clone();
     cds_with_delay.protection_leg.settlement_delay = 20;
@@ -786,7 +850,7 @@ fn test_aod_uses_default_settlement_timing() {
         .insert(hazard)
         .expect("insert market curve");
 
-    let mut cds_no_delay = test_utils::cds_buy_protection(
+    let cds_no_delay = test_utils::cds_buy_protection(
         "AOD_NO_DELAY",
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         1000.0,
@@ -796,7 +860,7 @@ fn test_aod_uses_default_settlement_timing() {
         "CORP",
     )
     .expect("CDS construction should succeed");
-    cds_no_delay.protection_leg.settlement_delay = 0;
+    assert_eq!(cds_no_delay.protection_leg.settlement_delay, 0);
 
     let mut cds_with_delay = cds_no_delay.clone();
     cds_with_delay.protection_leg.settlement_delay = 60;

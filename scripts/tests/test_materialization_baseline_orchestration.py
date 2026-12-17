@@ -6,6 +6,8 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -175,6 +177,34 @@ def test_record_tasks_consume_checked_in_baselines_and_root_target() -> None:
     assert "--criterion-dir target/materialization-criterion/criterion" in rust_compare
     assert 'FQ_MATERIALIZATION_CRITERION_DIR="$PWD/target/materialization-criterion/criterion"' in script
     assert "target/materialization-python/baseline.json" not in script
+
+
+@pytest.mark.parametrize("fast_pytest_passed", [False, True])
+def test_doc_check_always_checks_digests_and_baselines(tmp_path: Path, fast_pytest_passed: bool) -> None:
+    """Only a completed fast suite can replace the orchestration tests in doc-check."""
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\necho "$4 $5"\n', encoding="utf-8")
+    uv.chmod(0o755)
+    bash = shutil.which("bash")
+    assert bash
+    env = {"PATH": str(tmp_path), "FQ_SKIP_BUILD": "1"}
+    if fast_pytest_passed:
+        env["FQ_ALL_PYTEST_PASSED"] = "1"
+    result = subprocess.run(  # noqa: S603 -- fixed orchestration script with a recording uv stub.
+        [bash, str(_SCRIPT_PATH.with_name("materialization_bench.sh")), "doc-check"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    expected = [
+        "python scripts/sync_materialization_benchmark_digest.py",
+        "python scripts/check_materialization_benchmark_docs.py",
+    ]
+    if not fast_pytest_passed:
+        expected.insert(0, "pytest scripts/tests/test_materialization_baseline_orchestration.py")
+    assert result.stdout.splitlines() == expected
 
 
 def test_documented_toolchains_match_machine_artifact() -> None:

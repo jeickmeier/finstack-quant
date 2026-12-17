@@ -20,17 +20,17 @@ test('B5: quoteCompounding accepts structured wire forms across Bond, TermLoan, 
   );
   assert.deepEqual(JSON.parse(zc.toJson()).instrument.spec.quote_compounding, { periodic: 2 });
 
-  const tl = instruments.TermLoan.example()
-    .toBuilder()
-    .quoteCompounding({ continuous: null })
-    .build();
+  // Both examples quote quarterly. A no-op setter must fail the getter check.
+  const tl = instruments.TermLoan.example().toBuilder().quoteCompounding('continuous').build();
   assert.equal(tl.id, 'TERM-LOAN-USD-5Y');
+  assert.equal(tl.quoteCompounding, 'continuous');
 
   const rc = instruments.RevolvingCredit.example()
     .toBuilder()
-    .quoteCompounding({ periodic: 4 })
+    .quoteCompounding({ periodic: 2 })
     .build();
   assert.equal(rc.id, 'RCF-USD-3Y');
+  assert.deepEqual(rc.quoteCompounding, { periodic: 2 });
   zc.free();
   tl.free();
   rc.free();

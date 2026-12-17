@@ -399,6 +399,7 @@ mod tests {
         let mean = 0.40;
         let std_dev = 0.20;
         let br = BetaRecovery::new(mean, std_dev).expect("valid params");
+        assert!((br.mean_lgd() - 0.60).abs() < 1e-12);
 
         // Verify: mean = alpha / (alpha + beta)
         let computed_mean = br.alpha() / (br.alpha() + br.beta_param());
@@ -511,22 +512,6 @@ mod tests {
     }
 
     #[test]
-    fn beta_recovery_mean_lgd() {
-        let br = BetaRecovery::new(0.40, 0.20).expect("valid params");
-        assert!((br.mean_lgd() - 0.60).abs() < 1e-12);
-    }
-
-    #[test]
-    fn seniority_calibration_moodys_constructs() {
-        let cal = SeniorityCalibration::default_calibration().expect("valid calibration");
-        assert_eq!(cal.classes.len(), 6);
-        assert!(cal.get(SeniorityClass::FirstLienSecured).is_some());
-        assert!(cal.get(SeniorityClass::SecondLienSecured).is_some());
-        assert!(cal.get(SeniorityClass::SeniorSecured).is_some());
-        assert!(cal.get(SeniorityClass::JuniorSubordinated).is_some());
-    }
-
-    #[test]
     fn seniority_calibration_sp_constructs() {
         let cal = SeniorityCalibration::from_registry_id("sp_recovery_historical")
             .expect("valid calibration");
@@ -536,6 +521,9 @@ mod tests {
     #[test]
     fn seniority_recovery_ordering() {
         let cal = SeniorityCalibration::default_calibration().expect("valid calibration");
+        assert_eq!(cal.classes.len(), 6);
+        assert!(cal.get(SeniorityClass::FirstLienSecured).is_some());
+        assert!(cal.get(SeniorityClass::SecondLienSecured).is_some());
 
         let secured = cal
             .get(SeniorityClass::SeniorSecured)

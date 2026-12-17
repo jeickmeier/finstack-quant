@@ -53,6 +53,8 @@ py_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuations.instrum
 
     underlying_convention -> PyResult<String> = label(&s.inner.underlying_convention);
 
+    spread_model -> PyResult<String> = label(&s.inner.effective_spread_model());
+
     underlying_is_index -> bool = s.inner.underlying_is_index;
 
     index_factor -> f64 = s.inner.index_factor;
@@ -97,6 +99,9 @@ py_builder_setters!(PyCdsOptionBuilder("CdsOptionBuilder", module = "finstack_qu
     underlying_convention(value: &str) {
         let convention = parse_label::<CdsConvention>(value, "underlying_convention")?;
     } => |b| b.underlying_convention(convention);
+    spread_model(value: &str) {
+        let parsed = parse_label(value, "spread_model")?;
+    } => |b| b.spread_model(parsed);
     underlying_is_index(value: bool) => |b| b.underlying_is_index(value);
     index_factor(value: f64) => |b| b.index_factor(value);
     strike_index_factor(value: f64) => |b| b.strike_index_factor(value);

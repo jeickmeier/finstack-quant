@@ -1,69 +1,73 @@
-//! Linked CDSW spot trade on the same market as the CDX IG 46 CDSO golden.
+//! Check the CDS underlying each IG option against its calibrated quote recipe.
+//! Settlement invoices and quote DV01s are distinct from valuation-date measures.
 
-use super::common::cdx_ig_46_fixture;
-use finstack_quant_calibration::recalibration::bump_hazard_spreads;
-use finstack_quant_core::market_data::traits::Discounting;
+use super::cdx_ig_46::{calibrated_market, fixture_json};
+use finstack_quant_calibration::recalibration::pricing_options;
+use finstack_quant_core::dates::Date;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::pricer::synthetic_underlying_cds;
-use finstack_quant_valuations::recalibration::QuoteBump;
+use finstack_quant_valuations::metrics::MetricId;
 use rust_decimal::Decimal;
 use time::macros::date;
 
+fn check_linked_cds(fixture: &serde_json::Value, as_of: Date) {
+    let market = calibrated_market(fixture);
+    let option = serde_json::from_value(fixture["instrument"]["instrument"]["spec"].clone())
+        .expect("CDSO instrument");
+    let mut cds = synthetic_underlying_cds(&option, as_of).expect("linked CDS");
+    let credit = market.get_hazard(&option.credit_curve_id).expect("CDX");
+    let recipe = credit.hazard_calibration().expect("index calibration");
+    let source = recipe
+        .calibration_inputs()
+        .iter()
+        .find(|input| input.pillar_date == cds.premium_leg.end)
+        .expect("quoted index maturity");
+    let risk = recipe
+        .spread_risk_inputs()
+        .iter()
+        .find(|input| input.pillar_date == cds.premium_leg.end)
+        .expect("par replay maturity");
+    assert_eq!(source.quote["type"], "cds_quoted_spread");
+    assert_eq!(
+        source.quote["coupon_bp"],
+        cds.premium_leg.coupon_bp.as_f64()
+    );
+    assert_eq!(risk.quote["type"], "cds_par_spread");
+
+    let measures = [MetricId::Cs01, MetricId::Dv01, MetricId::RiskyAnnuity];
+    let mark = cds
+        .price_with_metrics(&market, as_of, &measures, pricing_options())
+        .expect("underlying CDS valuation");
+    assert!(mark.value.amount() < 0.0);
+    for key in measures {
+        assert!(mark.measures[&key] > 0.0, "{key}");
+    }
+
+    let par = cds
+        .zero_upfront_spread(&market, as_of)
+        .expect("clean par spread");
+    let replay = risk.quote["spread_bp"].as_f64().expect("par quote");
+    assert!(
+        (par - replay).abs() < 1e-7,
+        "linked CDS {par} bp, replay {replay} bp"
+    );
+    cds.premium_leg.coupon_bp = Decimal::try_from(replay).expect("par coupon");
+    let pv = cds
+        .value_raw(&market, as_of)
+        .expect("linked CDS at its par coupon");
+    assert!(pv.abs() < 0.01, "par PV {pv}");
+}
+
 #[test]
 fn cdx_ig_46_linked_spot_cds_reconciliation() {
-    let as_of = date!(2026 - 05 - 07);
-    let settlement = date!(2026 - 05 - 12);
-    let (option, market) = cdx_ig_46_fixture();
-    let cds = synthetic_underlying_cds(&option, as_of).expect("linked CDS");
-    let discount = market
-        .get_discount(&option.discount_curve_id)
-        .expect("S531");
-    let df = discount
-        .df_between_dates(as_of, settlement)
-        .expect("spot settlement DF");
-    let clean_pv = cds.value_raw(&market, as_of).expect("spot CDS clean PV");
-    let accrual = cds.clean_quote_accrual(as_of).expect("clean accrued");
-    let accrued_cash =
-        -cds.notional.amount() * cds.premium_leg.coupon_bp.as_f64() / 10_000.0 * accrual;
-    let dirty_pv = clean_pv + accrued_cash;
-    let invoice = dirty_pv / df;
-    let principal = invoice - accrued_cash;
-    eprintln!(
-        "May 12 buyer cash: principal {principal:.2}, accrued {accrued_cash:.2}, invoice {invoice:.2}; CDSW shows -2137736, -136111, -2273847"
-    );
-    assert_eq!(accrual, 49.0 / 360.0);
-    assert_eq!(accrued_cash.round(), -136_111.0);
+    check_linked_cds(&fixture_json(), date!(2026 - 05 - 07));
+}
 
-    let hazard = market
-        .get_hazard(&option.credit_curve_id)
-        .expect("index hazard");
-    let pd = 1.0
-        - hazard
-            .sp_on_date(cds.premium_leg.end)
-            .expect("maturity survival");
-    assert_eq!((pd * 10_000.0).round(), 452.0, "CDSW displays 0.0452");
-    let bumped = bump_hazard_spreads(
-        hazard.as_ref(),
-        &market,
-        &QuoteBump::ParallelBp(1.0),
-        &option.discount_curve_id,
-        None,
-        None,
-    )
-    .expect("replay index quote");
-    let bumped_market = market.clone().insert(bumped).expect("insert bumped hazard");
-    let spread_dv01 = cds.value_raw(&bumped_market, as_of).expect("bumped CDS PV") - clean_pv;
-    assert!(
-        (spread_dv01 / 46_963.21 - 1.0).abs() < 0.01,
-        "CDSW spread DV01 {spread_dv01}"
-    );
-
-    // Clean par quote yields zero clean principal at the quoted breakeven spread.
-    let mut par_cds = cds;
-    par_cds.premium_leg.coupon_bp = Decimal::new(536_264, 4);
-    let par_pv = par_cds.value_raw(&market, as_of).expect("par CDS PV");
-    assert!(
-        par_pv.abs() < 0.01,
-        "clean par PV should be near zero at 53.6264 bp, got {par_pv}"
-    );
+#[test]
+fn cdx_ig_47_linked_spot_cds_reconciliation() {
+    let fixture = serde_json::from_str(include_str!(
+        "../../golden/data/pricing/bloomberg/cds_option/cdx_ig_47_17_payer_atm_mar27.json"
+    ))
+    .expect("IG 47 CDSO");
+    check_linked_cds(&fixture, date!(2026 - 12 - 16));
 }

@@ -24,6 +24,7 @@
 
 use super::helpers::*;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_test_support::assertions::assert_positive;
 use time::macros::date;
 
 /// Tolerance for put-call parity tests.
@@ -64,6 +65,11 @@ fn test_put_call_parity_atm() {
 
     let call_pv = call.value(&market, as_of).unwrap().amount();
     let put_pv = put.value(&market, as_of).unwrap().amount();
+
+    assert_positive(call_pv, "ATM call PV");
+    assert_positive(put_pv, "ATM put PV");
+    in_range(call_pv, 500.0, 2000.0, "ATM call PV range");
+    in_range(put_pv, 500.0, 2000.0, "ATM put PV range");
 
     // C - P = (S*e^(-qT) - K*e^(-rT)) * contract_size
     let t = 1.0_f64; // 1 year

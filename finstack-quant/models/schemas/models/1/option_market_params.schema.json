@@ -20,6 +20,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Spot, strike, rates, volatility, expiry and payoff direction of an option model call.",
+  "examples": [
+    {
+      "dividend_yield": 0.01,
+      "option_type": "call",
+      "rate": 0.04,
+      "spot": 100.0,
+      "strike": 100.0,
+      "time_to_expiry": 1.0,
+      "volatility": 0.2
+    }
+  ],
   "properties": {
     "dividend_yield": {
       "description": "Continuous dividend yield or cost of carry as a decimal.",

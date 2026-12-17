@@ -606,7 +606,7 @@ Source: [test discipline](../../INVARIANTS.md#6-test-discipline).
 
 | ID | Retained invariant | Corresponding decision | Coverage |
 | --- | --- | --- | --- |
-| T01 | Protect behavior/invariants with regressions that fail without the fix and identify the failure mode. | [0039] | Accepted |
+| T01 | Exercise production behavior without shortcuts, test-local pricing or business logic, or methodology overrides. Regressions must fail without the fix and identify the failure mode. | [0039] | Accepted |
 | T02 | Expected financial results and tolerances are independently justified and protected. | [0014], [0016] | Accepted |
 | T03 | Test each promised execution mode/thread-count class; tolerance checks do not establish bit identity. | [0021] | Accepted |
 | T04 | Scoped and full checks use shared definitions and the canonical workflow. | [0034] | Accepted |

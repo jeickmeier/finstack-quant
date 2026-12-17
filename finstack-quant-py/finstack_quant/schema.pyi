@@ -1,9 +1,9 @@
 """
-Every JSON Schema the workspace publishes, across all fourteen domains.
+Every JSON Schema the workspace publishes, across all domains.
 
-The per-domain namespaces (``finstack_quant.valuations.schema`` and friends)
-list one crate each. This namespace merges all of them, so a service exposing
-these contracts does not have to hard-code the domain list.
+Use this registry to discover contracts across domains, including ``models``.
+The nested ``finstack_quant.models.factor.schema`` namespace covers the
+separate ``factor_model`` domain.
 
 Each :func:`index` row carries ``domain`` alongside ``path``, ``$id``,
 ``title``, ``type_name`` (the Rust root type), ``summary``, ``bytes`` and ``kind``.
@@ -15,8 +15,8 @@ Examples
 >>> index = json.loads(schema.index())
 >>> index["schema_index_version"]
 1
->>> sorted({row["domain"] for row in index["artifacts"]})[:3]
-['analytics', 'attribution', 'calibration']
+>>> json.loads(schema.get("almgren_chriss_model.schema.json"))["title"]
+'AlmgrenChrissModel'
 
 """
 
@@ -31,13 +31,13 @@ __all__ = [
 
 def index() -> str:
     """
-    List every JSON Schema the workspace publishes, across all fourteen domains.
+    List the published schemas and their domains.
 
     Returns
     -------
     str
         Pretty-printed JSON with an ``artifacts`` array. Each row carries
-        ``domain`` (the owning crate namespace), ``path``, ``$id``, ``title``,
+        ``domain`` (a name from :func:`domains`), ``path``, ``$id``, ``title``,
         ``type_name`` (the Rust root type), ``summary``, ``bytes`` and ``kind`` (``input`` for documents you author,
         ``output`` for documents the library emits, ``component`` for shared
         definitions). Rows are sorted by ``domain`` then ``path``.
@@ -51,7 +51,8 @@ def index() -> str:
     --------
     >>> import json
     >>> from finstack_quant import schema
-    >>> len(json.loads(schema.index())["artifacts"]) > 100
+    >>> rows = json.loads(schema.index())["artifacts"]
+    >>> any(row["domain"] == "models" and row["type_name"] == "AlmgrenChrissModel" for row in rows)
     True
 
     """
@@ -138,20 +139,20 @@ def validate(selector: str, payload: str) -> str:
 
 def domains() -> list[str]:
     """
-    List the domain namespaces that publish schemas.
+    List the domains that publish schemas.
 
     Returns
     -------
     list of str
-        Sorted domain names, each of which is also a ``domain`` value in
-        :func:`index` and a ``finstack_quant.<domain>.schema`` namespace.
+        Sorted, unique ``domain`` values from :func:`index`. Some domains
+        are available only through this workspace registry.
 
-        This function does not raise; the domain list is compiled in.
+        This function does not raise. The domain list is compiled in.
 
     Examples
     --------
     >>> from finstack_quant import schema
-    >>> "valuations" in schema.domains()
+    >>> "models" in schema.domains()
     True
 
     """

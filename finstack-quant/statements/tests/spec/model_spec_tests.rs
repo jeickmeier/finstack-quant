@@ -7,30 +7,6 @@ use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::{AmountOrScalar, NodeType};
 
 #[test]
-fn test_model_spec_add_node() {
-    use finstack_quant_core::dates::build_periods;
-    use finstack_quant_statements::types::{FinancialModelSpec, NodeSpec};
-
-    let periods = build_periods("2025Q1..2025Q2", None)
-        .unwrap()
-        .into_periods();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            periods,
-        )
-        .expect("valid period plan"),
-    );
-
-    let node = NodeSpec::new("revenue", NodeType::Value);
-    model.nodes.insert(node.node_id.clone(), node);
-
-    assert_eq!(model.nodes.len(), 1);
-    assert!(model.has_node("revenue"));
-}
-
-#[test]
 fn test_model_spec_get_node_mut() {
     use finstack_quant_core::dates::build_periods;
     use finstack_quant_statements::types::{FinancialModelSpec, NodeSpec};
@@ -104,33 +80,15 @@ fn test_model_spec_has_node() {
     );
 
     assert!(!model.has_node("revenue"));
+    assert!(model.get_node("nonexistent").is_none());
+    assert!(model.get_node_mut("nonexistent").is_none());
 
     let node = NodeSpec::new("revenue", NodeType::Value);
     model.nodes.insert(node.node_id.clone(), node);
 
+    assert_eq!(model.nodes.len(), 1);
     assert!(model.has_node("revenue"));
     assert!(!model.has_node("cogs"));
-}
-
-#[test]
-fn test_model_spec_get_node_none() {
-    use finstack_quant_core::dates::build_periods;
-    use finstack_quant_statements::types::FinancialModelSpec;
-
-    let periods = build_periods("2025Q1..2025Q2", None)
-        .unwrap()
-        .into_periods();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            periods,
-        )
-        .expect("valid period plan"),
-    );
-
-    assert!(model.get_node("nonexistent").is_none());
-    assert!(model.get_node_mut("nonexistent").is_none());
 }
 
 // Results Method Tests

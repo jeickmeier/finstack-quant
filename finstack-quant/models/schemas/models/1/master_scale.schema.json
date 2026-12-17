@@ -31,6 +31,52 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A master scale mapping continuous PDs to discrete rating grades.",
+  "examples": [
+    {
+      "grades": [
+        {
+          "central_pd": 0.00004,
+          "label": "AAA",
+          "upper_pd": 0.0001
+        },
+        {
+          "central_pd": 0.0002,
+          "label": "AA",
+          "upper_pd": 0.0005
+        },
+        {
+          "central_pd": 0.0007,
+          "label": "A",
+          "upper_pd": 0.001
+        },
+        {
+          "central_pd": 0.002,
+          "label": "BBB",
+          "upper_pd": 0.005
+        },
+        {
+          "central_pd": 0.01,
+          "label": "BB",
+          "upper_pd": 0.02
+        },
+        {
+          "central_pd": 0.04,
+          "label": "B",
+          "upper_pd": 0.07
+        },
+        {
+          "central_pd": 0.12,
+          "label": "CCC",
+          "upper_pd": 0.25
+        },
+        {
+          "central_pd": 0.4,
+          "label": "CC/C",
+          "upper_pd": 1.0
+        }
+      ]
+    }
+  ],
   "properties": {
     "grades": {
       "items": {

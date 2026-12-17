@@ -1,4 +1,4 @@
-//! Calibrated credit CS01 benchmarks (CDS, CDS Index, CDS Tranche).
+//! Calibrated credit risk benchmarks (CDS, CDS Option, CDS Index, CDS Tranche).
 //!
 //! These cases exercise par-spread hazard recalibration via
 //! `CachedRecalibrationProvider` and therefore live in
@@ -25,6 +25,9 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds::{
 };
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
     CdsIndex, CdsIndexParams, IndexPricing,
+};
+use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
+    CdsOption, ProtectionStartConvention,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
     CdsTranche, CdsTrancheParams, CdsTranchePricer,
@@ -118,6 +121,53 @@ fn validate_cds_metrics(result: &ValuationResult, metrics: &[MetricId]) {
                 4
             );
         }
+    }
+}
+
+// Hedge delta and gamma rebootstrap the same par quotes as CS01.
+fn bench_cds_option_hedge_greeks(c: &mut Criterion) {
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let market = create_cds_market();
+    let mut option = CdsOption::example().expect("CDS option");
+    option.credit_curve_id = CurveId::new("ACME-HAZARD");
+    option.expiry = as_of + time::Duration::days(180);
+    option.underlying_maturity = as_of + time::Duration::days(5 * 365);
+    option.protection_start_convention = ProtectionStartConvention::Forward;
+    option
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.30);
+
+    let cases: [(&str, &[MetricId]); 3] = [
+        ("cds_option_greeks/delta", &[MetricId::Delta]),
+        ("cds_option_greeks/gamma", &[MetricId::Gamma]),
+        (
+            "cds_option_all_greeks/all_greeks_sequential",
+            &[
+                MetricId::Delta,
+                MetricId::Gamma,
+                MetricId::Vega,
+                MetricId::Theta,
+            ],
+        ),
+    ];
+    for (name, metrics) in cases {
+        c.bench_function(name, |b| {
+            support::bench(
+                b,
+                || {
+                    option
+                        .price_with_metrics(
+                            black_box(&market),
+                            black_box(as_of),
+                            black_box(metrics),
+                            credit_support::pricing_options(),
+                        )
+                        .expect("CDS option quote-replay Greeks")
+                },
+                |result| validate_cds_metrics(result, metrics),
+            );
+        });
     }
 }
 
@@ -638,6 +688,7 @@ criterion_group!(
     benches,
     bench_cds_cs01,
     bench_cds_cs01_metrics,
+    bench_cds_option_hedge_greeks,
     bench_cds_dependency_replay,
     bench_cds_index_cs01,
     bench_cds_index_metrics,

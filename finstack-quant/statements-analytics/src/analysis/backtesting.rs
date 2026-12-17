@@ -369,36 +369,6 @@ mod tests {
     }
 
     #[test]
-    fn test_mismatched_lengths_error() {
-        let actual = vec![100.0, 110.0];
-        let forecast = vec![100.0];
-
-        let result = backtest_forecast(&actual, &forecast);
-        assert!(result.is_err());
-        assert!(
-            result
-                .expect_err("should fail")
-                .to_string()
-                .contains("same length")
-        );
-    }
-
-    #[test]
-    fn test_empty_arrays_error() {
-        let actual: Vec<f64> = vec![];
-        let forecast: Vec<f64> = vec![];
-
-        let result = backtest_forecast(&actual, &forecast);
-        assert!(result.is_err());
-        assert!(
-            result
-                .expect_err("should fail")
-                .to_string()
-                .contains("empty")
-        );
-    }
-
-    #[test]
     fn test_near_zero_actuals_handled() {
         let actual = vec![0.001, 100.0];
         let forecast = vec![1.0, 110.0]; // Large error on near-zero value

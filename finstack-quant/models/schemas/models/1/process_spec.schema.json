@@ -403,6 +403,14 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/process_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Stochastic process to simulate, with its parameters.",
+  "examples": [
+    {
+      "q": 0.01,
+      "r": 0.03,
+      "sigma": 0.2,
+      "type": "gbm"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

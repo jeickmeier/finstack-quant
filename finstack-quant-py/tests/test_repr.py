@@ -99,13 +99,6 @@ def test_serde_repr_formats_scalar_fields() -> None:
     assert "allow_calendar_fallback=False" in repr(BasisSwap.example())
 
 
-def test_serde_repr_summarizes_collections() -> None:
-    """Collection fields report their size without expanding their contents."""
-    text = repr(Autocallable.example())
-    assert "attributes={<0 fields>}" in text
-    assert "autocall_barriers=[<4 items>]" in text
-
-
 def test_serde_repr_caps_fields_after_id() -> None:
     """A wide repr leads with its ID and shows at most six fields."""
     instrument = Autocallable.example()
@@ -113,3 +106,5 @@ def test_serde_repr_caps_fields_after_id() -> None:
     assert text.startswith(f'Autocallable(id="{instrument.id}", ')
     assert text.endswith(", ...)")
     assert len(text.removesuffix(", ...)").split(", ")) == 6
+    assert "attributes={<0 fields>}" in text
+    assert "autocall_barriers=[<4 items>]" in text

@@ -9,12 +9,14 @@ These standards apply to all Rust crates in the Finstack Quant workspace (`finst
 
 ### Guiding principles
 
+- **Exercise production code.** Under [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code), tests must never take shortcuts, add pricing or business logic, or override production methodology. This includes `#[cfg(test)]` code, test-support crates, macros and golden runners. Call the real routine, extract its output and compare directly with a fixed reference. Never reconstruct either side from cashflows, model intermediates or bumped prices.
+
 - **Deterministic and reproducible**: Tests must not depend on wall‑clock time, locale, or network. Randomness must be seeded. Within each API's declared reproducibility tier ([ADR 0021](../../../docs/decisions/standards/0021-reproducibility-guarantees.md)), serial and parallel execution must agree, and `Decimal`/`Money` results must match exactly.
 - **Public API first**: Prioritize coverage on public, user‑facing APIs; internal details are covered as needed to protect invariants.
 - **Pragmatic coverage**: Aim for **80%+** line/branch coverage overall. Do not chase 100% if it materially increases complexity or brittles tests.
 - **Currency safety and serde stability**: Assert currency‑safe behaviors and strict deserialization with denied unknown fields where applicable.
 - **Performance awareness without flakiness**: Keep perf checks in benchmarks; avoid time‑based assertions in tests.
-- **Fix the root causes**: Don't relax tolerances, fix the root causes of the tests errors.
+- **Fix the root cause.** Never adjust inputs, outputs, expectations or tolerances to make a failing test pass.
 
 ### Test types and when to use them
 
@@ -102,4 +104,4 @@ These standards apply to all Rust crates in the Finstack Quant workspace (`finst
 
 ### Exceptions
 
-- Deviations from these standards require a brief justification in the PR description and, where applicable, a TODO to bring tests in line later.
+- The production methodology rule has no exceptions. Document deviations from other guidance in the PR description where the governing policy permits them.

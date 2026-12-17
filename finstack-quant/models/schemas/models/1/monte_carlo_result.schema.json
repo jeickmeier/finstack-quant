@@ -3592,6 +3592,34 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Monte Carlo pricing result with optional captured paths.",
+  "examples": [
+    {
+      "estimate": {
+        "ci_95": [
+          {
+            "amount": "-5.46",
+            "currency": "USD"
+          },
+          {
+            "amount": "10.46",
+            "currency": "USD"
+          }
+        ],
+        "mean": {
+          "amount": "2.5",
+          "currency": "USD"
+        },
+        "num_paths": 4,
+        "num_simulated_paths": 4,
+        "sampling": {
+          "type": "independent"
+        },
+        "std_dev": 5.0,
+        "stderr": 2.5
+      },
+      "run": null
+    }
+  ],
   "properties": {
     "capture": {
       "anyOf": [

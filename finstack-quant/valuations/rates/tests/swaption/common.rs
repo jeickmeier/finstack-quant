@@ -30,19 +30,7 @@ pub fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> F
 
 /// Build a flat discount curve with constant rate
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act360).unwrap()
 }
 
 /// Build a flat volatility surface
@@ -176,35 +164,37 @@ pub fn create_flat_market(as_of: Date, rate: f64, vol: f64) -> MarketContext {
         .insert_surface(vol_surface)
 }
 
-/// Compute the par rate of the vanilla IRS equivalent to a legacy swaption underlier.
+/// Read the par rate directly from the corresponding underlying swap.
 pub fn equivalent_vanilla_irs_par_rate(
     swaption: &Swaption,
     market: &MarketContext,
     as_of: Date,
 ) -> f64 {
-    let fixed = |rate| {
-        let mut fixed = swaption.underlying_fixed_leg.clone();
-        fixed.rate = Decimal::try_from(rate).unwrap();
-        fixed
-    };
-    let float = swaption.underlying_float_leg.clone();
-    let value_at_fixed_rate = |rate| {
-        InterestRateSwap::builder()
-            .id(format!("IRS-{rate:.0}").into())
-            .notional(swaption.notional)
-            .side(PayReceive::Receive)
-            .fixed_leg(fixed(rate))
-            .float_leg(float.clone())
-            .build()
-            .unwrap()
-            .value(market, as_of)
-            .unwrap()
-            .amount()
-    };
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
 
-    let value_zero = value_at_fixed_rate(0.0);
-    let value_unit = value_at_fixed_rate(1.0);
-    -value_zero / (value_unit - value_zero)
+    let adjusted = finstack_quant_valuations_rates::swaption::is_usd_overnight(
+        swaption.notional.currency(),
+        swaption.underlying_float_leg.compounding,
+    );
+    let swap = InterestRateSwap::builder()
+        .id("IRS".into())
+        .notional(swaption.notional)
+        .side(PayReceive::Receive)
+        .fixed_leg(swaption.underlying_fixed_leg.clone())
+        .float_leg(swaption.underlying_float_leg.clone())
+        .adjust_fixed_accrual_dates(adjusted)
+        .adjust_float_accrual_dates(adjusted)
+        .build()
+        .unwrap();
+    swap.price_with_metrics(
+        market,
+        as_of,
+        &[MetricId::ParRate],
+        PricingOptions::default(),
+    )
+    .expect("underlying IRS par rate")
+    .measures["par_rate"]
 }
 
 /// Standard test dates

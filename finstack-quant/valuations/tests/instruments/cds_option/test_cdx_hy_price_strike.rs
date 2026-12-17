@@ -1,10 +1,10 @@
 //! CDX HY clean-price-strike CDS option tests.
 //!
-//! Covers the price-strike risk metrics (curve-reprice delta/gamma,
+//! Covers the price-strike risk metrics (cash and quote-based hedges,
 //! implied-vol round trips, vega) and end-to-end pricing behaviour that is
 //! specific to the clean-price strike convention. The factor/loss payoff
 //! algebra unit tests live next to the quadrature in
-//! `bloomberg_quadrature.rs`.
+//! `spread_quadrature.rs`.
 
 #![allow(clippy::expect_used)]
 
@@ -12,7 +12,9 @@ use super::common::*;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::types::OptionType;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
+    CdsOption, CdsOptionSpreadModel,
+};
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations_test_support::assertions::assert_positive;
@@ -56,7 +58,7 @@ fn price_delta(option: &CdsOption, market: &MarketContext, as_of: Date) -> f64 {
 #[test]
 fn price_delta_signs_payer_positive_receiver_negative() {
     let as_of = date!(2025 - 01 - 01);
-    let market = replayable_standard_market(as_of);
+    let market = replayable_market(as_of, 500.0);
 
     let payer_delta = price_delta(
         &hy_option(OptionType::Call, NEAR_ATM_PRICE_PCT, as_of),
@@ -79,7 +81,7 @@ fn price_delta_signs_payer_positive_receiver_negative() {
 #[test]
 fn price_delta_moves_monotonically_with_moneyness() {
     let as_of = date!(2025 - 01 - 01);
-    let market = replayable_standard_market(as_of);
+    let market = replayable_market(as_of, 500.0);
 
     // Payers gain value as the price strike rises: deep ITM above the
     // representative near-ATM strike, deep OTM below it. Receivers mirror.
@@ -126,38 +128,30 @@ fn price_delta_moves_monotonically_with_moneyness() {
 }
 
 #[test]
-fn price_delta_requires_replay_recipe() {
+fn price_strike_hedges_require_quote_replay_only_for_the_dated_model() {
     let as_of = date!(2025 - 01 - 01);
     let market = standard_market(as_of);
-    let option = hy_option(OptionType::Call, NEAR_ATM_PRICE_PCT, as_of);
-
-    let error = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .expect_err("standard price delta requires quote-space replay");
-    assert!(error.to_string().contains("calibration recipe"));
-}
-
-#[test]
-fn price_gamma_requires_replay_recipe() {
-    let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
-
+    let keys = [MetricId::Delta, MetricId::Gamma];
     for option_type in [OptionType::Call, OptionType::Put] {
-        let option = hy_option(option_type, NEAR_ATM_PRICE_PCT, as_of);
-        let error = option
-            .price_with_metrics(
-                &market,
-                as_of,
-                &[MetricId::Gamma],
-                crate::instruments::test_support::credit::pricing_options(),
-            )
-            .expect_err("standard price gamma requires quote-space replay");
-        assert!(error.to_string().contains("calibration recipe"));
+        let mut option = hy_option(option_type, NEAR_ATM_PRICE_PCT, as_of);
+        let cash = option
+            .price_with_metrics(&market, as_of, &keys, PricingOptions::default())
+            .expect("cash hedge from supplied curves");
+        assert!(cash.measures[&MetricId::Delta].is_finite());
+        assert!(cash.measures[&MetricId::Gamma] > 0.0);
+
+        option.spread_model = Some(CdsOptionSpreadModel::Dated);
+        for key in &keys {
+            let error = option
+                .price_with_metrics(
+                    &market,
+                    as_of,
+                    std::slice::from_ref(key),
+                    crate::instruments::test_support::credit::pricing_options(),
+                )
+                .expect_err("dated price-strike hedges require quote-space replay");
+            assert!(error.to_string().contains("calibration recipe"));
+        }
     }
 }
 

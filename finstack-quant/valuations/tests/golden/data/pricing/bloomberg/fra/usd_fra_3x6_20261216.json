@@ -1,0 +1,364 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "usd_fra_3x6_20261216",
+    "domain": "rates.fra",
+    "description": "Bloomberg SWPM USD 3M x 6M sell/lend FRA at 4.526182% fixed.",
+    "valuation_date": "2026-12-18",
+    "source": "bloomberg-screen",
+    "source_detail": "Modified following moves 2027-06-18 to 2027-06-21. The 95-day contract pays -2122.45 at the start. See fra/RECONCILIATION.md for market reconstruction and quote and curve risk units.",
+    "captured_by": "jeickmeier",
+    "captured_on": "2026-12-16",
+    "last_reviewed_by": "Codex",
+    "last_reviewed_on": "2026-12-16",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync pytest finstack-quant-py/tests/golden/test_pricing.py -k fra",
+    "screenshots": [
+      {
+        "path": "screenshots/usd_fra_3x6_20261216__main.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "3M x 6M FRA terms and adjusted maturity"
+      },
+      {
+        "path": "screenshots/usd_fra_3x6_20261216__cashflows.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "95-day accrual, reset, settlement and PV"
+      },
+      {
+        "path": "screenshots/usd_fra_20261216__curve_490.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "USD SOFR mid quotes and repriced 2M x 5M results"
+      },
+      {
+        "path": "screenshots/usd_fra_20261216__curve_559.png",
+        "screen": "SWPM",
+        "captured_on": "2026-12-16",
+        "description": "CME Term SOFR 3M cash and basis quotes and 3M x 6M results"
+      }
+    ]
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "market": {
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "type": "forward",
+          "id": "USD-3M-CME-TERM-SOFR",
+          "base": "2026-12-16",
+          "day_count": "act_365f",
+          "index_tenor": {
+            "count": 3,
+            "unit": "months"
+          },
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.005479452054794521,
+              0.9997712175576514
+            ],
+            [
+              0.03287671232876712,
+              0.9986200303683969
+            ],
+            [
+              0.052054794520547946,
+              0.9978009666379604
+            ],
+            [
+              0.06301369863013699,
+              0.9973336807401112
+            ],
+            [
+              0.09315068493150686,
+              0.996070729546836
+            ],
+            [
+              0.17534246575342466,
+              0.992488057442129
+            ],
+            [
+              0.25205479452054796,
+              0.9891060823144873
+            ],
+            [
+              0.33972602739726027,
+              0.9851367102593875
+            ],
+            [
+              0.4191780821917808,
+              0.981503368771722
+            ],
+            [
+              0.5041095890410959,
+              0.9776025766807069
+            ],
+            [
+              0.5123287671232877,
+              0.9772240929627226
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "error",
+          "short_rate_quotes": {
+            "discount_curve_id": "USD-SOFR",
+            "currency": "USD",
+            "periods": [
+              {
+                "start": "2026-12-18",
+                "end": "2026-12-28",
+                "rate": 0.041615
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-01-04",
+                "rate": 0.04193
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-01-08",
+                "rate": 0.0420132
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-01-19",
+                "rate": 0.04191
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-02-18",
+                "rate": 0.0427251
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-03-18",
+                "rate": 0.0432465
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-04-19",
+                "rate": 0.0439029
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-05-18",
+                "rate": 0.0444145
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-06-18",
+                "rate": 0.044877
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-07-19",
+                "rate": 0.0453003
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-08-18",
+                "rate": 0.045675
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-09-20",
+                "rate": 0.045953
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-10-18",
+                "rate": 0.0461782
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-11-18",
+                "rate": 0.0463876
+              },
+              {
+                "start": "2026-12-18",
+                "end": "2027-12-20",
+                "rate": 0.046507
+              }
+            ],
+            "basis": {
+              "spot": "2026-12-18",
+              "first_end": "2027-03-18",
+              "end": "2027-06-18",
+              "cash_rate": 0.0431304,
+              "spread": 0.0,
+              "overnight_payment_lag": 2,
+              "calendar_id": "weekends_only"
+            }
+          }
+        },
+        {
+          "type": "discount",
+          "id": "USD-SOFR",
+          "base": "2026-12-16",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.03287671232876712,
+              0.9986162069976414
+            ],
+            [
+              0.052054794520547946,
+              0.9977949179395459
+            ],
+            [
+              0.06301369863013699,
+              0.9973263620652331
+            ],
+            [
+              0.09315068493150686,
+              0.996059924355393
+            ],
+            [
+              0.17534246575342466,
+              0.9924677915113023
+            ],
+            [
+              0.25205479452054796,
+              0.9890770494389513
+            ],
+            [
+              0.33972602739726027,
+              0.9851138537294647
+            ],
+            [
+              0.4191780821917808,
+              0.9814860680426715
+            ],
+            [
+              0.5041095890410959,
+              0.9775911703458333
+            ],
+            [
+              0.589041095890411,
+              0.9736735221880951
+            ],
+            [
+              0.6712328767123288,
+              0.9698689147827672
+            ],
+            [
+              0.7616438356164383,
+              0.9657467113144015
+            ],
+            [
+              0.8383561643835616,
+              0.9622477993606887
+            ],
+            [
+              0.9232876712328767,
+              0.9584000539151656
+            ],
+            [
+              1.010958904109589,
+              0.9545157446192905
+            ]
+          ],
+          "interp_style": "piecewise_quadratic_forward",
+          "extrapolation": "error"
+        }
+      ],
+      "fx": null,
+      "surfaces": [],
+      "prices": {},
+      "series": [],
+      "inflation_indices": [],
+      "dividends": [],
+      "credit_indices": [],
+      "fx_delta_vol_surfaces": [],
+      "vol_cubes": [],
+      "hierarchy": null
+    }
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "forward_rate_agreement",
+      "spec": {
+        "id": "USD-FRA-3X6-20261216",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "fixing_date": "2027-03-16",
+        "start_date": "2027-03-18",
+        "maturity": "2027-06-21",
+        "fixed_rate": "0.04526182",
+        "day_count": "act_360",
+        "reset_lag_days": 2,
+        "fixing_calendar_id": "sofr",
+        "fixing_business_day_convention": "modified_following",
+        "discount_curve_id": "USD-SOFR",
+        "forward_curve_id": "USD-3M-CME-TERM-SOFR",
+        "side": "receive",
+        "attributes": {
+          "tags": [
+            "golden",
+            "bloomberg",
+            "swpm"
+          ],
+          "meta": {
+            "bloomberg_screen": "SWPM",
+            "bloomberg_side": "Sell (Lend)",
+            "curve_number_discount": "490",
+            "curve_name_discount": "USD SOFR",
+            "curve_number_forward": "559",
+            "curve_name_forward": "USD 3M CME Term SOFR",
+            "fra_type": "3M x 6M",
+            "calendar": "GT"
+          }
+        },
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "rate_bump_bp": 10.0
+          }
+        }
+      }
+    }
+  },
+  "expected": {
+    "npv": -2099.75,
+    "par_rate": 0.0460759,
+    "pv01": 257.72,
+    "forward_pv01": -257.4354309847,
+    "dv01": 506.97,
+    "gamma": 0.08
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 0.03,
+      "tolerance_reason": "Three-cent regression bound for the adjusted June 21 end date using rounded OIS and Term SOFR quotes."
+    },
+    "par_rate": {
+      "abs": 5e-08
+    },
+    "pv01": {
+      "abs": 0.005
+    },
+    "forward_pv01": {
+      "abs": 0.00014
+    },
+    "dv01": {
+      "abs": 0.005
+    },
+    "gamma": {
+      "abs": 0.005
+    }
+  }
+}

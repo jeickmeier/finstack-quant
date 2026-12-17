@@ -5,6 +5,8 @@ description: Prepares finstack for production release by orchestrating deprecate
 
 # Production Release Preparation
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Before treating a passing test as release evidence, verify that it exercises production code without shortcuts, test-local pricing or business logic, or methodology overrides.
+
 ## Quick start
 
 When preparing a release, execute each phase in order. Copy the master checklist and track progress:

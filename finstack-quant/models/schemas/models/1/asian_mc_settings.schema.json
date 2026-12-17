@@ -97,6 +97,27 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Simulation grid, averaging rule, future rows and observed levels for Asian pricing and Greeks.",
+  "examples": [
+    {
+      "averaging": "arithmetic",
+      "fixings": [
+        {
+          "multiplier": 1.0,
+          "step": 1
+        },
+        {
+          "multiplier": 1.0,
+          "step": 2
+        }
+      ],
+      "history": [],
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 2,
+        "type": "uniform"
+      }
+    }
+  ],
   "properties": {
     "averaging": {
       "$ref": "#/$defs/AveragingMethod",

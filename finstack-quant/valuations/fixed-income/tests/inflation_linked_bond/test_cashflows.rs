@@ -33,9 +33,12 @@ fn test_dated_cashflows_semi_annual() {
     // Last flow should be at maturity
     assert_eq!(flows[flows.len() - 1].0, ilb.maturity);
 
-    // All flows should have positive amounts (assuming positive inflation)
-    for (_, amount) in &flows {
-        assert!(amount.amount() > 0.0);
+    // The final coupon and principal may settle on the same date.
+    assert!(flows.is_sorted_by_key(|(date, _)| *date));
+    for (date, amount) in &flows {
+        assert!(*date >= ilb.issue_date, "payment before issue on {date}");
+        assert_eq!(amount.currency(), ilb.notional.currency());
+        assert!(amount.amount() > 0.0, "expected positive payment on {date}");
     }
 }
 
@@ -253,54 +256,6 @@ fn test_empty_schedule_when_no_dates() {
 
     // Assert - should be empty or minimal
     assert!(flows.is_empty() || flows.len() == 1); // Might have just principal
-}
-
-#[test]
-fn test_schedule_currency_consistency() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2020, 1, 15);
-
-    // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
-
-    // Assert - all flows should be in the same currency as notional
-    for (_, amount) in &flows {
-        assert_eq!(amount.currency(), ilb.notional.currency());
-    }
-}
-
-#[test]
-fn test_schedule_dates_sorted() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2020, 1, 15);
-
-    // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
-
-    // Assert - dates should be in ascending order
-    for i in 1..flows.len() {
-        assert!(flows[i].0 >= flows[i - 1].0);
-    }
-}
-
-#[test]
-fn test_schedule_all_dates_after_issue() {
-    // Arrange
-    let ilb = sample_tips();
-    let (ctx, _) = market_context_with_index();
-    let as_of = d(2020, 1, 15);
-
-    // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
-
-    // Assert - all payment dates should be after issue date
-    for (date, _) in &flows {
-        assert!(*date >= ilb.issue_date);
-    }
 }
 
 #[test]

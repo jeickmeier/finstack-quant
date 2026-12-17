@@ -49,8 +49,24 @@ fn cds_quote_id_and_bump_semantics() {
                 "spread bump mismatch: expected 101.0, got {spread_bp}"
             );
         }
-        other @ CdsQuote::CdsUpfront { .. } => panic!("expected CdsParSpread, got {:?}", other),
+        other => panic!("expected CdsParSpread, got {:?}", other),
     }
+
+    let mut quoted_wire = serde_json::to_value(&q).unwrap();
+    quoted_wire["type"] = "cds_quoted_spread".into();
+    quoted_wire["coupon_bp"] = 500.0.into();
+    let quoted: CdsQuote = serde_json::from_value(quoted_wire.clone()).unwrap();
+    quoted.validate().unwrap();
+    let bumped = quoted.bump_spread_bp(2.0).unwrap();
+    assert_eq!(bumped.coupon_bp(), 500.0);
+    assert_eq!(serde_json::to_value(&bumped).unwrap()["spread_bp"], 102.0);
+    quoted_wire["coupon_bp"] = 102.0.into();
+    assert!(
+        serde_json::from_value::<CdsQuote>(quoted_wire)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
 
     let q2 = CdsQuote::CdsUpfront {
         id: QuoteId::new("CDS-ACME-5Y-UF"),
@@ -197,7 +213,7 @@ fn quote_serialization_roundtrip() {
                 "cds roundtrip spread mismatch: expected 100.0, got {spread_bp}"
             );
         }
-        other @ CdsQuote::CdsUpfront { .. } => panic!("expected CdsParSpread, got {:?}", other),
+        other => panic!("expected CdsParSpread, got {:?}", other),
     }
 
     let tranche = CdsTrancheQuote {

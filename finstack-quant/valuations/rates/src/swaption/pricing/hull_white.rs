@@ -158,6 +158,7 @@ impl SwaptionHullWhitePricer {
             as_of,
             swaption.settlement,
             swaption.cash_settlement_method,
+            swaption.is_usd_overnight(),
         )
         .map_err(|e| PricingError::from_core(e, PricingErrorContext::from_instrument(swaption)))?;
         let swap_end_time = cashflows.horizon().max(time_to_expiry);

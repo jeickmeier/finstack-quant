@@ -3,6 +3,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Input for the Ohlson O-Score logistic model (1980).",
+  "examples": [
+    {
+      "current_liabilities_to_current_assets": 0.5,
+      "funds_from_operations_to_total_liabilities": 0.3,
+      "liabilities_exceed_assets": 0.0,
+      "log_total_assets_adjusted": 16.1,
+      "negative_net_income_two_years": 0.0,
+      "net_income_change": 0.1,
+      "net_income_to_total_assets": 0.1,
+      "total_liabilities_to_total_assets": 0.4,
+      "working_capital_to_total_assets": 0.1
+    }
+  ],
   "properties": {
     "current_liabilities_to_current_assets": {
       "description": "Current Liabilities / Current Assets.",

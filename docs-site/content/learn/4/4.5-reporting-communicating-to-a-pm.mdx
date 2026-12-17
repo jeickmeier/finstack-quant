@@ -44,6 +44,7 @@ from _shared.analyst_book import build_book, build_market, expected_metrics
 import pandas as pd
 
 from finstack_quant.portfolio import value_portfolio
+from finstack_quant.reporting import tables
 
 AS_OF = date(2025, 1, 15)
 market = build_market("common")
@@ -70,7 +71,7 @@ rows = [
 frame = pd.DataFrame(rows)
 frame.to_csv("pm-report-positions.csv", index=False)
 
-print(frame.to_string(index=False))
+tables.show(frame, index=False)
 print("Reconciled USD total:", total)
 ```
 {/* /notebook-block */}
@@ -94,8 +95,8 @@ capacity = liquidity_panel()[["source", "daily_capacity"]]
 
 ax = plots.holdings(valuation, limit=None)
 ax.set_title(f"Common book on {AS_OF} · USD {total:,.2f}")
-print(credit.to_string(index=False))
-print(capacity.to_string())
+tables.show(credit, index=False)
+tables.show(capacity)
 ```
 {/* /notebook-block */}
 
@@ -198,12 +199,13 @@ book_performance = Performance.from_returns(
     initial_date=start_date,
 )
 
-print(
+tables.show(
     pd.DataFrame({
         "period_end": history_dates[1:],
         "linked_subperiod_return": returns,
         "modified_dietz": dietz_returns,
-    }).to_string(index=False)
+    }),
+    index=False,
 )
 print({"linked_return": linked.cumulative, "settled_cash_usd": cash, "nav_usd": nav})
 ```
@@ -308,7 +310,7 @@ report_shock = ScenarioSpec(
 [stress] = scenario_pnl(report_book, [report_shock], report_market)
 stress_pnl = stress.pnl.total
 
-print(pd.DataFrame(report_rows).to_string(index=False))
+tables.show(pd.DataFrame(report_rows), index=False)
 print({
     "report_date": str(report_date),
     "loan_purchase_USD": str(loan_cost),
@@ -372,9 +374,7 @@ report_var = position_risk_report(
         report_ids, PositionRiskSource.parametric(proxy_exposures, proxy_cov), confidence=0.99
     )
 ).decomposition
-print(
-    report_var.to_pandas()[["position_id", "component_var", "relative_var"]].to_string(index=False)
-)
+tables.show(report_var.to_pandas()[["position_id", "component_var", "relative_var"]], index=False)
 print("Portfolio 99% one-day VaR (USD):", round(report_var.portfolio_var, 2))
 ```
 {/* /notebook-block */}
@@ -429,7 +429,7 @@ provenance = pd.DataFrame([
     },
 ])
 provenance.to_csv("report-provenance.csv", index=False)
-print(provenance.to_string(index=False))
+tables.show(provenance, index=False)
 ```
 {/* /notebook-block */}
 
@@ -473,10 +473,10 @@ kpis = pd.DataFrame({
 })
 Path("one-page-kpis.json").write_text(json.dumps(kpi_values, indent=2) + "\n")
 
-print(
-    pd.DataFrame(list(kpi_values.items()), columns=["KPI", "unrounded_value"]).to_string(
-        index=False, float_format=str
-    )
+tables.show(
+    pd.DataFrame(list(kpi_values.items()), columns=["KPI", "unrounded_value"]),
+    index=False,
+    float_format=str,
 )
 ```
 {/* /notebook-block */}
@@ -518,8 +518,8 @@ left.set_title(f"Account on {report_date}")
 plots.holdings(report_valuation, limit=None, ax=right)
 fig.suptitle("Hold pending covenant and liquidity review", fontweight="bold")
 
-print(reconciliation.to_string(index=False))
-print(stress_row.to_string(index=False))
+tables.show(reconciliation, index=False)
+tables.show(stress_row, index=False)
 ```
 {/* /notebook-block */}
 
@@ -575,8 +575,8 @@ ax = plots.scenario_comparison({
     "SPX spot −20%": equity_stress.pnl,
 })
 ax.set_title(f"Independent shocks on {report_date}")
-print(additional.to_string(index=False))
-print(equity_stress.pnl.to_pandas().to_string(index=False))
+tables.show(additional, index=False)
+tables.show(equity_stress.pnl.to_pandas(), index=False)
 print(
     "The long option explains the entire equity-only loss within one cent. A joint crisis stress would also move volatility, rates and credit and must be separately specified."
 )

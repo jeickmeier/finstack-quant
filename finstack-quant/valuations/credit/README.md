@@ -17,7 +17,7 @@ valuations-core only; no other instrument family.
 | `cds/` | Single-name credit default swaps | ISDA Standard Model conventions (IMM rolls, ACT/360 premium leg, accrual on default, step-in `T+1`), `CdsValuationConvention` for the Bloomberg CDSW clean/dirty presentation, upfront and quoted-spread quoting |
 | `cds_index/` | CDX / iTraxx indices | Constituent-level or index-curve pricing, factor and IMM-roll handling |
 | `cds_tranche/` | Synthetic CDO tranches | Gaussian copula with base-correlation interpolation, expected-loss and tranche-spread metrics |
-| `cds_option/` | Payer / receiver options on CDS and indices | Single registered model, `BloombergCdso`: a mean-calibrated lognormal spread distribution with annuity-aware payoff quadrature, driven by an implied-vol override or a Black-lognormal strike-axis surface read at the native strike; knock-out convention. There is no separate closed-form Black option pricer in the dispatch |
+| [`cds_option/`](src/cds_option/README.md) | Payer / receiver options on CDS and indices | `CdsSpreadQuadrature` fits a lognormal spread distribution to dated forward cash. Non-knockout indices default to `cdx_market`. Single names and knockout contracts default to `dated`, which values the dated CDS at every simulated spread. |
 | `cs01.rs` | Not an instrument | The shared CS01 fast path: hazard-curve bump and reprice without rebuilding the schedule |
 | `family.rs` | Not an instrument | `CREDIT`, the family's pricer and metric registrations |
 
@@ -36,7 +36,7 @@ Import path: `finstack_quant_valuations_credit::<leaf>::<Type>` (or
 through the umbrella); the crate root exports only the `CREDIT` family static.
 `CreditDefaultSwap`, `CdsIndex`, `CdsTranche` and `CdsOption` are also flat at
 `finstack_quant_valuations::instruments`. The quadrature
-helpers in `cds_option::{bloomberg_quadrature, pricer}` are
+helpers in `cds_option::{spread_quadrature, pricer}` are
 `#[doc(hidden)] pub`: the umbrella's Bloomberg
 CDSO golden test reaches them because its market bootstrap needs
 `finstack-quant-calibration`, which this crate cannot dev-depend on.

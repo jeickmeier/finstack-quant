@@ -1,12 +1,17 @@
 # MODELS-AND-VALUATIONS-CREDIT-15: CDS option forward calibration and spread quadrature
 
 - Decision status: **Accepted — complete checked CDS option valuation package, 2026-11-13**.
-- Implementation status: Current behavior observed below. The accepted contract requires Rust, quote, reporting and host reconciliation.
+- Amended 2026-12-16 to select the spread convention by underlying and knockout terms.
 - Validation status: Source, selected tests and primary references inspected. Independent forward, calibration and exercise examples evaluated. Production, host and external-reference qualification remain pending.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked CDS option valuation
+
+When `spread_model` is omitted, non-knockout indices use
+[`cdx_market`](#cdx-market-conventions). Single names and knockout
+contracts use `dated`. An explicit `dated` selection applies the full
+dated state valuation below to a non-knockout index as well.
 
 1. **Require explicit exercise, underlying and default terms.** Select
    a European payer or receiver on a single-name CDS or an untranched
@@ -56,40 +61,40 @@
    coupon gaps require a separate state model.
    [White, sections 3.2–3.4 and 4.2](https://quant.opengamma.io/CDS-Options-OpenGamma.pdf).
 
-3. **Select a bounded continuous-premium state law.** Keep the
-   dated curve target and use an explicitly approximate
-   spread-dependent expiry mark for diffusion. Let `H>0` be the
-   sum of post-expiry premium accrual fractions through maturity.
-   For the straddling period use full accrual less the expiry
-   accrual on its original clock. Let `g=1−R` and `c` be the
-   fixed decimal coupon. At nonnegative state spread `s`, define
-   `x=sH/g`, `A(s)=H[-expm1(−x)/x]` and
-   `W(s)=g[-expm1(−x)]−c A(s)`. Use `A(0)=H` and
-   `W(0)=−cH`. The state proxy uses zero discount, continuous
-   premium through default or maturity, and payout at default,
-   on the post-expiry accrual clock. The dated forward anchor still
-   uses the selected market curves, discrete coupons and settlement.
-   The state law includes only post-expiry accrual, so there is no
-   detached subtraction that can turn its annuity negative.
-   For `c>=0`, protection strictly increases with spread and the
-   premium coefficient decreases. The mark increases from `−cH`
-   toward `g`, with `g` unattainable at a finite spread. This
-   replaces the scheduled-only triangle mark and its multiple-root
-   risk. Register the replacement as CDS spread quadrature and
-   retire the Bloomberg-named dispatch.
-   The published model motivates calibration of a cash-valued forward
-   and the continuous-premium approximation.
-   [White, sections 6.7 and 7](https://quant.opengamma.io/CDS-Options-OpenGamma.pdf).
+3. **Value the dated delivered CDS at each spread in dated mode.** For each
+   nonnegative decimal spread `s` in the mean and exercise integrals,
+   use the schedule, discount curve, recovery, default settlement and
+   accrued rebate of decision 2. Let `P(λ)` and `A(λ)` be protection
+   and clean annuity in exercise settlement units under flat ACT/365F
+   intensity `λ` from expiry. Solve `P(λ_s)=s A(λ_s)` for a nonnegative
+   intensity with a positive clean annuity. With decimal running
+   coupon `c` and loss given default `g=1−R`, the clean mark is
+   `W(s)=P(λ_s)−c A(λ_s)=(s−c) A(λ_s)`. At zero spread use the
+   discounted no-default coupon stream less the rebate, giving
+   `W(0)=−c A(0)`.
 
-4. **Bind the native strike to explicit clean exercise cash.**
-   Spread strike is a positive finite decimal spread `K`. Require
-   the frozen positive clean strike annuity `A_K` resolved from the
-   contractual strike convention and its recorded source. The buyer
-   clean payment per strike notional is `(K−c) A_K`. The option
-   pricer consumes that bound input and does not derive it from
-   the stochastic state proxy or re-fit the strike under a market
-   shock. For single-name the strike notional factor is one. For
-   index spread strikes require the contract's fixed strike factor
+   For `s>0`, use `s/g` as an initial annual intensity and solve
+   `P(λ)/s−A(λ)=0`. A delayed default payment can leave a small
+   or negative trial annuity after the rebate. This residual avoids
+   dividing by it. Check the fitted protection and premium legs
+   against one another before using `P(λ_s)/s` as the clean annuity.
+   Reject unresolved par conversions. The market
+   hazard curve still sets the forward target independently of the
+   flat intensity fitted at each spread. This applies to both strike
+   conventions under `CdsSpreadQuadrature`.
+   [White, sections 6.7.1 and 7](../../../REFERENCES.md#white-cds-options).
+
+4. **Resolve the native strike to clean exercise cash in the model.**
+   Spread strike is a positive finite decimal spread `K`. For a new
+   valuation, calculate the clean strike annuity `A_K=A(λ_K)` by
+   applying decision 3 at `s=K`. The contract supplies the spread and
+   coupon. The buyer pays `(K−c) A_K` per unit of strike notional.
+   At `K=c` the payment is zero
+   without a solve. Freeze the resolved payment for the entire risk
+   calculation and re-discount it under rate shocks. The live credit
+   curve determines the forward separately. For single names the strike
+   notional factor is one. For index spread strikes require the
+   contract's fixed strike factor
    `f_0`. Dynamic expiry-factor strike terms are outside this
    model. Clean-price strike is supported for non-knockout index
    only. Admit positive finite clean price in percent of par
@@ -159,52 +164,45 @@
    require explicit qualification or reinversion under the new law.
    [Volatility sources](../core-market/volatility-grids-and-shocks.md).
 
-7. **Calibrate a unique spread location and check the returned fit.**
+7. **Calibrate the spread location and check the returned fit.**
    For positive volatility use
    `log S=log m−a²/2+a Z`, `a=σsqrt(T)`, and `Z∼N(0,1)`.
-   Form the log state directly with checked arithmetic. Evaluate the
-   bounded state using stable small-argument ratios and checked
-   large-argument limits, without exponentiating an unneeded
-   spread. For the selected settlement-unit target `F_*`,
-   admit `−cH<=F_*<g`. The exact lower bound has deterministic
-   zero spread. For an interior target the expectation is strictly
-   increasing with `m`, so the calibration has at most one root
-   and its exact unbounded mathematical range spans the interior.
-   Use the checked
-   [Brent solver](../core-numerics/brent-root.md) on a supplied
-   bracket of log locations `[−744,709]` with at most 100 iterations
-   and `1e−12` coordinate tolerance. These are numerical work
-   limits. Normalize the mean expectation and residual by
-   `M=max(cH,g)`. Use the integration budgets in decision 8,
-   require a resolved sign at each bracketing endpoint relative to
-   those budgets, and accept an endpoint itself only if its
-   recomputed fit passes. Recompute the selected fit and require
+   Set the lower mark to `W(0)`. Bound protection above by
+   `U=g max_d D(e,d)/D(e,z)`, where `d` runs over default payment
+   dates or the endpoints of each default interval for immediate
+   payment. The upper bound follows from default mass of at most one
+   and nonnegative premiums. It can exceed the attainable mark.
+   For positive variance require `W(0)<=F_*<U` for the target in decision 5.
+   The lower endpoint corresponds to deterministic zero spread. For an
+   interior target, bracket the root of `E[W(S)]−F_*` locally in `log m`,
+   starting from `m=(F_*−W(0))/A(0)`. Use the
+   [Brent solver](../core-numerics/brent-root.md) with `1e−12`
+   coordinate tolerance and at most 100 iterations. Normalize cash
+   by `M=max(abs(W(0)),U)`. Recompute the selected fit and require
    normalized absolute residual plus the interior budget and
    omitted-tail bound at most `1e−10`. Reject unattainable targets,
    unbracketed cases, nonfinite states and exhausted work.
-   For exact zero live variance use the admitted target directly
-   in the payoff, with no calibration or quadrature. Retire the
-   arbitrary distressed forward cap and first-sign-change search.
-   Quote forward value, any forward par display, strike cash and
-   calibrated spread have distinct meanings.
+   For exact zero live variance use the finite cash target directly
+   in the payoff. A deterministic front-end loss can exceed the
+   discounted maximum protection on the residual contract.
+   The forward value, forward par display,
+   strike cash and calibrated mean spread have distinct meanings.
 
 8. **Use one bounded integration method for the mean and payoff.**
    Integrate the standard normal density times the checked mark
-   or payoff on `[−8,8]`. Normalize each by its analytic absolute
-   support bound, using the maximum magnitude over the mark or
-   payoff endpoints. A zero bound is an exact zero. The normalized
-   omitted mass is at most `2 Φ(−8)<1.25e−15`. Use checked
-   [adaptive Simpson](../core-numerics/quadrature.md), starting with
-   panels of width at most .5 and splitting at the unique exercise
-   crossing when inside the grid. The crossing is a checked
-   bracketed inversion of the same monotone cash mark in the log
-   spread interval mapped from the retained grid. Use the same
-   Brent coordinate tolerance and 100-iteration limit. Determine
-   exact zero or linear payoff cases from the analytic bounds.
-   Split the absolute normalized estimator budget `1e−12`
-   across panels, with maximum depth 32 per panel and at most
-   100,000 total integrand evaluations per expectation. Accumulate
-   in increasing panel order. The interior estimator is operational,
+   or payoff on `[−8,8]`. Scale by the maximum magnitude over the
+   mark or payoff bounds in decision 7. A zero bound is an exact zero.
+   The normalized omitted mass is at most `2 Φ(−8)<1.25e−15`. Use checked
+   [adaptive 16-point Gauss–Legendre quadrature](../core-numerics/quadrature.md)
+   with the same dated mark for the mean and payoff. Split the payoff
+   integral at sign changes detected on a half standard deviation
+   grid. With negative rates, earlier default can reduce protection
+   PV and the mark can turn downward. Integrate the positive part
+   on every interval, including those with matching endpoint signs. Use the dated cash bounds for exact zero or linear
+   payoff cases. Allocate an absolute normalized estimator budget
+   of `1e−12` per expectation in proportion to interval length, with
+   depth 32 and at most 100,000 evaluations per integration interval.
+   The interior estimator is operational,
    while the normal tail allowance bounds omitted mass under the
    stated model. A positive payoff beyond the retained grid
    remains a tail approximation. Identify this outcome and its
@@ -256,7 +254,82 @@
     consume the selected pricing basis and lifecycle. Independent
     model, market and host qualification remain implementation work.
 
+## CDX market conventions
+
+The default for a non-knockout index is
+`CdsOptionSpreadModel::CdxMarket` (`spread_model = "cdx_market"`).
+Reject that selection for any other product. Keep the
+`cds_spread_quadrature` pricing key. These conventions are research
+inferences from market quotes and matched option pairs. Bloomberg's
+exact methodology remains unverified. Use external premiums and risk
+results for comparison only.
+
+1. **Convert conventional spread quotes before curve calibration.**
+   For each `cds_quoted_spread` quote, fit a single flat intensity to
+   the dated par equation at that maturity. At this intensity value
+   the same trade at its fixed running `coupon_bp` to obtain clean
+   upfront cash. Fit the term structure to those upfront amounts.
+   A clean price `P` quoted per 100 gives upfront fraction
+   `(100 − P)/100` directly. Set `plan.settings.hazard_curve.index_settlement`
+   to true for a strip of these `cds_upfront` quotes. A conventional
+   spread already selects index settlement during calibration.
+   Preserve `cds_par_spread` for par quotes. The option consumes the
+   fitted curve. For the USD benchmark replay, the separate
+   `USD-ISDA-OIS` rate convention uses annual ACT/360 swaps, T+2
+   effective dates and zero payment lag.
+   [White, section 2.2](https://quant.opengamma.io/CDS-Options-OpenGamma.pdf#page=8)
+   explains the difference between a quoted spread and a term-curve par
+   spread.
+
+2. **Keep the forward and exercise payment dated.** Write `D(t)` for
+   the discount factor from valuation to date `t`, with expiry `e`,
+   exercise settlement `z` and maturity `M`. Use the conditional dated
+   clean forward `F` from decision 2 and the dated flat-intensity strike
+   conversion in decision 4. Pay protection at default. Use the
+   [ISDA half-day adjustment](https://codebrowser.dev/quantlib/quantlib/ql/pricingengines/credit/isdacdsengine.cpp.html#230)
+   on ACT/360 premium accrued at default in both calibration and
+   exercise. Keep scheduled coupons and rebates unchanged. Let `B` be the
+   present value of expected protection through expiry per live
+   notional, integrating discounted default mass times `g`. The target
+   satisfies `D(z) E[W] = D(z) Q F + B`. For a spread strike, convert
+   the fitted buyer payment to expiry cash `G_e = G D(z)/D(e)` once on
+   the base curve. For a clean price strike use `G_e = f₀ (1−P/100)`
+   directly. Freeze `G_e` under shocks. Include confirmed unpaid loss
+   `L` once in original notional units at expiry. The resulting payer
+   minus receiver PV is `N {f [D(z) Q F + B] + D(e)(L−G_e)}`. See
+   [Bloomberg CDSO (2018), equation 2.8 and appendices C–D](../../../REFERENCES.md#bloomberg-cdso).
+
+3. **Use a discounted continuous premium for the spread states.**
+   Define `H=days(e,M)/360`, `x=log(D(e)/D(M))+sH/g` and
+   `φ(x)=(1−exp(−x))/x` with `φ(0)=1`. The clean state value in
+   exercise settlement units is `W(s)=(s−c) H D(e)/D(z) φ(x)`.
+   Fit the lognormal mean to the target in step 2 using ACT/360
+   variance time from valuation to expiry. Use this mark for both
+   the fit and the exercise integral. Its annuity can differ from the
+   dated annuity at the quoted strike, so locate the exercise
+   threshold from the cash payoff. All annuities remain model outputs.
+   [White, sections 6.7.1 and 7](../../../REFERENCES.md#white-cds-options)
+   gives the distributional framework and discusses annuity
+   approximations.
+
+The [CDX risk conventions](16-cds-option-risk-and-inversion.md#cdx-market-conventions)
+define the displayed forward and sensitivities.
+
+## Implementation update, 2026-12-16
+
+The [spread quadrature model](../../../../finstack-quant/valuations/credit/src/cds_option/README.md)
+uses the same dated CDS conversion for exercise cash and every simulated
+spread in `dated` mode. The CDX market convention uses discounted
+continuous premiums for the simulated spreads. Both conventions supersede
+the November zero-discount approximation.
+The remaining lifecycle and market qualification requirements still apply.
+
+The [CDX comparison](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+records the instrument results and the outstanding Bloomberg inputs.
+
 ## Observed behavior
+
+The following observations describe the November audit revision above.
 
 ### Choice and rationale
 
@@ -292,21 +365,21 @@ Constant-annuity Black-76, normal spread or default-state models are possible al
 
 ## Evidence
 
-The [quadrature kernel](../../../../finstack-quant/valuations/credit/src/cds_option/bloomberg_quadrature.rs),
+The [quadrature kernel](../../../../finstack-quant/valuations/credit/src/cds_option/spread_quadrature/engine.rs),
 [pricer](../../../../finstack-quant/valuations/credit/src/cds_option/pricer.rs),
 [contract](../../../../finstack-quant/valuations/credit/src/cds_option/types.rs),
-[parameters](../../../../finstack-quant/valuations/credit/src/cds_option/parameters.rs)
+[dated legs, state and strike conversion](../../../../finstack-quant/valuations/credit/src/cds_option/spread_quadrature/forward.rs)
 and [strike](../../../../finstack-quant/valuations/credit/src/cds_option/strike.rs)
-own the observed behavior.
-[Python](../../../../finstack-quant-py/src/bindings/valuations/typed_credit/cds_option.rs),
-[WASM](../../../../finstack-quant-wasm/src/api/valuations/typed/cds_option.rs)
+implement the current pricing model.
+[Python](../../../../finstack-quant-py/src/bindings/valuations/instruments/credit/cds_option.rs),
+[WASM](../../../../finstack-quant-wasm/src/api/valuations/typed/credit/cds_option.rs)
 and the [index credit lesson](../../../../docs-site/content/learn/C/C4-index-credit-cdx-tranches-and-credit-index-options.mdx)
 expose the current product and model. The inline tests and
 [parameter tests](../../../../finstack-quant/valuations/credit/tests/cds_option/test_parameters.rs)
 locate regression evidence. The
 [Bloomberg reference](../../../REFERENCES.md#bloomberg-cdso)
 identifies the intended source for the historical implementation.
-Production tests and vendor comparisons were not run.
+The November audit did not run production tests or vendor comparisons.
 
 ### Independent review evidence
 
@@ -315,7 +388,8 @@ Production tests and vendor comparisons were not run.
   With one future coupon of accrual .25, time one, LGD .60
   and detached accrued stub .125, annuity at spread .60 is
   about −.03303.
-- For the proposed state with `H=5,g=.60,c=.01`, total
+- For the November continuous-premium approximation, now superseded,
+  with `H=5,g=.60,c=.01`, total
   volatility .40 and target .04, independent composite
   Simpson integration and bisection give mean .01888442580743.
   With fixed clean strike cash .04605548253282 per unit,

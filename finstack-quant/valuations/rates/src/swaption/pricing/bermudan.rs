@@ -527,6 +527,7 @@ impl BermudanSwaptionPricer {
                     as_of,
                     swaption.settlement,
                     CashSettlementMethod::CollateralizedCashPrice,
+                    false,
                 )
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;

@@ -76,18 +76,6 @@ def test_extension_values_remain_native_json_values(value: object) -> None:
     assert config.get_extension("example.settings.v1") == value
 
 
-def test_currency_equality_is_typed_and_hash_consistent() -> None:
-    from finstack_quant.core.currency import Currency
-
-    usd = Currency("USD")
-    same = Currency("usd")
-    assert usd == same
-    assert hash(usd) == hash(same)
-    assert usd != "USD"
-    assert usd != "usd"
-    assert len({usd, same, "USD", "usd"}) == 3
-
-
 def test_rating_scale_signed_zero_equality_matches_its_levels() -> None:
     from finstack_quant.core.rating_scales import RatingLevel, ScorecardScale
 

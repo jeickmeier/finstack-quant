@@ -1253,9 +1253,12 @@ class FrtbSbaResult(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.margin import FrtbSbaResult
-        >>> restored = FrtbSbaResult.from_json(result.to_json())  # doctest: +SKIP
-        >>> restored.to_json() == result.to_json()  # doctest: +SKIP
+        >>> from finstack_quant.margin import FrtbSbaEngine, FrtbSbaResult, FrtbSensitivities
+        >>> sens = FrtbSensitivities("USD")
+        >>> sens.add_girr_delta("USD", "USD-OIS", "5Y", 100_000.0)
+        >>> result = FrtbSbaEngine().calculate(sens)
+        >>> restored = FrtbSbaResult.from_json(result.to_json())
+        >>> restored.to_json() == result.to_json()
         True
         """
         ...

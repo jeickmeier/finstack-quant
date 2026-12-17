@@ -199,8 +199,9 @@ fn dry_run_returns_pretty_json() {
         .expect("dry run")
         .to_json_pretty()
         .expect("serialize report");
-    assert!(report_json.contains("\"errors\""));
-    assert!(report_json.contains("\"dependency_graph\""));
+    let parsed: serde_json::Value = serde_json::from_str(&report_json).expect("report JSON");
+    assert!(parsed.get("errors").is_some());
+    assert!(parsed.get("dependency_graph").is_some());
     let report = dry_run(&json).expect("dry_run");
     assert!(report.errors.is_empty());
     assert_eq!(
@@ -386,15 +387,6 @@ fn dry_run_reports_invalid_quote_payload() {
         .expect("serialize report");
     assert!(report_json.contains("\"kind\": \"quote_data_invalid\""));
     assert!(report_json.contains("\"quote_id\": \"CDS-ACME-5Y\""));
-}
-
-#[test]
-fn json_parse_error_surfaces_as_strict_load_diagnostic() {
-    let error = dry_run("not json").expect_err("malformed JSON");
-    let EnvelopeError::StrictLoad { message, .. } = error else {
-        unreachable!("malformed JSON should produce a strict load error");
-    };
-    assert!(!message.is_empty());
 }
 
 #[test]

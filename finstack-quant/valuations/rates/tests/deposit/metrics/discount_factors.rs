@@ -4,24 +4,6 @@ use crate::deposit::common::*;
 use finstack_quant_valuations_core::metrics::MetricId;
 
 #[test]
-fn test_df_start_matches_curve() {
-    // Setup
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-    let dep = DepositBuilder::new(base).build();
-
-    // Execute
-    let df_start_metric = compute_metric(&dep, &ctx, base, MetricId::DfStart);
-    let disc = ctx.get_discount("USD-OIS").unwrap();
-    let df_start_curve = disc
-        .df_on_date(dep.effective_start_date().unwrap())
-        .expect("try_df_on_date should succeed");
-
-    // Validate
-    assert!((df_start_metric - df_start_curve).abs() < DF_TOLERANCE);
-}
-
-#[test]
 fn test_df_end_matches_curve() {
     // Setup
     let base = date(2025, 1, 1);
@@ -65,6 +47,12 @@ fn test_df_at_base_date_is_one() {
 
     // Execute
     let df_start = compute_metric(&dep, &ctx, base, MetricId::DfStart);
+    let curve_df = ctx
+        .get_discount("USD-OIS")
+        .unwrap()
+        .df_on_date(dep.effective_start_date().unwrap())
+        .expect("start date discount factor");
+    assert!((df_start - curve_df).abs() < DF_TOLERANCE);
 
     // Validate - DF at base date should be 1.0
     assert!((df_start - 1.0).abs() < DF_TOLERANCE);

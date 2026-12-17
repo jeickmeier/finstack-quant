@@ -564,8 +564,34 @@ and implementation and validation evidence.
 
 ### Bloomberg CDSO
 
+- Bloomberg L.P. Quantitative Analytics. *Bloomberg CDSO model and Its
+  Implementation Details.* January 19, 2018. Equations 2.5–2.8 and
+  appendices B–E separate the dated clean annuity, the expiry cash
+  adjustment and the continuous annuity for random spreads. Sections
+  4.1–4.3 describe the IG 29 example and how to isolate the adjusted
+  forward using a zero-volatility receiver struck at the coupon.
 - Bloomberg L.P. Quantitative Analytics. *Pricing Credit Index Options.* DOCS
-  2055833 ⟨GO⟩. Numerical-quadrature CDS-option model used by `CdsOption`.
+  2055833 ⟨GO⟩, March 1, 2012. Sections 2.2–2.4 cover the adjusted
+  spread distribution, payer–receiver parity and price strikes.
+  Section 2.5 specifies upward benchmark and credit moves of 1 bp.
+  The
+  [CDX reconciliation](../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+  lists the inputs still needed to compare models.
+
+<a id="white-cds-options"></a>
+
+### White on CDS options
+
+- White, R. (2014). [*Forward CDS, Indices and Options*](https://quant.opengamma.io/CDS-Options-OpenGamma.pdf).
+  OpenGamma Quantitative Research 22.
+  [Section 6.7.1](https://quant.opengamma.io/CDS-Options-OpenGamma.pdf#page=28)
+  describes fitting the lognormal spread distribution to the expected
+  cash value of the index including front-end protection.
+  [Section 7](https://quant.opengamma.io/CDS-Options-OpenGamma.pdf#page=32)
+  discusses the flat hazard solve and annuity approximations.
+  [CREDIT-15](decisions/financial/models-and-valuations-credit/15-cds-option-quadrature.md)
+  uses dated spread-strike conversion in both modes, with either
+  full dated or discounted continuous valuation at each simulated spread.
 
 <a id="hull-white-2000-cds"></a>
 

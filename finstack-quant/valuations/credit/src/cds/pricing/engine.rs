@@ -6,7 +6,7 @@ use super::conventions::{
     validate_recovery_consistency,
 };
 use super::grid_cache::IsdaWindowCache;
-use crate::cds::CreditDefaultSwap;
+use crate::cds::{CreditDefaultSwap, IsdaCdsSchedule};
 use crate::constants::credit;
 use finstack_quant_core::dates::{Date, DayCountContext, HolidayCalendar};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
@@ -41,10 +41,10 @@ pub(super) struct AodInputs<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct CouponPeriod {
-    pub(super) accrual_start: Date,
-    pub(super) accrual_end: Date,
+    pub(crate) accrual_start: Date,
+    pub(crate) accrual_end: Date,
     pub(crate) payment_date: Date,
-    pub(super) is_final: bool,
+    pub(crate) is_final: bool,
 }
 
 #[inline]
@@ -148,6 +148,9 @@ pub(crate) fn pv_protection_leg_raw(
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
+    if let Some(legs) = super::metrics::spot_legs(cds, disc, surv, as_of)? {
+        return Ok(legs.protection * cds.notional.amount());
+    }
     pv_protection_leg_prepared(cds, disc, surv, as_of, calendar_for(cds)?, None)
 }
 
@@ -331,13 +334,22 @@ pub(super) fn accrual_on_default_isda_standard_model_cond(inp: AodInputs<'_>) ->
 /// replaces that cache. Storage is bounded by this contract’s integration windows.
 pub struct PreparedCds {
     cds: CreditDefaultSwap,
+    spread: f64,
+    upfront_pv: f64,
+    schedule: PreparedSchedule,
+}
+
+enum PreparedSchedule {
+    Spot(IsdaCdsSchedule),
+    Grid(Box<PreparedGrid>),
+}
+
+struct PreparedGrid {
     disc: std::sync::Arc<dyn Discounting>,
     calendar: Option<&'static dyn HolidayCalendar>,
     as_of: Date,
     periods: std::sync::Arc<Vec<(CouponPeriod, f64, f64)>>,
     disc_knot_dates: std::sync::Arc<Vec<Date>>,
-    spread: f64,
-    upfront_pv: f64,
     clean_accrued: f64,
     grids: IsdaWindowCache,
 }
@@ -367,26 +379,32 @@ impl PreparedCds {
     ) -> Result<Self> {
         cds.validate()?;
         let disc = market.get_discounting(&cds.premium_leg.discount_curve_id)?;
-        let calendar = calendar_for(cds)?;
-        let schedule_data = super::grid_cache::build_schedule_data(cds, &disc, as_of)?;
         let spread = spread_decimal(cds)?;
         let upfront_pv = upfront_pv(cds, disc.as_ref(), as_of)?;
-        let clean_accrued = if cds.uses_clean_price() {
-            cds.notional.amount() * spread * schedule_data.clean_accrual_fraction
+        let schedule = if let Some(spot) = IsdaCdsSchedule::spot(cds, disc.as_ref(), as_of)? {
+            PreparedSchedule::Spot(spot)
         } else {
-            0.0
+            let schedule_data = super::grid_cache::build_schedule_data(cds, &disc, as_of)?;
+            let clean_accrued = if cds.uses_clean_price() {
+                cds.notional.amount() * spread * schedule_data.clean_accrual_fraction
+            } else {
+                0.0
+            };
+            PreparedSchedule::Grid(Box::new(PreparedGrid {
+                disc,
+                calendar: calendar_for(cds)?,
+                as_of,
+                periods: std::sync::Arc::clone(&schedule_data.periods),
+                disc_knot_dates: std::sync::Arc::clone(&schedule_data.disc_knot_dates),
+                clean_accrued,
+                grids: IsdaWindowCache::default(),
+            }))
         };
         Ok(Self {
             cds: cds.clone(),
-            disc,
-            calendar,
-            as_of,
-            periods: std::sync::Arc::clone(&schedule_data.periods),
-            disc_knot_dates: std::sync::Arc::clone(&schedule_data.disc_knot_dates),
             spread,
             upfront_pv,
-            clean_accrued,
-            grids: IsdaWindowCache::default(),
+            schedule,
         })
     }
 
@@ -408,15 +426,23 @@ impl PreparedCds {
     /// Returns recovery-validation, survival, discounting or integration/date
     /// errors from the shared CDS pricing kernel.
     pub fn price(&self, surv: &HazardCurve) -> Result<f64> {
+        let grid = match &self.schedule {
+            PreparedSchedule::Spot(schedule) => {
+                return Ok(schedule
+                    .spot_legs(surv)?
+                    .npv(&self.cds, self.spread, self.upfront_pv));
+            }
+            PreparedSchedule::Grid(grid) => grid,
+        };
         validate_recovery_consistency(self.cds.protection_leg.recovery_rate, surv)?;
-        let (topo, cached_checkpoints) = self.grids.get_topology_and_prefix(
+        let (topo, cached_checkpoints) = grid.grids.get_topology_and_prefix(
             super::grid_cache::TopologySpec {
                 cds: &self.cds,
-                disc: &self.disc,
-                disc_knot_dates: &self.disc_knot_dates,
-                calendar: self.calendar,
-                as_of: self.as_of,
-                periods: &self.periods,
+                disc: &grid.disc,
+                disc_knot_dates: &grid.disc_knot_dates,
+                calendar: grid.calendar,
+                as_of: grid.as_of,
+                periods: &grid.periods,
             },
             surv,
         )?;
@@ -629,15 +655,15 @@ impl PreparedCds {
                     let asof_sp = match sp_asof_date {
                         Some(v) => v,
                         None => {
-                            let v = surv.sp_on_date(self.as_of)?;
+                            let v = surv.sp_on_date(grid.as_of)?;
                             sp_asof_date = Some(v);
                             v
                         }
                     };
                     super::conventions::sp_cond_to_with_asof(
                         surv,
-                        self.as_of,
-                        self.periods[idx].0.accrual_end,
+                        grid.as_of,
+                        grid.periods[idx].0.accrual_end,
                         asof_sp,
                     )?
                 };
@@ -712,17 +738,17 @@ impl PreparedCds {
                 }
             }
             while k_prem < num_ckpts {
-                prem_ckpts[k_prem] = (self.periods.len(), premium_pv);
+                prem_ckpts[k_prem] = (grid.periods.len(), premium_pv);
                 k_prem += 1;
             }
         } else {
             for (idx, &(period, accrual, df)) in
-                self.periods.iter().enumerate().skip(start_period_idx)
+                grid.periods.iter().enumerate().skip(start_period_idx)
             {
                 while k_prem < num_ckpts
                     && !topo.period_aod[idx]
                         .as_ref()
-                        .map_or(period.accrual_end <= self.as_of, |a| {
+                        .map_or(period.accrual_end <= grid.as_of, |a| {
                             a.t_end <= knots[k_prem]
                         })
                 {
@@ -732,7 +758,7 @@ impl PreparedCds {
                 if sp_asof > credit::SURVIVAL_PROBABILITY_FLOOR
                     && let Some(aod) = &topo.period_aod[idx]
                 {
-                    let sp = if period.accrual_end <= self.as_of {
+                    let sp = if period.accrual_end <= grid.as_of {
                         1.0
                     } else if let Some(p) = plain.as_ref()
                         && let Some(sp) =
@@ -743,14 +769,14 @@ impl PreparedCds {
                         let asof_sp = match sp_asof_date {
                             Some(v) => v,
                             None => {
-                                let v = surv.sp_on_date(self.as_of)?;
+                                let v = surv.sp_on_date(grid.as_of)?;
                                 sp_asof_date = Some(v);
                                 v
                             }
                         };
                         super::conventions::sp_cond_to_with_asof(
                             surv,
-                            self.as_of,
+                            grid.as_of,
                             period.accrual_end,
                             asof_sp,
                         )?
@@ -794,7 +820,7 @@ impl PreparedCds {
                     premium_pv += self.spread * accrual * sp * df;
                     premium_pv += accrual_pv;
                 } else {
-                    let sp = if period.accrual_end <= self.as_of {
+                    let sp = if period.accrual_end <= grid.as_of {
                         1.0
                     } else if sp_asof <= credit::SURVIVAL_PROBABILITY_FLOOR {
                         0.0
@@ -807,14 +833,14 @@ impl PreparedCds {
                         let asof_sp = match sp_asof_date {
                             Some(v) => v,
                             None => {
-                                let v = surv.sp_on_date(self.as_of)?;
+                                let v = surv.sp_on_date(grid.as_of)?;
                                 sp_asof_date = Some(v);
                                 v
                             }
                         };
                         super::conventions::sp_cond_to_with_asof(
                             surv,
-                            self.as_of,
+                            grid.as_of,
                             period.accrual_end,
                             asof_sp,
                         )?
@@ -823,7 +849,7 @@ impl PreparedCds {
                 }
             }
             while k_prem < num_ckpts {
-                prem_ckpts[k_prem] = (self.periods.len(), premium_pv);
+                prem_ckpts[k_prem] = (grid.periods.len(), premium_pv);
                 k_prem += 1;
             }
         }
@@ -859,7 +885,7 @@ impl PreparedCds {
                     premium_pv: prem_pv,
                 });
             }
-            self.grids
+            grid.grids
                 .set_prefix_checkpoints(surv, std::sync::Arc::new(next_ckpts));
         }
 
@@ -870,7 +896,7 @@ impl PreparedCds {
             protection_pv,
             premium_pv,
             self.upfront_pv,
-            self.clean_accrued,
+            grid.clean_accrued,
         ))
     }
 }
@@ -1700,8 +1726,11 @@ mod prepared_cds_tests {
         let (market, hazard) = create_test_market()?;
         let cache = assert_base_and_bumped_values_match(&cds, &market, &hazard, as_of)?;
 
+        let super::PreparedSchedule::Grid(grid) = &cache.schedule else {
+            unreachable!("dirty CDS uses the grid")
+        };
         assert!(
-            cache.periods.iter().any(|(period, _, _)| {
+            grid.periods.iter().any(|(period, _, _)| {
                 period.accrual_start < as_of && as_of < period.accrual_end
             }),
             "valuation date should fall inside a live coupon accrual period"
@@ -1820,16 +1849,19 @@ mod prepared_cds_tests {
             Ok(())
         };
         verify(&hazard)?;
-        let initial = prepared.grids.build_count();
+        let super::PreparedSchedule::Grid(grid) = &prepared.schedule else {
+            unreachable!("dirty CDS uses the grid")
+        };
+        let initial = grid.grids.build_count();
         assert!(initial > 1);
         verify(&hazard)?;
         verify(&hazard.with_parallel_hazard_rate_bump_bp(1.0)?)?;
         assert_eq!(
-            prepared.grids.build_count(),
+            grid.grids.build_count(),
             initial,
             "rate changes must not rebuild grids"
         );
-        let retained = prepared.grids.retained_windows();
+        let retained = grid.grids.retained_windows();
         for (base, day_count, knots) in [
             (date!(2025 - 01 - 01), DayCount::Act365F, vec![(1.0, 0.02)]),
             (
@@ -1859,19 +1891,19 @@ mod prepared_cds_tests {
                 .recovery_rate(0.4)
                 .knots(knots)
                 .build()?;
-            let before = prepared.grids.build_count();
+            let before = grid.grids.build_count();
             verify(&curve)?;
             assert!(
-                prepared.grids.build_count() > before,
+                grid.grids.build_count() > before,
                 "topology must invalidate"
             );
-            let warm = prepared.grids.build_count();
+            let warm = grid.grids.build_count();
             verify(&curve)?;
-            assert_eq!(prepared.grids.build_count(), warm);
+            assert_eq!(grid.grids.build_count(), warm);
         }
         verify(&hazard)?;
         assert_eq!(
-            prepared.grids.retained_windows(),
+            grid.grids.retained_windows(),
             retained,
             "only the last topology remains"
         );
@@ -2206,7 +2238,9 @@ mod cds_review_regression_tests {
             ] {
                 let cds = contract(start, end, convention)?;
                 let t = (end - as_of).whole_days() as f64 / 365.0;
-                let elapsed = (as_of - start).whole_days() as f64 / 360.0;
+                // At valuation close the trade day has accrued. The ISDA
+                // default integrand adds a further half day on ACT/360.
+                let elapsed = ((as_of - start).whole_days() as f64 + 1.5) / 360.0;
                 let coupon = ((end - start).whole_days() + 1) as f64 / 360.0;
                 // Independent integral of [elapsed + 365/360*t] times the
                 // conditional exponential default density lambda*exp(-lambda*t).

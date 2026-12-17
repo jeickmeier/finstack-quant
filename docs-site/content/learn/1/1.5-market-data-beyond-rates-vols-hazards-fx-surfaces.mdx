@@ -246,6 +246,7 @@ from _shared.analyst_book import build_market
 import pandas as pd
 
 from finstack_quant.core.market_data import VolSurface
+from finstack_quant.reporting import tables
 
 # The market of lesson 1.1, with one equity surface and one credit curve added.
 world = build_market("foundations")
@@ -273,7 +274,7 @@ rows = [
     for year in range(1, 6)
 ]
 
-print(pd.DataFrame(rows).to_string(index=False))
+tables.show(pd.DataFrame(rows), index=False)
 ```
 {/* /notebook-block */}
 

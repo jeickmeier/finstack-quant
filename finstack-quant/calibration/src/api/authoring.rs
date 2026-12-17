@@ -95,10 +95,10 @@ fn bump_quote(datum: &mut MarketDatum, bp: f64) -> Result<()> {
             *quote = quote.bump_rate_bp(bp);
             quote.validate()
         }
-        MarketDatum::CdsQuote(quote @ CdsQuote::CdsParSpread { .. }) => {
-            if let CdsQuote::CdsParSpread { spread_bp, .. } = quote {
-                *spread_bp += bp;
-            }
+        MarketDatum::CdsQuote(
+            quote @ (CdsQuote::CdsParSpread { .. } | CdsQuote::CdsQuotedSpread { .. }),
+        ) => {
+            *quote = quote.bump_spread_bp(bp)?;
             quote.validate()
         }
         MarketDatum::InflationQuote(quote) => {

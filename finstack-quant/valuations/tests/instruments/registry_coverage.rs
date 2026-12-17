@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
 use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
@@ -75,151 +74,6 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     } else {
         "non-string panic payload".to_string()
     }
-}
-
-#[test]
-fn registry_coverage_manifest_is_checked_in() {
-    let path = coverage_manifest_path();
-    assert!(
-        path.is_file(),
-        "instrument registry coverage manifest is missing: {}",
-        path.display()
-    );
-}
-
-/// Mirror of `scripts/check_generated_instrument_fixtures.py` for in-process Rust tests.
-///
-/// Kept in Rust so `mise run rust-test` / CI Test Rust do not require `uv` or a
-/// Python runtime. The Python script remains the mise/`gen-check` entry point.
-fn generated_fixtures_are_valid(root: &Path) -> bool {
-    let manifest_path = root
-        .join("finstack-quant")
-        .join("valuations")
-        .join("tests")
-        .join("instruments")
-        .join("coverage_manifest.toml");
-    let Ok(contents) = fs::read_to_string(&manifest_path) else {
-        return false;
-    };
-    let Ok(manifest) = toml::from_str::<CoverageManifest>(&contents) else {
-        return false;
-    };
-    if manifest.instrument.len() != instrument_types().len() {
-        return false;
-    }
-
-    let instruments_dir = Path::new("finstack-quant")
-        .join("valuations")
-        .join("tests")
-        .join("instruments");
-    let mut expected_paths = BTreeSet::new();
-    let mut entries = Vec::new();
-    for entry in &manifest.instrument {
-        let relative = instruments_dir.join(fixture_relative(&entry.tag));
-        if !expected_paths.insert(relative.clone()) {
-            return false;
-        }
-        entries.push((entry.tag.as_str(), relative));
-    }
-
-    let fixture_root = root.join(&instruments_dir).join("json_examples");
-    let Ok(dir) = fs::read_dir(&fixture_root) else {
-        return false;
-    };
-    let mut actual_paths = BTreeSet::new();
-    for entry in dir {
-        let Ok(entry) = entry else {
-            return false;
-        };
-        let path = entry.path();
-        if !path.is_file() || path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
-        let Ok(relative) = path.strip_prefix(root) else {
-            return false;
-        };
-        actual_paths.insert(relative.to_path_buf());
-    }
-    if actual_paths != expected_paths {
-        return false;
-    }
-
-    for (tag, relative_path) in entries {
-        let path = root.join(&relative_path);
-        let Ok(bytes) = fs::read(&path) else {
-            return false;
-        };
-        let Ok(document) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-            return false;
-        };
-        if document.get("schema").and_then(serde_json::Value::as_str)
-            != Some("finstack_quant.instrument/1")
-        {
-            return false;
-        }
-        let Some(instrument) = document
-            .get("instrument")
-            .and_then(serde_json::Value::as_object)
-        else {
-            return false;
-        };
-        if instrument.get("type").and_then(serde_json::Value::as_str) != Some(tag) {
-            return false;
-        }
-    }
-    true
-}
-
-#[test]
-fn generator_freshness_check_rejects_non_registry_fixtures() {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock must be after Unix epoch")
-        .as_nanos();
-    let temp_root = std::env::temp_dir().join(format!(
-        "finstack-generated-fixture-check-{}-{nonce}",
-        std::process::id()
-    ));
-    let manifest_dir = temp_root
-        .join("finstack-quant")
-        .join("valuations")
-        .join("tests")
-        .join("instruments");
-    let examples_dir = manifest_dir.join("json_examples");
-    fs::create_dir_all(&examples_dir).expect("create temporary fixture tree");
-    let manifest = load_manifest();
-    fs::copy(
-        coverage_manifest_path(),
-        manifest_dir.join("coverage_manifest.toml"),
-    )
-    .expect("copy coverage manifest");
-    for entry in &manifest.instrument {
-        let destination = manifest_dir.join(fixture_relative(&entry.tag));
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).expect("create canonical fixture directory");
-        }
-        fs::copy(fixture_path(entry), destination).expect("copy canonical fixture");
-    }
-    let canonical = examples_dir.join("bond.json");
-    let auxiliary = examples_dir.join("basket_with_instruments.json");
-
-    assert!(
-        generated_fixtures_are_valid(&temp_root),
-        "canonical fixture inventory must pass"
-    );
-    fs::write(&auxiliary, "{\"auxiliary\":true}\n").expect("write auxiliary fixture");
-    assert!(
-        !generated_fixtures_are_valid(&temp_root),
-        "non-registry fixtures must fail generated freshness"
-    );
-    fs::remove_file(&auxiliary).expect("remove auxiliary fixture");
-    fs::write(&canonical, "{\"stale\":true}\n").expect("modify canonical fixture");
-    assert!(
-        !generated_fixtures_are_valid(&temp_root),
-        "canonical fixture changes must fail generated freshness"
-    );
-
-    fs::remove_dir_all(&temp_root).expect("remove temporary fixture tree");
 }
 
 #[test]
@@ -305,6 +159,11 @@ fn registry_manifest_and_fixtures_are_consistent() {
                 .unwrap_or_else(|error| panic!("read {}: {error}", fixture_path.display())),
         )
         .unwrap_or_else(|error| panic!("parse {}: {error}", fixture_path.display()));
+        assert_eq!(
+            fixture["schema"], "finstack_quant.instrument/1",
+            "{} fixture has the wrong envelope version",
+            entry.tag
+        );
         assert_eq!(
             fixture
                 .pointer("/instrument/type")

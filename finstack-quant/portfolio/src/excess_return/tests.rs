@@ -190,6 +190,7 @@ fn cell_table_interpolates_interior_and_extrapolates_ends() {
     }
     assert_eq!(observed, [true, false, false, false, true]);
     assert_eq!(table.base_label, "UST");
+    assert!(cell_returns_from_reference(&reference, "UST", &CellConfig { width: 0.25 }).is_ok());
 }
 
 /// Leading flat extrapolation through the public API: the smallest
@@ -328,24 +329,6 @@ fn cell_table_rejects_colliding_width_labels() {
         message.contains("0.1-0.1"),
         "must name the colliding label: {message}"
     );
-}
-
-/// Widths that are multiples of `0.1` (the plan-mandated widths used by
-/// this task and Task 2) must keep passing the collision check.
-#[test]
-fn cell_table_accepts_legitimate_widths() {
-    let reference = vec![
-        ReferenceReturn {
-            duration: 0.25,
-            total_return: 0.01,
-        },
-        ReferenceReturn {
-            duration: 2.25,
-            total_return: 0.05,
-        },
-    ];
-    assert!(cell_returns_from_reference(&reference, "UST", &CellConfig { width: 0.5 }).is_ok());
-    assert!(cell_returns_from_reference(&reference, "UST", &CellConfig { width: 0.25 }).is_ok());
 }
 
 /// Populated cells of Lehman Figure B-1 (May 1997 Treasury returns by

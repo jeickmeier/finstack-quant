@@ -159,6 +159,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Aggregated arbitrage report for a volatility surface.",
+  "examples": [
+    {
+      "calendar_coverage_gaps": [],
+      "counts_by_type": {},
+      "coverage": [
+        {
+          "breaches": 0,
+          "check": "volatility_bounds",
+          "evaluated": 4,
+          "required": 4,
+          "status": "passed"
+        }
+      ],
+      "status": "passed",
+      "violations": [],
+      "vol_surface_id": "FLAT-20"
+    }
+  ],
   "properties": {
     "calendar_coverage_gaps": {
       "items": {

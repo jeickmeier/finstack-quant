@@ -112,7 +112,7 @@ pub struct Swaption {
     /// Opening source date for the market-frozen theta reprice.
     #[serde(skip)]
     #[builder(skip)]
-    pub(super) theta_cube_source_date: Option<Date>,
+    pub(super) theta_vol_source_date: Option<Date>,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(Swaption);
@@ -128,6 +128,19 @@ pub(super) struct VanillaSwaptionUnderlier {
     pub discount_curve_id: CurveId,
     pub forward_curve_id: CurveId,
     pub calendar_id: Option<CalendarId>,
+}
+
+/// Whether the swaption uses USD overnight swap conventions.
+///
+/// USD overnight swaps use the same adjusted periods for calibration, fixed
+/// annuities and floating projection. Payment lags apply after adjustment.
+///
+/// # Arguments
+///
+/// * `currency` - Currency of the underlying swap.
+/// * `compounding` - Floating coupon convention distinguishing overnight and term rates.
+pub fn is_usd_overnight(currency: Currency, compounding: FloatingLegCompounding) -> bool {
+    currency == Currency::USD && compounding.is_overnight()
 }
 
 impl VanillaSwaptionUnderlier {
@@ -330,8 +343,15 @@ impl Swaption {
             scenario_pricing_overrides: Default::default(),
             sabr_params: None,
             attributes: Attributes::new(),
-            theta_cube_source_date: None,
+            theta_vol_source_date: None,
         })
+    }
+
+    pub(crate) fn is_usd_overnight(&self) -> bool {
+        is_usd_overnight(
+            self.notional.currency(),
+            self.underlying_float_leg.compounding,
+        )
     }
 
     /// Underlying swap with a zero fixed rate on the receive side, used to
@@ -345,6 +365,8 @@ impl Swaption {
             .side(PayReceive::Receive)
             .fixed_leg(fixed)
             .float_leg(self.underlying_float_leg.clone())
+            .adjust_fixed_accrual_dates(self.is_usd_overnight())
+            .adjust_float_accrual_dates(self.is_usd_overnight())
             .build()?;
         irs.validate()?;
         Ok(irs)
@@ -359,14 +381,55 @@ impl Swaption {
 
     // Pricing Methods (moved from engine for direct access)
 
-    /// Time to option expiry in years, measured with ACT/365F.
-    ///
-    /// Option expiry enters the Black/Bachelier formulas as calendar time, so
-    /// it uses ACT/365F regardless of the instrument's accrual `day_count`
-    /// (which still governs annuity and accrual computations). Using the
-    /// accrual day count (e.g. Act360) would inflate T by ~365/360.
-    fn time_to_expiry(&self, as_of: Date) -> Result<f64> {
-        DayCount::Act365F.year_fraction(as_of, self.expiry, DayCountContext::default())
+    /// Calendar-year time reproduces the SWPM normal yield value across leap years.
+    fn quote_clock(&self, as_of: Date, model: VolatilityModel) -> Result<VolatilityClock> {
+        let basis = if model == VolatilityModel::Normal && self.is_usd_overnight() {
+            DayCount::ActAct
+        } else {
+            DayCount::Act365F
+        };
+        VolatilityClock::new(as_of, basis, DayCountContextState::default())
+    }
+
+    fn normal_surface_clock(&self, market: &MarketContext) -> Option<VolatilityClock> {
+        if self.vol_model != VolatilityModel::Normal || !self.is_usd_overnight() {
+            return None;
+        }
+        market
+            .get_surface(self.vol_surface_id.as_str())
+            .ok()?
+            .expiry_clock()
+            .cloned()
+    }
+
+    /// Preserve calibrated SABR time and the anchor of an explicitly dated normal surface.
+    fn source_clock(&self, market: &MarketContext, source_date: Date) -> Result<VolatilityClock> {
+        if self
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility
+            .is_some()
+        {
+            return self.quote_clock(source_date, self.vol_model);
+        }
+        if self.sabr_params.is_some() || market.get_vol_cube(self.vol_surface_id.as_str()).is_ok() {
+            return VolatilityClock::new(
+                source_date,
+                DayCount::Act365F,
+                DayCountContextState::default(),
+            );
+        }
+        if let Some(clock) = self.normal_surface_clock(market) {
+            if clock.get_reference_date() != source_date {
+                return Err(Error::Validation(format!(
+                    "Swaption volatility surface '{}' requires a reference date of {source_date}, got {}",
+                    self.vol_surface_id,
+                    clock.get_reference_date()
+                )));
+            }
+            return Ok(clock);
+        }
+        self.quote_clock(source_date, self.vol_model)
     }
 
     /// Return the model-independent terminal value at or after expiry.
@@ -445,18 +508,14 @@ impl Swaption {
         Ok(unit * inputs.annuity * self.notional.amount())
     }
 
-    /// PV from a resolved quote: the terminal value at or after expiry, else
-    /// the model price on the current forward swap rate.
+    /// Price a live swaption at the explicit quote's option time.
     fn price_resolved_quote(
         &self,
         curves: &MarketContext,
         quote: ResolvedVolatility,
         as_of: Date,
+        time_to_expiry: f64,
     ) -> Result<Money> {
-        if let Some(value) = self.terminal_value(curves, as_of)? {
-            return Ok(value);
-        }
-        let time_to_expiry = self.time_to_expiry(as_of)?;
         let (forward, annuity) = self.forward_and_annuity(curves, as_of)?;
         let pv = self.price_quote_at_raw(GreekInputs {
             forward,
@@ -520,8 +579,11 @@ impl Swaption {
         if let Some(value) = self.terminal_value(market, as_of)? {
             return Ok(value);
         }
-        let quote = self.black_quote(market, volatility, self.time_to_expiry(as_of)?)?;
-        self.price_resolved_quote(market, quote, as_of)
+        let expiry = self
+            .quote_clock(as_of, VolatilityModel::Black)?
+            .expiry_time(self.expiry)?;
+        let quote = self.black_quote(market, volatility, expiry)?;
+        self.price_resolved_quote(market, quote, as_of, expiry)
     }
 
     /// Bachelier PV in absolute normal-volatility units.
@@ -541,13 +603,19 @@ impl Swaption {
         volatility: f64,
         as_of: Date,
     ) -> Result<Money> {
+        let sigma = validate_sigma(volatility)?;
+        if let Some(value) = self.terminal_value(market, as_of)? {
+            return Ok(value);
+        }
         self.price_resolved_quote(
             market,
             ResolvedVolatility {
-                sigma: validate_sigma(volatility)?,
+                sigma,
                 convention: VolatilityConvention::Normal,
             },
             as_of,
+            self.quote_clock(as_of, VolatilityModel::Normal)?
+                .expiry_time(self.expiry)?,
         )
     }
 
@@ -622,7 +690,9 @@ impl Swaption {
             &self.underlying_float_leg.index_id,
             &format_args!("Swaption '{}'", self.id),
         )?;
-        finstack_quant_cashflows::builder::build_periods(fixed.schedule_params(false))
+        finstack_quant_cashflows::builder::build_periods(
+            fixed.schedule_params(self.is_usd_overnight()),
+        )
     }
 
     /// Cash settlement annuity using the par-yield method.
@@ -843,17 +913,18 @@ impl Swaption {
         forward: f64,
         as_of: Date,
     ) -> Result<(ResolvedVolatility, f64)> {
-        let time_to_expiry = self.time_to_expiry(as_of)?;
-        let source_date = self.theta_cube_source_date.unwrap_or(as_of);
-        let source_clock = VolatilityClock::new(
-            source_date,
-            DayCount::Act365F,
-            DayCountContextState::default(),
-        )?;
-        let source_expiry = if self.theta_cube_source_date.is_some() {
-            source_clock.expiry_time(self.expiry)?
+        let source_date = self.theta_vol_source_date.unwrap_or(as_of);
+        let source_clock = self.source_clock(market, source_date)?;
+        let source_expiry = source_clock.expiry_time(self.expiry)?;
+        let time_to_expiry = if source_date == as_of {
+            source_expiry
         } else {
-            time_to_expiry
+            VolatilityClock::new(
+                as_of,
+                source_clock.get_day_count(),
+                source_clock.get_context().clone(),
+            )?
+            .expiry_time(self.expiry)?
         };
         let quote =
             self.resolve_volatility_quote(market, forward, source_expiry, Some(source_clock))?;
@@ -1055,6 +1126,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
         }
     }
 
+    fn default_rate_bump_bp(
+        &self,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> Option<f64> {
+        // SWPM Key Rate Risk uses a 10 bp curve-instrument shift for DV01 and KRR.
+        (model == finstack_quant_valuations_core::pricer::ModelKey::Normal
+            && self.is_usd_overnight())
+        .then_some(10.0)
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }
@@ -1090,9 +1171,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
         rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
-        // Direct dated pricing admits the cube against the opening valuation
-        // before the theta calculator prepares this rolled copy. The held quote
-        // uses the same contractual expiry and source-clock coordinates.
+        // Hold dated volatility at its opening coordinates while model time rolls.
         if rolled_date >= self.expiry
             || (self.sabr_params.is_some()
                 && self
@@ -1100,12 +1179,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
                     .market_quotes
                     .implied_volatility
                     .is_none())
-            || market.get_vol_cube(self.vol_surface_id.as_str()).is_err()
+            || (market.get_vol_cube(self.vol_surface_id.as_str()).is_err()
+                && self.normal_surface_clock(market).is_none())
         {
             return Ok(None);
         }
         let mut rolled = self.clone();
-        rolled.theta_cube_source_date = Some(as_of);
+        rolled.theta_vol_source_date = Some(as_of);
         Ok(Some(Box::new(rolled)))
     }
 

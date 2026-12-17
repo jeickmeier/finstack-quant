@@ -214,17 +214,6 @@ fn test_validate_not_symmetric() {
 }
 
 #[test]
-fn test_validate_not_psd() {
-    // Non-PSD matrix: high correlations that violate PSD constraint
-    let corr = vec![1.0, 0.9, 0.9, 0.9, 1.0, -0.5, 0.9, -0.5, 1.0];
-    let result = validate_correlation_matrix(&corr, 3);
-    assert!(matches!(
-        result,
-        Err(CorrelationError::NotPositiveSemiDefinite { .. })
-    ));
-}
-
-#[test]
 fn test_validate_not_psd_reports_cholesky_failure_row() {
     let corr = vec![1.0, 0.9, 0.9, 0.9, 1.0, -0.5, 0.9, -0.5, 1.0];
     let result = validate_correlation_matrix(&corr, 3);

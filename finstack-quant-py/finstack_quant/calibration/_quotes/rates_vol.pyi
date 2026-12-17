@@ -279,7 +279,10 @@ class RateQuote(_FactoryOnly):
     def __repr__(self) -> str: ...
 
 class CdsQuote(_FactoryOnly):
-    """A single-name CDS market quote feeding a hazard-curve bootstrap.
+    """A CDS market quote feeding a hazard-curve bootstrap.
+
+    A conventional quoted spread carries a fixed running coupon. Calibration
+    converts the spread to clean upfront using a flat hazard at that maturity.
 
     Examples:
     --------
@@ -411,14 +414,14 @@ class CdsQuote(_FactoryOnly):
     @property
     def type(self) -> str:
         """
-        Quote variant: ``"par_spread"`` or ``"upfront"``.
+        Identify the spread or upfront convention used for calibration.
 
         This property does not raise.
 
         Returns
         -------
         str
-            Quote variant: ``"par_spread"`` or ``"upfront"``.
+            One of ``"cds_par_spread"``, ``"cds_quoted_spread"`` or ``"cds_upfront"``.
         """
 
     @property
@@ -483,7 +486,8 @@ class CdsQuote(_FactoryOnly):
         Returns
         -------
         float
-            Running or par spread in basis points per annum.
+            The par spread for par quotes or the fixed running coupon for
+            conventional quoted spreads and upfront quotes, in basis points per annum.
         """
 
     def to_json(self) -> str:
@@ -509,7 +513,9 @@ class CdsQuote(_FactoryOnly):
         Parameters
         ----------
         json : str
-            JSON produced by :meth:`to_json`.
+            JSON produced by :meth:`to_json`. For ``"cds_quoted_spread"``, supply
+            both the conventional ``spread_bp`` and the contractual ``coupon_bp``
+            in basis points alongside the usual par quote fields.
 
         Returns
         -------

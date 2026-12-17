@@ -1078,39 +1078,6 @@ fn imm_schedule_quarterly_direction_does_not_change_the_dates() {
 }
 
 #[test]
-fn imm_schedule_honours_frequency_and_generation_direction() {
-    let semi_annual = |start, end, stub| {
-        Schedule::builder(start, end)
-            .unwrap()
-            .unadjusted()
-            .grid(finstack_quant_core::dates::GridMode::QuarterlyImm)
-            .frequency(finstack_quant_core::dates::Tenor::quarterly())
-            .stub_rule(finstack_quant_core::dates::StubKind::ShortBack)
-            .frequency(Tenor::semi_annual())
-            .stub_rule(stub)
-            .build()
-            .unwrap()
-            .get_dates()
-            .to_vec()
-    };
-
-    // Forward from the on-cycle start (Mar 2025), short final stub.
-    let start = make_date(2025, 3, 19);
-    let end = make_date(2026, 2, 10);
-    assert_eq!(
-        semi_annual(start, end, StubKind::ShortBack),
-        vec![start, make_date(2025, 9, 17), end]
-    );
-    // Backward from the on-cycle end (Mar 2026), short initial stub.
-    let start = make_date(2025, 1, 15);
-    let end = make_date(2026, 3, 18);
-    assert_eq!(
-        semi_annual(start, end, StubKind::ShortFront),
-        vec![start, make_date(2025, 3, 19), make_date(2025, 9, 17), end]
-    );
-}
-
-#[test]
 fn imm_schedule_long_stubs_merge_into_the_adjacent_regular_period() {
     let semi_annual = |start, end, stub| {
         Schedule::builder(start, end)

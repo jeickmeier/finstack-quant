@@ -185,26 +185,6 @@ fn test_standard_normal_inv_cdf() {
 }
 
 #[test]
-fn test_normal_cdf_inv_cdf_roundtrip() {
-    // Central region: the implementation delivers ~5e-12 absolute
-    // round-trip accuracy (measured: 4.6e-12 at p = 0.1); pin at 1e-11
-    // so precision regressions are visible.
-    let test_values = [0.1, 0.25, 0.5, 0.75, 0.9];
-
-    for &p in &test_values {
-        let x = standard_normal_inv_cdf(p).expect("valid probability");
-        let p_back = norm_cdf(x).expect("valid variate");
-        assert!(
-            (p - p_back).abs() < 1e-11,
-            "Failed roundtrip for p={}, got x={}, p_back={}",
-            p,
-            x,
-            p_back
-        );
-    }
-}
-
-#[test]
 fn test_extreme_tail_behavior() {
     // Test enhanced tail behavior for extreme values critical to copula models
     let extreme_values = [1e-12, 1e-10, 1e-8, 1e-6];

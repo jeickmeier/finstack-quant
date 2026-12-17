@@ -11,7 +11,6 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fx::fx_option::{FxDeltaConvention, FxOption};
 use time::macros::date;
 
@@ -122,38 +121,6 @@ fn test_builder_with_explicit_pair_fields() {
 }
 
 #[test]
-fn test_instrument_trait_value() {
-    // Arrange
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act: Call via trait
-    let pv = call.value(&market, as_of).unwrap();
-
-    // Assert
-    assert!(pv.amount() > 0.0);
-    assert_eq!(pv.currency(), QUOTE);
-}
-
-#[test]
-fn test_value_method_returns_positive_pv() {
-    // Arrange
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let pv = call.value(&market, as_of).unwrap();
-
-    // Assert
-    assert!(pv.amount() > 0.0);
-    assert_eq!(pv.currency(), QUOTE);
-}
-
-#[test]
 fn test_value_method_consistency() {
     // Arrange
     let as_of = date!(2024 - 01 - 01);
@@ -171,23 +138,6 @@ fn test_value_method_consistency() {
 }
 
 #[test]
-fn test_compute_greeks_method() {
-    // Arrange
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let greeks = compute_greeks(&call, &market, as_of);
-
-    // Assert
-    assert!(greeks.delta.is_finite());
-    assert!(greeks.gamma >= 0.0);
-    assert!(greeks.vega > 0.0);
-}
-
-#[test]
 fn test_implied_vol_method() {
     // Arrange
     let as_of = date!(2024 - 01 - 01);
@@ -201,57 +151,6 @@ fn test_implied_vol_method() {
 
     // Assert
     assert_approx_eq(iv, 0.15, 1e-6, 1e-6, "IV method should recover market vol");
-}
-
-#[test]
-fn test_price_with_metrics_matches_value() {
-    // Arrange
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm());
-
-    // Act
-    let pv = call.value(&market, as_of).unwrap();
-    let result = call
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    // Assert
-    assert_approx_eq(
-        result.value.amount(),
-        pv.amount(),
-        1e-10,
-        1e-10,
-        "price_with_metrics PV matches value()",
-    );
-}
-
-#[test]
-fn test_pricing_overrides_applied() {
-    // Arrange
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let mut call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
-    let market = build_market_context(as_of, MarketParams::atm()); // Market vol is 15%
-
-    // Act
-    let pv_surface = call.value(&market, as_of).unwrap();
-    call.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.30); // Override to 30%
-    let pv_override = call.value(&market, as_of).unwrap();
-
-    // Assert: Higher vol should increase option PV
-    assert!(
-        pv_override.amount() > pv_surface.amount(),
-        "Override vol should increase PV"
-    );
 }
 
 #[test]

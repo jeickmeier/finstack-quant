@@ -12,7 +12,7 @@
     "last_reviewed_by": "claude",
     "last_reviewed_on": "2026-09-18",
     "review_interval_months": 12,
-    "regen_command": "uv run pytest finstack-quant-py/tests/golden/test_pricing_inflation_swap.py -v -k self_test",
+    "regen_command": "uv run pytest finstack-quant-py/tests/golden/test_pricing.py -v -k usd_5y_zcis_self_test",
     "screenshots": []
   },
   "kind": "pricing",

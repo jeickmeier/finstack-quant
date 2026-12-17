@@ -83,7 +83,9 @@ exists. Replacing a calculator also replaces its declaration.
 
 | Output | Unit and basis |
 | --- | --- |
-| DV01 and PV01 | Signed monetary change per positive basis point. Keep combined, discount-only, projection-only, independently shifted curves and calibrated quote replay separate. A quoted or callable bond can select workout yield or a rate move at fixed OAS. |
+| DV01 and PV01 | Signed monetary change per positive basis point for direct curve shifts. Keep combined, discount-only, projection-only, independently shifted curves and calibrated quote replay separate. A quoted or callable bond can select workout yield or a rate move at fixed OAS. |
+| FRA with `short_rate_quotes` | `dv01` measures the gain per 1 bp decrease in primary quotes. For a term basis curve, `pv01` measures the gain per 1 bp decrease in cash and basis quotes at a fixed primary curve. `forward_pv01` retains the direct projection rate increase convention. |
+| FRA `gamma` | PV curvature in native currency per bp² for the same primary quote or direct curve shock as `dv01`. |
 | CS01 and Hazard01 | Signed monetary change per positive basis point in the specified par spread, Z-spread, option-adjusted spread or hazard intensity. |
 | Theta, carry and their monetary components | Signed totals over a common horizon. `theta_period_days` gives the realized calendar days, including fractional analytical days. For an analytical theta requested with calendar carry it describes theta. Request carry separately to inspect its calendar horizon. |
 | Linear breakeven | Signed target move equal to `-carry_total / sensitivity`. A zero exposure has no unique breakeven. Composites solve on net amounts with a compatible shock and horizon. |
@@ -164,7 +166,11 @@ bump helpers plus `CORRELATION_BUMP`. Spot, volatility, rate, credit-spread and
 yield bump sizes are never hard-coded: calculators resolve them with
 `sensitivities::bump_config::resolve(context)`, which layers
 `metric_pricing_overrides.bump_config` over the `valuations.sensitivities.v1`
-config extension. Option-greek providers receive them as `GreekBumps`. The only
+config extension. The extension overrides the instrument's default for the
+selected pricing model. For example, normal USD overnight swaptions use
+10 bp for rate differences. The shared default is 1 bp. DV01 remains the
+signed change per 1 bp increase in either case. Option-greek providers
+receive the resolved sizes as `GreekBumps`. The only
 public item from `finite_difference.rs` is `bump_surface_vol_absolute`.
 
 ## Adding a metric

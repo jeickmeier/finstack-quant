@@ -206,29 +206,19 @@ fn two_step_envelope(use_parallel: bool) -> CalibrationEnvelope {
     }
 }
 
-#[test]
-fn parallel_execution_batches_independent_discount_steps() {
-    let envelope = two_step_envelope(true);
-    let result = engine::calibrate(&envelope).expect("parallel calibration succeeds");
-    assert!(result.result.report.success);
-    let context = MarketContext::try_from(result.result.final_market).expect("restore context");
-    context
-        .get_discount("USD-OIS-A")
-        .expect("first curve present");
-    context
-        .get_discount("USD-OIS-B")
-        .expect("second curve present");
-}
-
 /// Serial and parallel execution must produce identical results.
 #[test]
 fn parallel_and_sequential_execution_produce_identical_results() {
     let sequential = engine::calibrate(&two_step_envelope(false)).expect("sequential succeeds");
     let parallel = engine::calibrate(&two_step_envelope(true)).expect("parallel succeeds");
 
-    assert_eq!(
+    assert!(
         sequential.result.report.success,
-        parallel.result.report.success
+        "sequential calibration failed"
+    );
+    assert!(
+        parallel.result.report.success,
+        "parallel calibration failed"
     );
     assert_eq!(
         sequential.result.report.residuals, parallel.result.report.residuals,
@@ -243,4 +233,12 @@ fn parallel_and_sequential_execution_produce_identical_results() {
         seq_market, par_market,
         "serial and parallel calibrated markets must be identical"
     );
+
+    let context = MarketContext::try_from(parallel.result.final_market).expect("restore context");
+    context
+        .get_discount("USD-OIS-A")
+        .expect("first curve present");
+    context
+        .get_discount("USD-OIS-B")
+        .expect("second curve present");
 }

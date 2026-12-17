@@ -84,18 +84,16 @@ def test_pricing_validation_rejects_invalid_metric_models(selectors: dict[str, s
         validate_fixture(path, fixture)
 
 
-def test_pricing_validation_rejects_invalid_instrument() -> None:
+def test_pricing_validation_rejects_invalid_instrument(monkeypatch: pytest.MonkeyPatch) -> None:
     path, fixture = _deposit_fixture()
-    fixture.body["instrument"] = {
-        "schema": "finstack_quant.instrument/1",
-        "instrument": {
-            "type": "deposit",
-            "spec": {},
-        },
-    }
+    # Warm the schema cache, then invalidate the same payload before dispatch.
+    validate_fixture(path, fixture)
+    fixture.body["instrument"]["instrument"]["spec"].clear()
 
-    with pytest.raises(AssertionError, match="instrument"):
-        validate_fixture(path, fixture)
+    monkeypatch.setattr(GoldenFixture, "from_path", lambda _path: fixture)
+    monkeypatch.setattr(golden_conftest, "_load_runner", lambda _domain: pytest.fail("dispatched malformed input"))
+    with pytest.raises(AssertionError, match=r"instrument_json failed instrument\.schema\.json validation"):
+        golden_conftest.run_golden(path.relative_to(DATA_ROOTS["pricing"]).as_posix())
 
 
 def test_pricing_validation_rejects_unknown_metric_name() -> None:
@@ -142,6 +140,15 @@ def test_allowlisted_metric_mismatch_is_reported_not_fatal(monkeypatch: pytest.M
 
     with pytest.warns(golden_conftest.ExpectedUnresolvedWarning, match="expected unresolved"):
         golden_conftest.run_golden(relative)
+
+
+def test_allowlist_cannot_hide_a_larger_or_nonfinite_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    relative, fixture, actuals = _deposit_actuals()
+    _patch_golden_run(monkeypatch, relative, actuals, {"npv": _unresolved_entry("npv")})
+    for gap in (101.0, -101.0, float("nan"), float("inf"), float("-inf")):
+        actuals["npv"] = fixture.expected["npv"] + gap
+        with pytest.raises(AssertionError, match="npv"):
+            golden_conftest.run_golden(relative)
 
 
 def test_allowlisted_metric_pass_is_stale_and_fails(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,6 +208,7 @@ def test_missing_allowlisted_fixture_fails_stale(monkeypatch: pytest.MonkeyPatch
                             "metric": "npv",
                             "reason": "known independent benchmark gap",
                             "evidence": "expected 1, actual 2",
+                            "max_abs_diff": 1.0,
                         }
                     ],
                 }
@@ -328,6 +336,15 @@ def test_unresolved_parser_rejects_invalid_types() -> None:
             golden_conftest._parse_unresolved_allowlist(payload)
 
 
+def test_unresolved_parser_requires_a_positive_finite_gap() -> None:
+    payload = _valid_allowlist_payload()
+    metric = payload["fixtures"][0]["metrics"][0]
+    for invalid in (None, True, "1", -1, 0, float("inf"), float("nan")):
+        metric["max_abs_diff"] = invalid
+        with pytest.raises(ValueError, match="max_abs_diff"):
+            golden_conftest._parse_unresolved_allowlist(payload)
+
+
 def test_unresolved_parser_rejects_duplicate_fixture_and_metric_entries() -> None:
     duplicate_fixture = _valid_allowlist_payload()
     duplicate_fixture["fixtures"].append(deepcopy(duplicate_fixture["fixtures"][0]))
@@ -385,7 +402,7 @@ def test_multiple_unresolved_warnings_are_sorted_by_metric(
     assert ["::dv01:" in messages[0], "::npv:" in messages[1]] == [True, True]
 
 
-def _deposit_fixture() -> tuple[object, GoldenFixture]:
+def _deposit_fixture() -> tuple[Path, GoldenFixture]:
     path = DATA_ROOTS["pricing"] / "pricing/quantlib/deposit/usd_deposit_3m.json"
     fixture = GoldenFixture.from_path(path)
     fixture.body = deepcopy(fixture.body)
@@ -404,6 +421,7 @@ def _valid_allowlist_payload() -> dict:
                         "metric": "npv",
                         "reason": "known benchmark gap",
                         "evidence": "expected 1, actual 2",
+                        "max_abs_diff": 1.0,
                     }
                 ],
             }
@@ -421,7 +439,8 @@ def _unresolved_entry(metric: str) -> golden_conftest.UnresolvedMetric:
     return golden_conftest.UnresolvedMetric(
         metric=metric,
         reason="known independent benchmark gap",
-        evidence="expected 1, actual 2",
+        evidence="absolute difference up to 100",
+        max_abs_diff=100.0,
     )
 
 
@@ -431,6 +450,8 @@ def _patch_golden_run(
     actuals: dict[str, float],
     metrics: dict[str, golden_conftest.UnresolvedMetric],
 ) -> None:
+    # Synthetic mismatches must never replace a real run's row in the analyst report.
+    monkeypatch.setattr(golden_conftest, "_write_comparison_csv", lambda _path, _results: None)
     monkeypatch.setattr(
         golden_conftest,
         "_known_unresolved_metrics",

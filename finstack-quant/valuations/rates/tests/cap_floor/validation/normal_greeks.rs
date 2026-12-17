@@ -144,30 +144,6 @@ fn live_zero_volatility_coupon_risk_is_unavailable_but_the_cap_still_prices() {
 }
 
 #[test]
-fn normal_cap_delta_positive() {
-    let as_of = date!(2024 - 01 - 01);
-    let cap = create_normal_cap(as_of, date!(2027 - 01 - 01), 0.05);
-    let ctx = normal_market(as_of, 0.05);
-
-    let result = cap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let delta = *result.measures.get("delta").unwrap();
-
-    assert!(
-        delta > 0.0,
-        "Normal cap delta should be positive: {}",
-        delta
-    );
-    assert!(delta.is_finite(), "Normal cap delta should be finite");
-}
-
-#[test]
 fn normal_floor_delta_negative() {
     let as_of = date!(2024 - 01 - 01);
     let floor = create_normal_floor(as_of, date!(2027 - 01 - 01), 0.05);
@@ -494,54 +470,36 @@ fn normal_delta_increases_with_moneyness() {
     let end = date!(2027 - 01 - 01);
     let ctx = normal_market(as_of, 0.05);
 
-    let otm_cap = create_normal_cap(as_of, end, 0.08);
-    let atm_cap = create_normal_cap(as_of, end, 0.05);
-    let itm_cap = create_normal_cap(as_of, end, 0.02);
-
-    let otm_delta = *otm_cap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("delta")
-        .unwrap();
-    let atm_delta = *atm_cap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("delta")
-        .unwrap();
-    let itm_delta = *itm_cap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("delta")
-        .unwrap();
+    let delta = |strike| {
+        let cap = create_normal_cap(as_of, end, strike);
+        let result = cap
+            .price_with_metrics(
+                &ctx,
+                as_of,
+                &[MetricId::Delta],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .unwrap();
+        *result.measures.get("delta").unwrap()
+    };
+    let otm_delta = delta(0.08);
+    let atm_delta = delta(0.05);
+    let itm_delta = delta(0.02);
 
     assert!(
+        atm_delta.is_finite(),
+        "Normal ATM cap delta should be finite"
+    );
+    assert!(
+        atm_delta > 0.0,
+        "Normal ATM cap delta should be positive: {atm_delta}"
+    );
+    assert!(
         itm_delta > atm_delta,
-        "Normal ITM delta ({}) > ATM ({})",
-        itm_delta,
-        atm_delta
+        "Normal ITM delta ({itm_delta}) > ATM ({atm_delta})"
     );
     assert!(
         atm_delta > otm_delta,
-        "Normal ATM delta ({}) > OTM ({})",
-        atm_delta,
-        otm_delta
+        "Normal ATM delta ({atm_delta}) > OTM ({otm_delta})"
     );
 }

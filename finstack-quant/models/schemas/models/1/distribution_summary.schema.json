@@ -815,6 +815,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Five-number summary of a named monetary population.",
+  "examples": [
+    {
+      "count": 4,
+      "currency": "USD",
+      "max": 10.0,
+      "median": 0.0,
+      "min": 0.0,
+      "percentile_25": 0.0,
+      "percentile_75": 2.5,
+      "population": "estimator_groups"
+    }
+  ],
   "properties": {
     "count": {
       "description": "Number of observations contributing to the quantiles.",

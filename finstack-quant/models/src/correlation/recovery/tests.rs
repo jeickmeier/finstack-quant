@@ -108,9 +108,3 @@ fn test_recovery_spec_rejects_frye_variant() {
 
     assert!(err.to_string().contains("unknown variant"));
 }
-
-#[test]
-fn test_lgd_calculation() {
-    let model = ConstantRecovery::new(0.40).expect("valid model inputs");
-    assert!((model.lgd() - 0.60).abs() < 1e-10);
-}

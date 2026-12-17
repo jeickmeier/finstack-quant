@@ -222,6 +222,16 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_default_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Stochastic default model specification.",
+  "examples": [
+    {
+      "base_cdr": 0.02,
+      "copula_spec": {
+        "type": "gaussian"
+      },
+      "correlation": 0.16,
+      "model": "copula"
+    }
+  ],
   "oneOf": [
     {
       "description": "Use deterministic default model (no stochastic component).",

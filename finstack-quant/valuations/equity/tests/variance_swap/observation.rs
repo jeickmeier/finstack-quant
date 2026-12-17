@@ -16,55 +16,20 @@ fn test_observation_dates_includes_start_and_maturity() {
     let dates = swap.observation_dates().expect("observation schedule");
 
     // Assert
-    assert!(!dates.is_empty());
-    assert_eq!(dates.first().copied(), Some(swap.start_date));
-    assert_eq!(dates.last().copied(), Some(swap.maturity));
-}
-
-#[test]
-fn test_observation_dates_are_monotonically_increasing() {
-    // Arrange
-    let swap = sample_swap(PayReceive::Receive);
-
-    // Act
-    let dates = swap.observation_dates().expect("observation schedule");
-
-    // Assert
-    assert!(dates.len() >= 2);
-    for window in dates.windows(2) {
-        assert!(window[0] < window[1], "Dates must be strictly increasing");
-    }
-}
-
-#[test]
-fn test_observation_dates_daily_frequency_generates_many_dates() {
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::daily();
-
-    // Act
-    let dates = swap.observation_dates().expect("observation schedule");
-
-    // Assert
-    // 3 months ~= 90 days
+    assert_eq!(swap.observation_frequency, Tenor::daily());
     assert!(
         dates.len() > 60,
-        "Daily frequency should generate many observations"
+        "Expected over 60 daily observations, got {}",
+        dates.len()
     );
-}
-
-#[test]
-fn test_observation_dates_weekly_frequency() {
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::weekly();
-
-    // Act
-    let dates = swap.observation_dates().expect("observation schedule");
-
-    // Assert
-    // 3 months ~= 13 weeks
-    assert!(dates.len() >= 10 && dates.len() <= 15);
+    for window in dates.windows(2) {
+        assert!(
+            (window[1] - window[0]).whole_days() >= 1,
+            "Observation dates must be strictly increasing, got {window:?}"
+        );
+    }
+    assert_eq!(dates.first().copied(), Some(swap.start_date));
+    assert_eq!(dates.last().copied(), Some(swap.maturity));
 }
 
 #[test]
@@ -109,19 +74,6 @@ fn test_realized_variance_rejects_missing_exact_observation() {
 }
 
 // Annualization Factor Tests
-
-#[test]
-fn test_annualization_factor_daily_equals_252() {
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::daily();
-
-    // Act
-    let factor = swap.annualization_factor();
-
-    // Assert
-    assert_eq!(factor, 252.0);
-}
 
 #[test]
 fn test_annualization_factor_weekly_uses_calendar_weeks() {
@@ -262,37 +214,23 @@ fn test_realized_fraction_by_observations_boundaries() {
 }
 
 #[test]
-fn test_realized_fraction_by_observations_increases_with_time() {
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::weekly();
-    let dates = swap.observation_dates().expect("observation schedule");
-    let mid_idx = dates.len() / 2;
-    let mid_date = dates[mid_idx];
-
-    // Act
-    let frac_start = swap
-        .realized_fraction_by_observations(swap.start_date)
-        .expect("start fraction");
-    let frac_mid = swap
-        .realized_fraction_by_observations(mid_date)
-        .expect("mid fraction");
-    let frac_end = swap
-        .realized_fraction_by_observations(swap.maturity)
-        .expect("maturity fraction");
-
-    // Assert
-    assert!(frac_start < frac_mid);
-    assert!(frac_mid < frac_end);
-}
-
-#[test]
 fn test_realized_fraction_by_observations_matches_observation_count() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
     let dates = swap.observation_dates().expect("observation schedule");
+    assert!(
+        (10..=15).contains(&dates.len()),
+        "Expected 10–15 weekly observations, got {}",
+        dates.len()
+    );
     let as_of = dates[dates.len() / 2];
+    let start_fraction = swap
+        .realized_fraction_by_observations(swap.start_date)
+        .expect("start fraction");
+    let end_fraction = swap
+        .realized_fraction_by_observations(swap.maturity)
+        .expect("maturity fraction");
 
     // Act
     let fraction = swap
@@ -302,6 +240,8 @@ fn test_realized_fraction_by_observations_matches_observation_count() {
         (dates.iter().filter(|&&d| d <= as_of).count() - 1) as f64 / (dates.len() - 1) as f64;
 
     // Assert
+    assert!(start_fraction < fraction);
+    assert!(fraction < end_fraction);
     assert!((fraction - manual_frac).abs() < EPSILON);
 }
 

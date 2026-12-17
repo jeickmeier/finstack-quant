@@ -1368,6 +1368,7 @@
     "recovery_rate",
     "scenario_pricing_overrides",
     "settlement",
+    "spread_model",
     "strike",
     "strike_index_factor",
     "underlying_convention",
@@ -1376,6 +1377,7 @@
     "underlying_start_date",
     "vol_surface_id"
   ],
+  "CdsOptionSpreadModel": [],
   "CdsOptionStrike": [],
   "CdsQuote": ["convention", "entity", "id", "pillar", "recovery_rate", "type"],
   "CdsTradeParams": [
@@ -4824,6 +4826,7 @@
   "HazardCurveSolveConfig": [
     "hazard_hard_max",
     "hazard_hard_min",
+    "index_settlement",
     "validation_tolerance",
     "weighting_scheme"
   ],
@@ -8168,6 +8171,8 @@
   "ShockMagnitude": ["kind", "unit"],
   "ShockNode": ["tenor", "value"],
   "ShockUnit": [],
+  "ShortRatePeriod": ["end", "rate", "start"],
+  "ShortRateQuotes": ["basis", "currency", "discount_curve_id", "periods"],
   "ShortRateTreeModel": [],
   "Side": ["kind"],
   "SifmaSettlementClass": [],
@@ -8657,6 +8662,15 @@
   "TenorMatchMode": [],
   "TenorUnit": [],
   "Term": ["kind", "name", "penalties", "scope"],
+  "TermBasisQuotes": [
+    "calendar_id",
+    "cash_rate",
+    "end",
+    "first_end",
+    "overnight_payment_lag",
+    "spot",
+    "spread"
+  ],
   "TermLoan": [
     "amortization",
     "attributes",

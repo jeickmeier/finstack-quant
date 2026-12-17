@@ -40,10 +40,11 @@ impl MetricCalculator for CdsIndexDv01Calculator {
             // any single constituent curve, so constituents replay unchanged.
             IndexPricing::Constituents => None,
         };
+        let market = super::replay::spread_risk_market(context, &idx, &synthetic, "dv01")?;
         let hazards = idx
             .credit_curve_ids()
             .iter()
-            .map(|curve_id| context.curves.get_hazard(curve_id.as_str()))
+            .map(|curve_id| market.get_hazard(curve_id.as_str()))
             .collect::<Result<Vec<_>>>()?;
 
         let reprice = |context: &MetricContext, shock: DiscountShock<'_>| -> Result<f64> {

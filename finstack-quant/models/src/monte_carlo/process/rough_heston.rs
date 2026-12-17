@@ -516,6 +516,7 @@ mod tests {
 
         assert_eq!(process.dim(), 2);
         assert_eq!(process.num_factors(), 3);
+        assert_eq!(process.metadata().process_type, "RoughHeston");
     }
 
     #[test]
@@ -551,24 +552,5 @@ mod tests {
         assert!((diffusion[0] - 20.0).abs() < 1e-10);
         // v diffusion: σᵥ √v = 0.3 × 0.2 = 0.06
         assert!((diffusion[1] - 0.06).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_metadata_name() {
-        let process = RoughHestonProcess::new(RoughHestonParams {
-            r: 0.05,
-            q: 0.02,
-            hurst: make_hurst(0.1),
-            model: HestonParams {
-                v0: 0.04,
-                kappa: 2.0,
-                theta: 0.04,
-                vol_of_vol: 0.3,
-                rho: -0.7,
-            },
-        });
-
-        let meta = process.metadata();
-        assert_eq!(meta.process_type, "RoughHeston");
     }
 }

@@ -459,31 +459,6 @@ fn scoring_single_dimension_univariate() {
 }
 
 #[test]
-fn scoring_regression_dimension() {
-    let universe = make_universe();
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 330.0, 6_500.0);
-    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
-
-    let dimensions = vec![ScoringDimension {
-        label: "Spread vs Leverage".to_string(),
-        y_extractor: MetricExtractor::Named("oas_bp".to_string()),
-        x_extractor: Some(MetricExtractor::Named("leverage".to_string())),
-        weight: 1.0,
-        direction: ScoreDirection::default(),
-    }];
-
-    let result = score_relative_value(&peer_set, &dimensions).expect("scoring should succeed");
-
-    let dim = &result.dimensions[0];
-    assert!(
-        dim.regression_residual.is_some(),
-        "Regression residual should be present"
-    );
-    assert!(dim.r_squared.is_some(), "R-squared should be present");
-    assert!(result.confidence > 0.0, "Confidence should be positive");
-}
-
-#[test]
 fn scoring_regression_positive_residual_is_cheap() {
     let peers = vec![
         make_company("A", "Energy", "BB", "US", 1.0, 110.0, 5_000.0),
@@ -616,6 +591,14 @@ fn serde_relative_value_result_roundtrip() {
     }];
 
     let result = score_relative_value(&peer_set, &dimensions).expect("scoring");
+
+    let dim = &result.dimensions[0];
+    assert!(
+        dim.regression_residual.is_some(),
+        "Regression residual should be present"
+    );
+    assert!(dim.r_squared.is_some(), "R-squared should be present");
+    assert!(result.confidence > 0.0, "Confidence should be positive");
 
     let json = serde_json::to_string(&result).expect("serialize RelativeValueResult");
     let deserialized: RelativeValueResult =

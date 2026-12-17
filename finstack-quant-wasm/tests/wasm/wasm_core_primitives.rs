@@ -100,14 +100,11 @@ fn create_date_invalid_month() {
 }
 
 #[wasm_bindgen_test]
-fn create_date_valid() {
-    let e = create_date(JsValue::from(2024), JsValue::from(1), JsValue::from(15)).expect("valid");
-    assert_eq!(e, jan15());
-}
-
-#[wasm_bindgen_test]
 fn date_from_epoch_days_roundtrip() {
-    let parts = date_from_epoch_days(JsValue::from(jan15())).expect("valid");
+    let epoch =
+        create_date(JsValue::from(2024), JsValue::from(1), JsValue::from(15)).expect("valid");
+    assert_eq!(epoch, jan15());
+    let parts = date_from_epoch_days(JsValue::from(epoch)).expect("valid");
     assert_eq!(parts, vec![2024, 1, 15]);
 }
 

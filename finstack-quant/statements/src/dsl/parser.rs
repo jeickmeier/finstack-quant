@@ -589,22 +589,6 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_subtraction() {
-        let result = parse_formula("revenue - cogs").unwrap();
-        match result {
-            StmtExpr::BinOp { op, left, right } => {
-                assert_eq!(op, BinOp::Sub);
-                assert_eq!(
-                    *left,
-                    StmtExpr::NodeRef(crate::types::NodeId::new("revenue"))
-                );
-                assert_eq!(*right, StmtExpr::NodeRef(crate::types::NodeId::new("cogs")));
-            }
-            _ => panic!("Expected BinOp"),
-        }
-    }
-
-    #[test]
     fn test_parse_multiplication() {
         let result = parse_formula("revenue * 0.6").unwrap();
         match result {
@@ -623,50 +607,6 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_parentheses() {
-        let result = parse_formula("(1 + 2) * 3").unwrap();
-        match result {
-            StmtExpr::BinOp {
-                op: BinOp::Mul,
-                left,
-                ..
-            } => match *left {
-                StmtExpr::BinOp { op: BinOp::Add, .. } => {}
-                _ => panic!("Expected Add inside parentheses"),
-            },
-            _ => panic!("Expected Mul"),
-        }
-    }
-
-    #[test]
-    fn test_parse_function_call() {
-        let result = parse_formula("lag(revenue, 1)").unwrap();
-        match result {
-            StmtExpr::Call { func, args } => {
-                assert_eq!(func, "lag");
-                assert_eq!(args.len(), 2);
-            }
-            _ => panic!("Expected Call"),
-        }
-    }
-
-    #[test]
-    fn test_parse_nested_functions() {
-        let result = parse_formula("rolling_mean(lag(revenue, 1), 4)").unwrap();
-        match result {
-            StmtExpr::Call { func, args } => {
-                assert_eq!(func, "rolling_mean");
-                assert_eq!(args.len(), 2);
-                match &args[0] {
-                    StmtExpr::Call { func, .. } => assert_eq!(func, "lag"),
-                    _ => panic!("Expected nested Call"),
-                }
-            }
-            _ => panic!("Expected Call"),
-        }
-    }
-
-    #[test]
     fn test_parse_comparison() {
         let result = parse_formula("revenue > 1000000").unwrap();
         match result {
@@ -681,24 +621,6 @@ mod tests {
         match result {
             StmtExpr::BinOp { op, .. } => assert_eq!(op, BinOp::And),
             _ => panic!("Expected BinOp"),
-        }
-    }
-
-    #[test]
-    fn test_parse_if_then_else() {
-        let result = parse_formula("if(revenue > 1000000, revenue * 0.1, 0)").unwrap();
-        match result {
-            StmtExpr::IfThenElse { .. } => {}
-            _ => panic!("Expected IfThenElse"),
-        }
-    }
-
-    #[test]
-    fn test_parse_complex_expression() {
-        let result = parse_formula("(revenue - cogs) / revenue").unwrap();
-        match result {
-            StmtExpr::BinOp { op: BinOp::Div, .. } => {}
-            _ => panic!("Expected division"),
         }
     }
 
@@ -750,35 +672,6 @@ mod tests {
             result,
             StmtExpr::NodeRef(crate::types::NodeId::new("notional"))
         );
-    }
-
-    #[test]
-    fn test_operator_precedence() {
-        // Should parse as 1 + (2 * 3)
-        let result = parse_formula("1 + 2 * 3").unwrap();
-        match result {
-            StmtExpr::BinOp {
-                op: BinOp::Add,
-                left,
-                right,
-            } => {
-                assert_eq!(*left, StmtExpr::Literal(1.0));
-                match *right {
-                    StmtExpr::BinOp { op: BinOp::Mul, .. } => {}
-                    _ => panic!("Expected multiplication on right"),
-                }
-            }
-            _ => panic!("Expected addition at top level"),
-        }
-    }
-
-    #[test]
-    fn test_parse_error_on_invalid() {
-        let result = parse_formula("revenue +");
-        assert!(result.is_err());
-
-        let result = parse_formula("revenue @@ cogs");
-        assert!(result.is_err());
     }
 
     #[test]

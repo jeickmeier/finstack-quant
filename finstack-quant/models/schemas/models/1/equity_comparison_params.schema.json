@@ -10,6 +10,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Explicit path, monitoring, work and replay controls for one PIK election.",
+  "examples": [
+    {
+      "asset_vol": 0.0,
+      "horizon": 1.0,
+      "paths": 1,
+      "risk_free_rate": 0.03,
+      "seed": "42",
+      "steps": 1,
+      "stream": "0",
+      "work_budget": 1
+    }
+  ],
   "properties": {
     "asset_vol": {
       "description": "Nonnegative annual decimal volatility of assets.",

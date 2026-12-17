@@ -1301,9 +1301,14 @@ fn valuation_provenance(
     with_metrics: bool,
     market_dependencies: crate::instruments::MarketDependencies,
 ) -> finstack_quant_core::Result<crate::results::ValuationProvenance> {
-    let overrides = instrument.get_metric_pricing_overrides();
     let sensitivity_bumps = if with_metrics {
-        Some(crate::metrics::sensitivities::bump_config::resolve_sensitivity_bumps(cfg, overrides)?)
+        Some(
+            crate::metrics::sensitivities::bump_config::resolve_sensitivity_bumps(
+                cfg,
+                instrument.get_metric_pricing_overrides(),
+                instrument.default_rate_bump_bp(model),
+            )?,
+        )
     } else {
         None
     };

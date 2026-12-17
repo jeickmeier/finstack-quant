@@ -85,26 +85,14 @@ fn unsupported_residual_policy_is_rejected() {
 }
 
 #[test]
-fn test_unmatched_policy_serde() {
-    let policy = UnmatchedPolicy::Strict;
-    let json_result = serde_json::to_string(&policy);
-    assert!(json_result.is_ok());
-    let Ok(json) = json_result else {
-        return;
-    };
-
-    let back_result: Result<UnmatchedPolicy, _> = serde_json::from_str(&json);
-    assert!(back_result.is_ok());
-    let Ok(back) = back_result else {
-        return;
-    };
-    assert_eq!(policy, back);
-}
-
-#[test]
 fn unmatched_policy_serializes_snake_case_and_rejects_pascal_case() {
-    let json = serde_json::to_string(&UnmatchedPolicy::Strict).unwrap_or_default();
+    let policy = UnmatchedPolicy::Strict;
+    let json = serde_json::to_string(&policy).expect("serialize Strict");
     assert_eq!(json, "\"strict\"");
+    assert_eq!(
+        serde_json::from_str::<UnmatchedPolicy>(&json).expect("deserialize Strict"),
+        policy
+    );
     assert!(serde_json::from_str::<UnmatchedPolicy>("\"Residual\"").is_err());
 }
 

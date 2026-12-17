@@ -142,37 +142,6 @@ mod tests {
     use std::sync::Arc;
     use time::macros::date;
 
-    /// A 2-year 10% semi-annual bullet at par-100 has XIRR close to 10%.
-    ///
-    /// (30/360 coupons give a coupon of exactly 5.0 per period, so the XIRR
-    /// is very close to but not necessarily exactly 10% due to day-count basis.)
-    #[test]
-    fn xirr_to_maturity_for_par_10pct_2y_is_near_10pct() {
-        let bond = Bond::fixed(
-            "X",
-            Money::from((100_i64, Currency::USD)),
-            Rate::from_percent(10.0).expect("valid rate fixture"),
-            date!(2024 - 01 - 15),
-            date!(2026 - 01 - 15),
-            finstack_quant_core::dates::StubKind::ShortFront,
-            "USD-OIS",
-        )
-        .unwrap();
-
-        let curves = Arc::new(MarketContext::new());
-        let mut ctx = MetricContext::new(
-            Arc::new(bond),
-            curves,
-            date!(2024 - 01 - 15),
-            Money::from((100_i64, Currency::USD)),
-            MetricContext::default_config(),
-        );
-
-        let r = XirrCalculator.calculate(&mut ctx).unwrap();
-        // Par bond: XIRR should be close to the coupon rate (within 50bp of 10%).
-        assert!(r > 0.09 && r < 0.11, "expected XIRR ≈ 10%, got {:.4}", r);
-    }
-
     /// Bullet bond without call options: to-worst XIRR equals to-maturity XIRR.
     #[test]
     fn xirr_to_worst_equals_to_maturity_for_bullet_bond() {
@@ -197,6 +166,10 @@ mod tests {
         );
 
         let xirr_mat = XirrCalculator.calculate(&mut ctx).unwrap();
+        assert!(
+            xirr_mat > 0.09 && xirr_mat < 0.11,
+            "Expected XIRR near 10% for the two-year par bond, got {xirr_mat:.4}"
+        );
         let xirr_worst = XirrToWorstCalculator.calculate(&mut ctx).unwrap();
         assert!(
             (xirr_mat - xirr_worst).abs() < 1e-9,

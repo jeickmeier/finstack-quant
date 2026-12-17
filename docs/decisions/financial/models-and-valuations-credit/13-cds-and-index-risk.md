@@ -5,6 +5,13 @@
 > hazard rates used for pricing. The frozen-intensity election in this record
 > is withdrawn, and a hazard curve with no quotes to replay is an error. See
 > [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+>
+> **CDS index implementation, 2026-12-16.** For a single index curve
+> containing upfront quotes, sections 4 and 5 use the fitted par spreads
+> at the original pillars as the observations held fixed for parallel
+> DV01, bucketed DV01 and Recovery01. The original prices still determine
+> the base valuation. Spread-only curves and constituent curves retain
+> their original quotes. See the [CDX reconciliation](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_index/RECONCILIATION.md).
 
 - Decision status: **Accepted — complete checked CDS and index risk package, 2026-11-13**.
 - Implementation status: Current behavior observed below. The accepted contract requires Rust, calibration, margin, host and index reconciliation.

@@ -135,10 +135,10 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43; CdsOption(knocksOut=false) with BlackCdsOptionEngine at 1% volatility on a CDS from 2026-06-22 to 2031-06-20 (IsdaCdsEngine), flat 1% Actual/365F hazard and flat 2% continuous Actual/365F discount curve. Strike and running coupon 100bp against a forward near 59bp, so the Black value is zero and the price is the front-end protection. Finstack's option value away from this limit follows the Bloomberg CDSO model and is not comparable to QuantLib's frozen-annuity Black.",
+    "source_detail": "QuantLib 1.43; CdsOption(knocksOut=false) with BlackCdsOptionEngine at 1% volatility on a CDS from 2026-06-22 to 2031-06-20 (IsdaCdsEngine), flat 1% Actual/365F hazard and flat 2% continuous Actual/365F discount curve. Strike and running coupon 100bp against a forward near 59bp, so the Black value is zero and the price is the front-end protection. Finstack's option value away from this limit follows the dated spread quadrature model and is not comparable to QuantLib's frozen-annuity Black.",
     "valuation_date": "2026-01-05"
   },
-  "model": "bloomberg_cdso",
+  "model": "cds_spread_quadrature",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "dv01": {

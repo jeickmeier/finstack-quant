@@ -3,6 +3,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Validated constant-parameter Hull-White one-factor model.",
+  "examples": [
+    {
+      "kappa": 0.03,
+      "sigma": 0.01
+    }
+  ],
   "properties": {
     "kappa": {
       "format": "double",

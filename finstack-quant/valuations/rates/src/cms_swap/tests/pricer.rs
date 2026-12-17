@@ -614,30 +614,6 @@ fn single_fixing_cms_swap(cms_tenor_years: u32, fixing: Date, payment: Date) -> 
         .expect("CMS swap should build")
 }
 
-/// Replication must price the CMS leg ABOVE the linear (no-convexity) leg:
-/// static replication carries the full convexity of E^{pay}[S] > F
-/// (Andersen-Piterbarg §16.2).
-#[test]
-fn replication_cms_leg_exceeds_linear_forward_leg() {
-    let as_of = date(2025, 1, 1);
-    let swap = single_fixing_cms_swap(20, date(2030, 1, 1), date(2030, 4, 1));
-    let market = cms_market_with_vol(as_of, 0.30);
-
-    let linear = CmsSwapPricer
-        .price_internal_with_convexity(&swap, &market, as_of, 0.0)
-        .expect("linear PV")
-        .amount();
-    let repl = CmsSwapReplicationPricer
-        .price_internal(&swap, &market, as_of)
-        .expect("replication PV")
-        .amount();
-
-    assert!(
-        repl > linear + 1.0,
-        "static replication must add positive CMS convexity: repl={repl}, linear={linear}"
-    );
-}
-
 /// Short tenor / low vol: the first-order Hagan adjustment is accurate, so
 /// replication must agree closely (sub-basis-point in rate terms on a
 /// 0.25-accrual coupon: $25 per bp of rate on $1M × 0.25).
@@ -672,6 +648,10 @@ fn replication_exceeds_hagan_for_long_tenor_high_vol() {
     let swap = single_fixing_cms_swap(20, date(2030, 1, 1), date(2030, 4, 1));
     let market = cms_market_with_vol(as_of, 0.30);
 
+    let linear = CmsSwapPricer
+        .price_internal_with_convexity(&swap, &market, as_of, 0.0)
+        .expect("linear PV")
+        .amount();
     let hagan = CmsSwapPricer
         .price_internal_with_convexity(&swap, &market, as_of, 1.0)
         .expect("hagan PV")
@@ -680,6 +660,12 @@ fn replication_exceeds_hagan_for_long_tenor_high_vol() {
         .price_internal(&swap, &market, as_of)
         .expect("replication PV")
         .amount();
+
+    // Static replication should also exceed the linear, zero-convexity leg.
+    assert!(
+        repl > linear + 1.0,
+        "static replication must add positive CMS convexity: repl={repl}, linear={linear}"
+    );
 
     // Gap in rate terms: PV / (accrual × notional × df). Use df ≈ 1 bound;
     // require > 0.5bp and < 100bp (sanity).

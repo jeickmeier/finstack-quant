@@ -85,11 +85,6 @@ fn failed_rough_heston_nodes_remain_visible() {
 }
 
 #[test]
-fn valid_params() {
-    assert!(RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).is_ok());
-}
-
-#[test]
 fn rejects_invalid_v0() {
     assert!(RoughHestonFourierParams::new(0.0, 2.0, 0.04, 0.3, -0.7, 0.1).is_err());
     assert!(RoughHestonFourierParams::new(-0.01, 2.0, 0.04, 0.3, -0.7, 0.1).is_err());
@@ -302,24 +297,6 @@ fn char_func_martingale_property() {
 
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
-fn call_price_positive_and_bounded() {
-    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    let call = price(&params, 100.0, 100.0, 0.05, 0.0, 1.0, true);
-    assert!(call > 0.0, "Call should be positive, got {call}");
-    assert!(call < 100.0, "Call should be < spot, got {call}");
-}
-
-#[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
-fn put_price_positive_and_bounded() {
-    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    let put = price(&params, 100.0, 100.0, 0.05, 0.0, 1.0, false);
-    assert!(put > 0.0, "Put should be positive, got {put}");
-    assert!(put < 100.0, "Put should be < strike, got {put}");
-}
-
-#[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
 fn put_call_parity() {
     let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
     let s = 100.0;
@@ -342,26 +319,28 @@ fn put_call_parity() {
 
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
-fn moneyness_ordering() {
+fn strike_grid_preserves_price_bounds_and_ordering() {
     let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    let itm = price(&params, 100.0, 90.0, 0.05, 0.0, 1.0, true);
-    let atm = price(&params, 100.0, 100.0, 0.05, 0.0, 1.0, true);
-    let otm = price(&params, 100.0, 110.0, 0.05, 0.0, 1.0, true);
-
-    assert!(itm > atm, "ITM > ATM: {itm:.4} vs {atm:.4}");
-    assert!(atm > otm, "ATM > OTM: {atm:.4} vs {otm:.4}");
-}
-
-#[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
-fn prices_non_negative() {
-    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    for &k in &[80.0, 90.0, 100.0, 110.0, 120.0] {
+    let prices = [80.0, 90.0, 100.0, 110.0, 120.0].map(|k| {
         let call = price(&params, 100.0, k, 0.05, 0.0, 1.0, true);
         let put = price(&params, 100.0, k, 0.05, 0.0, 1.0, false);
         assert!(call >= 0.0, "Negative call for K={k}: {call}");
         assert!(put >= 0.0, "Negative put for K={k}: {put}");
-    }
+        (call, put)
+    });
+    let [_, (itm, _), (atm, put), (otm, _), _] = prices;
+    assert!(atm > 0.0, "Call should be positive, got {atm}");
+    assert!(atm < 100.0, "Call should be < spot, got {atm}");
+    assert!(put > 0.0, "Put should be positive, got {put}");
+    assert!(put < 100.0, "Put should be < strike, got {put}");
+    assert!(itm > atm, "ITM > ATM: {itm:.4} vs {atm:.4}");
+    assert!(atm > otm, "ATM > OTM: {atm:.4} vs {otm:.4}");
+
+    let short = price(&params, 100.0, 100.0, 0.05, 0.0, 0.25, true);
+    assert!(
+        atm > short,
+        "Longer maturity should have higher ATM call: short={short:.4}, long={atm:.4}"
+    );
 }
 
 #[test]
@@ -520,19 +499,6 @@ fn price_increases_with_vol_of_vol() {
     assert!(
         high_price > 0.0,
         "High ATM call should be positive: {high_price}"
-    );
-}
-
-#[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
-fn price_increases_with_time() {
-    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    let short_t = price(&params, 100.0, 100.0, 0.05, 0.0, 0.25, true);
-    let long_t = price(&params, 100.0, 100.0, 0.05, 0.0, 1.0, true);
-
-    assert!(
-        long_t > short_t,
-        "Longer maturity should have higher ATM call: short={short_t:.4}, long={long_t:.4}"
     );
 }
 

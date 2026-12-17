@@ -3,6 +3,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Numeric Monte Carlo estimate for discounted path values.",
+  "examples": [
+    {
+      "ci_95": [
+        -5.45611576321,
+        10.4561157632
+      ],
+      "mean": 2.5,
+      "num_paths": 4,
+      "num_simulated_paths": 4,
+      "std_dev": 5.0,
+      "stderr": 2.5
+    }
+  ],
   "properties": {
     "ci_95": {
       "description": "95% confidence interval for the discounted mean.",

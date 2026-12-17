@@ -124,16 +124,6 @@ pub fn create_custom_future(
     }
 }
 
-/// Create SOFR-style contract specs (standard CME SOFR future)
-pub fn create_sofr_specs() -> FutureContractSpecs {
-    FutureContractSpecs {
-        face_value: 1_000_000.0,
-        tick_size: 0.0025, // 0.25 bp
-        delivery_months: 3,
-        convexity_adjustment: Some(0.0),
-    }
-}
-
 /// Create Eurodollar-style contract specs
 pub fn create_eurodollar_specs() -> FutureContractSpecs {
     FutureContractSpecs {

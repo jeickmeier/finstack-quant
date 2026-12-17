@@ -72,6 +72,7 @@ impl HwSwaptionCashflows {
         as_of: Date,
         settlement: SettlementType,
         cash_method: CashSettlementMethod,
+        adjust_accrual_dates: bool,
     ) -> Result<Self> {
         use finstack_quant_cashflows::builder::FloatingLegCompounding;
         let fixed = resolve_fixed_leg(fixed, &float.index_id, &"Swaption underlying")?;
@@ -85,7 +86,7 @@ impl HwSwaptionCashflows {
                 "Hull-White swaption trees require simple floating coupons or compounded coupons without observation shifts, lookbacks or rate cutoffs".into())),
         };
         let cash_settlement_time = model_time(as_of, fixed.start.max(exercise));
-        let fixed_params = fixed.schedule_params(false);
+        let fixed_params = fixed.schedule_params(adjust_accrual_dates);
         let payoff = match (settlement, cash_method) {
             (SettlementType::Cash, CashSettlementMethod::ParYield) => PayoffAnnuity::ParYield {
                 payments_per_year: fixed.frequency.payments_per_year()?,
@@ -111,7 +112,7 @@ impl HwSwaptionCashflows {
         let float_params = float.schedule_params(
             float.calendar_or_weekends(),
             compounded.then_some(float.reset_lag_days),
-            false,
+            adjust_accrual_dates,
         );
         let spread = float.spread_bp.as_f64() / 10_000.0;
         let float = build_periods(float_params)?
@@ -488,6 +489,7 @@ pub(super) fn exercise_today_value(
         as_of,
         swaption.settlement,
         CashSettlementMethod::default(),
+        false,
     )?;
     let curve = finstack_quant_models::rates::clock::ModelDiscountCurve::new(discount, as_of)?;
     let terms = HwExerciseTerms {

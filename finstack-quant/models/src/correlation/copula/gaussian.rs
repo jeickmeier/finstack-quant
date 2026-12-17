@@ -109,38 +109,27 @@ mod tests {
     }
 
     #[test]
-    fn test_conditional_default_prob_at_zero_factor() {
-        let copula = GaussianCopula::new();
-        let pd = 0.05; // 5% default probability
-        let correlation = 0.30;
-
-        // At Z=0, the conditional probability is Φ(Φ⁻¹(PD) / √(1-ρ))
-        let cond_prob = copula
-            .conditional_default_prob(0.05, &[0.0], correlation)
-            .unwrap();
-
-        assert!(cond_prob > 0.0 && cond_prob < 1.0);
-        // At Z=0 with positive correlation, conditional should differ from unconditional
-        assert!(
-            cond_prob < pd,
-            "At Z=0 with correlation, conditional should differ from unconditional"
-        );
-    }
-
-    #[test]
     fn test_conditional_default_prob_increases_with_negative_z() {
         let copula = GaussianCopula::new();
         let correlation = 0.30;
+        let pd = 0.05;
 
         let prob_z_neg = copula
-            .conditional_default_prob(0.05, &[-2.0], correlation)
+            .conditional_default_prob(pd, &[-2.0], correlation)
             .unwrap();
         let prob_z_zero = copula
-            .conditional_default_prob(0.05, &[0.0], correlation)
+            .conditional_default_prob(pd, &[0.0], correlation)
             .unwrap();
         let prob_z_pos = copula
-            .conditional_default_prob(0.05, &[2.0], correlation)
+            .conditional_default_prob(pd, &[2.0], correlation)
             .unwrap();
+
+        // At Z=0 the conditional probability is Φ(Φ⁻¹(PD) / √(1-ρ)).
+        assert!(prob_z_zero > 0.0 && prob_z_zero < 1.0);
+        assert!(
+            prob_z_zero < pd,
+            "conditional PD {prob_z_zero} at Z=0 should be below {pd}"
+        );
 
         // Negative Z (bad market) should increase default probability
         assert!(prob_z_neg > prob_z_zero);

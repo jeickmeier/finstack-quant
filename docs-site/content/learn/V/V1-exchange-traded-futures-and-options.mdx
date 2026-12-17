@@ -121,6 +121,9 @@ print({
 
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-deliverables" role="build" */}
 ```python exec id=v1-deliverables role=build
+from finstack_quant.reporting import tables
+
+
 def deliverable_bond(bond_id: str, coupon: float, maturity: date) -> Bond:
     """USD 100,000 of face on US Treasury conventions, discounted on the Treasury curve."""
     face, issued = Money(100_000, "USD"), date(2024, 2, 15)
@@ -140,7 +143,7 @@ basket = [
     {"bond_id": "UST-DELIVERABLE-B", "conversion_factor": 0.95},
 ]
 
-print(
+tables.show(
     pd.DataFrame([
         {
             "deliverable": entry["bond_id"],
@@ -149,7 +152,8 @@ print(
             "conversion_factor": entry["conversion_factor"],
         }
         for entry in basket
-    ]).to_string(index=False)
+    ]),
+    index=False,
 )
 ```
 {/* /notebook-block */}
@@ -214,14 +218,14 @@ for rate in [0.04, 0.055]:
 
 delivery = pd.DataFrame(rows)
 cheapest = delivery.loc[delivery.groupby("treasury_rate")["futures_price"].idxmin()]
-print(delivery)
+tables.show(delivery)
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="V1" block="v1-workflow-2" />
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-3" role="build" */}
 ```python exec id=v1-workflow-3 role=build
-print(cheapest[["treasury_rate", "deliverable", "futures_price", "dv01"]])
+tables.show(cheapest[["treasury_rate", "deliverable", "futures_price", "dv01"]])
 ```
 {/* /notebook-block */}
 
@@ -283,7 +287,7 @@ print(
 settlements = np.array([5300.0, 5320.0, 5290.0, 5310.0])
 contracts, multiplier = 2, 50.0
 variation_margin = contracts * multiplier * np.diff(settlements)
-print(
+tables.show(
     pd.DataFrame({
         "from": settlements[:-1],
         "to": settlements[1:],
@@ -346,7 +350,7 @@ for normal_vol in [0.0, 0.005, 0.01]:
     )
     convexity_rows.append({"normal_rate_vol": normal_vol, **future_result.metrics})
 
-print(pd.DataFrame(convexity_rows))
+tables.show(pd.DataFrame(convexity_rows))
 print({"next_IMM": next_imm(AS_OF)})
 ```
 {/* /notebook-block */}
@@ -392,7 +396,7 @@ for name, future, entry, contracts, multiplier in [
         "mark_usd": result.value.amount,
         "mark_by_hand_usd": expected,
     }
-print(pd.DataFrame(carry_results).T)
+tables.show(pd.DataFrame(carry_results).T)
 ```
 {/* /notebook-block */}
 

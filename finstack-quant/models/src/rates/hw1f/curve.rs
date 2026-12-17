@@ -361,6 +361,11 @@ mod tests {
             (fwd - expected_simple).abs() < 5e-4,
             "flat-curve term forward {fwd:.6} should match simple forward {expected_simple:.6}"
         );
+
+        // B(t,T) > 0 makes the reciprocal bond price increasing in r.
+        let lo = coeffs.simple_forward(0.01);
+        let hi = coeffs.simple_forward(0.06);
+        assert!(hi > lo, "forward must increase with r: lo={lo}, hi={hi}");
     }
 
     #[test]
@@ -373,21 +378,5 @@ mod tests {
             .period_coeffs(1.0, 0.0)
             .expect("valid curve coefficients");
         assert!((coeffs.simple_forward(0.05)).abs() < 1e-12);
-    }
-
-    /// The reconstructed forward rises with the short rate (B(t,T) > 0 ⇒
-    /// 1/P is monotone increasing in r).
-    #[test]
-    fn term_forward_is_increasing_in_short_rate() {
-        let as_of = date(2025, Month::January, 1);
-        let curve = flat_curve(as_of, 0.03);
-        let hw = HullWhiteCalibrationParams::new(0.15, 0.01).expect("hw");
-        let recon = Hw1fTermForward::new(hw, &curve, as_of).expect("recon");
-        let coeffs = recon
-            .period_coeffs(1.0, 0.5)
-            .expect("valid curve coefficients");
-        let lo = coeffs.simple_forward(0.01);
-        let hi = coeffs.simple_forward(0.06);
-        assert!(hi > lo, "forward must increase with r: lo={lo}, hi={hi}");
     }
 }

@@ -209,38 +209,6 @@ fn test_pv_float_with_spread() {
 }
 
 #[test]
-fn test_pv_float_equals_fixed_at_par() {
-    // At par rate, PV fixed ≈ PV float
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let swap = create_swap(as_of, end, dec!(0.05));
-    // Convert 5% quarterly simple rate to equivalent continuous rate for ForwardCurve::flat.
-    let fwd_cont = 4.0 * (1.0_f64 + 0.05 * 0.25).ln();
-    let market = build_curves(0.05, fwd_cont, as_of);
-
-    let result = swap
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::PvFixed, MetricId::PvFloat],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
-    let pv_float = *result.measures.get("pv_float").unwrap();
-
-    // At par rate, PV fixed = PV float by definition (small residual from convention difference)
-    assert!(
-        (pv_fixed - pv_float).abs() < 100.0,
-        "At par rate, PV fixed ≈ PV float: fixed={}, float={}",
-        pv_fixed,
-        pv_float
-    );
-}
-
-#[test]
 fn test_swap_npv_matches_leg_pvs() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
@@ -265,6 +233,14 @@ fn test_swap_npv_matches_leg_pvs() {
 
     let pv_fixed = *result.measures.get("pv_fixed").unwrap();
     let pv_float = *result.measures.get("pv_float").unwrap();
+
+    // At par rate, PV fixed = PV float by definition (small residual from convention difference)
+    assert!(
+        (pv_fixed - pv_float).abs() < 100.0,
+        "At par rate, PV fixed ≈ PV float: fixed={}, float={}",
+        pv_fixed,
+        pv_float
+    );
 
     let recomposed = match swap.side {
         PayReceive::Receive => pv_fixed - pv_float,

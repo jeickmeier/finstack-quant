@@ -11,6 +11,11 @@ are already loaded: `project-description.md`, `project-rules.md`, the
 per-language `rust/`, `python/`, `wasm/` directories, and two Cursor-format
 files (`selective-test-running.mdc`, `source-backed-golden-tests.mdc`).
 
+All skills follow [ADR 0039](../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Tests must never take shortcuts,
+add pricing or business logic, or override production methodology. Trace each
+actual to production code and each numerical target to a fixed reference
+prepared outside the test, including when reviewing helpers and runners.
+
 ## Agent compatibility
 
 Skills use the shared Agent Skills layout: one directory per skill, each with a

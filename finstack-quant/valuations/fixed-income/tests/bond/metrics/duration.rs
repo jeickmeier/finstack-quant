@@ -297,98 +297,58 @@ fn floor_only_risk_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
 
 #[test]
 fn test_callable_quoted_bond_defaults_to_workout_risk_basis() {
-    let as_of = date!(2025 - 01 - 01);
-    let callable = callable_risk_bond(as_of);
-    let mut bullet = callable.clone();
-    bullet.call_put = None;
-    let market = callable_risk_market(as_of);
-
-    let callable_result = callable
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[
-                MetricId::DurationMod,
-                MetricId::Convexity,
-                MetricId::Dv01,
-                MetricId::YieldDv01,
-            ],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("callable quoted bond risk metrics should compute");
-    let bullet_result = bullet
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[
-                MetricId::DurationMod,
-                MetricId::Convexity,
-                MetricId::Dv01,
-                MetricId::YieldDv01,
-            ],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("bullet equivalent risk metrics should compute");
-
-    for key in ["duration_mod", "convexity", "dv01", "yield_dv01"] {
-        assert!(callable_result.measures[key].is_finite());
-        assert!(bullet_result.measures[key].is_finite());
-    }
-    assert!(
-        callable_result.measures["duration_mod"] < bullet_result.measures["duration_mod"],
-        "the workout path should shorten callable-bond duration: callable={}, bullet={}",
-        callable_result.measures["duration_mod"],
-        bullet_result.measures["duration_mod"]
-    );
-}
-
-#[test]
-fn test_callable_quoted_bond_can_request_callable_oas_risk_basis() {
     use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
 
     let as_of = date!(2025 - 01 - 01);
-    let bullet_basis = callable_risk_bond(as_of);
-    let mut callable_basis = callable_risk_bond(as_of);
-    callable_basis.metric_pricing_overrides = callable_basis
+    let market = callable_risk_market(as_of);
+    let price = |bond: &Bond| {
+        bond.price_with_metrics(
+            &market,
+            as_of,
+            &[
+                MetricId::DurationMod,
+                MetricId::Convexity,
+                MetricId::Dv01,
+                MetricId::YieldDv01,
+            ],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+    };
+
+    let mut callable = callable_risk_bond(as_of);
+    let mut bullet = callable.clone();
+    bullet.call_put = None;
+
+    let workout = price(&callable).expect("default callable risk metrics");
+    let bullet_result = price(&bullet).expect("bullet risk metrics");
+    for key in ["duration_mod", "convexity", "dv01", "yield_dv01"] {
+        assert!(
+            workout.measures[key].is_finite(),
+            "Non-finite workout {key}"
+        );
+        assert!(
+            bullet_result.measures[key].is_finite(),
+            "Non-finite bullet {key}"
+        );
+    }
+    assert!(
+        workout.measures["duration_mod"] < bullet_result.measures["duration_mod"],
+        "Workout duration {} should be shorter than bullet duration {}",
+        workout.measures["duration_mod"],
+        bullet_result.measures["duration_mod"]
+    );
+
+    callable.metric_pricing_overrides = callable
         .metric_pricing_overrides
         .with_bond_risk_basis(BondRiskBasis::CallableOas);
-    let market = callable_risk_market(as_of);
-
-    let bullet_result = bullet_basis
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[
-                MetricId::DurationMod,
-                MetricId::Convexity,
-                MetricId::Dv01,
-                MetricId::YieldDv01,
-            ],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("default risk metrics should compute");
-    let callable_result = callable_basis
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[
-                MetricId::DurationMod,
-                MetricId::Convexity,
-                MetricId::Dv01,
-                MetricId::YieldDv01,
-            ],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("callable-oas risk metrics should compute");
-
+    let oas = price(&callable).expect("callable OAS risk metrics");
     assert!(
-        (callable_result.measures["duration_mod"] - bullet_result.measures["duration_mod"]).abs()
-            > 1e-4,
-        "callable_oas basis should use option-aware duration"
+        (oas.measures["duration_mod"] - workout.measures["duration_mod"]).abs() > 1e-4,
+        "Callable OAS duration should differ from workout duration"
     );
     assert!(
-        (callable_result.measures["dv01"] - bullet_result.measures["dv01"]).abs() > 1e-2,
-        "callable_oas basis should use option-aware DV01"
+        (oas.measures["dv01"] - workout.measures["dv01"]).abs() > 1e-2,
+        "Callable OAS DV01 should differ from workout DV01"
     );
 }
 

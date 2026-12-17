@@ -1,7 +1,7 @@
 {
   "schema": "finstack_quant.calibration.conventions.registry.v1",
   "namespace": "calibration.rate_index",
-  "version": 2,
+  "version": 3,
   "entries": [
     {
       "ids": [
@@ -185,6 +185,29 @@
         "default_fixed_leg_day_count": "act_360",
         "default_fixed_leg_frequency": "1Y",
         "swap_end_of_month": true,
+        "swap_stub": "short_front"
+      }
+    },
+    {
+      "ids": [
+        "USD-ISDA-OIS"
+      ],
+      "record": {
+        "currency": "USD",
+        "kind": "overnight_rfr",
+        "tenor": null,
+        "day_count": "act_360",
+        "default_payment_frequency": "1Y",
+        "default_payment_lag_days": 0,
+        "default_reset_lag_days": 0,
+        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "market_calendar_id": "weekends_only",
+        "fixing_calendar_id": "weekends_only",
+        "market_settlement_days": 2,
+        "market_business_day_convention": "modified_following",
+        "default_fixed_leg_day_count": "act_360",
+        "default_fixed_leg_frequency": "1Y",
+        "swap_end_of_month": false,
         "swap_stub": "short_front"
       }
     },

@@ -119,6 +119,17 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_prepay_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Stochastic prepayment model specification.",
+  "examples": [
+    {
+      "base_cpr": 0.06,
+      "burnout_rate": 0.1,
+      "cpr_volatility": 0.2,
+      "factor_loading": 0.4,
+      "model": "richard_roll",
+      "pool_coupon": 0.05,
+      "refi_sensitivity": 2.0
+    }
+  ],
   "oneOf": [
     {
       "description": "Use deterministic prepayment model (no stochastic component).",

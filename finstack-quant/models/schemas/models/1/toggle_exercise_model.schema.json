@@ -149,6 +149,20 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/toggle_exercise_model.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Toggle exercise model for PIK/cash decision.",
+  "examples": [
+    {
+      "equity_comparison": {
+        "asset_vol": 0.0,
+        "horizon": 1.0,
+        "paths": 1,
+        "risk_free_rate": 0.03,
+        "seed": "42",
+        "steps": 1,
+        "stream": "0",
+        "work_budget": 1
+      }
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

@@ -111,31 +111,6 @@ fn create_standard_floor(as_of: Date, end: Date, strike: f64) -> CapFloor {
 }
 
 #[test]
-fn test_cap_pv_positive() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let cap = create_standard_cap(as_of, end, 0.05);
-
-    let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
-
-    let pv = cap.value(&market, as_of).unwrap();
-
-    // Cap should have positive value due to vol
-    assert!(pv.amount() > 0.0, "Cap PV should be positive");
-    assert!(pv.currency() == Currency::USD);
-}
-
-#[test]
 fn test_floor_pv_positive() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
@@ -178,7 +153,9 @@ fn test_atm_cap_pricing() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
-    let pv = cap.value(&market, as_of).unwrap().amount();
+    let atm = cap.value(&market, as_of).unwrap();
+    assert_eq!(atm.currency(), Currency::USD);
+    let pv = atm.amount();
 
     // ATM cap should have significant value
     assert!(
@@ -186,68 +163,17 @@ fn test_atm_cap_pricing() {
         "ATM cap should have meaningful value: {}",
         pv
     );
-}
 
-#[test]
-fn test_itm_cap_more_valuable_than_atm() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let atm_cap = create_standard_cap(as_of, end, 0.05);
-    let itm_cap = create_standard_cap(as_of, end, 0.03); // Strike < forward = ITM
-
-    let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
-
-    let atm_pv = atm_cap.value(&market, as_of).unwrap().amount();
-    let itm_pv = itm_cap.value(&market, as_of).unwrap().amount();
-
-    // ITM cap should be more valuable than ATM
-    assert!(
-        itm_pv > atm_pv,
-        "ITM cap ({}) should be more valuable than ATM ({})",
-        itm_pv,
-        atm_pv
-    );
-}
-
-#[test]
-fn test_otm_cap_less_valuable_than_atm() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-
-    let atm_cap = create_standard_cap(as_of, end, 0.05);
-    let otm_cap = create_standard_cap(as_of, end, 0.07); // Strike > forward = OTM
-
-    let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
-
-    let atm_pv = atm_cap.value(&market, as_of).unwrap().amount();
-    let otm_pv = otm_cap.value(&market, as_of).unwrap().amount();
-
-    // OTM cap should be less valuable than ATM
-    assert!(
-        otm_pv < atm_pv,
-        "OTM cap ({}) should be less valuable than ATM ({})",
-        otm_pv,
-        atm_pv
-    );
+    let itm_pv = create_standard_cap(as_of, end, 0.03)
+        .value(&market, as_of)
+        .unwrap()
+        .amount();
+    let otm_pv = create_standard_cap(as_of, end, 0.07)
+        .value(&market, as_of)
+        .unwrap()
+        .amount();
+    assert!(itm_pv > pv, "ITM cap {itm_pv} should exceed ATM {pv}");
+    assert!(otm_pv < pv, "OTM cap {otm_pv} should be below ATM {pv}");
 }
 
 #[test]

@@ -19,18 +19,17 @@ class CreditDefaultSwap(_FactoryOnly):
     Single-name credit default swap (typed wrapper for the canonical Rust
     ``CreditDefaultSwap``).
 
-    Follows the ISDA CDS Standard Model conventions: quarterly IMM premium
-    dates, ACT/360, accrual-on-default and points-upfront quoting via
-    :meth:`CreditDefaultSwapBuilder.upfront`. ``convention="isda_na"`` is the
-    SNAC / post-Big-Bang standard (and the Rust default);
-    ``valuation_convention`` defaults to Bloomberg CDSW clean principal.
+    Standard contracts pay quarterly ACT/360 premiums with accrual on
+    default. Protection pays at default. For standard spot trades the
+    default clean valuation discounts the accrued premium rebate from
+    T+3 business days to the valuation date. A booked upfront payment
+    uses its own date.
     Construct via :meth:`CreditDefaultSwap.from_convention` (a regional
     convention's standard terms in one call), :meth:`CreditDefaultSwap.builder`,
     :meth:`CreditDefaultSwap.example` or :meth:`CreditDefaultSwap.from_json`.
-    Every public Rust field is readable as a property; price it with
-    :func:`price_instrument`. Request the ``"par_spread"`` metric for the
-    running spread in basis points that makes the contract worth zero. The
-    ``"cs01"`` and
+    Price it with :func:`price_instrument`. Under the default convention,
+    ``"par_spread"`` is the running spread in basis points that makes the
+    clean value zero before any booked upfront payment. The ``"cs01"`` and
     ``"bucketed_cs01"`` metrics rebootstrap a quote-backed hazard curve from
     its stored calibration recipe.
 
@@ -289,21 +288,17 @@ class CreditDefaultSwap(_FactoryOnly):
         Build a CDS on the standard terms of a regional ISDA convention
         (mirrors Rust ``CreditDefaultSwap::from_convention``).
 
-        The convention's registry record supplies the premium day count,
-        payment frequency, stub rule, business-day rule and calendar, on the
-        ``"standard"`` date regime (the quarterly 20th dates from the roll on
-        or before ``start``), and the protection settlement lag in business
-        days. ``params`` supplies the trade terms. No upfront, documentation
-        clause, protection effective date or margin specification is set, and
-        the valuation convention is the default; use
-        :meth:`CreditDefaultSwap.builder` for any other terms.
+        The registry selects premium terms by regional convention and
+        notional currency, using the region's default record when no
+        currency-specific record exists. For example, ``"isda_as"`` uses
+        ``jpto`` for JPY and ``auce`` for AUD. The standard schedule uses
+        quarterly 20th dates from the roll on or before ``start``.
 
-        The record is the convention's own, whatever the currency of the
-        notional: ``"isda_na"`` is Following on the New York bank calendar
-        ``usny``, ``"isda_eu"`` Modified Following on ``target2``,
-        ``"isda_as"`` Modified Following on the Tokyo calendar ``jpto`` (the
-        registry's AUD, NZD, HKD and SGD records are not selected), and
-        ``"custom"`` Modified Following on ``nyse``.
+        Protection pays at default. The default clean spot quote includes
+        a rebate of current-period accrual through trade-date close, settled
+        T+3 business days on the premium calendar. A fully earned interim
+        coupon receives no rebate. Use :meth:`CreditDefaultSwap.to_builder`
+        to specify a contractual protection lag or a dated upfront payment.
 
         Parameters
         ----------
@@ -341,6 +336,9 @@ class CreditDefaultSwap(_FactoryOnly):
             cannot be represented as a decimal, ``params`` has a missing,
             unknown or malformed key, ``start`` is after ``end``, or
             ``recovery_rate`` is outside ``[0, 1]``.
+        KeyError
+            If the registry has neither a currency-specific record nor
+            a default record for the selected regional convention.
         TypeError
             If ``coupon_bp`` is a ``bool`` or is not a number, ``Decimal``,
             ``Rate``, ``Bps`` or numeric string.
@@ -367,6 +365,8 @@ class CreditDefaultSwap(_FactoryOnly):
         ... )
         >>> (cds.convention, cds.premium_leg.coupon_bp, cds.premium_leg.date_regime)
         ('isda_na', 100.0, 'standard')
+        >>> cds.protection_leg.settlement_delay
+        0
         """
         ...
     @property
@@ -632,8 +632,10 @@ class CreditDefaultSwapBuilder(_FactoryOnly):
     ...     coupon_bp="100",
     ...     discount_curve_id="USD-OIS",
     ...     date_regime="standard",
+    ...     business_day_convention="following",
+    ...     calendar_id="usny",
     ... )
-    >>> protection = ProtectionLegSpec("ACME-CDS", 0.4, 3)
+    >>> protection = ProtectionLegSpec("ACME-CDS", 0.4, 0)
     >>> cds = (
     ...     CreditDefaultSwap
     ...     .builder()
@@ -718,7 +720,9 @@ class CreditDefaultSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : Literal["isda_na", "isda_eu", "isda_as", "custom"]
-            ``"isda_na"`` is the SNAC / post-Big-Bang North American standard (ACT/360, quarterly IMM, T+3); ``"isda_eu"`` the European standard (T+1, TARGET2); ``"isda_as"`` Asian (ACT/365F, Tokyo); ``"custom"`` for a manually configured convention.
+            Use ``"isda_na"`` for North America, ``"isda_eu"`` for Europe,
+            ``"isda_as"`` for Asia-Pacific or ``"custom"`` for bespoke terms.
+            The leg specifications supply the schedule and protection lag.
 
         Returns
         -------
@@ -758,7 +762,8 @@ class CreditDefaultSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : ProtectionLegSpec
-            Protection leg specification.
+            Credit curve, recovery fraction and contractual payment lag.
+            Set ``settlement_delay=0`` for payment at default.
 
         Returns
         -------
@@ -783,7 +788,11 @@ class CreditDefaultSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : Literal["bloomberg_cdsw_clean", "bloomberg_cdsw_clean_full_premium", "isda_dirty", "quant_lib_isda_parity"]
-            ``"bloomberg_cdsw_clean"`` (default) reports Bloomberg CDSW clean principal; ``"isda_dirty"`` the academic ISDA dirty PV; ``"quant_lib_isda_parity"`` reproduces QuantLib ``IsdaCdsEngine``.
+            ``"bloomberg_cdsw_clean"`` (default) reports clean valuation-date
+            PV with the accrued rebate. ``"bloomberg_cdsw_clean_full_premium"``
+            uses the full premium annuity for the quoted par spread.
+            ``"isda_dirty"`` reports dirty PV and ``"quant_lib_isda_parity"``
+            follows QuantLib ``IsdaCdsEngine``.
 
         Returns
         -------
@@ -819,7 +828,10 @@ class CreditDefaultSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : tuple[datetime.date | datetime.datetime | pd.Timestamp | str, Money]
-            ``(payment_date, amount)``; a payment from protection buyer to seller (positive: buyer pays, negative: seller pays). The currency must match the notional.
+            ``(payment_date, amount)`` in the notional currency. A positive
+            amount is payable by the protection buyer, a negative amount by
+            the seller. Pricing uses the supplied payment date independently
+            of the standard spot cash date.
 
         Returns
         -------

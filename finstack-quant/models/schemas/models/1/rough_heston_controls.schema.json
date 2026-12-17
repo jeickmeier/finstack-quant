@@ -3,6 +3,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Absolute-premium and relative-time-value tolerances for rough Heston Fourier inversion.",
+  "examples": [
+    {
+      "price_abs_tol": 1e-6,
+      "price_rel_tol": 1e-6
+    }
+  ],
   "properties": {
     "price_abs_tol": {
       "description": "Positive absolute tolerance in discounted premium per unit.",

@@ -76,6 +76,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Downturn LGD adjuster.",
+  "examples": [
+    {
+      "method": {
+        "regulatory_floor": {
+          "add_on": 0.05,
+          "floor": 0.25
+        }
+      }
+    }
+  ],
   "properties": {
     "method": {
       "$ref": "#/$defs/DownturnMethod",

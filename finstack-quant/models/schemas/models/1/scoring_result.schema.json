@@ -24,6 +24,14 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/scoring_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Result from any academic scoring model.",
+  "examples": [
+    {
+      "implied_pd": 0.00607598949702,
+      "model": "Zmijewski Probit (1984)",
+      "score": -2.5077,
+      "zone": "safe"
+    }
+  ],
   "properties": {
     "implied_pd": {
       "description": "Optional implied probability of default.\n\nAltman score results leave this as `None` unless an explicit,\nversioned heuristic calibration is requested. Ohlson and Zmijewski\nretain their native logistic and probit probabilities.",

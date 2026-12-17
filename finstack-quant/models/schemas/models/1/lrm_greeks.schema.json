@@ -1168,6 +1168,65 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Monte Carlo price with likelihood-ratio delta and vega from the same paths.",
+  "examples": [
+    {
+      "delta": {
+        "ci_95": [
+          -0.545611576321,
+          1.04561157632
+        ],
+        "mean": 0.25,
+        "num_paths": 4,
+        "num_simulated_paths": 4,
+        "std_dev": 0.5,
+        "stderr": 0.25
+      },
+      "price": {
+        "ci_95": [
+          {
+            "amount": "-5.46",
+            "currency": "USD"
+          },
+          {
+            "amount": "10.46",
+            "currency": "USD"
+          }
+        ],
+        "mean": {
+          "amount": "2.5",
+          "currency": "USD"
+        },
+        "num_paths": 4,
+        "num_simulated_paths": 4,
+        "sampling": {
+          "type": "independent"
+        },
+        "std_dev": 5.0,
+        "stderr": 2.5
+      },
+      "price_distribution": {
+        "count": 4,
+        "currency": "USD",
+        "max": 10.0,
+        "median": 0.0,
+        "min": 0.0,
+        "percentile_25": 0.0,
+        "percentile_75": 2.5,
+        "population": "estimator_groups"
+      },
+      "vega": {
+        "ci_95": [
+          -0.709295049217,
+          1.35929504922
+        ],
+        "mean": 0.325,
+        "num_paths": 4,
+        "num_simulated_paths": 4,
+        "std_dev": 0.65,
+        "stderr": 0.325
+      }
+    }
+  ],
   "properties": {
     "delta": {
       "$ref": "#/$defs/Estimate",

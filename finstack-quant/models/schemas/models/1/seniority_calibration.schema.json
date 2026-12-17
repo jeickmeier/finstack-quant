@@ -68,6 +68,22 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/seniority_calibration.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Historical recovery calibration by seniority class.",
+  "examples": [
+    {
+      "classes": [
+        [
+          "senior_secured",
+          {
+            "alpha": 1.5,
+            "beta_param": 1.5,
+            "mean": 0.5,
+            "std_dev": 0.25
+          }
+        ]
+      ],
+      "source": "Illustrative secured recoveries"
+    }
+  ],
   "properties": {
     "classes": {
       "description": "Per-seniority Beta recovery parameters.",

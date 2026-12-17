@@ -6,14 +6,15 @@ use crate::quotes::Pillar;
 use crate::quotes::{CdsQuote, CdsUpfrontBasis};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{
-    Date, DateExt, Tenor, TenorUnit, is_cds_date, prev_cds_date, prev_cds_semiannual_roll,
+    Date, DateExt, Tenor, TenorUnit, adjust, calendar_by_id_strict, is_cds_date, prev_cds_date,
+    prev_cds_semiannual_roll,
 };
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::market::conventions::{CdsConventionSpec, ConventionRegistry};
-use finstack_quant_valuations_credit::cds::CreditDefaultSwap;
+use finstack_quant_valuations_credit::cds::{CreditDefaultSwap, IsdaCdsSchedule};
 use finstack_quant_valuations_credit::{PremiumLegSpec, ProtectionLegSpec};
 
 /// Resolved CDS dates used by both builders and calibration prepared quotes.
@@ -24,19 +25,17 @@ pub(crate) struct CdsResolvedDates {
     pub(crate) maturity: Date,
 }
 
-/// Return the unadjusted quarterly coupon anchor on or before the trade date.
-///
-/// Cash settlement and protection step-in do not determine the coupon period.
+/// Return the unadjusted quarterly coupon anchor on or before a reference date.
 ///
 /// # Arguments
 ///
-/// * `trade_date` - Trade date selecting the current quarterly CDS coupon
-///   period; a trade on a roll date starts accrual on that date.
-pub(crate) fn cds_accrual_start(trade_date: Date) -> Result<Date> {
-    if is_cds_date(trade_date) {
-        Ok(trade_date)
+/// * `reference_date` - Calendar step-in for clean quotes or trade date for
+///   unadjusted schedules. An exact quarterly roll is included.
+pub(crate) fn cds_accrual_start(reference_date: Date) -> Result<Date> {
+    if is_cds_date(reference_date) {
+        Ok(reference_date)
     } else {
-        prev_cds_date(trade_date)
+        prev_cds_date(reference_date)
     }
 }
 
@@ -97,21 +96,41 @@ pub(crate) fn cds_pillar_maturity(trade_date: Date, pillar: &Pillar) -> Result<D
 }
 
 fn resolve_cds_dates(
-    ctx: &BuildCtx,
+    trade: Date,
     conv: &CdsConventionSpec,
     pillar: &Pillar,
+    clean: bool,
 ) -> Result<CdsResolvedDates> {
-    let spot = resolve_spot_date(
-        ctx.as_of(),
-        &conv.calendar_id,
-        i32::from(conv.settlement_days),
-        conv.business_day_convention,
-    )?;
-    // Anchor premium accrual to the trade date. Cash settlement may cross a
-    // coupon roll and must not move accrual or protection into the future.
-    let start = cds_accrual_start(ctx.as_of())?;
-
-    let maturity = cds_pillar_maturity(ctx.as_of(), pillar)?;
+    let maturity = cds_pillar_maturity(trade, pillar)?;
+    let (spot, start) = if clean {
+        let calendar = calendar_by_id_strict(&conv.calendar_id)?;
+        let spot = IsdaCdsSchedule::spot_settlement(trade, calendar)?;
+        // A new spot contract starts at the latest adjusted quarterly roll
+        // on or before step-in. Cash settlement may cross a later coupon.
+        let step_in = trade.add_days(1)?;
+        let anchor = cds_accrual_start(step_in)?;
+        let adjusted = adjust(anchor, conv.business_day_convention, calendar)?;
+        // A final coupon includes maturity. Step-in on the last protected
+        // day still belongs to that period when repricing a dated pillar.
+        let start = if adjusted > step_in || adjusted >= maturity {
+            adjust(
+                prev_cds_date(anchor)?,
+                conv.business_day_convention,
+                calendar,
+            )?
+        } else {
+            adjusted
+        };
+        (spot, start)
+    } else {
+        let spot = resolve_spot_date(
+            trade,
+            &conv.calendar_id,
+            i32::from(conv.settlement_days),
+            conv.business_day_convention,
+        )?;
+        (spot, cds_accrual_start(trade)?)
+    };
 
     Ok(CdsResolvedDates {
         spot,
@@ -124,11 +143,12 @@ fn resolve_cds_dates(
 ///
 /// This function resolves CDS conventions, calculates IMM roll dates, and constructs a CDS
 /// instrument with premium and protection legs configured according to market standards.
-/// Supports both par spread quotes and upfront + running spread quotes.
+/// The quoted-spread contract carries its fixed coupon. The hazard target
+/// separately computes its clean upfront PV using the discount curve.
 ///
 /// # Arguments
 ///
-/// * `quote` - The CDS market quote (either par spread or upfront + running)
+/// * `quote` - The par, conventional-spread or upfront CDS quote.
 /// * `ctx` - Build context with valuation date, notional, and curve mappings
 ///
 /// # Returns
@@ -141,15 +161,15 @@ fn resolve_cds_dates(
 ///
 /// # CDS Date Conventions
 ///
-/// Premium accrual starts on the quarterly CDS roll date (20th of March, June,
-/// September, December) on or before the trade date, without business-day
-/// adjustment. Upfront cash settles separately at the convention's settlement
-/// date; protection step-in follows the selected CDS valuation convention.
+/// Clean quotes accrue from the adjusted quarterly roll on or before the
+/// calendar day after trade. Protection pays at default. The upfront and
+/// accrued rebate settle together three business days after trade.
+/// Dirty quotes retain the unadjusted trade-date roll and regional lag.
 /// For tenor pillars, the scheduled termination date follows the post-2015
 /// ISDA semi-annual roll: the
 /// semi-annual roll anchor (20-Mar/20-Sep) on or before the trade date, plus
 /// the tenor, extended to the next standard maturity (20-Jun/20-Dec). Explicit
-/// date pillars are snapped to the quarterly IMM grid unchanged.
+/// date pillars keep their literal maturity.
 ///
 /// # See Also
 ///
@@ -160,39 +180,22 @@ pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<C
     quote.validate()?;
     let registry = ConventionRegistry::try_global()?;
 
-    // Normalize both quote styles onto a shared running-coupon path before building.
     let spread_bp = quote.coupon_bp();
-
-    let (id, convention_key, entity, pillar, recovery_rate, upfront) = match quote {
-        CdsQuote::CdsParSpread {
-            id,
-            entity,
-            convention,
-            pillar,
-            recovery_rate,
-            ..
-        } => (id, convention, entity, pillar, *recovery_rate, None),
+    let convention_key = quote.convention();
+    let pillar = quote.pillar();
+    let upfront = match quote {
+        CdsQuote::CdsParSpread { .. } | CdsQuote::CdsQuotedSpread { .. } => None,
         CdsQuote::CdsUpfront {
-            id,
-            entity,
-            convention,
-            pillar,
             upfront_fraction,
             upfront_basis,
-            recovery_rate,
             ..
-        } => (
-            id,
-            convention,
-            entity,
-            pillar,
-            *recovery_rate,
-            Some((*upfront_fraction, *upfront_basis)),
-        ),
+        } => Some((*upfront_fraction, *upfront_basis)),
     };
 
     let conv = registry.resolve_cds(convention_key)?;
-    let dates = resolve_cds_dates(ctx, conv, pillar)?;
+    let valuation_convention = ctx.cds_valuation_convention().unwrap_or_default();
+    let clean = valuation_convention.uses_clean_price();
+    let dates = resolve_cds_dates(ctx.as_of(), conv, pillar, clean)?;
 
     let discount_id = ctx.require_curve_id("discount")?.to_string();
 
@@ -201,7 +204,7 @@ pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<C
 
     let mut cds = CreditDefaultSwap {
         include_valuation_date_cashflows: false,
-        id: InstrumentId::new(id.as_str()),
+        id: InstrumentId::new(quote.id().as_str()),
         notional: Money::new(ctx.notional(), convention_key.currency)?,
         // Calibration instruments buy protection and pay premium.
         side: PayReceive::Pay,
@@ -220,22 +223,22 @@ pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<C
         },
         protection_leg: ProtectionLegSpec {
             credit_curve_id: CurveId::new(credit_id),
-            recovery_rate,
-            settlement_delay: conv.settlement_days,
+            recovery_rate: quote.recovery_rate(),
+            settlement_delay: if clean { 0 } else { conv.settlement_days },
         },
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
-        valuation_convention: ctx.cds_valuation_convention().unwrap_or_default(),
+        valuation_convention,
         upfront: None,
         doc_clause: Some(convention_key.doc_clause),
         protection_effective_date: None,
         margin_spec: None,
-        attributes: Attributes::new().with_meta("entity", entity.as_str()),
+        attributes: Attributes::new().with_meta("entity", quote.entity()),
     };
 
     if let Some((fraction, basis)) = upfront {
-        let booked_fraction = match (cds.valuation_convention.uses_clean_price(), basis) {
+        let booked_fraction = match (clean, basis) {
             // `npv_full` already adds back `clean_accrued` when `cds.uses_clean_price()`
             // is true, so `cds.upfront` sits on the clean-principal basis there and
             // on the actual-cash basis under `IsdaDirty`.

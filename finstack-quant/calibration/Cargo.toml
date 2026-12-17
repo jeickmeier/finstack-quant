@@ -17,6 +17,7 @@ finstack-quant-valuations-core = { path = "../valuations/core", version = "0.11.
 finstack-quant-valuations-credit = { path = "../valuations/credit", version = "0.11.0" }
 finstack-quant-valuations-rates = { path = "../valuations/rates", version = "0.11.0" }
 indexmap = { workspace = true, features = ["serde"] }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }

@@ -23,7 +23,7 @@ fn recovery01(
 
 #[test]
 fn test_recovery01_holds_par_quotes_and_recalibrates() {
-    let value = recovery01(&replayable_standard_market(date!(2025 - 01 - 01)))
+    let value = recovery01(&replayable_market(date!(2025 - 01 - 01), 500.0))
         .expect("recovery01 on a quoted curve");
     assert!(value.is_finite() && value.abs() > 0.0, "{value}");
 }

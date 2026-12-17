@@ -17,6 +17,13 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/latent_factor_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Factor model specification for configuration and serialization.",
+  "examples": [
+    {
+      "mean_reversion": 0.1,
+      "type": "single_factor",
+      "volatility": 0.2
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

@@ -205,6 +205,16 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/credit_score_request.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "One scoring model and its input ratios.",
+  "examples": [
+    {
+      "input": {
+        "current_assets_to_current_liabilities": 2.0,
+        "net_income_to_total_assets": 0.1,
+        "total_liabilities_to_total_assets": 0.4
+      },
+      "model": "zmijewski_score"
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

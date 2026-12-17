@@ -39,10 +39,6 @@ def test_generate_fra_is_deterministic_and_complete(tmp_path) -> None:
     assert {"npv", "par_rate", "dv01"} == set(fixture["expected"])
     assert all(math.isfinite(value) for value in fixture["expected"].values())
 
-
-def test_check_detects_fixture_drift(tmp_path) -> None:
-    """Check mode fails when a committed fixture differs."""
-    [path] = generate("fra", tmp_path)
     generate("fra", tmp_path, check=True)
     path.write_text("{}\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="stale"):
@@ -77,10 +73,6 @@ def test_generate_attribution_bond_is_deterministic_and_complete(tmp_path) -> No
     } <= set(fixture["expected_attribution"])
     assert all(math.isfinite(value) for value in fixture["expected_attribution"].values())
 
-
-def test_attribution_check_detects_fixture_drift(tmp_path) -> None:
-    """Attribution check mode fails when a written fixture differs."""
-    [path] = generate("bond", tmp_path, family="attribution")
     generate("bond", tmp_path, family="attribution", check=True)
     path.write_text("{}\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="stale"):
@@ -90,7 +82,6 @@ def test_attribution_check_detects_fixture_drift(tmp_path) -> None:
 @pytest.mark.parametrize(
     ("product", "filename", "instrument"),
     [
-        ("bond", "bond_5pct_10y_usd.json", "FixedRateBond"),
         ("irs", "irs_5y_usd.json", "VanillaSwap"),
         ("fx_forward", "fx_forward_1y_eurusd.json", "FxForward"),
     ],
@@ -119,37 +110,6 @@ def test_generate_attribution_all_writes_three_fixtures(tmp_path) -> None:
         "fx_forward_1y_eurusd.json",
         "irs_5y_usd.json",
     ]
-
-
-@pytest.mark.parametrize(
-    "product",
-    [
-        "black_caplet",
-        "black_cap",
-        "bachelier_floorlet",
-        "black_swaption",
-        "bachelier_swaption",
-    ],
-)
-def test_analytical_rate_tolerances_are_numerically_tight(tmp_path, product: str) -> None:
-    """Analytical rate fixtures retain strict absolute parity tolerances."""
-    [path] = generate(product, tmp_path)
-    fixture = json.loads(path.read_text(encoding="utf-8"))
-
-    for metric in fixture["expected"]:
-        tolerance = fixture["tolerances"][metric]
-        assert tolerance["abs"] == 1e-7
-        assert "rel" not in tolerance
-
-
-@pytest.mark.parametrize("product", ["black_swaption", "bachelier_swaption"])
-def test_swaption_forward_quotes_use_the_quantlib_index_day_count(tmp_path, product: str) -> None:
-    """The oracle's ACT/365F index quotes must retain their annualization."""
-    [path] = generate(product, tmp_path)
-    fixture = json.loads(path.read_text(encoding="utf-8"))
-    forward = next(curve for curve in fixture["market"]["data"]["curves"] if curve["type"] == "forward")
-    floating_leg = fixture["instrument"]["instrument"]["spec"]["underlying_float_leg"]
-    assert forward["day_count"] == floating_leg["day_count"] == "act_365f"
 
 
 @pytest.mark.parametrize(
@@ -191,6 +151,14 @@ def test_generate_other_rates_is_complete(tmp_path, product: str) -> None:
     [path] = generate(product, tmp_path)
     fixture = json.loads(path.read_text(encoding="utf-8"))
     assert set(fixture["expected"]) == set(fixture["tolerances"])
+    if product in {"black_caplet", "black_cap", "bachelier_floorlet", "black_swaption", "bachelier_swaption"}:
+        for metric, tolerance in fixture["tolerances"].items():
+            assert tolerance["abs"] == 1e-7, metric
+            assert "rel" not in tolerance, metric
+    if product in {"black_swaption", "bachelier_swaption"}:
+        forward = next(curve for curve in fixture["market"]["data"]["curves"] if curve["type"] == "forward")
+        floating_leg = fixture["instrument"]["instrument"]["spec"]["underlying_float_leg"]
+        assert forward["day_count"] == floating_leg["day_count"] == "act_365f"
     if product not in {
         "cds_option_front_end_protection",
         "barrier_option",

@@ -486,15 +486,24 @@ mod tests {
                 .is_none()
         );
 
-        let broken = json!({ "type": "not_a_json_schema_type" });
-        let first_err = cache
-            .build_validator(&broken)
-            .expect_err("broken schema must fail")
-            .to_string();
-        let second_err = cache
-            .build_validator(&broken)
-            .expect_err("broken schema must fail")
-            .to_string();
-        assert_eq!(first_err, second_err);
+        let mut cache = ValidatorCache::new([artifact]);
+        let id = artifact.id;
+        let entry = &cache.entries[id];
+        assert!(entry.validator.get().is_none());
+        entry
+            .document
+            .set(Ok(json!({ "type": "not_a_json_schema_type" })))
+            .expect("empty document slot");
+        let failure = cache.validator(id).expect_err("broken schema must fail");
+        assert!(
+            matches!(&failure, Error::Internal(message) if message.starts_with("compile schema:"))
+        );
+        let stored = entry.validator.get().expect("cached compilation result");
+        assert_eq!(stored.as_ref().unwrap_err(), &failure);
+
+        // A second compilation would now succeed. Only replay can return the original error.
+        let entry = cache.entries.get_mut(id).expect("registered");
+        *entry.document.get_mut().expect("cached document") = Ok(json!({ "type": "string" }));
+        assert_eq!(cache.validator(id).expect_err("replay failure"), failure);
     }
 }

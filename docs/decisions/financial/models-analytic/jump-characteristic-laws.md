@@ -279,7 +279,7 @@ The three laws are supported alternatives through distinct wrapper functions. Ot
 
 Actual uses include the [COS engine](../../../../finstack-quant/models/src/fourier/cos.rs),
 [Fourier benchmark](../../../../finstack-quant/models/benches/fourier_pricing.rs)
-and [schema registry](../../../../finstack-quant/models/src/schema.rs).
+and [schema registry](../../../../finstack-quant/models/src/schema/registry.rs).
 The [Python](../../../../finstack-quant-py/src/bindings/models/fourier.rs) and
 [WASM](../../../../finstack-quant-wasm/src/api/models/fourier.rs) modules
 expose the scalar pricing entries. The

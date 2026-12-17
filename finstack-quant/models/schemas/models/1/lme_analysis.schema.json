@@ -68,6 +68,23 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Issuer-side economics of a liability management exercise.",
+  "examples": [
+    {
+      "cost": 61.5,
+      "discount_capture": 13.5,
+      "discount_capture_fraction": 0.18,
+      "leverage_impact": {
+        "leverage_reduction": 3.75,
+        "post_leverage": 1.25,
+        "post_total_debt": 25.0,
+        "pre_leverage": 5.0,
+        "pre_total_debt": 100.0
+      },
+      "lme_type": "tender_offer",
+      "notional_reduction": 75.0,
+      "remaining_holder_impact_fraction": 0.0
+    }
+  ],
   "properties": {
     "cost": {
       "description": "Cash paid by the issuer, in the caller's monetary unit.",

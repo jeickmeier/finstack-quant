@@ -887,6 +887,16 @@ mod tests {
         for i in 1..pca.cumulative_variance().len() {
             assert!(pca.cumulative_variance()[i] >= pca.cumulative_variance()[i - 1] - 1e-15);
         }
+
+        let rows = finstack_quant_core::math::linalg::rows_of(&panel.yield_changes());
+        let from_changes = YieldPca::fit_yield_changes(rows).unwrap();
+        assert_eq!(pca.eigenvalues().len(), from_changes.eigenvalues().len());
+        for (a, b) in pca.eigenvalues().iter().zip(from_changes.eigenvalues()) {
+            assert!(
+                (a - b).abs() < 1e-14,
+                "eigenvalue from panel {a} differs from change fit {b}"
+            );
+        }
     }
 
     fn pinned_changes() -> Vec<Vec<f64>> {
@@ -1062,24 +1072,6 @@ mod tests {
     }
 
     #[test]
-    fn fit_yield_changes_matches_panel_fit() {
-        let tenors = standard_tenors();
-        let panel = make_synthetic_panel(52, &tenors, &[0.01, 0.005, 0.002]);
-        let rows = finstack_quant_core::math::linalg::rows_of(&panel.yield_changes());
-
-        let from_panel = YieldPca::fit(&panel).unwrap();
-        let from_changes = YieldPca::fit_yield_changes(rows).unwrap();
-
-        for (a, b) in from_panel
-            .eigenvalues()
-            .iter()
-            .zip(from_changes.eigenvalues())
-        {
-            assert!((a - b).abs() < 1e-14);
-        }
-    }
-
-    #[test]
     fn pca_three_factor_explains_most_variance() {
         let tenors = standard_tenors();
         let panel = make_synthetic_panel(100, &tenors, &[0.01, 0.005, 0.002]);
@@ -1090,13 +1082,6 @@ mod tests {
             "First 3 PCs explain only {:.1}% of variance",
             pca.cumulative_variance()[2] * 100.0
         );
-    }
-
-    #[test]
-    fn pca_components_for_threshold() {
-        let tenors = standard_tenors();
-        let panel = make_synthetic_panel(100, &tenors, &[0.01, 0.005, 0.002]);
-        let pca = YieldPca::fit(&panel).unwrap();
 
         let k = pca.components_for_threshold(0.99).unwrap();
         assert!(k <= pca.num_components());
@@ -1169,8 +1154,10 @@ mod tests {
             );
         }
 
+        assert!(pca.loading(tenors.len()).is_err());
         for left in 0..pca.num_components() {
             let left_loading = pca.loading(left).unwrap();
+            assert_eq!(left_loading.len(), tenors.len());
             for right in 0..pca.num_components() {
                 let right_loading = pca.loading(right).unwrap();
                 let expected = if left == right { 1.0 } else { 0.0 };
@@ -1202,18 +1189,6 @@ mod tests {
     }
 
     #[test]
-    fn pca_loading_access() {
-        let tenors = standard_tenors();
-        let panel = make_synthetic_panel(50, &tenors, &[0.01, 0.005, 0.002]);
-        let pca = YieldPca::fit(&panel).unwrap();
-
-        let l0 = pca.loading(0).unwrap();
-        assert_eq!(l0.len(), tenors.len());
-
-        assert!(pca.loading(tenors.len()).is_err());
-    }
-
-    #[test]
     fn pca_too_few_observations() {
         let data = DMatrix::from_row_slice(2, 3, &[0.01, 0.02, 0.03, 0.02, 0.03, 0.04]);
         let panel = YieldPanel::new(data, vec![1.0, 2.0, 3.0], None).unwrap();
@@ -1240,19 +1215,6 @@ mod tests {
 
         // More shocks than components should error
         assert!(pca.scenario(&[1.0, 2.0, 3.0, 4.0]).is_err());
-    }
-
-    #[test]
-    fn pca_reconstruct_invalid_components() {
-        let tenors = vec![1.0, 2.0, 5.0];
-        let data = DMatrix::from_fn(10, 3, |i, j| {
-            0.03 + 0.001 * ((i as f64) * (j as f64 + 1.0) * 0.7).sin()
-                + 0.002 * (j as f64)
-                + 0.001 * (i as f64)
-        });
-        let panel = YieldPanel::new(data, tenors, None).unwrap();
-        let pca = YieldPca::fit(&panel).unwrap();
-
         assert!(pca.reconstruct(0).is_err());
         assert!(pca.reconstruct(pca.num_components() + 1).is_err());
     }

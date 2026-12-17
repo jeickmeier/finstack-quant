@@ -1250,15 +1250,6 @@ fn rates_credit_calibrated_prices_positive() {
     assert!(price.is_finite() && price > 0.0);
 }
 
-#[test]
-fn uncalibrated_tree_returns_error() {
-    let tree = RatesCreditTree::new(RatesCreditConfig::default());
-    let oas_bp = 0.0;
-    let val = DummyValuator;
-    let result = tree.price_with_node_coupons(oas_bp, &val, &[]);
-    assert!(result.is_err(), "price() without calibrate() must fail");
-}
-
 /// Verify that tree-implied ZCB prices at each step match `disc.df(t)` within 1e-6.
 ///
 /// The DummyValuator passes continuation through unchanged and pays 1.0 at

@@ -159,74 +159,8 @@ pub struct PositionFactorContribution {
 
 #[cfg(test)]
 mod tests {
-    use super::{FactorContribution, RiskDecomposition};
-    use crate::{FactorId, RiskMeasure};
-
-    #[test]
-    fn test_risk_decomposition_total_matches_sum() {
-        let decomp = RiskDecomposition {
-            total_risk: 100.0,
-            measure: RiskMeasure::Variance,
-            factor_contributions: vec![
-                FactorContribution {
-                    factor_id: FactorId::new("Rates"),
-                    absolute_risk: 60.0,
-                    relative_risk: 0.6,
-                    marginal_risk: 0.3,
-                },
-                FactorContribution {
-                    factor_id: FactorId::new("Credit"),
-                    absolute_risk: 40.0,
-                    relative_risk: 0.4,
-                    marginal_risk: 0.2,
-                },
-            ],
-            residual_risk: 0.0,
-            position_factor_contributions: vec![],
-            position_residual_contributions: vec![],
-            unmodelled_risk: Vec::new(),
-        };
-
-        let sum: f64 = decomp
-            .factor_contributions
-            .iter()
-            .map(|c| c.absolute_risk)
-            .sum();
-        assert!((sum + decomp.residual_risk - decomp.total_risk).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_relative_risk_sums_to_one_when_residual_risk_is_zero() {
-        let decomp = RiskDecomposition {
-            total_risk: 100.0,
-            measure: RiskMeasure::Variance,
-            factor_contributions: vec![
-                FactorContribution {
-                    factor_id: FactorId::new("Rates"),
-                    absolute_risk: 60.0,
-                    relative_risk: 0.6,
-                    marginal_risk: 0.3,
-                },
-                FactorContribution {
-                    factor_id: FactorId::new("Credit"),
-                    absolute_risk: 40.0,
-                    relative_risk: 0.4,
-                    marginal_risk: 0.2,
-                },
-            ],
-            residual_risk: 0.0,
-            position_factor_contributions: vec![],
-            position_residual_contributions: vec![],
-            unmodelled_risk: Vec::new(),
-        };
-
-        let sum_rel: f64 = decomp
-            .factor_contributions
-            .iter()
-            .map(|c| c.relative_risk)
-            .sum();
-        assert!((sum_rel - 1.0).abs() < 1e-10);
-    }
+    use super::RiskDecomposition;
+    use crate::RiskMeasure;
 
     #[test]
     fn risk_decomposition_requires_residual_contributions() {

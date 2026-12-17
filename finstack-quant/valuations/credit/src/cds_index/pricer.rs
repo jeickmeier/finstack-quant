@@ -1,20 +1,18 @@
 //! CDS Index pricing engine and helpers.
 //!
 //! Provides deterministic valuation for CDS indices with two pricing modes:
-//! 1) Single-curve mode: price the index off a single index hazard curve by
-//!    delegating to a synthetic single-name `CreditDefaultSwap` constructed
-//!    from the index fields.
-//! 2) Constituents mode: price each underlying issuer as a CDS with its own
-//!    hazard curve and weight, then aggregate the results.
+//! 1) Single-curve mode prices the surviving notional on one index curve.
+//! 2) Constituents mode aggregates live names on their own hazard curves.
+//!
+//! Both modes price each surviving position through the single-name CDS engine.
 //!
 //! Public API mirrors the CDS pricer surface for parity: NPV, par spread,
-//! risky PV01, and leg PVs. Heavy numerical work is delegated to
-//! `crate::cds::pricing`.
+//! risky PV01, and leg PVs.
 
 use crate::cds::CreditDefaultSwap;
 use crate::cds::pricing::{
-    coupon_periods, date_from_hazard_time, npv_full, par_spread_denominator, pv_premium_leg,
-    pv_protection_leg, pv_protection_leg_raw, risky_pv01,
+    coupon_periods, date_from_hazard_time, npv_full, par_legs, pv_premium_leg, pv_protection_leg,
+    risky_pv01,
 };
 use crate::cds_index::{CdsIndex, IndexPricing};
 use crate::constants::credit;
@@ -73,16 +71,10 @@ impl ResolvedConstituent<'_> {
     }
 }
 
-/// CDS index pricing. Aggregates single-name CDS pricing according to the
-/// index's configured pricing mode.
-///
-/// All priced quantities (NPV, leg PVs, par spread, RPV01, CS01) are
-/// derived by delegating to the single-name CDS kernel per resolved position
-/// (SingleCurve mode via a synthetic CDS, Constituents mode per constituent).
 impl CdsIndex {
     /// Compute instrument NPV from the perspective of `PayReceive`.
     ///
-    /// NPV is computed by summing `npv_full` per resolved position and then
+    /// NPV is computed by summing each resolved position and then
     /// applying the discounted contractual index upfront (`CdsIndex.upfront`).
     /// Upfronts paid before `as_of` are dropped.
     pub(crate) fn npv(&self, curves: &MarketContext, as_of: Date) -> Result<Money> {
@@ -151,10 +143,11 @@ impl CdsIndex {
         })
     }
 
-    /// Par spread in basis points that sets NPV to zero.
+    /// Par spread in basis points that sets the remaining running trade to zero.
     ///
     /// Both branches (`SingleCurve` and `Constituents`) divide the protection
-    /// PV by the ISDA-standard risky-annuity denominator.
+    /// PV by the risky-annuity denominator. A spot index quote excludes
+    /// previously earned coupons and any contractual upfront.
     ///
     /// # Arguments
     ///
@@ -174,8 +167,9 @@ impl CdsIndex {
         let mut numerator_protection_pv = 0.0;
         let mut denominator = 0.0;
         visit_positions(self, curves, as_of, |cds, disc, surv| {
-            numerator_protection_pv += pv_protection_leg_raw(cds, disc, surv, as_of)?;
-            denominator += par_spread_denominator(cds, disc, surv, as_of)? * cds.notional.amount();
+            let (protection, annuity) = par_legs(cds, disc, surv, as_of)?;
+            numerator_protection_pv += protection;
+            denominator += annuity * cds.notional.amount();
             Ok(())
         })?;
         if denominator <= credit::PAR_SPREAD_DENOM_TOLERANCE {
@@ -667,6 +661,124 @@ mod tests {
             .expect("insert market curve")
             .insert(hazard)
             .expect("insert market curve")
+    }
+
+    #[test]
+    fn spot_clean_legs_reconcile_to_par_and_settlement_cash() -> Result<()> {
+        let as_of = date(2026, 12, 16);
+        let settlement = date(2026, 12, 21);
+        let market = sample_market(as_of);
+        let mut index = CdsIndex::example()?.with_index_factor(0.8);
+        index.premium_leg.start = date(2026, 9, 21);
+        assert_eq!(index.protection_leg.settlement_delay, 0);
+        let disc = market.get_discount("USD-OIS")?;
+        let hazard = market.get_hazard("CDX.NA.IG.HAZARD")?;
+        let synthetic = index.to_synthetic_cds()?;
+        assert_eq!(
+            synthetic.notional,
+            Money::from((8_000_000_i64, Currency::USD))
+        );
+        assert_eq!(
+            index.pv_protection_leg(&market, as_of)?,
+            pv_protection_leg(&synthetic, disc.as_ref(), &hazard, as_of)?
+        );
+        assert_eq!(
+            index.pv_premium_leg(&market, as_of)?,
+            pv_premium_leg(&synthetic, disc.as_ref(), &hazard, as_of)?
+        );
+        assert_eq!(
+            index.risky_pv01(&market, as_of)?,
+            risky_pv01(&synthetic, disc.as_ref(), &hazard, as_of)?
+        );
+        let mut at_par = index.clone();
+        at_par.premium_leg.coupon_bp =
+            rust_decimal::Decimal::try_from(index.par_spread(&market, as_of)?)
+                .expect("valid par spread");
+        assert!(at_par.npv(&market, as_of)?.amount().abs() < 1e-6);
+
+        let pv = index.npv(&market, as_of)?;
+        index.side = PayReceive::Receive;
+        assert_eq!(index.npv(&market, as_of)?, pv.checked_neg());
+        index.upfront = Some((settlement, Money::from((50_000_i64, Currency::USD))));
+        let mut booked = index.to_synthetic_cds()?;
+        booked.upfront = index.upfront;
+        let expected = npv_full(&booked, disc.as_ref(), &hazard, as_of)?;
+        assert!((index.npv(&market, as_of)?.amount() - expected).abs() < 1e-6);
+        Ok(())
+    }
+
+    #[test]
+    fn spot_index_keeps_earned_coupon_until_payment() -> Result<()> {
+        let close = date(2026, 12, 20);
+        let payment = date(2026, 12, 21);
+        let market = sample_market(close);
+        let mut index = CdsIndex::example()?;
+        index.premium_leg.start = date(2026, 9, 21);
+
+        // Replace the earned coupon with its contractual payment on a new trade.
+        let flows = index.to_synthetic_cds()?.dated_cashflows(&market, close)?;
+        let &(due, coupon) = flows.first().expect("earned coupon");
+        assert_eq!(due, payment);
+        assert!(coupon.amount() < 0.0);
+        let mut new_trade = index.clone();
+        new_trade.premium_leg.start = payment;
+        assert_eq!(
+            index.par_spread(&market, close)?,
+            new_trade.par_spread(&market, close)?
+        );
+        assert_eq!(
+            index.risky_pv01(&market, close)?,
+            new_trade.risky_pv01(&market, close)?
+        );
+        assert!(index.npv(&market, close)?.amount() < new_trade.npv(&market, close)?.amount());
+        new_trade.upfront = Some((payment, coupon.abs()));
+        let mut compare = |as_of, include_today| -> Result<f64> {
+            index.include_valuation_date_cashflows = include_today;
+            new_trade.include_valuation_date_cashflows = include_today;
+            let expected = new_trade.npv(&market, as_of)?.amount();
+            let actual = index.npv(&market, as_of)?.amount();
+            assert!((actual - expected).abs() < 1e-6);
+            Ok(actual)
+        };
+        compare(close, false)?;
+        let ex_coupon = compare(payment, false)?;
+        let cum_coupon = compare(payment, true)?;
+        assert!(cum_coupon < ex_coupon);
+        Ok(())
+    }
+
+    #[test]
+    fn clean_conventions_use_the_same_index_schedule_and_check_recovery() -> Result<()> {
+        use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
+
+        let trade = date(2025, 5, 8);
+        let market = sample_market(trade);
+        let mut index = CdsIndex::example()?;
+        let clean = index.npv(&market, trade)?.amount();
+        index.valuation_convention = CdsValuationConvention::BloombergCdswCleanFullPremium;
+        assert!((index.npv(&market, trade)?.amount() - clean).abs() < 1e-6);
+
+        index.protection_leg.recovery_rate += f64::EPSILON;
+        assert!((index.npv(&market, trade)?.amount() - clean).abs() < 1e-6);
+        index.protection_leg.recovery_rate = 0.35;
+        assert!(index.npv(&market, trade).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn positive_default_delay_preserves_the_synthetic_cds_contract() -> Result<()> {
+        let as_of = date(2026, 12, 16);
+        let market = sample_market(as_of);
+        let mut index = CdsIndex::example()?;
+        index.protection_leg.settlement_delay = 3;
+        let delayed = index.npv(&market, as_of)?.amount();
+        let synthetic = index.to_synthetic_cds()?;
+        let disc = market.get_discount("USD-OIS")?;
+        let hazard = market.get_hazard("CDX.NA.IG.HAZARD")?;
+        assert!((delayed - npv_full(&synthetic, disc.as_ref(), &hazard, as_of)?).abs() < 1e-6);
+        index.protection_leg.settlement_delay = 0;
+        assert!((index.npv(&market, as_of)?.amount() - delayed).abs() > 1.0);
+        Ok(())
     }
 
     #[test]

@@ -380,25 +380,6 @@ mod tests {
     use crate::builder::ModelBuilder;
 
     #[test]
-    fn test_simple_dag() {
-        let model = {
-            let mut model_builder_1 = ModelBuilder::new("test");
-            model_builder_1.periods("2025Q1..Q2", None).unwrap();
-            model_builder_1.compute("a", "10").unwrap();
-            model_builder_1.compute("b", "a * 2").unwrap();
-            model_builder_1.compute("c", "b + a").unwrap();
-            model_builder_1.build().unwrap()
-        };
-
-        let graph = DependencyGraph::from_model(&model).unwrap();
-
-        assert_eq!(graph.dependencies["a"].len(), 0);
-        assert!(graph.dependencies["b"].contains("a"));
-        assert!(graph.dependencies["c"].contains("b"));
-        assert!(graph.dependencies["c"].contains("a"));
-    }
-
-    #[test]
     fn test_topological_sort() {
         let model = {
             let mut model_builder_1 = ModelBuilder::new("test");
@@ -410,6 +391,11 @@ mod tests {
         };
 
         let graph = DependencyGraph::from_model(&model).unwrap();
+        assert_eq!(graph.dependencies["a"].len(), 0);
+        assert!(graph.dependencies["b"].contains("a"));
+        assert!(graph.dependencies["c"].contains("b"));
+        assert!(graph.dependencies["c"].contains("a"));
+
         let order = evaluate_order(&graph).unwrap();
 
         let a_pos = order.iter().position(|n| n == "a").unwrap();

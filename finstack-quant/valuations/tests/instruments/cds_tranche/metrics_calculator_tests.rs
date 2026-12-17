@@ -505,11 +505,15 @@ fn test_all_standard_metrics_calculable() {
     );
     let valuation = result.unwrap();
 
-    // Verify all metrics are present and finite
-    for metric_value in valuation.measures.values() {
+    for metric in all_metrics {
+        let key = metric.as_str();
+        let metric_value = valuation
+            .measures
+            .get(key)
+            .unwrap_or_else(|| panic!("requested metric {key} missing: {:?}", valuation.measures));
         assert!(
             metric_value.is_finite(),
-            "All metrics should produce finite values"
+            "metric {key} should be finite, got {metric_value}"
         );
     }
 }
@@ -528,8 +532,8 @@ fn test_metrics_with_missing_credit_index() {
 
     let as_of = base_date();
 
-    // Metrics that should fallback to zero when credit index is missing
-    let fallback_metrics = vec![
+    // Missing credit index data must not be reported as zero-valued metrics.
+    let requested = vec![
         MetricId::RiskyPv01,
         MetricId::ExpectedLoss,
         MetricId::JumpToDefault,
@@ -539,20 +543,50 @@ fn test_metrics_with_missing_credit_index() {
     let result = tranche.price_with_metrics(
         &market,
         as_of,
-        &fallback_metrics,
+        &requested,
         finstack_quant_valuations::instruments::PricingOptions::default(),
     );
 
-    // Assert: Should either succeed with 0.0 values or fail gracefully
-    if let Ok(valuation) = result {
-        for &metric_value in valuation.measures.values() {
-            approx_eq(
-                metric_value,
-                0.0,
-                1e-10,
-                "Metrics should fallback to zero when credit index missing",
-            );
-        }
+    let err = result.expect_err("missing credit index must reject metric pricing");
+    assert_eq!(err.kind(), finstack_quant_core::ErrorKind::NotFound);
+    let message = err.to_string();
+    assert!(
+        message.contains("CDX.NA.IG.42"),
+        "missing index identity: {message}"
+    );
+    assert!(
+        message.contains(&tranche.id.to_string()),
+        "tranche identity: {message}"
+    );
+
+    // Base pricing can fail before any calculator runs. Supply the base PV
+    // from the complete market and exercise each calculator independently.
+    use finstack_quant_valuations::metrics::MetricContext;
+    use finstack_quant_valuations::pricer::STANDARD;
+    use std::sync::Arc;
+
+    let pv = tranche.value(&replayable_market_context(), as_of).unwrap();
+    let mut ctx = MetricContext::new(
+        Arc::new(tranche),
+        Arc::new(market),
+        as_of,
+        pv,
+        MetricContext::default_config(),
+    );
+    for metric in requested {
+        let error = STANDARD
+            .metrics()
+            .compute(std::slice::from_ref(&metric), &mut ctx)
+            .expect_err("a missing index must fail even without repricing");
+        let finstack_quant_core::Error::MetricCalculationFailed { metric_id, cause } = error else {
+            panic!("unexpected error for {metric}: {error}");
+        };
+        assert_eq!(metric_id, metric.as_str());
+        assert_eq!(cause.kind(), finstack_quant_core::ErrorKind::NotFound);
+        assert!(
+            cause.to_string().contains("CDX.NA.IG.42"),
+            "{metric}: {cause}"
+        );
     }
 }
 

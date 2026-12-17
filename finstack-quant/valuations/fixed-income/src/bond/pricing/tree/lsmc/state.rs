@@ -226,46 +226,6 @@ pub(super) struct MakeWholeBasis {
     pub(super) interval_adjustments: Vec<f64>,
 }
 
-impl MakeWholeBasis {
-    #[cfg(test)]
-    pub(super) fn realized_reference_value(
-        &self,
-        exercise_step: usize,
-        path: &[RatesCreditPathState],
-        cash: &[f64],
-    ) -> Result<f64> {
-        if path.len() != cash.len() || path.len() != self.interval_adjustments.len() + 1 {
-            return Err(Error::Internal(
-                "bond hazard LSMC make-whole replay does not match its reference grid".into(),
-            ));
-        }
-        let terminal = path.len() - 1;
-        if exercise_step >= terminal {
-            return Ok(0.0);
-        }
-        let mut value = cash[terminal];
-        for step in (exercise_step..terminal).rev() {
-            let discount = path[step].discount_to_next * self.interval_adjustments[step];
-            if !discount.is_finite() || discount <= 0.0 {
-                return Err(Error::Internal(
-                    "bond hazard LSMC make-whole reference discount is invalid".into(),
-                ));
-            }
-            value *= discount;
-            if step > exercise_step {
-                value += cash[step];
-            }
-        }
-        if value.is_finite() && value >= 0.0 {
-            Ok(value)
-        } else {
-            Err(Error::Internal(
-                "bond hazard LSMC make-whole reference value is invalid".into(),
-            ))
-        }
-    }
-}
-
 /// Per-path scratch arrays of [`ReplayTemplate::replay`], reused across the
 /// paths one worker prices.
 #[derive(Debug, Default)]

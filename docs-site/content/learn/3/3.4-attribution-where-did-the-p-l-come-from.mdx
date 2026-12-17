@@ -56,6 +56,7 @@ from finstack_quant.portfolio import (
     carino_link,
     value_portfolio,
 )
+from finstack_quant.reporting import tables
 
 AS_OF = date(2025, 1, 15)
 
@@ -125,7 +126,7 @@ for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
 linked = carino_link(brinson_periods)
 active = linked.portfolio_return_compounded - linked.benchmark_return_compounded
 
-print(pd.DataFrame(rows).to_string(index=False))
+tables.show(pd.DataFrame(rows), index=False)
 print("Carino linked active return:", active)
 
 coupon_period = next(row for row in rows if row["receipts_usd"] > 0)
@@ -185,7 +186,7 @@ waterfall_totals = (
 )
 translation = sum(row["reporting_fx_usd"] for row in instrument_rows)
 
-print(instrument_table.to_string(index=False))
+tables.show(instrument_table, index=False)
 print("USD factor waterfall:", waterfall_totals)
 print({
     "sum_of_position_usd_pnl": actual_usd,
@@ -247,7 +248,7 @@ case = [
     },
 ]
 r = brinson_fachler(case)
-print(r.to_pandas().to_string(index=False))
+tables.show(r.to_pandas(), index=False)
 print(
     "Overweight the stronger benchmark sector, yet underperform within both sectors; allocation is positive while selection is negative."
 )

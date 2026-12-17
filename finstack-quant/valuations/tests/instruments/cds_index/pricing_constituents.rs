@@ -25,78 +25,28 @@ use time::macros::date;
 
 const TEST_NOTIONAL: f64 = 10_000_000.0;
 
-fn metric_value(
-    index: &CdsIndex,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-    metric: MetricId,
-) -> f64 {
-    let result = index
-        .price_with_metrics(
-            market,
-            as_of,
-            std::slice::from_ref(&metric),
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .expect("metric should compute");
-    result.measures[&metric]
-}
-
-#[test]
-fn test_constituents_mode_pricing() {
-    // Test: Basic constituents pricing works
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_constituents_index("CDX-CONST", start, end, 10_000_000.0, 5);
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    let npv = idx.value(&ctx, as_of).unwrap();
-
-    assert!(npv.amount().is_finite());
-    assert_eq!(idx.pricing, IndexPricing::Constituents);
-}
-
-#[test]
-fn test_constituents_weight_based_allocation() {
-    // Test: Notional is allocated according to weights
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let total_notional = 10_000_000.0;
-    let idx = standard_constituents_index("CDX-WEIGHT", start, end, total_notional, 5);
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    // Verify pricing succeeds
-    let result = idx.value(&ctx, as_of);
-    assert!(result.is_ok());
-
-    // Each constituent should have weight = 1/5 = 0.20
-    for constituent in &idx.constituents {
-        relative_eq(constituent.weight, 0.20, 0.001, "Constituent weight");
-    }
-}
-
 #[test]
 fn test_constituents_npv_components() {
-    // Test: NPV = Protection PV - Premium PV (for protection buyer)
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_constituents_index("CDX-COMP", start, end, 10_000_000.0, 5);
+    let start = date!(2025 - 03 - 20);
+    let end = date!(2030 - 03 - 20);
+    let as_of = date!(2025 - 04 - 10);
+    let idx = standard_constituents_index("CDX-COMP", start, end, TEST_NOTIONAL, 5);
     let ctx = multi_constituent_market_context(as_of, 5);
+    assert_spot_settlement(&idx, as_of, date!(2025 - 04 - 15));
 
     let npv = idx.value(&ctx, as_of).unwrap();
     let pv_prot = metric_value(&idx, &ctx, as_of, MetricId::ProtectionLegPv);
     let pv_prem = metric_value(&idx, &ctx, as_of, MetricId::PremiumLegPv);
 
-    let expected_npv = pv_prot - pv_prem;
-    assert!(
-        (npv.amount() - expected_npv).abs() < 1.0,
-        "NPV = Protection - Premium"
+    assert_positive(pv_prot, "Protection leg PV");
+    assert_positive(pv_prem, "Premium leg PV");
+    // Every constituent has the same curve as the synthetic index.
+    let single = idx.to_synthetic_cds().unwrap();
+    assert_money_approx_eq(
+        npv,
+        single.value(&ctx, as_of).unwrap(),
+        1e-6,
+        "Five identical names",
     );
 }
 
@@ -120,57 +70,6 @@ fn test_constituents_par_spread() {
         expected * 1.15,
         "Par spread near flat-hazard analytic",
     );
-}
-
-#[test]
-fn test_constituents_risky_pv01() {
-    // Test: Risky PV01 aggregation
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_constituents_index("CDX-RPV01", start, end, 10_000_000.0, 5);
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    let rpv01 = metric_value(&idx, &ctx, as_of, MetricId::RiskyPv01);
-
-    assert_positive(rpv01, "Risky PV01");
-    in_range(rpv01, 3_500.0, 5_500.0, "Risky PV01 magnitude");
-}
-
-#[test]
-fn test_constituents_cs01() {
-    // Test: par-spread CS01 aggregation across replayable constituent curves
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_constituents_index("CDX-CS01", start, end, 10_000_000.0, 5);
-    let ctx = replayable_multi_constituent_market_context(as_of, 5);
-
-    let cs01 = metric_value(&idx, &ctx, as_of, MetricId::Cs01);
-
-    assert_positive(cs01, "CS01");
-}
-
-#[test]
-fn test_constituents_weights_sum_to_one() {
-    // Test: Constituent weights must sum to 1.0
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    for num_constituents in [3, 5, 10, 125] {
-        let id = format!("CDX-W{}", num_constituents);
-        let idx = standard_constituents_index(&id, start, end, 10_000_000.0, num_constituents);
-
-        let weight_sum: f64 = idx.constituents.iter().map(|c| c.weight).sum();
-        assert!(
-            (weight_sum - 1.0).abs() < 1e-10,
-            "Weights should sum to 1.0 for {} constituents, got {}",
-            num_constituents,
-            weight_sum
-        );
-    }
 }
 
 #[test]
@@ -275,6 +174,7 @@ fn test_constituents_risky_pv01_scales_with_notional() {
     let rpv01_10mm = metric_value(&idx_10mm, &ctx, as_of, MetricId::RiskyPv01);
     let rpv01_20mm = metric_value(&idx_20mm, &ctx, as_of, MetricId::RiskyPv01);
 
+    in_range(rpv01_10mm, 3_500.0, 5_500.0, "Risky PV01 magnitude");
     assert_linear_scaling(
         rpv01_10mm,
         10_000_000.0,
@@ -299,6 +199,7 @@ fn test_constituents_cs01_scales_with_notional() {
     let cs01_10mm = metric_value(&idx_10mm, &ctx, as_of, MetricId::Cs01);
     let cs01_20mm = metric_value(&idx_20mm, &ctx, as_of, MetricId::Cs01);
 
+    assert_positive(cs01_10mm, "CS01");
     assert_linear_scaling(
         cs01_10mm,
         10_000_000.0,
@@ -338,55 +239,20 @@ fn test_constituents_different_counts() {
         let idx = standard_constituents_index(&id, start, end, 10_000_000.0, count);
         let ctx = multi_constituent_market_context(as_of, count);
 
-        let result = idx.value(&ctx, as_of);
+        assert_eq!(idx.pricing, IndexPricing::Constituents, "{id}");
+        assert_eq!(idx.constituents.len(), count, "{id}");
+        let weight_sum: f64 = idx.constituents.iter().map(|c| c.weight).sum();
         assert!(
-            result.is_ok(),
-            "Pricing should work for {} constituents",
-            count
+            (weight_sum - 1.0).abs() < 1e-10,
+            "{id} weights sum to {weight_sum}"
         );
+        for constituent in &idx.constituents {
+            relative_eq(constituent.weight, 1.0 / count as f64, 0.001, &id);
+        }
+
+        let npv = idx.value(&ctx, as_of).expect("constituent pricing");
+        assert!(npv.amount().is_finite(), "{id} NPV must be finite");
     }
-}
-
-#[test]
-fn test_constituents_pricing_mode_verification() {
-    // Test: Constituents index has correct pricing mode
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-
-    let idx = standard_constituents_index("CDX-MODE", start, end, 10_000_000.0, 5);
-
-    assert_eq!(idx.pricing, IndexPricing::Constituents);
-    assert_eq!(idx.constituents.len(), 5);
-}
-
-#[test]
-fn test_constituents_protection_leg_positive() {
-    // Test: Protection leg PV is positive
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_constituents_index("CDX-PROT", start, end, 10_000_000.0, 5);
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    let pv_prot = metric_value(&idx, &ctx, as_of, MetricId::ProtectionLegPv);
-
-    assert_positive(pv_prot, "Protection leg PV");
-}
-
-#[test]
-fn test_constituents_premium_leg_positive() {
-    // Test: Premium leg PV is positive
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_constituents_index("CDX-PREM", start, end, 10_000_000.0, 5);
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    let pv_prem = metric_value(&idx, &ctx, as_of, MetricId::PremiumLegPv);
-
-    assert_positive(pv_prem, "Premium leg PV");
 }
 
 #[test]
@@ -409,20 +275,4 @@ fn test_constituents_single_constituent() {
         0.001,
         "Single constituent weight",
     );
-}
-
-#[test]
-fn test_constituents_large_basket() {
-    // Test: Large basket (125 names) works efficiently
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_constituents_index("CDX-IG-125", start, end, 10_000_000.0, 125);
-    let ctx = multi_constituent_market_context(as_of, 125);
-
-    let result = idx.value(&ctx, as_of);
-    assert!(result.is_ok());
-
-    assert_eq!(idx.constituents.len(), 125);
 }

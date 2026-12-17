@@ -177,6 +177,8 @@ print(
 
 {/* notebook-block notebook="08_capstone/end_to_end_credit_portfolio_workflow.ipynb" cell="credit-pricing-reconciliation" role="build" */}
 ```python exec id=credit-pricing-reconciliation role=build
+from finstack_quant.reporting import tables
+
 base = value_portfolio(book, market, metrics=[])
 held_base = value_portfolio(held_book, market, metrics=[])
 
@@ -188,7 +190,7 @@ bbb = tranche_metrics(base_deal, "BBB", market, AS_OF)
 bbb_pv = held_base.get_position_value(holding_id).value_base.amount
 combined_base = held_base.total_value
 
-print(positions)
+tables.show(positions)
 ```
 {/* /notebook-block */}
 
@@ -214,7 +216,7 @@ direct_total = (
     + price_instrument(bbb_note, market, AS_OF).price * holding["quantity"]
 )
 
-print(individual_prices)
+tables.show(individual_prices)
 print({"independent_individual_plus_BBB": direct_total, "native_portfolio_plus_BBB": combined_base})
 ```
 {/* /notebook-block */}
@@ -284,7 +286,7 @@ risk_table = pd.concat(
     ignore_index=True,
 )
 
-print(risk_table.pivot(index="position", columns="metric", values="value").iloc[:, :12])
+tables.show(risk_table.pivot(index="position", columns="metric", values="value").iloc[:, :12])
 ```
 {/* /notebook-block */}
 
@@ -426,7 +428,7 @@ tail_risk_table = pd.DataFrame([
     }
 ])
 
-print(tail_risk_table.to_string(index=False))
+tables.show(tail_risk_table, index=False)
 ```
 {/* /notebook-block */}
 
@@ -460,7 +462,7 @@ factor_risk_table.loc[len(factor_risk_table)] = {
     "daily_return_variance_contribution": residual_variance,
 }
 
-print(factor_risk_table.to_string(index=False))
+tables.show(factor_risk_table, index=False)
 print({
     "factor_R_squared": factor_fit.r_squared,
     "variance_reconciliation_error": contributions.sum() + residual_variance - total_variance,
@@ -529,7 +531,7 @@ scenario = (
 scenario["pnl_usd"] = scenario.stress_usd - scenario.base_usd
 combined_stress = stressed.total_value
 
-print(scenario)
+tables.show(scenario)
 ```
 {/* /notebook-block */}
 
@@ -596,7 +598,7 @@ print({
     "equity_move_pct": 100 * (equity_ratio - 1),
     "EURUSD_move_pct": 100 * (fx_ratio - 1),
 })
-print(historical_stress_table.to_string(index=False))
+tables.show(historical_stress_table, index=False)
 print({
     "other_holdings_replay_USD": replay_native.total_value - replay_bbb,
     "BBB_replay_USD": replay_bbb,
@@ -626,7 +628,7 @@ first_loss_stress = tranche_breakeven_cdr(stressed_deal, "BBB", stress, AS_OF)
 
 waterfall_table = pd.DataFrame(waterfall_rows)
 
-print(waterfall_table.to_string(index=False))
+tables.show(waterfall_table, index=False)
 print({
     "BBB_first_loss_CDR_base": first_loss_base,
     "BBB_first_loss_CDR_lower_recovery": first_loss_stress,
@@ -665,7 +667,7 @@ trace_rows = [
     for tranche in ["AAA", "BBB", "EQUITY"]
 ]
 
-print(pd.DataFrame(trace_rows).to_string(index=False))
+tables.show(pd.DataFrame(trace_rows), index=False)
 print(
     f"Total remaining investor cash (USD) {sum(flow['amount'] for flow in cash_flows):,.2f}. "
     "The total excludes defaulted notional and cash flows on or before the valuation date."
@@ -700,7 +702,7 @@ for rho in [0.0, 0.30]:
     })
 expected_draw_table = pd.DataFrame(draw_rows)
 
-print(expected_draw_table.to_string(index=False))
+tables.show(expected_draw_table, index=False)
 ```
 {/* /notebook-block */}
 
@@ -721,7 +723,7 @@ for stock in [50.0, 100.0, 150.0]:
     convert_rows.append({"stock": stock, "PV": out.value.amount, **out.metrics})
 convert_regimes = pd.DataFrame(convert_rows)
 
-print(convert_regimes.to_string(index=False))
+tables.show(convert_regimes, index=False)
 ```
 {/* /notebook-block */}
 
@@ -756,7 +758,7 @@ for label, valuation in [("base", held_base), ("stress", stressed)]:
         "gross_schedule_IM_usd": schedule_im.amount.amount,
     })
 margin_table = pd.DataFrame(margin_rows)
-print(margin_table)
+tables.show(margin_table)
 ```
 {/* /notebook-block */}
 
@@ -772,7 +774,7 @@ simm = calculate_simm([irs], market, AS_OF, version="v2_6")
 simm_im = simm.amount.amount
 
 # The result describes itself: method, margin period and the flag that marks it an approximation.
-print(simm.to_pandas().to_string(index=False))
+tables.show(simm.to_pandas(), index=False)
 print(
     pd.Series({
         "native_IRS_SIMM_v2_6_USD": simm_im,
@@ -826,7 +828,7 @@ q4_tests = (
     .rename(columns={"actual_value": "actual"})
 )
 
-print(q4_tests)
+tables.show(q4_tests)
 ```
 {/* /notebook-block */}
 
@@ -877,7 +879,7 @@ for name in underwriting.names:
     )
 credit_table = pd.concat(covenant_tables, ignore_index=True)
 
-print(credit_table.to_string(index=False))
+tables.show(credit_table, index=False)
 print(
     "Base DSCR fails all four forecast tests. Headroom is shown in ratio units beside the native fraction; annualized EBITDA is a current-quarter run rate."
 )
@@ -943,7 +945,7 @@ physical_loss_table = pd.DataFrame([
         "manual_ECL": manual_ecl,
     }
 ])
-print(physical_loss_table.to_string(index=False))
+tables.show(physical_loss_table, index=False)
 print(
     "Physical ECL uses shared borrower PD/LGD and contractual midpoint EAD. It is reported beside market PV, not subtracted from it; no pricing hazard is relabeled a physical PD. The loss integration grid includes both PD and EAD knots."
 )
@@ -1014,7 +1016,7 @@ for step in replay.steps:
     sleeve_rows.append(sleeves)
 nav = pd.DataFrame(nav_rows)
 
-print(nav)
+tables.show(nav)
 ```
 {/* /notebook-block */}
 
@@ -1045,7 +1047,7 @@ linked_effects = linked.linked_allocation + linked.linked_selection + linked.lin
 active = linked.portfolio_return_compounded - linked.benchmark_return_compounded
 attribution_table = linked.to_pandas()
 
-print(attribution_table)
+tables.show(attribution_table)
 ```
 {/* /notebook-block */}
 
@@ -1089,10 +1091,10 @@ pm_summary = pd.DataFrame(
     },
     index=pd.Index([AS_OF], name="Valuation date"),
 )
-print(
-    pm_summary.to_string(
-        float_format="{:,.2f}".format, formatters={"Active return (next 3 weeks)": "{:.4%}".format}
-    )
+tables.show(
+    pm_summary,
+    float_format="{:,.2f}".format,
+    formatters={"Active return (next 3 weeks)": "{:.4%}".format},
 )
 print(fill(pm_recommendation, width=90))
 
@@ -1625,6 +1627,8 @@ print(
 
 {/* notebook-block notebook="08_capstone/end_to_end_volatility_portfolio_workflow.ipynb" cell="vol-pricing-reconciliation" role="build" */}
 ```python exec id=vol-pricing-reconciliation role=build
+from finstack_quant.reporting import tables
+
 base = value_portfolio(book, market, metrics=[])
 
 positions = base.to_pandas()[
@@ -1632,7 +1636,7 @@ positions = base.to_pandas()[
 ].set_axis(["position", "currency", "native_value", "usd_value"], axis=1)
 combined_base = base.total_value
 
-print(positions)
+tables.show(positions)
 ```
 {/* /notebook-block */}
 
@@ -1655,7 +1659,7 @@ individual_prices = pd.DataFrame(individual_rows)
 
 direct_total = individual_prices.direct_USD.sum()
 
-print(individual_prices)
+tables.show(individual_prices)
 print({"independent_individual_total": direct_total, "native_portfolio_total": combined_base})
 ```
 {/* /notebook-block */}
@@ -1715,7 +1719,7 @@ risk_table = (
     .set_axis(["position", "metric", "value"], axis=1)
 )
 
-print(risk_table.pivot(index="position", columns="metric", values="value").iloc[:, :12])
+tables.show(risk_table.pivot(index="position", columns="metric", values="value").iloc[:, :12])
 ```
 {/* /notebook-block */}
 
@@ -1843,7 +1847,7 @@ tail_risk_table = pd.DataFrame([
     }
 ])
 
-print(tail_risk_table.to_string(index=False))
+tables.show(tail_risk_table, index=False)
 ```
 {/* /notebook-block */}
 
@@ -1877,7 +1881,7 @@ factor_risk_table.loc[len(factor_risk_table)] = {
     "daily_return_variance_contribution": residual_variance,
 }
 
-print(factor_risk_table.to_string(index=False))
+tables.show(factor_risk_table, index=False)
 print({
     "factor_R_squared": factor_fit.r_squared,
     "variance_reconciliation_error": contributions.sum() + residual_variance - total_variance,
@@ -1954,7 +1958,7 @@ scenario = (
 scenario["pnl_usd"] = scenario.stress_usd - scenario.base_usd
 combined_stress = stressed.total_value
 
-print(scenario)
+tables.show(scenario)
 ```
 {/* /notebook-block */}
 
@@ -2010,7 +2014,7 @@ print({
     "equity_move_pct": 100 * (equity_ratio - 1),
     "EURUSD_move_pct": 100 * (fx_ratio - 1),
 })
-print(historical_stress_table.to_string(index=False))
+tables.show(historical_stress_table, index=False)
 print({
     "native_replay_USD": replay_native.total_value,
     "combined_replay_USD": historical_stress_total,
@@ -2087,7 +2091,7 @@ pv_parts = [
 ]
 replication_pnl = replication_table.iloc[1][pv_parts] - replication_table.iloc[0][pv_parts]
 
-print(replication_table.to_string(index=False))
+tables.show(replication_table, index=False)
 print(replication_pnl)
 print(
     "The option inventory stays fixed; the forward/cash term represents the log-contract correction/dynamic-underlying component. It is not an unfinanced options-only hedge. The finite-grid residual is reported, not hidden."
@@ -2131,8 +2135,8 @@ for label, m in [("base", market), ("joint_stress", stress)]:
 delivery_table = pd.DataFrame(delivery_rows)
 ctd = delivery_table.loc[delivery_table.groupby("case").fair_future.idxmin()]
 
-print(delivery_table.to_string(index=False))
-print(ctd.to_string(index=False))
+tables.show(delivery_table, index=False)
+tables.show(ctd, index=False)
 print(
     "The held native future is a fixed-deliverable clean-price proxy. The candidate CTD changes in this scenario; actual delivery option, carry/repo and Treasury/OIS basis require a desk adjustment. Gross basis here is a quote-to-clean-proxy difference, not net implied repo."
 )
@@ -2170,7 +2174,7 @@ for label, valued in [("base", base), ("stress", stressed)]:
         "gross_schedule_IM_usd": schedule_im.amount.amount,
     })
 margin_table = pd.DataFrame(margin_rows)
-print(margin_table)
+tables.show(margin_table)
 ```
 {/* /notebook-block */}
 
@@ -2186,7 +2190,7 @@ simm = calculate_simm([irs], market, AS_OF, version="v2_6")
 simm_im = simm.amount.amount
 
 # The result describes itself: method, margin period and the flag that marks it an approximation.
-print(simm.to_pandas().to_string(index=False))
+tables.show(simm.to_pandas(), index=False)
 print(
     pd.Series({
         "native_IRS_SIMM_v2_6_USD": simm_im,
@@ -2240,7 +2244,7 @@ q4_tests = (
     .rename(columns={"actual_value": "actual"})
 )
 
-print(q4_tests)
+tables.show(q4_tests)
 ```
 {/* /notebook-block */}
 
@@ -2291,7 +2295,7 @@ for name in underwriting.names:
     )
 credit_table = pd.concat(covenant_tables, ignore_index=True)
 
-print(credit_table.to_string(index=False))
+tables.show(credit_table, index=False)
 print(
     "Base DSCR fails all four forecast tests. Headroom is shown in ratio units beside the native fraction; annualized EBITDA is a current-quarter run rate."
 )
@@ -2357,7 +2361,7 @@ physical_loss_table = pd.DataFrame([
         "manual_ECL": manual_ecl,
     }
 ])
-print(physical_loss_table.to_string(index=False))
+tables.show(physical_loss_table, index=False)
 print(
     "Physical ECL uses shared borrower PD/LGD and contractual midpoint EAD. It is reported beside market PV, not subtracted from it; no pricing hazard is relabeled a physical PD. The loss integration grid includes both PD and EAD knots."
 )
@@ -2435,7 +2439,7 @@ for (day, dated), step in zip(snapshots, replay.steps):
     sleeve_rows.append(sleeves)
 nav = pd.DataFrame(nav_rows)
 
-print(nav)
+tables.show(nav)
 ```
 {/* /notebook-block */}
 
@@ -2485,7 +2489,7 @@ variance_attribution = pd.DataFrame([
     {"component": "realized squared returns", "PnL": realized_pnl},
     {"component": "remaining implied forward variance", "PnL": implied_pnl},
 ])
-print(variance_attribution.to_string(index=False))
+tables.show(variance_attribution, index=False)
 print({
     "total_native_variance_PnL": full.value.amount - initial.value.amount,
     "realized_variance_contribution": accrued,
@@ -2524,7 +2528,7 @@ linked_effects = linked.linked_allocation + linked.linked_selection + linked.lin
 active = linked.portfolio_return_compounded - linked.benchmark_return_compounded
 attribution_table = linked.to_pandas()
 
-print(attribution_table)
+tables.show(attribution_table)
 ```
 {/* /notebook-block */}
 
@@ -2573,10 +2577,10 @@ pm_summary = pd.DataFrame(
     },
     index=pd.Index([AS_OF], name="Valuation date"),
 )
-print(
-    pm_summary.to_string(
-        float_format="{:,.2f}".format, formatters={"Active return (next 3 weeks)": "{:.4%}".format}
-    )
+tables.show(
+    pm_summary,
+    float_format="{:,.2f}".format,
+    formatters={"Active return (next 3 weeks)": "{:.4%}".format},
 )
 print(fill(pm_recommendation, width=90))
 
@@ -3035,7 +3039,7 @@ Each row corresponds to one required stage. Passing these checks establishes the
 # One row per acceptance gate, in stage order.
 
 acceptance_table = pd.DataFrame(credit_checks)
-print(acceptance_table.to_string(index=False))
+tables.show(acceptance_table, index=False)
 ```
 {/* /notebook-block */}
 
@@ -3054,7 +3058,7 @@ Each row corresponds to one required stage. Passing these checks establishes the
 # One row per acceptance gate, in stage order.
 
 acceptance_table = pd.DataFrame(vol_checks)
-print(acceptance_table.to_string(index=False))
+tables.show(acceptance_table, index=False)
 ```
 {/* /notebook-block */}
 

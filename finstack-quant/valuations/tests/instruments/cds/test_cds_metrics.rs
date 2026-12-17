@@ -43,19 +43,7 @@ fn sum_bucketed_dv01(result: &finstack_quant_valuations::results::ValuationResul
 }
 
 fn build_test_discount(rate: f64, base: Date, id: &str) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::flat(id, base, rate, DayCount::Act360).unwrap()
 }
 
 fn build_quote_calibrated_discount(rate: f64, base: Date, id: &str) -> DiscountCurve {
@@ -656,36 +644,6 @@ fn test_risky_pv01_positive() {
 }
 
 #[test]
-fn test_par_spread_metric() {
-    let as_of = date!(2024 - 01 - 01);
-    let maturity = date!(2029 - 01 - 01);
-
-    let cds = create_test_cds(as_of, maturity);
-    let market = create_test_market(as_of);
-
-    let result = cds
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ParSpread],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-
-    let par_spread = *result.measures.get("par_spread").unwrap();
-
-    assert!(par_spread > 0.0, "Par spread should be positive");
-    assert!(par_spread.is_finite(), "Par spread should be finite");
-
-    // Reasonable range for investment grade
-    assert!(
-        par_spread > 10.0 && par_spread < 500.0,
-        "Par spread={:.2} bp outside typical IG range",
-        par_spread
-    );
-}
-
-#[test]
 fn test_cds_par_spread_metric_does_not_return_quoted_spread_override() {
     let as_of = date!(2024 - 01 - 01);
     let maturity = date!(2029 - 01 - 01);
@@ -706,6 +664,12 @@ fn test_cds_par_spread_metric_does_not_return_quoted_spread_override() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
+    let base_par_spread = *base.measures.get("par_spread").unwrap();
+    assert!(
+        base_par_spread > 10.0 && base_par_spread < 500.0,
+        "Unquoted par spread {base_par_spread:.2} bp outside typical IG range"
+    );
+
     let quoted = quoted_cds
         .price_with_metrics(
             &market,
@@ -715,7 +679,6 @@ fn test_cds_par_spread_metric_does_not_return_quoted_spread_override() {
         )
         .unwrap();
 
-    let base_par_spread = *base.measures.get("par_spread").unwrap();
     let quoted_par_spread = *quoted.measures.get("par_spread").unwrap();
     assert_ne!(
         quoted_par_spread, 999.0,
@@ -934,29 +897,6 @@ fn test_expected_loss_conditions_on_as_of() {
 }
 
 #[test]
-fn test_jump_to_default_positive_for_buyer() {
-    let as_of = date!(2024 - 01 - 01);
-    let maturity = date!(2029 - 01 - 01);
-
-    let cds = create_test_cds(as_of, maturity);
-    let market = create_test_market(as_of);
-
-    let result = cds
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::JumpToDefault],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    // Protection buyer gains on default
-    assert!(jtd > 0.0, "JTD should be positive for protection buyer");
-}
-
-#[test]
 fn test_jump_to_default_negative_for_seller() {
     let as_of = date!(2024 - 01 - 01);
     let maturity = date!(2029 - 01 - 01);
@@ -994,8 +934,8 @@ fn test_jump_to_default_magnitude() {
     let as_of = date!(2024 - 01 - 01);
     let maturity = date!(2029 - 01 - 01);
 
-    let mut cds = create_test_cds(as_of, maturity);
-    cds.protection_leg.recovery_rate = 0.40;
+    let cds = create_test_cds(as_of, maturity);
+    assert_eq!(cds.protection_leg.recovery_rate, 0.40);
 
     let market = create_test_market(as_of);
 
@@ -1010,10 +950,10 @@ fn test_jump_to_default_magnitude() {
 
     let jtd = *result.measures.get("jump_to_default").unwrap();
 
-    // JTD ≈ Notional × LGD = $10MM × 0.6 = $6MM
+    // The protection buyer gains roughly notional × LGD = $10MM × 0.6 = $6MM.
     assert!(
         jtd > 5_500_000.0 && jtd < 6_500_000.0,
-        "JTD={:.0} should be approximately $6MM",
+        "Protection buyer JTD={:.0} should be approximately $6MM",
         jtd
     );
 }
@@ -1257,19 +1197,12 @@ fn test_cds_dv01_recalibrates_hazard_on_bumped_discount_market() {
     assert!(result.measures[MetricId::Dv01.as_str()].is_finite());
 }
 
-// `test_cdsw_clean_value_excludes_accrued_premium_from_dirty_value` was removed
-// when the `cds_clean_price` and `cds_adjust_premium_accrual_dates` override
-// flags were folded into `CdsValuationConvention`. Its purpose was to isolate
-// the accrued-premium add-back from the schedule-adjustment difference by
-// flipping clean/dirty independently — a control surface that no longer exists.
-// `test_cdsw_clean_value_uses_first_class_valuation_convention` (below) and the
-// CDSW convention tests around it cover the end-to-end clean/dirty behaviour.
-
 #[test]
 fn test_cdsw_clean_value_uses_first_class_valuation_convention() {
     let as_of = date!(2026 - 05 - 02);
     let maturity = date!(2031 - 06 - 20);
-    let dirty_cds = create_test_cds(date!(2026 - 03 - 20), maturity);
+    let mut dirty_cds = create_test_cds(date!(2026 - 03 - 20), maturity);
+    dirty_cds.valuation_convention = CdsValuationConvention::IsdaDirty;
 
     let mut encoded = serde_json::to_value(&dirty_cds).unwrap();
     encoded.as_object_mut().unwrap().insert(
@@ -1284,11 +1217,10 @@ fn test_cdsw_clean_value_uses_first_class_valuation_convention() {
         .insert(build_test_hazard(0.010, 0.40, as_of, "CORP"))
         .expect("insert market curve");
 
-    let mut direct_clean_cds = dirty_cds;
-    direct_clean_cds.valuation_convention =
-        finstack_quant_valuations::market::conventions::CdsValuationConvention::BloombergCdswClean;
-
     let clean_value = clean_cds.value_raw(&market, as_of).unwrap();
+    assert_ne!(clean_value, dirty_cds.value_raw(&market, as_of).unwrap());
+    let mut direct_clean_cds = dirty_cds;
+    direct_clean_cds.valuation_convention = CdsValuationConvention::BloombergCdswClean;
     let expected_clean = direct_clean_cds.value_raw(&market, as_of).unwrap();
     let tol = 1e-6_f64.max(1e-10 * expected_clean.abs());
     assert!(
@@ -1303,8 +1235,7 @@ fn test_cdsw_convention_values_premium_leg_with_adjusted_cashflow_accrual_dates(
     let as_of = date!(2026 - 03 - 20);
     let maturity = date!(2026 - 09 - 20);
     let mut cds = create_test_cds(as_of, maturity);
-    cds.valuation_convention =
-        finstack_quant_valuations::market::conventions::CdsValuationConvention::BloombergCdswClean;
+    cds.valuation_convention = CdsValuationConvention::BloombergCdswClean;
 
     let market = MarketContext::new()
         .insert(build_test_discount(0.0, as_of, "USD_OIS"))
@@ -1312,15 +1243,31 @@ fn test_cdsw_convention_values_premium_leg_with_adjusted_cashflow_accrual_dates(
         .insert(build_test_hazard(0.0, 0.40, as_of, "CORP"))
         .expect("insert market curve");
 
-    let value = cds.value_raw(&market, as_of).unwrap();
-    let expected_premium: f64 = 10_000_000.0 * 0.01 * ((94.0 + 91.0) / 360.0);
-    let expected_value: f64 = -expected_premium;
-    let tol = 1e-6_f64.max(1e-10 * expected_value.abs());
-    assert!(
-        (value - expected_value).abs() <= tol,
-        "Bloomberg CDSW cashflows accrue between adjusted cashflow dates: value={value}, expected={expected_value}, diff={}, tol={tol}",
-        (value - expected_value).abs()
-    );
+    let result = cds
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::PremiumLegPv],
+            crate::instruments::test_support::credit::pricing_options(),
+        )
+        .unwrap();
+    let expected = crate::instruments::test_support::credit::schedule_reference("coupon_roll");
+    let opening = expected["opening_accrual"];
+    assert!((result.measures[&MetricId::PremiumLegPv] - expected["premium_pv"]).abs() < 1e-6);
+    assert!((cds.clean_quote_accrual(as_of).unwrap() - opening).abs() < 1e-12);
+    assert!((result.value.amount() - expected["opening_npv"]).abs() < 1e-6);
+
+    // Sunday's earned coupon remains payable until Monday. The new accrual starts on Monday.
+    let eve = date!(2026 - 06 - 21);
+    let payment = date!(2026 - 06 - 22);
+    assert_eq!(cds.clean_quote_accrual(eve).unwrap(), 0.0);
+    assert!((cds.value_raw(&market, eve).unwrap() - expected["eve_npv"]).abs() < 1e-6);
+    assert!((cds.clean_quote_accrual(payment).unwrap() - opening).abs() < 1e-12);
+    let ex_coupon = cds.value_raw(&market, payment).unwrap();
+    assert!((ex_coupon - expected["ex_coupon_npv"]).abs() < 1e-6);
+    cds.include_valuation_date_cashflows = true;
+    let cum_coupon = cds.value_raw(&market, payment).unwrap();
+    assert!((cum_coupon - expected["cum_coupon_npv"]).abs() < 1e-6);
 }
 
 #[test]
@@ -1331,8 +1278,7 @@ fn test_cdsw_par_spread_metric_uses_full_premium_denominator_when_requested() {
     cds.protection_effective_date = Some(as_of);
 
     let mut cdsw_cds = cds.clone();
-    cdsw_cds.valuation_convention =
-        finstack_quant_valuations::market::conventions::CdsValuationConvention::BloombergCdswCleanFullPremium;
+    cdsw_cds.valuation_convention = CdsValuationConvention::BloombergCdswCleanFullPremium;
 
     let market = MarketContext::new()
         .insert(build_test_discount(0.035, as_of, "USD_OIS"))
@@ -1367,9 +1313,11 @@ fn test_cdsw_par_spread_metric_uses_full_premium_denominator_when_requested() {
 
     let standard_spread = *standard.measures.get("par_spread").unwrap();
     let cdsw_spread = *cdsw.measures.get("par_spread").unwrap();
+    assert_eq!(cdsw_spread, cdsw_cds.par_spread(&market, as_of).unwrap());
+    assert!((standard_spread - cdsw_cds.zero_upfront_spread(&market, as_of).unwrap()).abs() < 1e-9);
     assert!(
         cdsw_spread < standard_spread,
-        "Including accrual-on-default in the par-spread denominator should lower par spread: cdsw={cdsw_spread}, standard={standard_spread}"
+        "Using the full premium before the rebate should lower par spread: cdsw={cdsw_spread}, standard={standard_spread}"
     );
 }
 
@@ -1434,27 +1382,6 @@ fn test_multiple_metrics_simultaneously() {
     assert!(result.measures.contains_key("jump_to_default"));
     assert!(result.measures.contains_key("dv01"));
     assert!(result.measures.contains_key("theta"));
-}
-
-#[test]
-fn test_risky_pv01_computable() {
-    let as_of = date!(2024 - 01 - 01);
-    let maturity = date!(2029 - 01 - 01);
-
-    let cds = create_test_cds(as_of, maturity);
-    let market = create_test_market(as_of);
-
-    let result = cds
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::RiskyPv01],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-
-    let risky_pv01 = *result.measures.get("risky_pv01").unwrap();
-    assert!(risky_pv01.abs() > 0.0, "risky_pv01 should be non-zero");
 }
 
 #[test]

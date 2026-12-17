@@ -848,6 +848,14 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/market_dependency.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "A single market dependency extracted from an instrument.",
+  "examples": [
+    {
+      "curve": {
+        "curve_type": "discount",
+        "id": "USD-OIS"
+      }
+    }
+  ],
   "oneOf": [
     {
       "additionalProperties": false,

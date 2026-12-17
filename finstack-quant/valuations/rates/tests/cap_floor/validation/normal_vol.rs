@@ -112,72 +112,6 @@ fn context_from(as_of: Date, fwd_rate: f64, normal_sigma: f64) -> MarketContext 
 
 // Sign & non-negativity tests
 
-/// Normal-model caplet delta must be positive.
-#[test]
-fn normal_caplet_delta_is_positive() {
-    let as_of = date!(2024 - 01 - 01);
-    let fixing = date!(2024 - 04 - 01);
-    let payment = date!(2024 - 07 - 01);
-
-    let caplet = make_caplet(
-        as_of,
-        fixing,
-        payment,
-        0.02,
-        0.02,
-        CapFloorVolType::Normal,
-        true,
-    );
-    let ctx = context_from(as_of, 0.02, 0.005);
-
-    let result = caplet
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("pricing should succeed");
-    let delta = *result.measures.get("delta").unwrap();
-    assert!(
-        delta > 0.0,
-        "Normal caplet delta must be positive (ATM): got {delta}"
-    );
-}
-
-/// Normal-model floorlet delta must be negative.
-#[test]
-fn normal_floorlet_delta_is_negative() {
-    let as_of = date!(2024 - 01 - 01);
-    let fixing = date!(2024 - 04 - 01);
-    let payment = date!(2024 - 07 - 01);
-
-    let floorlet = make_caplet(
-        as_of,
-        fixing,
-        payment,
-        0.02,
-        0.02,
-        CapFloorVolType::Normal,
-        false,
-    );
-    let ctx = context_from(as_of, 0.02, 0.005);
-
-    let result = floorlet
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("pricing should succeed");
-    let delta = *result.measures.get("delta").unwrap();
-    assert!(
-        delta < 0.0,
-        "Normal floorlet delta must be negative (ATM): got {delta}"
-    );
-}
-
 /// Normal-model gamma must be non-negative for both caplet and floorlet.
 #[test]
 fn normal_gamma_non_negative() {
@@ -423,14 +357,8 @@ fn normal_vega_matches_finite_difference() {
     );
 }
 
-// Cap-floor delta parity: cap_delta + |floor_delta| ≈ 1 (ATM Black-Scholes property)
-// For Bachelier: cap_delta - floor_delta = 1 exactly (put-call parity on delta)
-
-/// Bachelier delta satisfies: cap_delta - floor_delta = 1.
-///
-/// From put-call parity: C - P = Forward × Annuity × (F - K)
-/// Differentiating w.r.t. F: dC/dF - dP/dF = Annuity × (some quantity)
-/// At the caplet level: delta_call - delta_put = N(d) - (N(d) - 1) = 1
+/// Differentiating caplet minus floorlet PV by the forward rate gives
+/// notional times the discounted accrual fraction.
 #[test]
 fn normal_caplet_floorlet_delta_parity() {
     let as_of = date!(2024 - 01 - 01);
@@ -477,17 +405,23 @@ fn normal_caplet_floorlet_delta_parity() {
     let cap_delta = *cap_result.measures.get("delta").unwrap();
     let floor_delta = *floor_result.measures.get("delta").unwrap();
 
-    // Scaling: both are per_unit × notional × tau × df
-    // The per-unit delta satisfies: N(d) - (-N(-d)) = N(d) + N(-d) = 1
-    // So cap_delta - floor_delta should equal notional × tau × df
-    // We just check they sum to something positive and consistent
-    let sum = cap_delta - floor_delta;
     assert!(
-        sum > 0.0,
-        "cap_delta - floor_delta must be positive (Bachelier parity): sum={sum}"
+        cap_delta > 0.0,
+        "Expected positive caplet delta, got {cap_delta}"
     );
     assert!(
-        (cap_delta + floor_delta.abs() - sum.abs()) < 0.01 * sum.abs(),
-        "Bachelier delta parity: cap_delta={cap_delta:.4}, floor_delta={floor_delta:.4}"
+        floor_delta < 0.0,
+        "Expected negative floorlet delta, got {floor_delta}"
+    );
+
+    // Both coupon and discount curve use ACT/360. The payment falls on
+    // 1 July without a lag, on a flat 2% continuously compounded curve.
+    let accrual = (payment - fixing).whole_days() as f64 / 360.0;
+    let payment_time = (payment - as_of).whole_days() as f64 / 360.0;
+    let expected = 1_000_000.0 * accrual * (-0.02 * payment_time).exp();
+    let actual = cap_delta - floor_delta;
+    assert!(
+        (actual - expected).abs() < 1e-10 * expected,
+        "Expected discounted accrual {expected}, got {actual} from caplet {cap_delta} and floorlet {floor_delta}"
     );
 }

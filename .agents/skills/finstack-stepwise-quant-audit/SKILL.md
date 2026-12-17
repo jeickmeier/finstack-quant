@@ -113,6 +113,8 @@ Evidence sources, in preference order:
 4. Existing tests, golden values, or comments in-repo that confirm intent
 5. Explicit assumption stated as `Uncertain` when evidence is missing
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). For each step, trace the actual to production code and the target to an independent source. A test with shortcuts, additional pricing or business logic, or methodology overrides cannot establish a Pass.
+
 Do not mark Pass on vibes. A Pass needs a cited standard and matching evidence.
 
 Attribute each defect to the step that owns it, not to every step it

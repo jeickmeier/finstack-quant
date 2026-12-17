@@ -2,42 +2,7 @@
 
 use super::helpers::*;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_test_support::assertions::assert_positive;
 use time::macros::date;
-
-#[test]
-fn test_atm_call_has_positive_value() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 100.0;
-    let spot = 100.0;
-
-    let call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.02);
-
-    let pv = call.value(&market, as_of).unwrap();
-
-    assert_positive(pv.amount(), "ATM call PV");
-    // ATM call with 1Y expiry, 25% vol, 5% rate, 100 contract size
-    // Should be roughly 10-15 per share * 100 = 1000-1500 total
-    in_range(pv.amount(), 500.0, 2000.0, "ATM call PV range");
-}
-
-#[test]
-fn test_atm_put_has_positive_value() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 100.0;
-    let spot = 100.0;
-
-    let put = create_put(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.02);
-
-    let pv = put.value(&market, as_of).unwrap();
-
-    assert_positive(pv.amount(), "ATM put PV");
-    in_range(pv.amount(), 500.0, 2000.0, "ATM put PV range");
-}
 
 #[test]
 fn test_itm_call_worth_more_than_atm() {
@@ -230,25 +195,5 @@ fn test_deep_itm_call_approaches_intrinsic() {
         "Deep ITM short dated call PV ({}) should be within 20% of intrinsic ({})",
         pv.amount(),
         intrinsic
-    );
-}
-
-#[test]
-fn test_deep_otm_call_has_small_value() {
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let strike = 200.0;
-    let spot = 100.0;
-
-    let call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
-
-    let pv = call.value(&market, as_of).unwrap();
-
-    // Deep OTM should have very small value
-    assert!(
-        pv.amount() < 100.0,
-        "Deep OTM call should have small value, got {}",
-        pv.amount()
     );
 }

@@ -90,16 +90,6 @@ fn test_equity_pricer_with_custom_price_id() {
 }
 
 #[test]
-fn test_equity_dividend_yield_default() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
-    let market = MarketContext::new();
-
-    // Should default to 0.0 when not present
-    let div_yield = equity.dividend_yield(&market).unwrap();
-    assert_eq!(div_yield, 0.0);
-}
-
-#[test]
 fn test_equity_dividend_yield_from_market() {
     let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_div_yield_id("AAPL-DIVYIELD");
     let market = MarketContext::new().insert_price(
@@ -201,18 +191,6 @@ fn test_simple_equity_pricer_type_mismatch() {
     // Should fail with type mismatch
     let result = pricer.price_dyn(instrument, &market, as_of);
     assert!(result.is_err());
-}
-
-#[test]
-fn test_equity_effective_shares_default() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
-    assert_eq!(equity.effective_quantity(), 1.0);
-}
-
-#[test]
-fn test_equity_effective_shares_explicit() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quantity(50.0);
-    assert_eq!(equity.effective_quantity(), 50.0);
 }
 
 #[test]

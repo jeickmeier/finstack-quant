@@ -67,7 +67,7 @@
         },
         "maturity": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-          "description": "Interest period end date"
+          "description": "Business-day adjusted accrual end, exclusive."
         },
         "metric_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
@@ -78,7 +78,7 @@
           "description": "Notional amount"
         },
         "observed_fixing": {
-          "description": "Optional observed fixing (locked rate) when known",
+          "description": "Annual decimal fixing, eligible only once the benchmark has been published.",
           "format": "double",
           "type": [
             "number",
@@ -101,7 +101,7 @@
         },
         "start_date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-          "description": "Interest period start date"
+          "description": "Business-day adjusted accrual start and upfront payment date."
         }
       },
       "required": [

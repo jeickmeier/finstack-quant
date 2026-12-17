@@ -10,15 +10,13 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
-use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive, PricingOptions};
 use finstack_quant_valuations_core::market::conventions::CdsConvention;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::results::ValuationResult;
-use finstack_quant_valuations_credit::cds::{CreditDefaultSwap, PreparedCds};
+use finstack_quant_valuations_credit::cds::{CdsTradeParams, CreditDefaultSwap, PreparedCds};
 use finstack_quant_valuations_credit::constants::isda::STANDARD_RECOVERY_SENIOR;
-use finstack_quant_valuations_credit::{CdsDateRegime, PremiumLegSpec, ProtectionLegSpec};
 use rust_decimal::Decimal;
 use std::hint::black_box;
 use time::Month;
@@ -29,38 +27,22 @@ mod support;
 fn create_cds(tenor_years: i32) -> CreditDefaultSwap {
     let start = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2025 + tenor_years, Month::January, 1).unwrap();
-    let convention = CdsConvention::IsdaNa;
-    let spec = convention.get_spec().expect("CDS registry");
-
-    let cds = CreditDefaultSwap::builder()
-        .include_valuation_date_cashflows(false)
-        .id(InstrumentId::new(format!("CDS-{}Y", tenor_years)))
-        .notional(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-        .side(PayReceive::Pay)
-        .convention(convention)
-        .premium_leg(PremiumLegSpec {
-            date_regime: CdsDateRegime::Standard,
+    CreditDefaultSwap::from_convention(
+        CdsConvention::IsdaNa,
+        Decimal::from(100),
+        CdsTradeParams {
+            include_valuation_date_cashflows: false,
+            id: InstrumentId::new(format!("CDS-{tenor_years}Y")),
+            notional: Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
+            side: PayReceive::Pay,
             start,
             end: maturity,
-            frequency: spec.frequency,
-            stub: spec.stub,
-            business_day_convention: spec.business_day_convention,
-            calendar_id: Some(spec.calendar_id.as_str().into()),
-            day_count: spec.day_count,
-            coupon_bp: Decimal::from(100),
             discount_curve_id: CurveId::new("USD-OIS"),
-        })
-        .protection_leg(ProtectionLegSpec {
             credit_curve_id: CurveId::new("ACME-HAZARD"),
             recovery_rate: STANDARD_RECOVERY_SENIOR,
-            settlement_delay: spec.settlement_days,
-        })
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-        .attributes(Attributes::new())
-        .build()
-        .expect("valid CDS fixture");
-    cds.validate().expect("valid CDS");
-    cds
+        },
+    )
+    .expect("valid CDS fixture")
 }
 
 fn create_market() -> MarketContext {

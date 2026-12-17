@@ -415,20 +415,6 @@ fn test_dependency_resolution_error_propagation() {
 }
 
 #[test]
-fn test_strict_mode_is_default() {
-    let mut registry = MetricRegistry::new();
-    registry
-        .register_metric(MetricId::Dv01, Arc::new(FailCalculator), &[])
-        .expect("unique test metric registration");
-
-    let mut context = create_test_context();
-
-    // Default compute() should use strict mode and fail
-    let result = registry.compute(&[MetricId::Dv01], &mut context);
-    assert!(result.is_err());
-}
-
-#[test]
 fn test_dependency_ordering() {
     let mut registry = MetricRegistry::new();
 

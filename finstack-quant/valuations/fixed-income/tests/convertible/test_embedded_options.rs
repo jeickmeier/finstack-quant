@@ -14,23 +14,6 @@ use finstack_quant_valuations_fixed_income::convertible::price_convertible_bond;
 use time::Month;
 
 #[test]
-fn test_callable_convertible_bond() {
-    let call_date = dates::mid_date();
-    let bond = create_callable_convertible(call_date, 102.0);
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Should price successfully with call feature
-    assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Callable convertible should price: {}",
-        price.amount()
-    );
-}
-
-#[test]
 fn test_callable_caps_upside() {
     let call_date = dates::mid_date();
     let bond_callable = create_callable_convertible(call_date, 102.0);
@@ -51,6 +34,10 @@ fn test_callable_caps_upside() {
     )
     .unwrap();
 
+    assert!(
+        price_callable.amount() > 0.0 && price_callable.amount().is_finite(),
+        "expected a positive finite callable price, got {price_callable:?}"
+    );
     // Callable should be worth less than non-callable (issuer option)
     assert!(
         price_callable.amount() <= price_plain.amount() * 1.05,
@@ -78,35 +65,10 @@ fn test_puttable_convertible_bond() {
 }
 
 #[test]
-fn test_puttable_provides_floor() {
-    let put_date = Date::from_calendar_date(2028, Month::January, 1).unwrap();
-    let put_price_pct = 98.0;
-    let bond = create_puttable_convertible(put_date, put_price_pct);
-
-    // Test with OTM scenario
-    let market = create_market_context_with_params(
-        market_params::SPOT_LOW,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Should have put floor support (though discounted to present)
-    let put_floor = bond_params::NOTIONAL * (put_price_pct / 100.0);
-    assert!(
-        price.amount() >= put_floor * 0.85, // Discounted to present
-        "Puttable should have floor support: {} vs {}",
-        price.amount(),
-        put_floor
-    );
-}
-
-#[test]
 fn test_puttable_increases_value() {
     let put_date = Date::from_calendar_date(2028, Month::January, 1).unwrap();
-    let bond_puttable = create_puttable_convertible(put_date, 98.0);
+    let put_price_pct = 98.0;
+    let bond_puttable = create_puttable_convertible(put_date, put_price_pct);
     let bond_plain = create_standard_convertible();
 
     // Test with OTM scenario where put is valuable
@@ -130,31 +92,17 @@ fn test_puttable_increases_value() {
     )
     .unwrap();
 
+    let put_floor = bond_params::NOTIONAL * (put_price_pct / 100.0);
+    assert!(
+        price_puttable.amount() >= put_floor * 0.85,
+        "expected at least 85% of the put floor {put_floor}, got {price_puttable:?}"
+    );
     // Puttable should be worth more than non-puttable (holder option)
     assert!(
         price_puttable.amount() >= price_plain.amount() * 0.95,
         "Puttable {} should be >= plain vanilla {} (holder option value)",
         price_puttable.amount(),
         price_plain.amount()
-    );
-}
-
-#[test]
-fn test_combined_call_put_convertible() {
-    let call_date = Date::from_calendar_date(2028, Month::January, 1).unwrap();
-    let put_date = Date::from_calendar_date(2027, Month::January, 1).unwrap();
-
-    let bond = create_callable_puttable_convertible(call_date, 103.0, put_date, 97.0);
-    let market = create_market_context();
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 60), &market, dates::base_date()).unwrap();
-
-    // Should price successfully with both features
-    assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Callable/puttable convertible should price: {}",
-        price.amount()
     );
 }
 
@@ -169,10 +117,11 @@ fn test_combined_call_put_bounded() {
     let price =
         price_convertible_bond(&with_tree_steps(&bond, 60), &market, dates::base_date()).unwrap();
 
-    // Should be bounded by put floor and call ceiling (approximately)
+    assert!(
+        price.amount() > 0.0 && price.amount().is_finite(),
+        "expected a positive finite callable/puttable price, got {price:?}"
+    );
     let put_floor = bond_params::NOTIONAL * 0.97;
-    let _call_ceiling = bond_params::NOTIONAL * 1.03;
-
     assert!(
         price.amount() >= put_floor * 0.80, // Discounted
         "Should respect put floor: {} vs {}",

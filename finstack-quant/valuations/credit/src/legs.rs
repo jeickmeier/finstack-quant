@@ -89,7 +89,8 @@ pub struct ProtectionLegSpec {
     pub credit_curve_id: CurveId,
     /// Recovery rate as a decimal fraction in `[0.0, 1.0)`.
     pub recovery_rate: f64,
-    /// Settlement delay in business days.
+    /// Business days from default to protection payment. Standard CDS pay
+    /// at default (zero). Spot upfront and accrued cash settle independently.
     pub settlement_delay: u16,
 }
 
@@ -100,7 +101,8 @@ impl ProtectionLegSpec {
     /// * `credit_curve_id` - Identifier for the hazard/credit curve.
     /// * `recovery_rate` - Recovery rate as a decimal fraction in `[0.0, 1.0)`
     ///   (e.g., 0.4 = 40%).
-    /// * `settlement_delay` - Settlement delay in business days.
+    /// * `settlement_delay` - Business days from default to protection payment.
+    ///   Zero models payment at default, independently of upfront settlement.
     ///
     /// # Errors
     /// Returns an error if `recovery_rate` is outside `[0.0, 1.0)`.

@@ -141,13 +141,23 @@ fn prepare_hw_swaption_input(
         )));
     }
 
+    // The schedule ends on the adjusted accrual boundary. The quote's raw
+    // maturity can fall on a holiday, and the final payment can have a lag.
+    let accrual_end = floating_periods
+        .last()
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "swaption quote {expiry} to {maturity} produced an empty floating-leg schedule"
+            ))
+        })?
+        .accrual_end;
     let model_curve =
         finstack_quant_models::rates::clock::ModelDiscountCurve::new(disc_curve, base_date)?;
     let time_from_base = |date| finstack_quant_models::rates::clock::model_time(base_date, date);
     let expiry_time = time_from_base(*expiry);
     let swap_start_time = time_from_base(swap_start);
-    let maturity_time = time_from_base(swap_end);
-    let tenor = finstack_quant_models::rates::clock::model_time(swap_start, swap_end);
+    let maturity_time = time_from_base(accrual_end);
+    let tenor = finstack_quant_models::rates::clock::model_time(swap_start, accrual_end);
     if expiry_time <= 0.0 || tenor <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "swaption quote must expire after the calibration date and have positive tenor; expiry={expiry}, maturity={maturity}"

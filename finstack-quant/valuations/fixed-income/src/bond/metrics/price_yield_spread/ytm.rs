@@ -1,9 +1,12 @@
 //! Yield-to-maturity calculators (Street and Moosmüller compounding).
 //!
+use super::embedded_option_value::{resolve_oas_decimal, straight_bond};
 use super::quote_date_dirty_target;
 use crate::bond::Bond;
+use crate::bond::metrics::{active_model, oas_pinned, reprice_selected};
 use crate::bond::pricing::quote_conversions::YieldCompounding;
 use crate::bond::pricing::settlement::QuoteDateContext;
+use crate::bond::pricing::ytm_solver::{YtmPricingSpec, solve_bond_ytm, solve_ytm_timed};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
@@ -13,9 +16,10 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 /// YTM is defined here as the internal rate of return that equates the present
 /// value of **all projected future cashflows** to the current dirty market
 /// price (quoted clean price plus accrued interest at the **quote date**).
-/// The registry registers it twice: `Ytm` with
-/// [`YieldCompounding::Street`] and `MoosmullerYtm` with
-/// [`YieldCompounding::Moosmuller`], which solves the schedule-aware
+/// `Ytm` and `OptionFreeYtm` use the same street convention and maturity
+/// flows. Only the price target differs when the bond has exercise rights.
+/// `MoosmullerYtm` uses [`YieldCompounding::Moosmuller`], which solves the
+/// schedule-aware equation
 ///
 /// ```text
 /// PV = 1/(1 + y*w) * [CF_1 + Σ_{k≥2} CF_k / (1 + y/f)^{k-1}]
@@ -49,21 +53,28 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 ///
 /// # Dependencies
 ///
-/// None (accrued is computed internally at quote_date).
-pub(crate) struct YtmCalculator {
-    /// Compounding convention the yield is solved under.
-    pub(crate) compounding: YieldCompounding,
+/// The option-free price uses the same OAS as the embedded option value.
+pub(crate) enum YtmCalculator {
+    /// Use the original bond's settlement price.
+    Bond(YieldCompounding),
+    /// Use the straight bond's settlement price at the original bond's OAS.
+    OptionFree,
 }
 
 impl MetricCalculator for YtmCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = context.instrument_as()?;
-        let notional = bond.notional;
-        let day_count = bond.cashflow_spec.day_count();
+        let mut spec = YtmPricingSpec {
+            day_count: bond.cashflow_spec.day_count(),
+            notional: bond.notional,
+            coupon_rate: bond.cashflow_spec.plain_fixed_rate()?.unwrap_or(0.0),
+            compounding: match self {
+                Self::Bond(compounding) => *compounding,
+                Self::OptionFree => YieldCompounding::Street,
+            },
+            frequency: bond.cashflow_spec.frequency(),
+        };
         let discount_curve_id = bond.discount_curve_id.to_owned();
-        // Only seeds the solver; non-fixed coupon shapes start from 0.
-        let coupon = bond.cashflow_spec.plain_fixed_rate()?.unwrap_or(0.0);
-        let frequency = bond.cashflow_spec.frequency();
 
         let schedule_bond: &Bond = context
             .ext::<crate::bond::metrics::dv01::BondRateView>()
@@ -85,32 +96,29 @@ impl MetricCalculator for YtmCalculator {
             )
         };
 
-        // Dirty price in currency at the quote date: the quoted clean price
-        // plus accrued there, otherwise the model PV carried to the quote date
-        // so the solved yield discounts from the same origin.
-        let dirty = Money::from_model_value(
-            quote_date_dirty_target(schedule_bond, context, &quote_ctx)?,
-            notional.currency(),
-        )?;
+        let target = if matches!(self, Self::OptionFree) && bond.has_exercise_rights() {
+            // Resolve the model and spread before removing the exercise rights.
+            let model = active_model(context, bond);
+            let oas = resolve_oas_decimal(bond, context)?;
+            let straight = straight_bond(oas_pinned(bond.clone(), oas));
+            let market = quote_ctx.oas_market(&straight, &context.curves, context.as_of)?;
+            reprice_selected(context, &straight, model, &market, quote_ctx.quote_date)?
+        } else {
+            quote_date_dirty_target(schedule_bond, context, &quote_ctx)?
+        };
+        let dirty = Money::from_model_value(target, spec.notional.currency())?;
 
         if let Some(flows) = flows_opt {
             context.cashflows = Some(flows);
             context.discount_curve_id = Some(discount_curve_id);
-            context.day_count = Some(day_count);
+            context.day_count = Some(spec.day_count);
         }
-        let mut spec = crate::bond::pricing::ytm_solver::YtmPricingSpec {
-            day_count,
-            notional,
-            coupon_rate: coupon,
-            compounding: self.compounding,
-            frequency,
-        };
-        if matches!(self.compounding, YieldCompounding::Street) {
+        if matches!(spec.compounding, YieldCompounding::Street) {
             let timing = super::super::register::maturity_timing(context, quote_ctx.quote_date)?;
             spec.compounding = timing.compounding;
-            return crate::bond::pricing::ytm_solver::solve_ytm_timed(&timing.timed, dirty, spec);
+            return solve_ytm_timed(&timing.timed, dirty, spec);
         }
-        crate::bond::pricing::ytm_solver::solve_bond_ytm(
+        solve_bond_ytm(
             context.instrument_as()?,
             context.require_cashflows()?,
             quote_ctx.quote_date,

@@ -19,10 +19,9 @@ class CdsOption(_FactoryOnly):
     The strike is a forward spread (``{"spread": "0.0325"}``, decimal rate)
     or a clean index price in percentage points
     (``{"clean_price_pct": "107.0"}``). A call is the right to buy protection
-    (payer), a put the right to sell it (receiver). Pricing uses the
-    Bloomberg CDSO numerical-quadrature model; ``delta``, ``gamma``,
-    ``vega``, ``theta`` and ``implied_vol`` are metric ids of
-    :func:`price_instrument`. Construct via
+    (payer), a put the right to sell it (receiver). Spread quadrature fits
+    the expiry distribution to the forward CDS value and freezes the
+    base-market strike cash through risk shocks. Construct via
     :meth:`CdsOption.builder`, :meth:`CdsOption.example` or
     :meth:`CdsOption.from_json`; instances are accepted directly by
     :func:`price_instrument`.
@@ -173,7 +172,7 @@ class CdsOption(_FactoryOnly):
         Returns
         -------
         str
-            Registered model key such as ``"hazard_rate"`` or ``"black76"``.
+            The spread quadrature model key ``"cds_spread_quadrature"``.
 
         Notes
         -----
@@ -498,6 +497,23 @@ class CdsOption(_FactoryOnly):
         """
         ...
     @property
+    def spread_model(self) -> str:
+        """
+        Effective spread convention used to value the option at exercise.
+
+        Returns
+        -------
+        str
+            The explicit model if supplied. Otherwise, non-knockout index
+            options use ``"cdx_market"`` and all other options use ``"dated"``.
+
+        Raises
+        ------
+        RuntimeError
+            If the model cannot be serialized to its wire label.
+        """
+        ...
+    @property
     def underlying_is_index(self) -> bool:
         """
         Whether the underlying is a CDS index.
@@ -530,12 +546,12 @@ class CdsOption(_FactoryOnly):
     @property
     def strike_index_factor(self) -> float | None:
         """
-        Original index factor ``f0`` of a clean-price strike.
+        Original index factor ``f0`` used to scale the contractual exercise cash.
 
         Returns
         -------
         float | None
-            The factor, or ``None`` for spread strikes.
+            Surviving fraction at inception, or ``None`` for a single name.
 
         Notes
         -----
@@ -596,8 +612,9 @@ class CdsOptionBuilder(_FactoryOnly):
     Required: ``id``, ``strike``, ``option_type``, ``expiry``,
     ``underlying_maturity``, ``notional``, ``settlement``,
     ``recovery_rate``, ``discount_curve_id``, ``credit_curve_id``,
-    ``vol_surface_id`` and ``underlying_is_index``. Builders are consumed by
-    ``build()``; create a new builder per instrument.
+    and ``vol_surface_id``. Set ``underlying_is_index`` to true for an index
+    and supply its ``coupon_bp`` and ``strike_index_factor``. Each call to
+    ``build()`` consumes the builder.
 
     Examples
     --------
@@ -833,7 +850,8 @@ class CdsOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : bool
-            ``True`` for knock-out single-name options; default ``False``.
+            ``True`` for a knock-out spread option. Defaults to ``False``,
+            which is required for clean-price strikes and ``"cdx_market"``.
 
         Returns
         -------
@@ -946,6 +964,32 @@ class CdsOptionBuilder(_FactoryOnly):
             If ``value`` is not a recognized convention.
         """
         ...
+    def spread_model(self, value: str) -> CdsOptionBuilder:
+        """
+        Override the spread convention used to value the option at exercise.
+
+        Parameters
+        ----------
+        value : str
+            ``"cdx_market"`` is the default for non-knockout index options and
+            applies only to them. It uses ACT/360 lognormal diffusion and a
+            continuous risky annuity for the simulated spreads. ``"dated"``
+            uses ACT/365F and reprices the dated CDS at each spread. It is
+            the default for single names and knockouts.
+            Both models use dated forward and strike values and calculate
+            the risky annuity internally.
+
+        Returns
+        -------
+        CdsOptionBuilder
+            The builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is unknown or the builder has already been consumed.
+        """
+        ...
     def underlying_is_index(self, value: bool) -> CdsOptionBuilder:
         """
         Set whether the underlying is a CDS index.
@@ -988,12 +1032,13 @@ class CdsOptionBuilder(_FactoryOnly):
         ...
     def strike_index_factor(self, value: float) -> CdsOptionBuilder:
         """
-        Set the original index factor of a clean-price strike.
+        Bind the original index factor for either type of index strike.
 
         Parameters
         ----------
         value : float
-            ``f0`` the clean-price strike is quoted on.
+            Surviving fraction at inception, between the current factor and
+            one inclusive. Omit for a single name.
 
         Returns
         -------

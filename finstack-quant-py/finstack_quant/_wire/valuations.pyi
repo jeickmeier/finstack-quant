@@ -125,6 +125,7 @@ from finstack_quant._wire._common import (
     CdsIndex as CdsIndex,
     CdsIndexConstituent as CdsIndexConstituent,
     CdsOption as CdsOption,
+    CdsOptionSpreadModel as CdsOptionSpreadModel,
     CdsOptionStrike as CdsOptionStrike,
     CdsTranche as CdsTranche,
     CdsValuationConvention as CdsValuationConvention,
@@ -944,7 +945,8 @@ class CdsConventionSpecDict(TypedDict):
     """
     settlement_days: int
     """
-    The number of business days for settlement.
+    Regional registry settlement lag in business days. The standard CDS
+    model prices protection at default and settles spot cash at T+3.
     """
     stub: StubKind
     """
@@ -1929,7 +1931,7 @@ ModelKey: TypeAlias = Literal[
     "rough_heston_fourier",
     "pde_crank_nicolson_1d",
     "pde_adi_2d",
-    "bloomberg_cdso",
+    "cds_spread_quadrature",
     "tsiveriotis_fernandes",
 ]
 """
@@ -4922,6 +4924,7 @@ __all__ = [
     "CdsIndexConstituent",
     "CdsIndexParams",
     "CdsOption",
+    "CdsOptionSpreadModel",
     "CdsOptionStrike",
     "CdsTradeParams",
     "CdsTranche",

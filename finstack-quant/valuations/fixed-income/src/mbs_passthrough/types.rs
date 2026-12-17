@@ -840,13 +840,6 @@ mod tests {
     }
 
     #[test]
-    fn test_calculated_net_coupon() {
-        let mbs = AgencyMbsPassthrough::example().expect("AgencyMbsPassthrough example is valid");
-        let calculated = mbs.calculated_net_coupon();
-        assert!((calculated - 0.04).abs() < 1e-10);
-    }
-
-    #[test]
     fn test_coupon_consistency_validation() {
         let mbs = AgencyMbsPassthrough::example().expect("AgencyMbsPassthrough example is valid");
         assert!(mbs.validate_coupon_consistency().is_ok());
@@ -897,10 +890,9 @@ mod tests {
     fn fee_bp_coupon_identity_matches_retired_decimal() {
         let mbs = AgencyMbsPassthrough::example().expect("AgencyMbsPassthrough example is valid");
         assert_eq!(mbs.servicing_fee_bp, 25.0);
-        assert_eq!(
-            mbs.calculated_net_coupon().to_bits(),
-            (mbs.wac - 0.0025 - 0.0025).to_bits()
-        );
+        let calculated = mbs.calculated_net_coupon();
+        assert!((calculated - 0.04).abs() < 1e-10);
+        assert_eq!(calculated.to_bits(), (mbs.wac - 0.0025 - 0.0025).to_bits());
     }
 
     #[test]

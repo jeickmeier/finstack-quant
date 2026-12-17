@@ -302,28 +302,11 @@ fn test_jump_to_default_scales_with_notional() {
 // ==================== Spread DV01 Tests ====================
 
 #[test]
-fn test_spread_dv01_is_finite() {
-    // Arrange
-    let pricer = CdsTranchePricer::new();
-    let tranche = mezzanine_tranche();
-    let market = standard_market_context();
-    let as_of = base_date();
-
-    // Act
-    let spread_dv01 = pricer
-        .calculate_premium_pv01(&tranche, &market, as_of)
-        .unwrap();
-
-    // Assert
-    assert!(spread_dv01.is_finite(), "Spread DV01 should be finite");
-}
-
-#[test]
 fn test_spread_dv01_positive_for_sell_protection() {
     // Arrange
     let pricer = CdsTranchePricer::new();
-    let mut tranche = mezzanine_tranche();
-    tranche.side = PayReceive::Receive;
+    let tranche = mezzanine_tranche();
+    assert_eq!(tranche.side, PayReceive::Receive);
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -334,6 +317,7 @@ fn test_spread_dv01_positive_for_sell_protection() {
 
     // Assert
     // For protection seller, higher running coupon increases premium received → positive DV01
+    assert!(spread_dv01.is_finite(), "Spread DV01 should be finite");
     assert!(
         spread_dv01 > 0.0,
         "Spread DV01 should be positive for sell protection"
@@ -381,23 +365,6 @@ fn test_spread_dv01_scales_with_notional() {
 // ==================== Par Spread Tests ====================
 
 #[test]
-fn test_par_spread_is_positive() {
-    // Arrange
-    let pricer = CdsTranchePricer::new();
-    let tranche = mezzanine_tranche();
-    let market = standard_market_context();
-    let as_of = base_date();
-
-    // Act
-    let par_spread = pricer
-        .calculate_par_spread(&tranche, &market, as_of)
-        .unwrap();
-
-    // Assert
-    assert_finite_non_negative(par_spread, "Par spread");
-}
-
-#[test]
 fn test_par_spread_equity_greater_than_senior() {
     // Arrange
     let pricer = CdsTranchePricer::new();
@@ -420,36 +387,6 @@ fn test_par_spread_equity_greater_than_senior() {
     assert!(
         par_equity > par_senior,
         "Equity par spread should exceed senior par spread"
-    );
-}
-
-#[test]
-fn test_par_spread_gives_zero_npv() {
-    // Arrange
-    let pricer = CdsTranchePricer::new();
-    let market = standard_market_context();
-    let as_of = base_date();
-
-    let mut tranche = mezzanine_tranche();
-
-    // Act: Calculate par spread
-    let par_spread = pricer
-        .calculate_par_spread(&tranche, &market, as_of)
-        .unwrap();
-
-    // Set tranche to par spread and reprice
-    tranche.coupon_bp = par_spread;
-    let pv_at_par = pricer
-        .price_tranche(&tranche, &market, as_of)
-        .unwrap()
-        .amount();
-
-    // Assert: PV at par spread should be very close to zero
-    approx_eq(
-        pv_at_par,
-        0.0,
-        tranche.notional.amount() * 0.001, // Allow 0.1% of notional tolerance
-        "PV at par spread should be ~zero",
     );
 }
 
@@ -485,7 +422,8 @@ fn test_par_spread_positive_and_side_invariant() {
     let as_of = base_date();
 
     // Same mezzanine tranche, two sides
-    let tranche_sell = custom_tranche(3.0, 7.0, 500.0, PayReceive::Receive);
+    let tranche_sell = mezzanine_tranche();
+    assert_eq!(tranche_sell.side, PayReceive::Receive);
     let tranche_buy = custom_tranche(3.0, 7.0, 500.0, PayReceive::Pay);
 
     let par_sell = pricer

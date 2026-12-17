@@ -1,8 +1,7 @@
 # Instrument and metric reference
 
-**14 December 2026** · 79 priced instrument types · 217 unique metric IDs ·
-1,563 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
-defines the type-level menu. Present value is the result's `value` field.
+The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
+lists the available metrics for each priced instrument type. Present value is the result's `value` field.
 It is separate from the requested metrics.
 
 ## Price and risk units
@@ -15,6 +14,13 @@ claim remains measurable. For a face of 80, a clean quote of 97.50 and
 accrued cash of 1.50 give clean cash of 78, dirty cash of 79.50 and a dirty
 quote of 99.375.
 
+Bond `ytm` and `option_free_ytm` are decimal street yields to maturity.
+The first uses the bond's own price. The second uses the settlement price
+without call, put or return-floor rights, holding the model and the bond's
+option-adjusted spread fixed. As for `embedded_option_value`, a quoted
+spread takes precedence, another price quote implies the spread, and an
+unquoted bond uses zero spread. The yields coincide on a straight bond.
+
 Bond `embedded_option_vega` is the signed change in option value in native
 currency per +0.01 model sigma. `variance_vega` is a currency sensitivity
 per 1.0 annualized variance. Futures marks use each contract's quote unit.
@@ -23,8 +29,9 @@ denominator. Quotes and ratios remain independent of holding size and FX.
 
 ## Reading the tables
 
-All **1,563 registered pairs** returned a finite result on a standalone
-request with applicable inputs. The 79 [pricing cases](../finstack-quant/valuations/tests/instruments/pricing-cases.json)
+The 14 December 2026 review covered **1,563 pairs**, before FRA gained
+`gamma`. Each returned a finite result on a standalone request with
+applicable inputs. The 79 [pricing cases](../finstack-quant/valuations/tests/instruments/pricing-cases.json)
 returned 1,248 values with the supplied model, market, date, history and
 overrides. The [coverage review](../finstack-quant-py/finstack_quant/reporting/INSTRUMENTS.md#metric-coverage)
 describes the 315 additional results and links to the notebook examples.
@@ -69,10 +76,20 @@ published only as side effects sit outside the static list.
 
 ## Rates and inflation
 
+For an FRA with `short_rate_quotes` on the projection curve, `dv01`
+measures the gain per 1 bp decrease in primary quotes. Any dependent
+term curve is rebuilt at unchanged cash and basis quotes. For a term
+curve built from cash and basis quotes, `pv01` measures the gain per
+1 bp decrease in those quotes at a fixed primary curve (BR01).
+Without `short_rate_quotes`, `dv01` and `pv01` measure the gain per
+1 bp increase in combined and projection curve rates respectively.
+`forward_pv01` always measures a direct projection rate increase.
+`gamma` reports PV curvature per bp² for the same shock as `dv01`.
+
 | Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `deposit` (20) | `bucketed_dv01`, `df_end`, `df_end_from_quote`, `df_start`, `dv01`, `par_rate`, `quote_rate`, `yf` | — | — |
-| `forward_rate_agreement` (17) | `bucketed_dv01`, `dv01`, `forward_pv01`, `par_rate`, `pv01` | — | Use one projection-only sensitivity. The two names have different sizing rules. |
+| `forward_rate_agreement` (18) | `bucketed_dv01`, `dv01`, `forward_pv01`, `gamma`, `par_rate`, `pv01` | — | Check the quote inputs and shock direction before comparing risk. |
 | `interest_rate_swap` (21) | `annuity`, `bucketed_dv01`, `dv01`, `ir_convexity`, `ir_cross_gamma`, `par_rate`, `pv01`, `pv_fixed`, `pv_float` | — | Keep discount, projection and market-quote shocks distinguishable. |
 | `basis_swap` (20) | `annuity_primary`, `annuity_reference`, `basis_par_spread`, `bucketed_dv01`, `dv01`, `incremental_par_spread`, `pv_primary`, `pv_reference` | — | Separate joint DV01 from the sum of individual curve bumps. Add basis-spread risk. |
 | `xccy_swap` (17) | `bucketed_dv01`, `cross_gamma_fx_rates`, `dv01`, `fx01`, `pv01` | — | Add basis-curve risk and FX risk by currency pair. |
@@ -93,7 +110,7 @@ published only as side effects sit outside the static list.
 
 | Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
-| `bond` (48) | `accrued`, `asw_market`, `asw_par`, `bucketed_cs01`†, `bucketed_dv01`, `clean_price`, `clean_price_pct`, `convexity`, `cross_gamma_rates_credit`, `cs01`, `dirty_price`, `dirty_price_pct`, `discount_margin`†, `duration_mac`, `duration_mod`, `dv01`, `embedded_option_value`, `embedded_option_vega`, `expected_loss`†, `g_spread`†, `i_spread`, `japanese_simple_yield`, `jump_to_default`†, `moic`, `moic_to_worst`, `moosmuller_ytm`, `oas`†, `recovery01`†, `spread_duration`, `wal`, `xirr`, `xirr_to_worst`, `yield_dv01`, `ytm`, `ytw`, `z_spread` | — | Separate workout yield from curve DV01. Distinguish street and effective convexity. |
+| `bond` (49) | `accrued`, `asw_market`, `asw_par`, `bucketed_cs01`†, `bucketed_dv01`, `clean_price`, `clean_price_pct`, `convexity`, `cross_gamma_rates_credit`, `cs01`, `dirty_price`, `dirty_price_pct`, `discount_margin`†, `duration_mac`, `duration_mod`, `dv01`, `embedded_option_value`, `embedded_option_vega`, `expected_loss`†, `g_spread`†, `i_spread`, `japanese_simple_yield`, `jump_to_default`†, `moic`, `moic_to_worst`, `moosmuller_ytm`, `oas`†, `option_free_ytm`, `recovery01`†, `spread_duration`, `wal`, `xirr`, `xirr_to_worst`, `yield_dv01`, `ytm`, `ytw`, `z_spread` | — | Separate workout yield from curve DV01. Distinguish street and effective convexity. |
 | `bond_future` (16) | `bucketed_dv01`, `conversion_factor`, `dv01`, `futures_price` | — | Reconcile the pre-delivery mark using CTD repo and conversion factor. Check for a deliverable switch. |
 | `convertible_bond` (34) | `accrued`, `bond_floor`, `bucketed_cs01`, `bucketed_dv01`, `clean_price`, `conversion01`, `conversion_premium`, `conversion_value`, `cross_gamma_credit_vol`, `cross_gamma_rates_credit`, `cross_gamma_spot_credit`, `cross_gamma_spot_vol`, `cs01`, `delta`, `dividend01`, `dv01`, `gamma`, `implied_vol`†, `oas`†, `parity`, `rho`, `vega` | — | Add default and recovery shocks when hazard-priced. Qualify issuer spread risk. |
 | `term_loan` (30) | `all_in_rate`, `bucketed_cs01`, `bucketed_dv01`, `cs01`, `discount_margin`†, `dv01`, `embedded_option_value`, `jump_to_default`†, `oas`†, `oid_eir_amortization`, `oid_eir_rate`, `recovery01`†, `yt2y`, `yt3y`, `yt4y`, `ytc`, `ytm`, `ytw` | — | Add accrued, weighted average life and callable volatility risk where modeled. |

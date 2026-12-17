@@ -145,8 +145,8 @@ def test_index_payer_front_end_protection(tracks: ModuleType) -> None:
     market = tracks.build_market("credit")
     payer = tracks.credit_index_inputs()["CDX-PAYER"]
     knockout = payer.to_builder().knockout(True).build()
-    nonko = price_instrument(payer, market, tracks.AS_OF, model="bloomberg_cdso").value.amount
-    ko = price_instrument(knockout, market, tracks.AS_OF, model="bloomberg_cdso").value.amount
+    nonko = price_instrument(payer, market, tracks.AS_OF, model="cds_spread_quadrature").value.amount
+    ko = price_instrument(knockout, market, tracks.AS_OF, model="cds_spread_quadrature").value.amount
     assert nonko > ko > 0
 
 

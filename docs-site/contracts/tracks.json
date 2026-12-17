@@ -454,8 +454,8 @@
       "finstack_quant.valuations.instruments.validate_instrument_json"
     ],
     "models": [
-      "registry: bloomberg_cdso",
-      "registry: bloomberg_cdso (index option)",
+      "registry: cds_spread_quadrature",
+      "registry: cds_spread_quadrature (index option)",
       "registry: hazard_rate",
       "registry: hazard_rate (CDS index and synthetic tranche)"
     ],

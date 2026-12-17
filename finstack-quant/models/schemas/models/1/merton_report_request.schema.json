@@ -244,6 +244,28 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Inputs of a Merton report: model source, horizons, CDS maturity and recovery.",
+  "examples": [
+    {
+      "horizons": [
+        1.0,
+        5.0
+      ],
+      "maturity": 5.0,
+      "recovery": 0.4,
+      "source": {
+        "kind": "model",
+        "model": {
+          "asset_value": 100.0,
+          "asset_vol": 0.25,
+          "barrier_type": "terminal",
+          "debt_barrier": 60.0,
+          "dynamics": "geometric_brownian",
+          "payout_rate": 0.0,
+          "risk_free_rate": 0.03
+        }
+      }
+    }
+  ],
   "properties": {
     "horizons": {
       "description": "Horizons in years for the term structure, in display order; each must be\nfinite and strictly positive.",

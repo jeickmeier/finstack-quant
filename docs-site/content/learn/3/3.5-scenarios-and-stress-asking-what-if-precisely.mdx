@@ -99,6 +99,8 @@ print("Composed +40 bp and +60 bp (USD):", compound.total_value - base)
 
 {/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="base-book-scenario" role="build" */}
 ```python exec id=base-book-scenario role=build
+from finstack_quant.reporting import tables
+
 # `scenario_pnl` runs the same three steps for each scenario of a list and returns one
 # P&L per scenario, in the order given.
 bumps = [-1, 1, 5, 25, 100]
@@ -115,7 +117,7 @@ bp = taylor.index.to_series()
 taylor["taylor_pnl_usd"] = signed_dv01 * bp + 0.5 * curvature_per_bp2 * bp**2
 taylor["residual_usd"] = taylor.full_pnl_usd - taylor.taylor_pnl_usd
 
-print(taylor.reset_index().to_string(index=False))
+tables.show(taylor.reset_index(), index=False)
 print("Base market unchanged by every scenario:", market.to_json() == unchanged)
 ```
 {/* /notebook-block */}
@@ -189,7 +191,7 @@ replay = replay_portfolio(
         "pv_and_pnl", valuation_options={"metrics": {"mode": "only", "metrics": []}}
     ),
 )
-print(replay.to_pandas().to_string(index=False, float_format="{:,.2f}".format))
+tables.show(replay.to_pandas(), index=False, float_format="{:,.2f}".format)
 ```
 {/* /notebook-block */}
 
@@ -258,7 +260,7 @@ print("Preview:", shape.operations)
 [twist] = scenario_pnl(book, [shape], market)
 
 rank = twist.pnl.to_pandas().sort_values("pnl", ascending=False)
-print(rank.to_string(index=False))
+tables.show(rank, index=False)
 print("Largest winner for this exact curve-shape/holding convention:", rank.iloc[0].position_id)
 ```
 {/* /notebook-block */}
@@ -300,7 +302,7 @@ stage_reconciliation = {
     "distinct_stress_pnl_usd": float(comparison.pnl_usd[1] - comparison.pnl_usd[0]),
 }
 
-print(comparison.to_string(index=False, float_format="{:,.2f}".format))
+tables.show(comparison, index=False, float_format="{:,.2f}".format)
 print(stage_reconciliation)
 print("Same market operation; the added IRS, option, and CDS change portfolio stress P&L.")
 ```

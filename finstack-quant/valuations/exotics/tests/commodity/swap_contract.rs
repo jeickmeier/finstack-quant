@@ -362,6 +362,23 @@ fn test_commodity_swap_cashflows() {
         "Expected fixed and floating rows for 3 payments"
     );
 
+    assert_eq!(
+        flows
+            .iter()
+            .filter(|(_, amount)| amount.amount() < 0.0)
+            .count(),
+        3,
+        "Expected three fixed payments"
+    );
+    assert_eq!(
+        flows
+            .iter()
+            .filter(|(_, amount)| amount.amount() > 0.0)
+            .count(),
+        3,
+        "Expected three floating receipts"
+    );
+
     let mut net_by_date = std::collections::BTreeMap::new();
     for (date, cf) in &flows {
         *net_by_date.entry(*date).or_insert(0.0) += cf.amount();
@@ -697,57 +714,6 @@ fn m15_duplicate_fixing_errors() {
     assert!(
         err.to_string().contains("duplicate past fixing"),
         "error should mention the duplicate, got: {err}"
-    );
-}
-
-#[test]
-fn test_commodity_swap_cashflow_provider_emits_both_legs() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let market = test_market(as_of);
-    let swap = CommoditySwap::builder()
-        .id(InstrumentId::new("PROVIDER-TEST"))
-        .underlying(CommodityUnderlyingParams::new(
-            "Energy",
-            "NG",
-            "MMBTU",
-            Currency::USD,
-        ))
-        .quantity(10000.0)
-        .fixed_price(3.50)
-        .forward_curve_id(CurveId::new("NG-SPOT-AVG"))
-        .side(PayReceive::Pay)
-        .start_date(as_of)
-        .maturity(Date::from_calendar_date(2025, Month::March, 31).expect("valid date"))
-        .frequency(
-            Tenor::new(1, finstack_quant_core::dates::TenorUnit::Months)
-                .expect("valid tenor fixture"),
-        )
-        .discount_curve_id(CurveId::new("USD-OIS"))
-        .build()
-        .expect("should build");
-
-    let flows = swap
-        .dated_cashflows(&market, as_of)
-        .expect("commodity swap contractual schedule should build");
-
-    assert_eq!(
-        flows.len(),
-        6,
-        "three payments should emit fixed and floating rows"
-    );
-    assert_eq!(
-        flows
-            .iter()
-            .filter(|(_, money)| money.amount() < 0.0)
-            .count(),
-        3
-    );
-    assert_eq!(
-        flows
-            .iter()
-            .filter(|(_, money)| money.amount() > 0.0)
-            .count(),
-        3
     );
 }
 

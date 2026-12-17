@@ -203,10 +203,6 @@ def test_check_report_to_findings_dataframe_has_one_row_per_finding() -> None:
     assert len(df) == report.total_findings == 3
     assert sorted(df["severity"]) == ["error", "info", "warning"]
 
-
-def test_check_report_findings_carry_materiality_and_nodes() -> None:
-    """Materiality is flattened to float columns; nodes are comma-joined."""
-    df = _populated_report().to_findings_table().to_pandas()
     error_row = df[df["severity"] == "error"].iloc[0]
 
     assert error_row["check_id"] == "balance_sheet_articulation"
@@ -219,10 +215,6 @@ def test_check_report_findings_carry_materiality_and_nodes() -> None:
     assert error_row["materiality_reference_value"] == pytest.approx(10000.0)
     assert error_row["materiality_reference_label"] == "total_assets"
 
-
-def test_check_report_findings_without_materiality_are_null() -> None:
-    """Findings with no materiality context leave the four columns null."""
-    df = _populated_report().to_findings_table().to_pandas()
     info_row = df[df["severity"] == "info"].iloc[0]
 
     assert pd.isna(info_row["period"])
@@ -246,20 +238,9 @@ def test_monte_carlo_to_dataframe_is_percentile_by_period() -> None:
     assert df.index.name == "period"
     assert list(df.index) == results.forecast_periods
     assert len(df) == len(results.forecast_periods) == 3
-
-
-def test_monte_carlo_to_dataframe_percentiles_are_ordered() -> None:
-    """Each period's percentiles are non-decreasing across the fan."""
-    df = _monte_carlo_results(include_path_data=False).to_pandas("revenue")
-
     assert (df["p5"] <= df["p50"]).all()
     assert (df["p50"] <= df["p95"]).all()
 
-
-def test_monte_carlo_to_dataframe_matches_get_percentile_series() -> None:
-    """The frame reshapes exactly what the scalar accessor returns."""
-    results = _monte_carlo_results(include_path_data=False)
-    df = results.to_pandas("revenue")
     series = results.percentile_by_period("revenue", 0.5)
 
     assert series is not None

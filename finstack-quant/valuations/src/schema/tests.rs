@@ -3,7 +3,6 @@ use super::*;
 use finstack_quant_core::schema::diagnostics::Failure;
 use finstack_quant_core::schema::{JSON_SCHEMA_DIALECT, SchemaArtifact, find_schema_artifact};
 use serde_json::Value;
-use std::sync::OnceLock;
 
 fn first_schema_example(schema: &Value) -> Value {
     schema
@@ -168,81 +167,6 @@ fn test_cached_validator_is_shared_across_threads() {
             });
         }
     });
-}
-
-#[test]
-fn test_cached_compilation_failure_is_reported_on_every_call() {
-    // A schema that cannot compile must keep failing with the same error
-    // rather than being retried or silently forgotten by the cache.
-    static SLOT: OnceLock<finstack_quant_core::Result<jsonschema::Validator>> = OnceLock::new();
-    let broken = serde_json::json!({ "type": "not_a_json_schema_type" });
-    let first = SLOT
-        .get_or_init(|| validator_cache().build_validator(&broken))
-        .as_ref()
-        .map_err(Clone::clone);
-    let second = SLOT
-        .get_or_init(|| validator_cache().build_validator(&broken))
-        .as_ref()
-        .map_err(Clone::clone);
-    let message = first
-        .expect_err("broken schema must not compile")
-        .to_string();
-    assert!(
-        message.contains("compile schema"),
-        "unexpected message: {message}"
-    );
-    assert_eq!(
-        message,
-        second
-            .expect_err("broken schema must not compile")
-            .to_string(),
-        "cached compilation failures must be replayed verbatim"
-    );
-}
-
-/// Timing harness for the validator cache; run with
-/// `cargo nextest run -p finstack-quant-valuations --release
-/// --run-ignored all -E 'test(bench_validator_cache)' --no-capture`.
-#[test]
-#[ignore = "timing harness, not a correctness assertion"]
-fn bench_validator_cache() {
-    use std::time::Instant;
-
-    let instance = bond_example();
-    let iterations = 50;
-
-    // Pre-cache behaviour: rebuild the validator on every call.
-    let start = Instant::now();
-    for _ in 0..iterations {
-        assert!(
-            validate_uncached("bond.schema.json", &instance)
-                .expect("uncached report")
-                .is_empty()
-        );
-    }
-    let uncached = start.elapsed() / iterations;
-
-    assert!(
-        validate("bond.schema.json", &instance)
-            .expect("warm the cache")
-            .is_empty()
-    );
-    let start = Instant::now();
-    for _ in 0..iterations {
-        assert!(
-            validate("bond.schema.json", &instance)
-                .expect("cached report")
-                .is_empty()
-        );
-    }
-    let cached = start.elapsed() / iterations;
-
-    println!("uncached: {uncached:?}/call");
-    println!("cached:   {cached:?}/call");
-    println!(
-        "speedup:  {:.0}x",
-        uncached.as_secs_f64() / cached.as_secs_f64()
-    );
 }
 
 #[test]

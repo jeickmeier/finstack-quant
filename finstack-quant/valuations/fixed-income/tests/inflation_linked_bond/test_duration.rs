@@ -11,19 +11,6 @@ use super::common::*;
 use rust_decimal::Decimal;
 
 #[test]
-fn test_real_duration_positive() {
-    // Arrange
-    let ilb = sample_tips();
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let dur = ilb.real_duration(as_of, 1.0).unwrap();
-
-    // Assert - duration should be positive for standard bonds
-    assert!(dur > 0.0);
-}
-
-#[test]
 fn test_real_duration_increases_with_maturity() {
     // Arrange
     let as_of = d(2025, 1, 2);
@@ -52,6 +39,10 @@ fn test_real_duration_increases_with_maturity() {
     let dur_long = ilb_long.real_duration(as_of, 1.0).unwrap();
 
     // Assert - longer maturity → higher duration
+    assert!(
+        dur_mid > 3.5 && dur_mid < 5.5,
+        "five-year 2% bond duration should be near 4.5, got {dur_mid}"
+    );
     assert!(dur_mid > dur_short);
     assert!(dur_long > dur_mid);
 }
@@ -79,24 +70,6 @@ fn test_real_duration_decreases_with_higher_coupon() {
 
     // Assert - higher coupon → lower duration (more front-loaded cashflows)
     assert!(dur_low > dur_high);
-}
-
-#[test]
-fn test_real_duration_reasonable_range() {
-    // Arrange
-    let mut ilb = sample_tips();
-    ilb.issue_date = d(2025, 1, 2);
-    ilb.maturity = d(2030, 1, 2); // 5 years
-    ilb.real_coupon = Decimal::try_from(0.02).expect("valid decimal");
-
-    let as_of = d(2025, 1, 2);
-
-    // Act
-    let dur = ilb.real_duration(as_of, 1.0).unwrap();
-
-    // Assert - for 5-year bond with 2% coupon, duration should be ~4.5 years
-    assert!(dur > 3.5);
-    assert!(dur < 5.5);
 }
 
 #[test]

@@ -42,11 +42,6 @@ test('core namespace exposes expected constructors', () => {
   assert.equal(typeof core.FxMatrix, 'function');
 });
 
-test('core.Currency creation', () => {
-  const usd = new core.Currency('USD');
-  assert.equal(usd.toString(), 'USD');
-});
-
 test('core log-normal CDF preserves underflowed tail probabilities', () => {
   assert.ok(Math.abs(core.logNormCdf(-40) + 804.6084420137538) < 1e-12);
   assert.equal(core.logNormCdf(-Infinity), -Infinity);
@@ -620,16 +615,6 @@ test('core.FxMatrix rate returns FxRateResult with rate/triangulated getters', (
   const reused = fx.rate('EUR', 'USD', '2025-01-15', policy);
   assert.equal(reused.rate, 1.1);
   assert.match(policy.toString(), /cashflow/i);
-});
-
-test('FxMatrix exposes the atomic batch setter without a singleton alias', () => {
-  assert.equal('setQuote' in core.FxMatrix.prototype, false);
-  const fx = new core.FxMatrix(null);
-  fx.setQuotes([['EUR', 'USD', 1.1]]);
-  assert.equal(
-    fx.rate('EUR', 'USD', '2025-01-02', core.FxConversionPolicy.cashflowDate()).rate,
-    1.1
-  );
 });
 
 test('FxMatrix with no pivot uses reciprocal quotes and requires an explicit pivot for crosses', () => {

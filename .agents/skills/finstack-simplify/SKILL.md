@@ -9,6 +9,8 @@ A phased simplification workflow for the **finstack** workspace (Rust core + Pyt
 
 **Goal:** turn sloppy, vibe-coded, multi-pathway, over-abstracted code into **one obvious way to do each thing**, without breaking determinism, Decimal equality, FX policy visibility, serde stability, or Rust ↔ Python ↔ WASM parity.
 
+Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code). Flag duplicate pricing and business logic in tests. When authorized to simplify, replace it with direct production calls and fixed references. Never retain a shortcut or test-only methodology override.
+
 ## When to use this skill
 
 Trigger when the user is asking to simplify, audit, refactor, or dedupe _any_ part of finstack_quant. Even weak signals count: "this feels over-engineered", "why are there two ways to build a curve", "the checks module is a mess", "find dead code in margin". If the user is clearly working on something finstack-adjacent (Rust workspace, PyO3 bindings, wasm-bindgen bindings, parity, builders, registries), default to using this skill over a generic simplify skill.

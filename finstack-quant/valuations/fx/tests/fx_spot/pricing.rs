@@ -9,16 +9,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 
 #[test]
-fn test_npv_with_explicit_rate() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    assert_eq!(pv.currency(), Currency::USD);
-    approx_eq(pv.amount(), 1_200_000.0, EPSILON, "NPV with explicit rate");
-}
-
-#[test]
 fn test_npv_with_default_notional() {
     let fx = FxSpot {
         quoted_spot: Some(1.18),
@@ -63,28 +53,6 @@ fn test_npv_explicit_rate_overrides_matrix() {
         EPSILON,
         "Explicit rate overrides matrix",
     );
-}
-
-#[test]
-fn test_npv_without_rate_or_matrix_fails() {
-    let fx = FxSpot {
-        notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
-        ..sample_eurusd()
-    };
-    let market = MarketContext::new(); // No FX matrix
-
-    let result = fx.value(&market, test_date());
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_value_method() {
-    let fx = eurusd_with_notional(2_000_000.0, 1.22);
-    let market = MarketContext::new();
-    let value = fx.value(&market, test_date()).unwrap();
-
-    assert_eq!(value.currency(), Currency::USD);
-    approx_eq(value.amount(), 2_440_000.0, EPSILON, "Value method");
 }
 
 #[test]
@@ -254,6 +222,7 @@ fn test_multiple_currencies_independence() {
     let pv_eur = eurusd.value(&market, test_date()).unwrap();
     let pv_gbp = gbpusd.value(&market, test_date()).unwrap();
 
+    assert_eq!(pv_eur.currency(), Currency::USD);
     approx_eq(pv_eur.amount(), 1_200_000.0, EPSILON, "EUR/USD PV");
     approx_eq(pv_gbp.amount(), 700_000.0, EPSILON, "GBP/USD PV");
 }

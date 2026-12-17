@@ -346,6 +346,16 @@ fn flat_forward_extrapolation() {
     assert!(right_extrap_near < 0.78); // Should decay further
     assert!(right_extrap_far < right_extrap_near); // Should continue decaying
 
+    assert!(
+        curve.df(-10.0).unwrap().is_finite(),
+        "Expected finite -10Y extrapolation"
+    );
+    let df_50y = curve.df(50.0).unwrap();
+    assert!(
+        df_50y.is_finite() && df_50y > 0.0 && df_50y < 1.0,
+        "Expected finite 50Y extrapolation in (0,1), got {df_50y}"
+    );
+
     // Test exact knot values remain unchanged
     assert_eq!(curve.df(0.0).unwrap(), 1.0);
     assert_eq!(curve.df(5.0).unwrap(), 0.78);
@@ -367,27 +377,6 @@ fn flat_forward_extrapolation_continues_slope() {
     assert!(
         df4 < df2,
         "flat-forward extrapolation should decay beyond last knot"
-    );
-}
-
-#[test]
-fn extrapolation_extreme_values() {
-    let curve = create_test_curve(ExtrapolationPolicy::Extend).unwrap();
-
-    // Very far right extrapolation
-    let df_50y = curve.df(50.0).unwrap();
-    assert!(
-        df_50y.is_finite() && df_50y > 0.0 && df_50y < 1.0,
-        "50Y extrapolation should be finite and in (0,1): {}",
-        df_50y
-    );
-
-    // Very far left extrapolation
-    let df_neg_10 = curve.df(-10.0).unwrap();
-    assert!(
-        df_neg_10.is_finite(),
-        "Left extrapolation should be finite: {}",
-        df_neg_10
     );
 }
 

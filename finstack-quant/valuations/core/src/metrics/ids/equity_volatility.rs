@@ -89,11 +89,12 @@ impl MetricId {
     pub const DeltaPremiumAdjustedForward: Self =
         Self(Cow::Borrowed("delta_premium_adjusted_forward"));
 
-    /// Cash gamma with respect to the instrument's chosen spot driver.
+    /// Cash gamma with respect to the instrument's chosen driver.
     ///
     /// Measures second-order PV sensitivity `d²PV/dS²`.
     ///
-    /// Units: currency per unit-underlying squared.
+    /// Units: currency per unit-underlying squared. For FRAs the driver is
+    /// the DV01 rate shock, and gamma is currency per basis point squared.
     pub const Gamma: Self = Self(Cow::Borrowed("gamma"));
 
     /// Cash vega for a 1 vol point move.

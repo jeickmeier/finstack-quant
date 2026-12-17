@@ -1,8 +1,8 @@
 //! Public-surface CDS option properties that do not need private payoff
-//! diagnostics from the Bloomberg quadrature module.
+//! diagnostics from the spread quadrature module.
 
 use super::common::*;
-use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations_test_support::assertions::assert_finite;
 use time::macros::date;
@@ -33,7 +33,7 @@ fn test_vol_monotonicity_and_high_vol_finiteness() {
 #[test]
 fn test_put_delta_sign_negative() {
     let as_of = date!(2025 - 01 - 01);
-    let market = standard_market(as_of);
+    let market = replayable_market(as_of, 120.0);
 
     for strike in [75.0, 100.0, 150.0, 250.0] {
         let put = CdsOptionBuilder::new().put().strike(strike).build(as_of);
@@ -42,7 +42,7 @@ fn test_put_delta_sign_negative() {
                 &market,
                 as_of,
                 &[MetricId::Delta],
-                PricingOptions::default(),
+                crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("put delta")
             .measures

@@ -77,14 +77,6 @@ def _variance_report(rows: list[dict[str, object]]) -> VarianceReport:
     )
 
 
-def test_variance_report_to_dataframe_keeps_schema_when_empty() -> None:
-    """An empty report must still carry every documented column."""
-    df = _variance_report([]).to_pandas()
-    assert isinstance(df, pd.DataFrame)
-    assert len(df) == 0
-    assert list(df.columns) == VARIANCE_COLUMNS
-
-
 def test_variance_report_to_dataframe_row_per_metric_period() -> None:
     rows = [
         {
@@ -235,7 +227,9 @@ def test_scenario_result_set_to_dataframe_renders_the_comparison() -> None:
 
     The assertions pin both scenario values and the decimal-fraction change.
     """
-    df = _scenario_result_set().to_pandas(["revenue"])
+    results = _scenario_result_set()
+    df = results.to_pandas(["revenue"])
+    table = results.to_arrow(["revenue"])
 
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == [
@@ -245,7 +239,8 @@ def test_scenario_result_set_to_dataframe_renders_the_comparison() -> None:
         "downside",
         "downside_vs_base_frac",
     ]
-    assert len(df) == 1
+    assert table.column_names() == list(df.columns)
+    assert len(df) == table.num_rows == 1
     row = df.iloc[0]
     assert row["period"] == "2025Q1"
     assert row["metric"] == "revenue"
@@ -262,16 +257,6 @@ def test_scenario_result_set_unknown_metric_raises_key_error() -> None:
         results.to_arrow(["nope"])
     with pytest.raises(KeyError, match="nope"):
         results.to_pandas(["nope"])
-
-
-def test_scenario_result_set_to_arrow_matches_dataframe_schema() -> None:
-    """Arrow and pandas exports agree on column names and row count."""
-    results = _scenario_result_set()
-    df = results.to_pandas(["revenue"])
-    table = results.to_arrow(["revenue"])
-
-    assert list(df.columns) == table.column_names()
-    assert len(df) == table.num_rows == 1
 
 
 def test_scenario_result_set_to_dataframe_rejects_empty_metrics() -> None:

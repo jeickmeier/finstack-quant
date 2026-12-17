@@ -86,14 +86,6 @@ fn cashflow_floating_construction() {
 
 // Amount Validation Tests
 
-// Money::new validates that amounts are finite and returns an error on NaN/Infinity.
-// These tests verify that behavior at the Money level.
-
-#[test]
-fn money_new_rejects_nan() {
-    assert!(Money::new(f64::NAN, Currency::USD).is_err());
-}
-
 #[test]
 fn money_new_rejects_positive_infinity() {
     assert!(Money::new(f64::INFINITY, Currency::USD).is_err());

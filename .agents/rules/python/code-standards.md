@@ -190,6 +190,8 @@ Convert core errors via `errors.rs`:
 
 ## Tests and Stubs
 
+- Call the public Python binding and compare its unmodified result or error with the fixed reference. [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-tests.md#tests-use-production-code) forbids shortcuts, extra pricing or business logic, and methodology overrides in tests, helpers and fixture runners. Never recreate Rust calculations or adjust host results to match a target.
+
 - Structural parity tests under `finstack-quant-py/tests/parity/` validate namespace topology against `finstack-quant-py/parity_contract.toml`; behavioral parity cases live alongside runtime tests such as `finstack-quant-py/tests/test_core_parity.py`.
 - Build locally: `uv run maturin develop --release`.
 - `.pyi` stubs in `finstack-quant-py/finstack_quant/` are derived from the contract and binding code.

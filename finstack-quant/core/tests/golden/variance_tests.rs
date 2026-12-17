@@ -50,6 +50,12 @@ fn test_realized_variance_golden() {
     let suite =
         load_suite_from_path::<VarianceCase>(&path).expect("should load realized_variance.json");
 
+    // Verify provenance metadata is present
+    assert_eq!(suite.meta.suite_id, "realized_variance");
+    assert!(!suite.meta.reference_source.name.is_empty());
+    assert!(!suite.meta.generated.at.is_empty());
+    assert!(!suite.meta.generated.by.is_empty());
+    assert_eq!(suite.meta.status, "certified");
     assert!(!suite.cases.is_empty(), "Suite should have test cases");
 
     for case in &suite.cases {
@@ -75,18 +81,4 @@ fn test_realized_variance_golden() {
             )
             .unwrap_or_else(|e| panic!("{}", e));
     }
-}
-
-#[test]
-fn test_variance_suite_metadata() {
-    let path = golden_path!("data/realized_variance.json");
-    let suite =
-        load_suite_from_path::<VarianceCase>(&path).expect("should load realized_variance.json");
-
-    // Verify provenance metadata is present
-    assert_eq!(suite.meta.suite_id, "realized_variance");
-    assert!(!suite.meta.reference_source.name.is_empty());
-    assert!(!suite.meta.generated.at.is_empty());
-    assert!(!suite.meta.generated.by.is_empty());
-    assert_eq!(suite.meta.status, "certified");
 }

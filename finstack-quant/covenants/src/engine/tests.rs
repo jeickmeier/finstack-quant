@@ -96,6 +96,7 @@ fn max_leverage_breaches_when_above_threshold() {
     let report = &reports["max_debt_ebitda"];
     assert!(!report.passed);
     assert_eq!(report.actual_value, Some(5.0));
+    assert!(report.headroom.expect("max leverage headroom") < 0.0);
 }
 
 #[test]
@@ -229,24 +230,6 @@ fn headroom_positive_when_passing_max_covenant() {
 }
 
 #[test]
-fn headroom_negative_when_breaching_max_covenant() {
-    let covenant = Covenant::new(
-        CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-        "max_debt_ebitda",
-    )
-    .with_test_frequency(Tenor::quarterly());
-    let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::default();
-    engine.add_spec(spec);
-    let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]);
-    let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
-    let report = &reports["max_debt_ebitda"];
-    assert!(!report.passed);
-    let headroom = report.headroom.unwrap();
-    assert!(headroom < 0.0);
-}
-
-#[test]
 fn duplicate_instance_keys_rejected() {
     let cov1 = Covenant::new(
         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
@@ -272,6 +255,7 @@ fn duplicate_instance_keys_rejected() {
 fn labeled_covenants_coexist() {
     let cov1 = Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "senior")
         .with_test_frequency(Tenor::quarterly());
+    assert_eq!(cov1.label, "senior");
     let cov2 = Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 6.0 }, "total")
         .with_test_frequency(Tenor::quarterly());
     let spec1 = CovenantSpec::with_metric(cov1, "debt_to_ebitda");
@@ -446,13 +430,6 @@ fn covenant_type_bound_kind() {
         .bound_kind(),
         None
     );
-}
-
-#[test]
-fn label_is_stored_on_covenant() {
-    let cov = Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "senior")
-        .with_test_frequency(Tenor::quarterly());
-    assert_eq!(cov.label, "senior");
 }
 
 #[test]

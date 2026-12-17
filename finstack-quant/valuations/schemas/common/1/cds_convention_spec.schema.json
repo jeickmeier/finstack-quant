@@ -96,7 +96,7 @@
       "description": "The payment frequency of the premium leg."
     },
     "settlement_days": {
-      "description": "The number of business days for settlement.",
+      "description": "Regional registry settlement lag in business days. The standard CDS\nmodel prices protection at default and settles spot cash at T+3.",
       "format": "uint16",
       "maximum": 65535,
       "minimum": 0,

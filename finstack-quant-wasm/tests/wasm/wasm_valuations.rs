@@ -214,24 +214,40 @@ fn price_instrument_returns_result() {
 }
 
 #[wasm_bindgen_test]
-fn price_instrument_accepts_metric_pricing_overrides() {
-    let inst = bond_instrument_json();
+fn price_instrument_overrides_bond_theta_period() {
+    let mut bond: serde_json::Value = serde_json::from_str(&bond_instrument_json()).unwrap();
+    bond["instrument"]["spec"]["metric_pricing_overrides"] =
+        serde_json::json!({"theta_period": {"count": 1, "unit": "weeks"}});
+    let inst = bond.to_string();
     let mkt = market_context_json();
-    let metrics = serde_wasm_bindgen::to_value(&vec!["dirty_price".to_string()]).unwrap();
-    let result = price_instrument(
-        JsValue::from(&inst),
-        JsValue::from(&mkt),
-        JsValue::from("2024-01-01"),
-        Some(JsValue::from("discounting".to_string())),
-        Some(metrics),
+    let metrics = serde_wasm_bindgen::to_value(&["theta", "theta_period_days"]).unwrap();
+    let theta = |extras, expected_days| {
+        let result = price_instrument(
+            JsValue::from(&inst),
+            JsValue::from(&mkt),
+            JsValue::from("2024-01-01"),
+            Some(JsValue::from("discounting")),
+            Some(metrics.clone()),
+            extras,
+        )
+        .expect("bond theta");
+        let parsed = valuation_object(result);
+        let measures = &parsed["measures"];
+        assert_eq!(measures["theta_period_days"].as_f64(), Some(expected_days));
+        measures["theta"].as_f64().expect("numeric theta")
+    };
+
+    let weekly = theta(None, 7.0);
+    let daily = theta(
         Some(JsValue::from(
-            r#"{"metric_pricing_overrides":{"theta_period":{"count":1,"unit":"days"}}}"#
-                .to_string(),
+            r#"{"metric_pricing_overrides":{"theta_period":{"count":1,"unit":"days"}}}"#,
         )),
-    )
-    .unwrap();
-    let parsed = valuation_object(result);
-    assert!(parsed["measures"].get("dirty_price").is_some());
+        1.0,
+    );
+    assert!(
+        (weekly - daily).abs() > 0.01,
+        "theta must change with the horizon"
+    );
 }
 
 #[wasm_bindgen_test]

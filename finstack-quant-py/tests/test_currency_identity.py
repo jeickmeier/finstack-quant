@@ -18,9 +18,16 @@ def test_ordering_follows_the_alphabetic_code_not_the_numeric_code() -> None:
 
 
 def test_hash_and_equality_follow_the_alphabetic_code() -> None:
-    assert hash(Currency("USD")) == hash(Currency("usd"))
-    assert hash(Currency("USD")) != hash(Currency("EUR"))
-    assert len({Currency("USD"), Currency("usd"), Currency("EUR")}) == 2
+    usd = Currency("USD")
+    same = Currency("usd")
+    eur = Currency("EUR")
+    assert usd == same
+    assert hash(usd) == hash(same)
+    assert hash(usd) != hash(eur)
+    assert len({usd, same, eur}) == 2
+    assert usd != "USD"
+    assert usd != "usd"
+    assert len({usd, same, "USD", "usd"}) == 3
 
 
 def test_currency_is_not_an_integer() -> None:

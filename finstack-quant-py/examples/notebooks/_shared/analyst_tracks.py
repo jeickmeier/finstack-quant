@@ -305,7 +305,7 @@ def credit_index_inputs() -> dict[str, CdsIndex | CdsTranche | CdsOption]:
     Returns:
         The index and tranche plus lesson C4's non-knockout payer: the right to
         buy five-year index protection at 100 bp on 20 June 2025, settled in
-        cash. Option spread strike and coupon are decimal rates.
+        cash. The spread strike is a decimal rate and the coupon is in basis points.
 
     >>> credit_index_inputs()["CDX-PAYER"].knockout
     False
@@ -323,6 +323,7 @@ def credit_index_inputs() -> dict[str, CdsIndex | CdsTranche | CdsOption]:
         .underlying_is_index(True)
         .underlying_convention("isda_na")
         .coupon_bp("100")
+        .strike_index_factor(1.0)
         .index_factor(1.0)
         .knockout(False)
         .protection_start_convention("spot")

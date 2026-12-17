@@ -227,9 +227,11 @@ test('FxDeltaVolSurface round trips JSON and exposes its quotes', () => {
 });
 
 test('FxRateResult round trips its JSON', () => {
+  assert.equal('setQuote' in core.FxMatrix.prototype, false);
   const fx = new core.FxMatrix(null);
   fx.setQuotes([['EUR', 'USD', 1.1]]);
   const result = fx.rate('EUR', 'USD', '2025-01-02', core.FxConversionPolicy.cashflowDate());
+  assert.equal(result.rate, 1.1);
   const back = core.FxRateResult.fromJson(result.toJson());
   assert.equal(back.rate, result.rate);
   assert.equal(back.triangulated, result.triangulated);

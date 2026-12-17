@@ -97,6 +97,7 @@ fn test_index_option_builder() {
     )
     .underlying_is_index(true)
     .index_factor(0.85)
+    .strike_index_factor(1.0)
     .coupon_bp(Decimal::new(100, 0))
     .build()
     .expect("valid index option");
@@ -104,6 +105,7 @@ fn test_index_option_builder() {
 
     assert!(option.underlying_is_index);
     assert_eq!(option.index_factor, 0.85);
+    assert_eq!(option.strike_index_factor, Some(1.0));
 }
 
 #[test]
@@ -121,6 +123,7 @@ fn test_coupon_bp_for_index() {
     )
     .underlying_is_index(true)
     .index_factor(1.0)
+    .strike_index_factor(1.0)
     .coupon_bp(Decimal::new(100, 0))
     .build()
     .expect("valid index option");
@@ -145,6 +148,7 @@ fn test_chained_builders() {
     )
     .underlying_is_index(true)
     .index_factor(0.75)
+    .strike_index_factor(0.9)
     .coupon_bp(Decimal::new(100, 0))
     .build()
     .expect("valid index option");
@@ -154,6 +158,7 @@ fn test_chained_builders() {
     assert_eq!(option.strike.spread_decimal(), Some(Decimal::new(2, 2)));
     assert!(option.underlying_is_index);
     assert_eq!(option.index_factor, 0.75);
+    assert_eq!(option.strike_index_factor, Some(0.9));
     assert_eq!(option.coupon_bp, Some(Decimal::new(100, 0)));
 }
 
@@ -170,6 +175,7 @@ fn test_various_strikes() {
         Decimal::new(2, 2),
         Decimal::new(5, 2),
         Decimal::new(1, 1),
+        Decimal::new(12, 2),
     ];
 
     for strike in strikes_decimal {
@@ -267,17 +273,6 @@ fn test_validation_rejects_invalid_terms() {
         .is_err()
     );
 
-    let big_spread = base_builder(
-        CdsOptionStrike::Spread(Decimal::new(1070, 1)),
-        expiry,
-        maturity,
-        notional,
-        OptionType::Call,
-    )
-    .build()
-    .unwrap_err();
-    assert!(big_spread.to_string().contains("exceeds maximum"));
-
     let clean_opt = base_builder(
         CdsOptionStrike::CleanPricePct(Decimal::new(1070, 1)),
         expiry,
@@ -294,4 +289,36 @@ fn test_validation_rejects_invalid_terms() {
     clean_opt
         .validate_for_pricing()
         .expect("clean strike > 100 valid");
+}
+
+#[test]
+fn both_index_strikes_require_consistent_inception_factor_and_loss() {
+    let mut option = CdsOption::example().expect("single name");
+    option.strike_index_factor = Some(1.0);
+    assert!(option.validate_for_pricing().is_err());
+    option.underlying_is_index = true;
+    option.coupon_bp = Some(Decimal::new(100, 0));
+    option.index_factor = 0.98;
+    for strike in [
+        CdsOptionStrike::Spread(Decimal::new(1, 2)),
+        CdsOptionStrike::CleanPricePct(Decimal::new(98, 0)),
+    ] {
+        option.strike = strike;
+        option.realized_loss = 0.0;
+        for invalid in [None, Some(0.97), Some(1.01), Some(f64::NAN)] {
+            option.strike_index_factor = invalid;
+            let err = option
+                .validate_for_pricing()
+                .expect_err("invalid strike factor");
+            assert!(err.to_string().contains("strike_index_factor"), "{err}");
+        }
+        option.strike_index_factor = Some(0.99);
+        option.realized_loss = 0.01;
+        option
+            .validate_for_pricing()
+            .expect("all removed weight lost");
+        option.realized_loss = 0.011;
+        let err = option.validate_for_pricing().expect_err("excess loss");
+        assert!(err.to_string().contains("realized_loss"), "{err}");
+    }
 }

@@ -55,11 +55,11 @@ def test_direct_theta_components(kind: str, metric: str) -> None:
     assert math.isfinite(result[metric])
 
 
-@pytest.mark.parametrize(("kind", "days"), [("agency_tba", 1.0), ("cds_option", 365.0 / 365.25), ("composite", 1.0)])
-def test_direct_theta_horizon(kind: str, days: float) -> None:
-    """The CDS option shortens ACT/365F exercise time by 1/365.25 year."""
+@pytest.mark.parametrize("kind", ["agency_tba", "cds_option", "composite"])
+def test_direct_theta_horizon(kind: str) -> None:
+    """Daily theta includes a full day even for the CDS option's fixed-market diffusion step."""
     result = price_instrument(*_inputs(kind), ["theta_period_days"])
-    assert result["theta_period_days"] == pytest.approx(days)
+    assert result["theta_period_days"] == 1.0
 
 
 @pytest.mark.parametrize(

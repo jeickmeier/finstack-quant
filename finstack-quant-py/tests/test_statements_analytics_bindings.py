@@ -7,6 +7,7 @@ StatementResult typed accessors (get_money / get_scalar).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 
 import pytest
@@ -32,6 +33,8 @@ from finstack_quant.statements_analytics import (
     goal_seek,
     run_checks,
     run_corporate_analysis,
+    run_credit_underwriting_checks,
+    run_three_statement_checks,
 )
 
 
@@ -86,6 +89,24 @@ class TestGoalSeek:
 
 
 class TestRunChecks:
+    @pytest.mark.parametrize(
+        ("run_suite", "missing_check", "missing_node"),
+        [
+            (run_three_statement_checks, "balance_sheet_articulation", "total_assets"),
+            (run_credit_underwriting_checks, "leverage_range", "total_debt"),
+        ],
+    )
+    def test_incomplete_model_returns_typed_findings(
+        self,
+        run_suite: Callable[[statements.FinancialModelSpec], statements.CheckReport],
+        missing_check: str,
+        missing_node: str,
+    ) -> None:
+        report = run_suite(_model())
+        assert isinstance(report, statements.CheckReport)
+        assert report.outcome == "incomplete"
+        assert any(f.check_id == missing_check and missing_node in f.nodes for f in report.findings)
+
     def test_formula_checks_are_resolved(self) -> None:
         spec = {
             "name": "formula suite",

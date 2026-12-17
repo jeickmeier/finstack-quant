@@ -6,13 +6,13 @@
     "description": "Bloomberg SWPM USD 5Y ATM SOFR cap captured from screens on 2026-05-02.",
     "valuation_date": "2026-05-05",
     "source": "bloomberg-screen",
-    "source_detail": "Bloomberg SWPM shows trade and curve date 2026-05-02 and valuation date 2026-05-05. Curve 490 supplies 26 USD SOFR rates from the preceding business day, 2026-05-01. The screen specifies Smooth Forward (Cont), implemented by piecewise quadratic instantaneous forwards. The quarterly cap uses a backward schedule, Federal Reserve calculation and payment days (FD), Treasury repo fixing days (GT), one cutoff day and a two-business-day payment delay. The VCUB screen supplies ATM normal swaption volatilities. The retained optionlet strip and scalar Hull-White parameters are historical fixture inputs. Bloomberg reports market-normal volatility vega.",
+    "source_detail": "Bloomberg SWPM shows trade and curve date 2026-05-02 and valuation date 2026-05-05. Curve 490 supplies 26 USD SOFR rates from the preceding business day, 2026-05-01. The screen specifies Smooth Forward (Cont), implemented by piecewise quadratic instantaneous forwards. The quarterly cap uses a backward schedule, Federal Reserve calculation and payment days (FD), Treasury repo fixing days (GT), one cutoff day and a two-business-day payment delay. The VCUB screen supplies ATM normal swaption volatilities. The retained optionlet strip and scalar Hull-White parameters are historical fixture inputs. SWPM reports market-normal volatility vega of USD 2,659.46 per basis point. The separate hw_sigma_vega reference is the analytical derivative of the stated first-order Hull-White approximation, evaluated per 0.01 short-rate sigma using SWPM accrual days and payment dates.",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-02",
     "last_reviewed_by": "jeickmeier",
     "last_reviewed_on": "2026-07-14",
     "review_interval_months": 6,
-    "regen_command": "manual Bloomberg SWPM screen transcription; see provenance.screenshots",
+    "regen_command": "Transcribe NPV, DV01 and the cashflow CSV from SWPM. For the analytical hw_sigma_vega reference run uv run pytest -s scripts/tests/test_bloomberg_rates_fixtures.py::test_swpm_cap_cashflow_reconciliation.",
     "screenshots": [
       {
         "path": "screenshots/usd_cap_5y_atm_black__main.png",
@@ -1338,24 +1338,23 @@
   },
   "expected": {
     "npv": 258327.94,
-    "hw_sigma_vega": 252165.81,
+    "hw_sigma_vega": 251594.68382787,
     "dv01": 2158.57
   },
   "tolerances": {
     "npv": {
       "abs": 1.0,
       "rel": 1e-05,
-      "tolerance_reason": "Bloomberg SWPM screen NPV is displayed to cents; the executable fixture should reproduce the screen within one dollar on 10MM notional. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic."
+      "tolerance_reason": "SWPM displays the cap NPV to cents on USD 10 million notional. The comparison allows USD 1 absolute or 0.001% relative error."
     },
     "hw_sigma_vega": {
-      "abs": 10.0,
-      "rel": 0.0001,
-      "tolerance_reason": "With pre-calibrated HW1F parameters, the executable risk axis is direct short-rate sigma sensitivity per 0.01 absolute sigma. Bloomberg's distinct market-normal-vol vega remains in provenance and is not relabeled as model-parameter vega. abs-or-rel: absolute tolerance covers finite-difference rounding; relative tolerance is retained as a diagnostic."
+      "abs": 0.05,
+      "tolerance_reason": "The independently computed derivative in scripts/tests/test_bloomberg_rates_fixtures.py uses daily SOFR growth and Hull-White state innovations. USD 0.05 covers truncation of the central 1 bp sigma step per 0.01 sigma. SWPM market-normal vega requires recalibration and is recorded separately."
     },
     "dv01": {
       "abs": 25.0,
       "rel": 0.0005,
-      "tolerance_reason": "Bloomberg SWPM screen DV01 is displayed to cents and may be shown as a screen-side absolute or payer/receiver signed value. For a long cap, first-principles rate-up PV change is positive, so expected_outputs stores the positive magnitude. Temporarily widened to $25 while the remaining quote-basis DV01 convention gap is investigated; revisit and reduce once the rebootstrap path fully reconciles to Bloomberg. abs-or-rel: absolute/display tolerance is the intended comparison gate; relative tolerance is retained only as a legacy diagnostic."
+      "tolerance_reason": "The long cap uses the positive magnitude of SWPM DV01 for a rate increase. The comparison allows USD 25 absolute or 0.05% relative error pending reconciliation of curve bump conventions."
     }
   }
 }

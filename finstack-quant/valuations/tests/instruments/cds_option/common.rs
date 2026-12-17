@@ -19,23 +19,6 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
 use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use rust_decimal::Decimal;
 
-/// Rebuild the market for both the CDSO option and its linked CDSW underlying.
-pub(super) fn cdx_ig_46_fixture() -> (CdsOption, MarketContext) {
-    use finstack_quant_calibration::api::{engine, schema::CalibrationEnvelope};
-
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../golden/data/pricing/bloomberg/cds_option/cdx_ig_46_payer_atm_jun26.json"
-    ))
-    .expect("parse CDSO fixture");
-    let envelope: CalibrationEnvelope =
-        serde_json::from_value(fixture["market"]["envelope"].clone()).expect("parse envelope");
-    let calibrated = engine::calibrate(&envelope).expect("calibrate CDSO market");
-    let market = MarketContext::try_from(calibrated.result.final_market).expect("rehydrate market");
-    let option = serde_json::from_value(fixture["instrument"]["instrument"]["spec"].clone())
-        .expect("parse CDSO option");
-    (option, market)
-}
-
 /// Standard flat discount curve for testing
 pub fn flat_discount(id: &str, base: Date, rate: f64) -> DiscountCurve {
     super::super::common::calibrated_discount(id, base, rate)
@@ -64,23 +47,23 @@ pub fn standard_market(as_of: Date) -> MarketContext {
         .expect("insert market curve")
 }
 
-/// Standard market whose hazard curve retains lossless quote replay inputs.
-pub fn replayable_standard_market(as_of: Date) -> MarketContext {
+/// Market with a uniform CDS par quote at each replayable maturity.
+pub fn replayable_market(as_of: Date, spread_bp: f64) -> MarketContext {
     let source = MarketContext::new()
         .insert(flat_discount("USD-OIS", as_of, 0.03))
         .expect("insert market curve");
     let pillars = [
-        (as_of.add_months(12).expect("valid date shift"), 500.0),
-        (as_of.add_months(36).expect("valid date shift"), 500.0),
-        (as_of.add_months(60).expect("valid date shift"), 500.0),
-        (as_of.add_months(120).expect("valid date shift"), 500.0),
+        (as_of.add_months(12).expect("valid date shift"), spread_bp),
+        (as_of.add_months(36).expect("valid date shift"), spread_bp),
+        (as_of.add_months(60).expect("valid date shift"), spread_bp),
+        (as_of.add_months(120).expect("valid date shift"), spread_bp),
     ];
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve_from_spec(
         crate::instruments::test_support::credit::CalibratedHazardSpec {
             source_market: &source,
             base_date: as_of,
             curve_id: "HZ-SN",
-            entity: "CDX-HY",
+            entity: "CDS-OPTION-ENTITY",
             discount_curve_id: "USD-OIS",
             pillars: &pillars,
             recovery_rate: STANDARD_RECOVERY_SENIOR,
@@ -159,7 +142,7 @@ impl CdsOptionBuilder {
         self
     }
 
-    /// Original index factor `f0` attached to a clean-price strike.
+    /// Contractual index factor `f0` at the time the strike was set.
     #[allow(dead_code)]
     pub fn strike_index_factor(mut self, f0: f64) -> Self {
         self.strike_index_factor = Some(f0);

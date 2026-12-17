@@ -33,27 +33,6 @@ fn test_basic_construction() {
 }
 
 #[test]
-fn test_construction_with_rate() {
-    let fx = FxSpot {
-        quoted_spot: Some(1.18),
-        ..sample_eurusd()
-    };
-
-    assert_eq!(fx.quoted_spot, Some(1.18));
-}
-
-#[test]
-fn test_construction_with_notional() {
-    let fx = FxSpot {
-        notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
-        ..sample_eurusd()
-    };
-
-    assert_eq!(fx.notional.amount(), 1_000_000.0);
-    assert_eq!(fx.notional.currency(), Currency::EUR);
-}
-
-#[test]
 fn test_construction_with_mismatched_currency_fails() {
     let result = FxSpot::builder()
         .id(InstrumentId::new("EURUSD"))
@@ -70,29 +49,6 @@ fn test_construction_with_mismatched_currency_fails() {
         result.unwrap_err(),
         finstack_quant_core::Error::CurrencyMismatch { .. }
     ));
-}
-
-#[test]
-fn test_construction_with_settlement() {
-    let settlement = d(2025, 1, 17);
-    let fx = FxSpot {
-        settlement_date: Some(settlement),
-        ..sample_eurusd()
-    };
-
-    assert_eq!(fx.settlement_date, Some(settlement));
-}
-
-#[test]
-fn test_construction_with_calendar() {
-    let fx = FxSpot {
-        base_calendar_id: Some("target2".into()),
-        quote_calendar_id: Some("usny".into()),
-        ..sample_eurusd()
-    };
-
-    assert_eq!(fx.base_calendar_id.as_deref(), Some("target2"));
-    assert_eq!(fx.quote_calendar_id.as_deref(), Some("usny"));
 }
 
 #[test]
@@ -120,27 +76,6 @@ fn test_construction_full_builder() {
 }
 
 #[test]
-fn test_effective_notional_default() {
-    let fx = sample_eurusd();
-    let notional = fx.notional;
-
-    assert_eq!(notional.amount(), 1.0);
-    assert_eq!(notional.currency(), Currency::EUR);
-}
-
-#[test]
-fn test_effective_notional_with_explicit_value() {
-    let fx = FxSpot {
-        notional: Money::new(2_500_000.0, Currency::EUR).expect("valid money fixture"),
-        ..sample_eurusd()
-    };
-    let notional = fx.notional;
-
-    assert_eq!(notional.amount(), 2_500_000.0);
-    assert_eq!(notional.currency(), Currency::EUR);
-}
-
-#[test]
 fn test_construction_with_various_currencies() {
     let pairs = vec![
         (Currency::EUR, Currency::USD, "EURUSD"),
@@ -164,26 +99,6 @@ fn test_construction_with_various_currencies() {
         assert_eq!(fx.base_currency, base);
         assert_eq!(fx.quote_currency, quote);
     }
-}
-
-#[test]
-fn test_construction_with_large_notional() {
-    let fx = FxSpot {
-        notional: Money::new(1_000_000_000.0, Currency::EUR).expect("valid money fixture"),
-        ..sample_eurusd()
-    };
-
-    assert_eq!(fx.notional.amount(), 1_000_000_000.0);
-}
-
-#[test]
-fn test_construction_with_small_notional() {
-    let fx = FxSpot {
-        notional: Money::new(0.01, Currency::EUR).expect("valid money fixture"),
-        ..sample_eurusd()
-    };
-
-    approx_eq(fx.notional.amount(), 0.01, EPSILON, "Small notional");
 }
 
 #[test]
@@ -219,28 +134,6 @@ fn test_debug_representation() {
     assert!(debug_str.contains("FxSpot"));
     assert!(debug_str.contains("EUR"));
     assert!(debug_str.contains("USD"));
-}
-
-#[test]
-fn test_with_notional_valid_currency() {
-    let fx = FxSpot {
-        notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
-        ..sample_eurusd()
-    };
-
-    assert_eq!(fx.notional.amount(), 1_000_000.0);
-}
-
-#[test]
-fn test_fx_spot_creation() {
-    let spot = eurusd_builder()
-        .settlement_days(2)
-        .base_calendar_id("weekends_only".into())
-        .quote_calendar_id("weekends_only".into())
-        .build()
-        .expect("valid FX spot");
-    assert_eq!(spot.base_currency, Currency::EUR);
-    assert_eq!(spot.quote_currency, Currency::USD);
 }
 
 #[test]

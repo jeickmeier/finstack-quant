@@ -2,6 +2,9 @@
 
 pub(crate) mod discount;
 pub(crate) mod forward_ois;
+mod short_rate;
+mod short_strip;
+pub(crate) use short_rate::bump_short_rate_market;
 #[cfg(test)]
 #[path = "../tests/rates_review.rs"]
 mod review_regressions;

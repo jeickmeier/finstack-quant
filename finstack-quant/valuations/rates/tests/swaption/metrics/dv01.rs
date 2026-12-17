@@ -5,27 +5,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 
 #[test]
-fn test_dv01_finite_and_reasonable() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-    let market = create_flat_market(as_of, 0.05, 0.30);
-
-    let result = swaption
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-
-    assert!(dv01.is_finite(), "DV01 should be finite");
-    assert_reasonable(dv01.abs(), 0.0, 100_000.0, "DV01 magnitude");
-}
-
-#[test]
 fn test_dv01_vs_rho_relationship() {
     // DV01 and Rho are intentionally different sensitivities for a swaption:
     //
@@ -71,12 +50,11 @@ fn test_dv01_vs_rho_relationship() {
 }
 
 #[test]
-fn test_dv01_bump_reprice() {
+fn test_atm_payer_dv01_magnitude() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.05, 0.30);
 
-    // Analytical DV01
     let result = swaption
         .price_with_metrics(
             &market,
@@ -85,12 +63,12 @@ fn test_dv01_bump_reprice() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01_analytical = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.measures.get("dv01").unwrap();
 
     // DV01 should be finite and reasonable for ATM swaption
-    assert!(dv01_analytical.is_finite(), "DV01 should be finite");
+    assert!(dv01.is_finite(), "DV01 should be finite");
     // DV01 for 1M notional 1Y into 5Y should be in a reasonable range
-    assert_reasonable(dv01_analytical.abs(), 10.0, 1000.0, "DV01 magnitude");
+    assert_reasonable(dv01.abs(), 10.0, 1000.0, "DV01 magnitude");
 }
 
 #[test]

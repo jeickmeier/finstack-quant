@@ -150,10 +150,14 @@ test('priceInstrument returns a plain ValuationResult object, not a JSON string'
   assert.equal(typeof result.measures, 'object');
   assert.ok(!(result.measures instanceof Map), 'measures must not be an ES2015 Map');
   // A Map would stringify to `{}`; a plain object round-trips losslessly.
-  const roundTripped = JSON.parse(JSON.stringify(result));
+  const text = JSON.stringify(result);
+  const roundTripped = JSON.parse(text);
   assert.equal(roundTripped.instrument_id, result.instrument_id);
   assert.equal(roundTripped.as_of, result.as_of);
   assert.ok(numericAmount(roundTripped) > 0, 'round-tripped value survives stringify');
+  const canonical = valuations.valuationResultToJson(text);
+  assert.equal(typeof canonical, 'string');
+  assert.equal(JSON.parse(canonical).instrument_id, 'WASM-RETURN-FLOOR-BOND');
 });
 
 test('priceInstrument returns readable measures without JSON.parse', () => {
@@ -199,18 +203,6 @@ test('prepared pricing returns objects with and without metrics', () => {
     instrument.free();
     market.free();
   }
-});
-
-test('valuationResultToJson still accepts a stringified price result', () => {
-  const result = valuations.instruments.priceInstrument(
-    bondInstrumentJson(),
-    MARKET_JSON,
-    '2024-01-01',
-    'discounting'
-  );
-  const canonical = valuations.valuationResultToJson(JSON.stringify(result));
-  assert.equal(typeof canonical, 'string');
-  assert.equal(JSON.parse(canonical).instrument_id, 'WASM-RETURN-FLOOR-BOND');
 });
 
 // Tests: metric registration

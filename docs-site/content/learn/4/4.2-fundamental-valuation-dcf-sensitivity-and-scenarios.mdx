@@ -209,7 +209,7 @@ The 2×3 grid reprices the same model at WACC 8.76875% and 10.76875%, one percen
 ```python exec id=dcf-sensitivity role=build
 import matplotlib.pyplot as plt
 
-from finstack_quant.reporting import plots
+from finstack_quant.reporting import plots, tables
 from finstack_quant.statements_analytics import (
     DcfSensitivityGridSpec,
     ParameterSpec,
@@ -228,7 +228,7 @@ axes = DcfSensitivityGridSpec(
 )
 grid = dcf_sensitivity_grid(valuation_model, valuation_results, base_request, axes).to_pandas()
 
-print(grid.to_string())
+tables.show(grid)
 dcf_shocks = dcf_sensitivity_on_results(
     valuation_model,
     valuation_results,
@@ -241,10 +241,8 @@ dcf_shocks = dcf_sensitivity_on_results(
 shock_table = dcf_shocks.to_pandas()
 
 print("Native EV under lower/higher parameter shocks:")
-print(
-    shock_table[["parameter_id", "direction", "level", "enterprise_value", "change"]].to_string(
-        index=False
-    )
+tables.show(
+    shock_table[["parameter_id", "direction", "level", "enterprise_value", "change"]], index=False
 )
 
 operating_sensitivity = run_sensitivity(
@@ -332,7 +330,7 @@ for name in scenario_results.names:
         "equity_usd": value.equity_value.amount,
     })
 scenario_table = pd.DataFrame(scenario_rows).set_index("scenario")
-print(scenario_table.to_string())
+tables.show(scenario_table)
 ```
 {/* /notebook-block */}
 
@@ -401,6 +399,7 @@ The acquisition example has its own small annual model: EBITDA at the December 2
 {/* notebook-block notebook="04_statement_modeling/models/lbo_analysis.ipynb" cell="dated-buyout-model" role="build" */}
 ```python exec id=dated-buyout-model role=build
 from finstack_quant.core.money import Money
+from finstack_quant.reporting import tables
 from finstack_quant.statements import ModelBuilder
 from finstack_quant.statements_analytics import add_roll_forward
 
@@ -431,7 +430,7 @@ for node in snapshot.nodes:
 model = builder.build()
 
 columns = ["node_id", "node_type", "value_type", "formula_text"]
-print(model.to_pandas()[columns].fillna("").to_string(index=False))
+tables.show(model.to_pandas()[columns].fillna(""), index=False)
 ```
 {/* /notebook-block */}
 

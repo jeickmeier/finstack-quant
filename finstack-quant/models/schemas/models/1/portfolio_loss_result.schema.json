@@ -2,6 +2,20 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/portfolio_loss_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Portfolio credit-loss distribution and tail statistics.",
+  "examples": [
+    {
+      "confidence": 0.75,
+      "expected_loss": 40000.0,
+      "expected_shortfall": 100000.0,
+      "losses": [
+        0.0,
+        10000.0,
+        50000.0,
+        100000.0
+      ],
+      "var": 50000.0
+    }
+  ],
   "properties": {
     "confidence": {
       "description": "Loss-positive confidence used for `var` and `expected_shortfall`, in\n`(0, 1)`.",

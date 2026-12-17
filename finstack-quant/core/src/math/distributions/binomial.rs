@@ -196,19 +196,11 @@ mod tests {
 
     #[test]
     fn test_binomial_distribution_edge_cases() {
-        // p = 0: all probability on k=0
-        let dist_zero = dense_pmf(5, 0.0).unwrap();
-        assert!((dist_zero[0] - 1.0).abs() < 1e-10);
-        for val in dist_zero.iter().skip(1) {
-            assert!(*val < 1e-10);
-        }
+        let lo = dense_pmf(5, 0.0).expect("zero should produce a degenerate PMF");
+        assert_eq!(lo.as_slice(), &[1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 
-        // p = 1: all probability on k=n
-        let dist_one = dense_pmf(5, 1.0).unwrap();
-        assert!((dist_one[5] - 1.0).abs() < 1e-10);
-        for val in dist_one.iter().take(5) {
-            assert!(*val < 1e-10);
-        }
+        let hi = dense_pmf(5, 1.0).expect("one should produce a degenerate PMF");
+        assert_eq!(hi.as_slice(), &[0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
 
         // n = 0: single element
         let dist_n0 = dense_pmf(0, 0.5).unwrap();
@@ -308,17 +300,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn binomial_pmf_all_handles_degenerate_p() {
-        let lo = dense_pmf(5, 0.0).expect("zero should produce a degenerate PMF");
-        assert_eq!(lo[0], 1.0);
-        assert!(lo[1..].iter().all(|&x| x == 0.0));
-
-        let hi = dense_pmf(5, 1.0).expect("one should produce a degenerate PMF");
-        assert_eq!(hi[5], 1.0);
-        assert!(hi[..5].iter().all(|&x| x == 0.0));
     }
 
     #[test]

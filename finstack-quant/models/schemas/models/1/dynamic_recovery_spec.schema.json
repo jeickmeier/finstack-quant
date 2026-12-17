@@ -95,6 +95,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Specification for dynamic (notional-dependent) recovery rate.",
+  "examples": [
+    {
+      "base_notional": 60.0,
+      "base_recovery": 0.4,
+      "model": "inverse_linear"
+    }
+  ],
   "properties": {
     "base_notional": {
       "description": "Base (reference) notional `N_0`.",

@@ -892,6 +892,16 @@
           "type": "string"
         },
         {
+          "const": "primary_quote_down",
+          "description": "Downward primary quote shift with dependent projection curves refitted.\nThis has the opposite orientation to upward quote P&L.",
+          "type": "string"
+        },
+        {
+          "const": "basis_quote_down",
+          "description": "Downward shift of term cash and basis quotes at fixed overnight rates.",
+          "type": "string"
+        },
+        {
           "const": "workout_yield",
           "description": "One basis point on the yield to the selected workout.",
           "type": "string"

@@ -97,6 +97,23 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Workout-based LGD model using a collateral-first recovery waterfall.",
+  "examples": [
+    {
+      "collateral": [
+        {
+          "book_value": 80.0,
+          "collateral_type": "receivables",
+          "haircut": 0.25
+        }
+      ],
+      "costs": {
+        "direct_cost_rate": 0.03,
+        "indirect_cost_rate": 0.02
+      },
+      "discount_rate": 0.05,
+      "workout_years": 1.0
+    }
+  ],
   "properties": {
     "collateral": {
       "description": "Ordered collateral waterfall (highest priority first).",

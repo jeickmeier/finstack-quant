@@ -838,15 +838,21 @@ mod tests {
         let cmo = AgencyCmo::example().expect("AgencyCmo example is valid");
         assert_eq!(cmo.agency, AgencyProgram::Fnma);
         assert_eq!(cmo.waterfall.tranches.len(), 3);
-    }
-
-    #[test]
-    fn test_tranche_types() {
-        let cmo = AgencyCmo::example().expect("AgencyCmo example is valid");
-
         for tranche in &cmo.waterfall.tranches {
-            assert_eq!(tranche.tranche_type, CmoTrancheType::Sequential);
+            assert_eq!(
+                tranche.tranche_type,
+                CmoTrancheType::Sequential,
+                "{}",
+                tranche.id
+            );
         }
+        assert_eq!(cmo.reference_tranche().expect("reference tranche").id, "A");
+
+        let total = cmo
+            .waterfall
+            .total_current_face()
+            .expect("total current face");
+        assert!((total.amount() - 100_000_000.0).abs() < 1.0);
     }
 
     #[test]
@@ -874,18 +880,6 @@ mod tests {
         assert_eq!(po.tranche_type, CmoTrancheType::PrincipalOnly);
         assert!(!po.is_interest_bearing());
         assert!(po.receives_principal());
-    }
-
-    #[test]
-    fn test_total_face() {
-        let cmo = AgencyCmo::example().expect("AgencyCmo example is valid");
-        let total = cmo
-            .waterfall
-            .total_current_face()
-            .expect("valid total_current_face fixture");
-
-        // 40M + 30M + 30M = 100M
-        assert!((total.amount() - 100_000_000.0).abs() < 1.0);
     }
 
     #[test]
@@ -927,14 +921,6 @@ mod tests {
             .expect("IO-only waterfall is valid");
         assert_eq!(total.amount(), 0.0);
         assert_eq!(total.currency(), Currency::EUR);
-    }
-
-    #[test]
-    fn test_reference_tranche() {
-        let cmo = AgencyCmo::example().expect("AgencyCmo example is valid");
-        let ref_tranche = cmo.reference_tranche().expect("ref exists");
-
-        assert_eq!(ref_tranche.id, "A");
     }
 
     /// Finding 17: deals whose tranche coupon demand exceeds the collateral

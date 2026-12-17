@@ -370,31 +370,6 @@ fn test_multiple_metrics_computed_together() {
 }
 
 #[test]
-fn test_metric_dependencies_resolved() {
-    let repo = create_test_repo();
-    let context = create_standard_market_context();
-    let mut mctx = create_metric_context(repo, context, date(2025, 1, 10));
-
-    let registry = RATES.metrics();
-
-    // CollateralCoverage depends on CollateralValue and RequiredCollateral
-    let results = registry
-        .compute(&[MetricId::CollateralCoverage], &mut mctx)
-        .unwrap();
-
-    // The metric should be computed
-    assert!(
-        results.contains_key(&MetricId::CollateralCoverage),
-        "CollateralCoverage should be computed"
-    );
-
-    // Note: The current metrics framework may not return dependencies in results
-    // Just verify the main metric works
-    let coverage = results.get(&MetricId::CollateralCoverage).unwrap();
-    assert!(*coverage > 0.0, "Coverage should be positive");
-}
-
-#[test]
 fn test_metrics_with_price_with_metrics() {
     let repo = create_test_repo();
     let context = create_standard_market_context();

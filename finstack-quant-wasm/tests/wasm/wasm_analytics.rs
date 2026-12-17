@@ -106,17 +106,6 @@ fn build_perf() -> JsPerformance {
 // ---- Construction ----
 
 #[wasm_bindgen_test]
-fn from_returns_exposes_active_dates() {
-    let perf = build_perf();
-    // `getDates()` is the full constructed grid; `getActiveDates()` matches it
-    // until a window is set.
-    let dates = perf.get_dates();
-    assert_eq!(dates.len(), fixture().dates.len());
-    let active = perf.get_active_dates();
-    assert_eq!(active, dates);
-}
-
-#[wasm_bindgen_test]
 fn from_returns_exposes_ticker_specific_active_dates() {
     let dates = vec![
         "2025-01-01".to_string(),
@@ -141,12 +130,15 @@ fn from_returns_exposes_ticker_specific_active_dates() {
 
 #[wasm_bindgen_test]
 fn ticker_names_round_trip() {
-    let perf = build_perf();
+    let mut perf = build_perf();
     let names: Vec<String> =
         serde_wasm_bindgen::from_value(perf.get_ticker_names().unwrap()).unwrap();
     assert_eq!(names, vec!["TARGET", "BENCH"]);
     assert_eq!(perf.get_benchmark_idx(), Some(1));
     assert_eq!(perf.get_frequency().as_deref(), Some("daily"));
+
+    perf.reset_bench_ticker(JsValue::from("TARGET")).unwrap();
+    assert_eq!(perf.get_benchmark_idx(), Some(0));
 }
 
 // ---- Scalar metrics ----
@@ -490,19 +482,14 @@ fn period_stats_emit_win_rate() {
 #[wasm_bindgen_test]
 fn reset_date_range_narrows_active_dates() {
     let mut perf = build_perf();
-    let full_len = perf.get_dates().len();
+    let dates = perf.get_dates();
+    assert_eq!(dates.len(), fixture().dates.len());
+    assert_eq!(perf.get_active_dates(), dates);
+
     perf.reset_date_range(JsValue::from("2025-01-05"), JsValue::from("2025-01-10"))
         .unwrap();
     let active = perf.get_active_dates();
     assert!(active.first().map(String::as_str) == Some("2025-01-05"));
     assert!(active.last().map(String::as_str) == Some("2025-01-10"));
-    // `dates()` keeps Rust semantics: the full constructed grid.
-    assert_eq!(perf.get_dates().len(), full_len);
-}
-
-#[wasm_bindgen_test]
-fn reset_bench_ticker_updates_index() {
-    let mut perf = build_perf();
-    perf.reset_bench_ticker(JsValue::from("TARGET")).unwrap();
-    assert_eq!(perf.get_benchmark_idx(), Some(0));
+    assert_eq!(perf.get_dates(), dates);
 }

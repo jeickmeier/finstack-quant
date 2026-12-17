@@ -1,22 +1,6 @@
-//! Bloomberg CDSO pricer for [`CdsOption`].
-//!
-//! Pricing primitives — NPV, par spread, theta, implied volatility — that
-//! flow through the [`bloomberg_quadrature`]
-//! numerical-quadrature engine. Greek metrics (delta, gamma, vega, theta) are
-//! exposed through registered metric calculators.
-//!
-//! # References
-//!
-//! - Bloomberg L.P. Quantitative Analytics. *Pricing Credit Index Options.*
-//!   DOCS 2055833 ⟨GO⟩, March 2012.
-//!   `docs/REFERENCES.md#bloomberg-cdso`
-//! - Bloomberg L.P. Quantitative Analytics. *The Bloomberg CDS Model.*
-//!   DOCS 2057273 ⟨GO⟩, August 2024.
-//!   `docs/REFERENCES.md#bloomberg-cds-model`
-//! - ISDA CDS Standard Model (Markit, 2009).
-//!   `docs/REFERENCES.md#isda-cds-standard-model`
+//! Dated CDS option valuation, volatility resolution and inversion.
 
-use super::bloomberg_quadrature;
+use super::spread_quadrature;
 use crate::cds::CreditDefaultSwap;
 use crate::cds_option::CdsOption;
 use finstack_quant_core::Result;
@@ -26,8 +10,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 
-/// Price the CDS option at `as_of` under the Bloomberg CDSO numerical
-/// quadrature model.
+/// Price the CDS option at `as_of` under its resolved spread convention.
 #[tracing::instrument(skip(option, curves), fields(instrument_id = %option.id, as_of = %as_of))]
 pub(crate) fn npv(
     option: &CdsOption,
@@ -42,12 +25,30 @@ pub(crate) fn npv(
         resolve_sigma(option, curves, as_of)?
     };
     let cds = synthetic_underlying_cds(option, as_of)?;
-    bloomberg_quadrature::npv(option, &cds, curves, sigma, as_of)
+    spread_quadrature::npv(option, &cds, curves, sigma, as_of)
 }
 
-/// Bloomberg CDSO ATM-Forward spread in basis points — the par spread
-/// of the no-knockout forward CDS struck at expiry, on the bootstrapped
-/// hazard curve. This is what the CDSO terminal labels *ATM Fwd*.
+/// Resolve the exercise terms once for valuation-only risk. No credit
+/// recalibration recipe is needed to differentiate the cash target.
+pub(super) fn live_context(
+    option: &CdsOption,
+    curves: &MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+) -> Result<Option<spread_quadrature::ForwardCdsContext>> {
+    ensure_valuation_not_after_expiry(option, as_of)?;
+    if option.expiry == as_of {
+        return Ok(None);
+    }
+    let sigma = resolve_sigma(option, curves, as_of)?;
+    let cds = synthetic_underlying_cds(option, as_of)?;
+    let disc = curves.get_discount(&option.discount_curve_id)?;
+    let hazard = curves.get_hazard(&option.credit_curve_id)?;
+    spread_quadrature::ForwardCdsContext::build(option, &disc, &hazard, &cds, as_of, sigma)
+        .map(Some)
+}
+
+/// Forward spread in basis points. The market convention includes front-end
+/// losses, while the dated model quotes the clean delivered CDS.
 pub(crate) fn forward_spread_bp(
     option: &CdsOption,
     curves: &MarketContext,
@@ -55,16 +56,11 @@ pub(crate) fn forward_spread_bp(
 ) -> Result<f64> {
     ensure_valuation_not_after_expiry(option, as_of)?;
     let cds = synthetic_underlying_cds(option, as_of)?;
-    bloomberg_quadrature::forward_par_at_expiry_bp(option, &cds, curves, as_of)
+    spread_quadrature::forward_par_at_expiry_bp(option, &cds, curves, as_of)
 }
 
-/// Bloomberg CDSO θ: change in option premium for a one-day decrease
-/// in option maturity.
-///
-/// Implements DOCS 2055833 §2.5 verbatim — "shorten the exercise time
-/// `t_e` by `1/365.25`" — while retaining the same calibrated forward
-/// price and lognormal mean. `df_te` and `sp_te` are NOT advanced; the
-/// shift is purely on the integrand's `t_expiry` argument.
+/// Shorten the model diffusion clock by one day and recalibrate
+/// the lognormal mean to the original settlement cash target.
 #[tracing::instrument(skip(option, curves), fields(instrument_id = %option.id, as_of = %as_of))]
 pub(crate) fn theta(
     option: &CdsOption,
@@ -77,7 +73,7 @@ pub(crate) fn theta(
     }
     let sigma = resolve_sigma(option, curves, as_of)?;
     let cds = synthetic_underlying_cds(option, as_of)?;
-    bloomberg_quadrature::theta(option, &cds, curves, sigma, as_of)
+    spread_quadrature::theta(option, &cds, curves, sigma, as_of)
 }
 
 pub(super) fn ensure_valuation_not_after_expiry(
@@ -109,8 +105,8 @@ pub(super) fn ensure_valuation_not_after_expiry(
 }
 
 /// Solve for the implied lognormal volatility `σ` that reproduces
-/// `target_price` under the Bloomberg CDSO pricer. Brent root-finding
-/// in log-σ space (so `σ > 0` is enforced).
+/// `target_price` under the spread quadrature pricer. Brent root finding uses the supported
+/// interval of annual volatilities, including zero.
 #[tracing::instrument(skip(option, curves), fields(instrument_id = %option.id, as_of = %as_of, target_price))]
 pub(crate) fn implied_vol(
     option: &CdsOption,
@@ -130,30 +126,44 @@ pub(crate) fn implied_vol(
     }
 
     let cds = synthetic_underlying_cds(option, as_of)?;
-    // The first NPV error aborts the solve and is surfaced as-is.
-    let f = |log_sigma: f64| -> Result<f64> {
-        let sigma = log_sigma.exp();
-        Ok(bloomberg_quadrature::npv(option, &cds, curves, sigma, as_of)?.amount() - target_price)
+    // The cash legs and the strike conversion are invariant to the model
+    // volatility. Only the state calibration is repeated by the solver.
+    let disc = curves.get_discount(&option.discount_curve_id)?;
+    let hazard = curves.get_hazard(&option.credit_curve_id)?;
+    let mut context =
+        spread_quadrature::ForwardCdsContext::build(option, &disc, &hazard, &cds, as_of, 0.0)?;
+    // Search outward in units of total log-spread deviation. Very large
+    // spread states can have no par conversion when discounting makes
+    // first-day default accrual exceed the clean rebate. A local bracket
+    // avoids requiring such states for ordinary implied volatilities.
+    let step = context
+        .t_expiry
+        .sqrt()
+        .recip()
+        .min(super::types::MAX_IMPLIED_VOL);
+    let mut residual = |sigma: f64| -> Result<f64> {
+        context.sigma = sigma;
+        Ok(context.price_per_n()? * option.notional.amount() - target_price)
     };
-
-    let ln_min = 1e-6_f64.ln();
-    let ln_max = super::types::MAX_IMPLIED_VOL.ln();
-    let f_lo = f(ln_min)?;
-    let f_hi = f(ln_max)?;
-    if !f_lo.is_finite() || !f_hi.is_finite() || f_lo * f_hi > 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "implied vol target outside model bounds: target={target_price}, f(σ_min)={f_lo:.3e}, f(σ_max)={f_hi:.3e}"
-        )));
+    let mut lo = 0.0;
+    let mut hi = initial_guess
+        .filter(|g| *g > 0.0 && *g <= step)
+        .unwrap_or(step);
+    if residual(lo)? <= 0.0 {
+        loop {
+            if residual(hi)? >= 0.0 {
+                return BrentSolver::new(1e-10, 100)?.solve_in_bracket(residual, lo, hi);
+            }
+            if hi >= super::types::MAX_IMPLIED_VOL {
+                break;
+            }
+            lo = hi;
+            hi = (hi + step).min(super::types::MAX_IMPLIED_VOL);
+        }
     }
-
-    let initial_log_guess = initial_guess
-        .filter(|vol| *vol > 0.0)
-        .map(f64::ln)
-        .unwrap_or((ln_min + ln_max) * 0.5)
-        .clamp(ln_min, ln_max);
-    let solver = BrentSolver::new(1e-10, 100)?;
-    let log_sigma = solver.solve(f, initial_log_guess, ln_min, ln_max, 0.5, 20)?;
-    Ok(log_sigma.exp().max(1e-6))
+    Err(finstack_quant_core::Error::Validation(format!(
+        "implied vol target outside model bounds: target={target_price}"
+    )))
 }
 
 /// Resolve the lognormal forward-spread model vol `σ` for the option under
@@ -205,9 +215,9 @@ pub fn resolve_sigma(
         surface.require_quote_type(VolQuoteType::BlackLognormal)?;
         finstack_quant_models::volatility::get_surface_vol(&surface, t, strike)?
     };
-    if sigma > super::types::MAX_IMPLIED_VOL {
+    if !(0.0..=super::types::MAX_IMPLIED_VOL).contains(&sigma) {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "implied_volatility {} exceeds maximum {}",
+            "implied_volatility {} must be finite, nonnegative and not exceed maximum {}",
             sigma,
             super::types::MAX_IMPLIED_VOL
         )));
@@ -255,24 +265,22 @@ pub fn synthetic_underlying_cds(
         },
     )?;
 
-    // The synthetic CDS also serves spot risk calculations. ForwardCdsContext
-    // sets the delivered CDS protection start on a copy and includes pre-expiry
-    // expected loss separately when building the non-knockout index forward.
+    // The option uses the same contractual coupon dates for the clean
+    // delivered CDS and for quote replay on the original credit curve.
     cds.instrument_pricing_overrides.model_config =
         option.instrument_pricing_overrides.model_config.clone();
     cds.valuation_convention = CdsValuationConvention::BloombergCdswClean;
+    // The fully dated option settles protection and accrued premium on
+    // the convention's delayed payment date. The CDX market model pays
+    // at default, as does a freshly constructed spot CDS.
+    if !option.is_cdx_market() {
+        cds.protection_leg.settlement_delay = CreditDefaultSwap::market_conventions(
+            option.underlying_convention,
+            option.notional.currency(),
+        )?
+        .settlement_days;
+    }
     Ok(cds)
-}
-
-/// Apply the CDSO-scoped `+1-day` inclusive extension to the synthetic
-/// CDS's premium-end date so the ACT/360 protection-leg integral matches
-/// Bloomberg's inclusive-end convention.
-pub(crate) fn cds_with_bloomberg_protection_end_extension(
-    cds: &CreditDefaultSwap,
-) -> CreditDefaultSwap {
-    let mut extended = cds.clone();
-    extended.premium_leg.end += time::Duration::days(1);
-    extended
 }
 
 #[cfg(test)]
@@ -316,7 +324,7 @@ mod settlement_and_sigma_tests {
     use super::*;
     use crate::cds_option::CdsOptionStrike;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DateExt};
+    use finstack_quant_core::dates::{Date, DateExt, DayCount};
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
@@ -327,39 +335,16 @@ mod settlement_and_sigma_tests {
     use rust_decimal::Decimal;
     use time::macros::date;
 
-    fn flat_discount(base: Date) -> DiscountCurve {
-        DiscountCurve::builder("USD-OIS")
-            .base_date(base)
-            .knots([
-                (0.0, 1.0),
-                (1.0, (-0.03_f64).exp()),
-                (5.0, (-0.15_f64).exp()),
-                (10.0, (-0.30_f64).exp()),
-            ])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("flat discount curve")
-    }
-
-    fn flat_hazard(base: Date) -> HazardCurve {
-        let hazard_rate = 0.02;
-        HazardCurve::builder("HZ-SN")
-            .base_date(base)
-            .recovery_rate(0.4)
-            .knots([(1.0, hazard_rate), (5.0, hazard_rate), (10.0, hazard_rate)])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .build()
-            .expect("flat hazard curve")
-    }
-
     fn market(as_of: Date) -> MarketContext {
+        let discount = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F)
+            .expect("flat discount curve");
+        let hazard = HazardCurve::flat("HZ-SN", as_of, 0.02, 0.4, DayCount::Act365F)
+            .expect("flat hazard curve");
         MarketContext::new()
-            .insert(flat_discount(as_of))
-            .expect("insert market curve")
-            .insert(flat_hazard(as_of))
-            .expect("insert market curve")
+            .insert(discount)
+            .expect("insert discount curve")
+            .insert(hazard)
+            .expect("insert hazard curve")
     }
 
     fn spread_option(as_of: Date, settlement: SettlementType, vol: Option<f64>) -> CdsOption {
@@ -465,21 +450,23 @@ mod settlement_and_sigma_tests {
         let mut option = price_strike_option(as_of);
         option.index_factor = 0.92;
         option.strike_index_factor = Some(0.98);
-        option.realized_loss = 0.03;
+        option.realized_loss = 0.0234;
         option.coupon_bp = Some(Decimal::new(100, 0));
         let mkt = market(option.expiry);
-        let spread = spread_option(as_of, SettlementType::Cash, None);
-        let clean_cds = npv(&spread, &mkt, option.expiry)
-            .expect("ITM payer")
-            .amount();
-        assert!(clean_cds > 0.0);
+        let exercised = npv(&option, &mkt, option.expiry).expect("index exercise");
+        assert!(exercised.amount() > 0.0);
 
-        // Same 100 bp CDS, with the 107 price strike on the original notional.
-        let expected = 0.92 * clean_cds + (0.07 * 0.98 + 0.03) * option.notional.amount();
-        let actual = npv(&option, &mkt, option.expiry)
-            .expect("index exercise")
-            .amount();
-        assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
+        // Equivalent contractual terms with the loss included in the clean strike.
+        let mut adjusted = option.clone();
+        adjusted.strike = CdsOptionStrike::CleanPricePct(Decimal::from(110));
+        adjusted.strike_index_factor = Some(0.92);
+        adjusted.realized_loss = 0.0;
+        let adjusted_value = npv(&adjusted, &mkt, option.expiry).expect("adjusted exercise");
+        assert!((exercised.amount() - adjusted_value.amount()).abs() < 1e-8);
+
+        option.realized_loss = 0.0;
+        let no_loss = npv(&option, &mkt, option.expiry).expect("unadjusted exercise");
+        assert!(no_loss.amount() < exercised.amount());
     }
 
     #[test]
@@ -624,7 +611,7 @@ mod settlement_and_sigma_tests {
 
         // Cash-settled at expiry: Greeks and implied_vol return 0.0 cleanly.
         assert_eq!(
-            vega(&cash, &mkt, cash.expiry).expect("cash vega at expiry"),
+            vega(&cash, &mkt, cash.expiry, 0.01).expect("cash vega at expiry"),
             0.0
         );
         assert_eq!(
@@ -632,20 +619,20 @@ mod settlement_and_sigma_tests {
             0.0
         );
         assert_eq!(
-            delta_with_provider(&cash, &mkt, cash.expiry, None).expect("cash delta at expiry"),
+            delta_with_provider(&cash, &mkt, cash.expiry, None, 1.0).expect("cash delta at expiry"),
             0.0
         );
         assert_eq!(
-            gamma_with_provider(&cash, &mkt, cash.expiry, None).expect("cash gamma at expiry"),
+            gamma_with_provider(&cash, &mkt, cash.expiry, None, 1.0).expect("cash gamma at expiry"),
             0.0
         );
 
         // Post-expiry fails closed across all paths; physical at expiry also fails closed.
-        assert!(vega(&cash, &mkt, after).is_err());
+        assert!(vega(&cash, &mkt, after, 0.01).is_err());
         assert!(implied_vol(&cash, &mkt, after, 0.01, None).is_err());
-        assert!(delta_with_provider(&cash, &mkt, after, None).is_err());
-        assert!(gamma_with_provider(&cash, &mkt, after, None).is_err());
-        assert!(vega(&physical, &mkt, physical.expiry).is_err());
+        assert!(delta_with_provider(&cash, &mkt, after, None, 1.0).is_err());
+        assert!(gamma_with_provider(&cash, &mkt, after, None, 1.0).is_err());
+        assert!(vega(&physical, &mkt, physical.expiry, 0.01).is_err());
         assert!(implied_vol(&physical, &mkt, physical.expiry, 0.01, None).is_err());
     }
 }

@@ -566,42 +566,6 @@ fn test_leisen_reimer_parameter_sanity_edges() {
 }
 
 #[test]
-fn test_american_put_early_exercise_premium() {
-    // American put should be worth more than European put
-    let market_params = OptionMarketParams {
-        spot: 100.0,
-        strike: 110.0,
-        rate: 0.05,
-        volatility: 0.20,
-        time_to_expiry: 1.0,
-        dividend_yield: 0.0,
-        option_type: crate::types::OptionType::Put,
-    };
-
-    let tree = BinomialTree::new(101);
-
-    let american = tree
-        .price_american(&market_params, &[])
-        .expect("should succeed");
-    let european = european(&tree, &market_params).expect("should succeed");
-
-    println!(
-        "American put: {}, European put: {}, Premium: {}",
-        american,
-        european,
-        american - european
-    );
-
-    // American should be worth more due to early exercise
-    assert!(american >= european);
-    assert!(
-        american - european > 0.001,
-        "Early exercise premium {} should be meaningful",
-        american - european
-    ); // Should have some early exercise premium
-}
-
-#[test]
 fn test_bermudan_between_european_and_american() {
     // Bermudan should be between European and American
     let market_params = OptionMarketParams {
@@ -628,6 +592,11 @@ fn test_bermudan_between_european_and_american() {
     // Bermudan should be between European and American
     assert!(bermudan >= european);
     assert!(bermudan <= american);
+    let premium = american - european;
+    assert!(
+        premium > 0.001,
+        "early exercise premium {premium} too small for American {american} and European {european} puts"
+    );
 }
 
 #[test]

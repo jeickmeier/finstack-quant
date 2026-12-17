@@ -6,9 +6,11 @@ use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::types::Rate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_fixed_income::BondConvention;
 use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
     YieldCompounding, df_from_yield,
 };
@@ -113,24 +115,41 @@ fn moosmuller_equals_street_on_coupon_date() {
 
 #[test]
 fn german_bund_convention_still_uses_street_ytm() {
-    // `BondConvention::GermanBund` must not switch the default `ytm` metric
-    // off Street. On a coupon date the two compounding conventions coincide
-    // (`w = 1/f`); mid-coupon they differ (see `moosmuller_differs_from_street_mid_coupon`).
-    let as_of = date!(2025 - 01 - 01);
-    let mut bond = bund_style_bond(as_of, date!(2027 - 01 - 01));
+    let as_of = date!(2025 - 07 - 11);
+    let mut bond = Bond::with_convention(
+        "BUND-STREET",
+        Money::from((100_i64, Currency::EUR)),
+        Rate::from_decimal(0.03).expect("3% coupon"),
+        date!(2025 - 01 - 15),
+        date!(2027 - 01 - 15),
+        BondConvention::GermanBund,
+        "EUR-BUND",
+    )
+    .expect("German Bund");
+
+    // Friday's TARGET2 T+2 settlement is 15 July. The first annual ICMA
+    // period has 181 days accrued and 184 remaining. Price the two payments
+    // of EUR 3 and EUR 103 directly at a 4% annual Street yield.
+    let expected: f64 = 0.04;
+    let remaining = 184.0 / 365.0;
+    let accrued = 3.0 * 181.0 / 365.0;
+    let dirty = (3.0 + 103.0 / (1.0 + expected)) / (1.0 + expected).powf(remaining);
     bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(99.0);
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(dirty - accrued);
     let market = flat_eur_market(as_of);
 
     let street = metric(&bond, &market, as_of, MetricId::Ytm);
     assert!(
-        street.is_finite(),
-        "Street ytm remains the default ytm metric"
+        (street - expected).abs() < 1e-10,
+        "Bund YTM should recover the Street yield {expected}, got {street}"
     );
+
+    // Moosmüller uses simple interest for the remaining fraction.
     let moo = metric(&bond, &market, as_of, MetricId::MoosmullerYtm);
+    let moo_dirty = (3.0 + 103.0 / (1.0 + moo)) / (1.0 + moo * remaining);
     assert!(
-        (street - moo).abs() < 1e-10,
-        "coupon-date Bund-style Street ytm ({street}) equals Moosmüller ({moo})"
+        (moo_dirty - dirty).abs() < 1e-8,
+        "Moosmüller yield {moo} reprices the Bund at {moo_dirty}, expected {dirty}"
     );
 }
 

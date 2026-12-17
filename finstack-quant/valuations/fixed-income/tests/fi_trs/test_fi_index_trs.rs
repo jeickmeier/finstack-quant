@@ -26,6 +26,9 @@ fn test_fi_index_trs_builder_defaults() {
     assert_eq!(trs.notional.amount(), 10_000_000.0);
     assert_eq!(trs.notional.currency(), USD);
     assert_eq!(trs.side, PayReceive::Receive);
+    assert_eq!(trs.underlying.currency, trs.notional.currency());
+    assert_eq!(trs.underlying.yield_id, Some("HY-INDEX-YIELD".into()));
+    assert_eq!(trs.underlying.duration_id, Some("HY-INDEX-DURATION".into()));
 }
 
 #[test]
@@ -71,49 +74,7 @@ fn test_fi_index_trs_with_duration_only() {
     assert!(trs.underlying.duration_id.is_some());
 }
 
-#[test]
-fn test_fi_index_trs_with_yield_and_duration() {
-    // Arrange & Act
-    let trs = TestFIIndexTrsBuilder::new()
-        .yield_id(Some("HY-INDEX-YIELD".into()))
-        .duration_id(Some("HY-INDEX-DURATION".into()))
-        .build();
-
-    // Assert
-    assert!(trs.underlying.yield_id.is_some());
-    assert!(trs.underlying.duration_id.is_some());
-}
-
-#[test]
-fn test_fi_index_trs_currency_consistency() {
-    // Arrange & Act
-    let trs = TestFIIndexTrsBuilder::new()
-        .notional(Money::new(10_000_000.0, USD).expect("valid money fixture"))
-        .build();
-
-    // Assert - Index base currency should match notional currency
-    assert_eq!(trs.notional.currency(), trs.underlying.currency);
-}
-
 // NPV and Pricing Tests
-
-#[test]
-fn test_fi_index_trs_npv_receive_side() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let trs = TestFIIndexTrsBuilder::new()
-        .side(PayReceive::Receive)
-        .spread_bp(100.0)
-        .build();
-
-    // Act
-    let npv = trs.value(&market, as_of).unwrap();
-
-    // Assert
-    assert_eq!(npv.currency(), USD);
-    assert!(npv.amount().is_finite());
-}
 
 #[test]
 fn test_fi_index_trs_npv_pay_side() {
@@ -186,38 +147,6 @@ fn test_fi_index_trs_pricing_with_different_spreads() {
 // Leg Decomposition Tests
 
 #[test]
-fn test_fi_index_trs_total_return_leg_pv() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let trs = TestFIIndexTrsBuilder::new().build();
-
-    // Act
-    let tr_pv = trs.pv_total_return_leg(&market, as_of).unwrap();
-
-    // Assert
-    assert_eq!(tr_pv.currency(), USD);
-    assert!(tr_pv.amount().is_finite());
-}
-
-#[test]
-fn test_fi_index_trs_financing_leg_pv() {
-    // Arrange
-    let market = create_market_context();
-    let as_of = as_of_date();
-    let trs = TestFIIndexTrsBuilder::new().spread_bp(100.0).build();
-
-    // Act
-    let fin_pv = trs.pv_financing_leg(&market, as_of).unwrap();
-
-    // Assert
-    assert_eq!(fin_pv.currency(), USD);
-    assert!(fin_pv.amount().is_finite());
-    // Financing leg should have positive PV
-    assert!(fin_pv.amount() > 0.0);
-}
-
-#[test]
 fn test_fi_index_trs_npv_equals_legs_difference() {
     // Arrange
     let market = create_market_context();
@@ -232,7 +161,14 @@ fn test_fi_index_trs_npv_equals_legs_difference() {
     let tr_pv = trs.pv_total_return_leg(&market, as_of).unwrap();
     let fin_pv = trs.pv_financing_leg(&market, as_of).unwrap();
 
-    // Assert - NPV = TR leg - Financing leg (for receive side)
+    assert_eq!(npv.currency(), USD);
+    assert!(npv.amount().is_finite());
+    assert_eq!(tr_pv.currency(), USD);
+    assert!(tr_pv.amount().is_finite());
+    assert_eq!(fin_pv.currency(), USD);
+    assert!(fin_pv.amount().is_finite() && fin_pv.amount() > 0.0);
+
+    // Receive-side NPV equals total return minus financing.
     let expected_npv = tr_pv.checked_sub(fin_pv).unwrap();
     assert_money_approx_eq(
         npv,

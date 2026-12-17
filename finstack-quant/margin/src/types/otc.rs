@@ -336,6 +336,7 @@ mod tests {
         );
         assert!(spec.simm_credit_classification.is_none());
         assert!(spec.ccp().is_none());
+        assert!(spec.validate_for_credit().is_err());
     }
 
     #[test]
@@ -376,6 +377,8 @@ mod tests {
                 sector: SimmCreditSector::Financial,
             });
 
+        spec.validate_for_credit()
+            .expect("qualifying credit product");
         let json = serde_json::to_value(&spec).expect("serialize spec");
         assert_eq!(
             json["simm_credit_classification"],
@@ -400,23 +403,5 @@ mod tests {
         let payload = serde_json::json!({"risk_class": "qualifying"});
 
         assert!(serde_json::from_value::<SimmCreditClassification>(payload).is_err());
-    }
-
-    #[test]
-    fn simm_credit_products_require_classification() {
-        let spec = OtcMarginSpec::usd_bilateral().expect("registry should load");
-
-        assert!(spec.validate_for_credit().is_err());
-    }
-
-    #[test]
-    fn classified_simm_credit_product_validates() {
-        let spec = OtcMarginSpec::usd_bilateral()
-            .expect("registry should load")
-            .with_simm_credit_classification(SimmCreditClassification::Qualifying {
-                sector: SimmCreditSector::Financial,
-            });
-
-        assert!(spec.validate_for_credit().is_ok());
     }
 }

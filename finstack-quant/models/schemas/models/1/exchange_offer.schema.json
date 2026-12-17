@@ -869,6 +869,37 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Terms of a distressed exchange offer, from the creditor's side.",
+  "examples": [
+    {
+      "equity_pv": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "exchange_type": "discount",
+      "holdout_pv": {
+        "amount": "45",
+        "currency": "USD"
+      },
+      "minimum_gain": {
+        "amount": "1",
+        "currency": "USD"
+      },
+      "old_par": {
+        "amount": "100",
+        "currency": "USD"
+      },
+      "position_id": "loan-42",
+      "replacement_claims_pv": {
+        "amount": "80",
+        "currency": "USD"
+      },
+      "tender_cash_pv": {
+        "amount": "2",
+        "currency": "USD"
+      },
+      "valuation_date": "2026-03-31"
+    }
+  ],
   "properties": {
     "equity_pv": {
       "$ref": "#/$defs/Money",

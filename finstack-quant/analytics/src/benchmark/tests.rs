@@ -197,23 +197,6 @@ fn batch_regression_rejects_mismatched_or_nonfinite_observations() {
 }
 
 #[test]
-fn beta_uses_t_critical_value_for_small_samples() {
-    let y = [0.020, 0.041, 0.059, 0.082, 0.099];
-    let x = [0.010, 0.020, 0.030, 0.040, 0.050];
-    let result = beta(&y, &x).expect("valid benchmark request");
-    let expected_t_critical_df3 = 3.182_446_305_284_263_f64;
-    let expected_half_width = expected_t_critical_df3 * result.std_err;
-    let actual_half_width = result.ci_upper - result.beta;
-
-    assert!(
-        (actual_half_width - expected_half_width).abs() < 1e-12,
-        "small-sample beta CI should use Student-t critical value: expected {}, got {}",
-        expected_half_width,
-        actual_half_width
-    );
-}
-
-#[test]
 fn beta_uses_t_critical_value_beyond_df_37() {
     let x: Vec<f64> = (0..42).map(|i| -0.02 + i as f64 * 0.001).collect();
     let y: Vec<f64> = x
@@ -324,6 +307,12 @@ fn rolling_greeks_alpha_is_annualized_jensen_alpha() {
     let rf_period = (1.0_f64 + risk_free_rate).powf(1.0 / ann_factor) - 1.0;
     let expected_change = rf_period * (beta_value - 1.0) * ann_factor;
 
+    for result in [&zero_rf, &nonzero_rf] {
+        assert_eq!(result.dates.len(), 7);
+        assert_eq!(result.alphas.len(), 7);
+        assert_eq!(result.betas.len(), 7);
+        assert_eq!(result.dates, dates[5..]);
+    }
     for ((zero_alpha, nonzero_alpha), beta) in zero_rf
         .alphas
         .iter()
@@ -345,8 +334,10 @@ fn rolling_greeks_emits_nan_when_benchmark_window_is_constant() {
     let b: Vec<f64> = vec![0.5_f64; 20];
     let dates: Vec<Date> = (1..=20).map(jan).collect();
     let rg = rolling_greeks(&r, &b, &dates, window, 252.0, 0.0).expect("valid benchmark request");
-    assert_eq!(rg.alphas.len(), rg.dates.len());
-    assert_eq!(rg.betas.len(), rg.dates.len());
+    assert_eq!(rg.dates.len(), 16);
+    assert_eq!(rg.alphas.len(), 16);
+    assert_eq!(rg.betas.len(), 16);
+    assert_eq!(rg.dates, dates[window - 1..]);
     assert!(
         rg.alphas.iter().all(|a| a.is_nan()),
         "constant benchmark window must surface as NaN alpha rather than a plausible 0"
@@ -513,33 +504,14 @@ fn rolling_greeks_stays_close_to_exact_recomputation_on_long_series() {
 }
 
 #[test]
-fn up_capture_hand_calc() {
-    // r = [0.10, −0.05], b = [0.05, −0.10]
-    // Up periods (b≥0): index 0
-    // port_prod = 1.10, bench_prod = 1.05
-    // up_capture = (1.10−1) / (1.05−1) = 0.10/0.05 = 2.0
-    let r = [0.10, -0.05];
-    let b = [0.05, -0.10];
-    let uc = up_capture(&r, &b, 1.0).expect("valid benchmark request");
-    assert!((uc - 2.0).abs() < 1e-12);
-}
-
-#[test]
-fn down_capture_hand_calc() {
-    // Same data: down periods (b<0): index 1
-    // port_prod = 0.95, bench_prod = 0.90
-    // down_capture = (0.95−1) / (0.90−1) = −0.05/−0.10 = 0.5
-    let r = [0.10, -0.05];
-    let b = [0.05, -0.10];
-    let down = down_capture(&r, &b, 1.0).expect("valid benchmark request");
-    assert!((down - 0.5).abs() < 1e-12);
-}
-
-#[test]
 fn capture_ratio_hand_calc() {
     // up/down = 2.0/0.5 = 4.0
     let r = [0.10, -0.05];
     let b = [0.05, -0.10];
+    let up = up_capture(&r, &b, 1.0).expect("up capture");
+    let down = down_capture(&r, &b, 1.0).expect("down capture");
+    assert!((up - 2.0).abs() < 1e-12);
+    assert!((down - 0.5).abs() < 1e-12);
     let cr = capture_ratio(&r, &b, 1.0).expect("valid benchmark request");
     assert!((cr - 4.0).abs() < 1e-12);
 }
@@ -787,6 +759,18 @@ fn noisy_ols_matches_exact_rational_reference() {
     let estimate = beta(&p, &b).expect("fit");
     assert!((estimate.beta - 1.99).abs() < 1e-14);
     assert!((estimate.std_err - (67.0_f64 / 30000.0).sqrt()).abs() < 1e-14);
+
+    let expected_t_critical_df3 = 3.182_446_305_284_263_f64;
+    let expected_half_width = expected_t_critical_df3 * estimate.std_err;
+    let actual_half_width = estimate.ci_upper - estimate.beta;
+
+    assert!(
+        (actual_half_width - expected_half_width).abs() < 1e-12,
+        "small-sample beta CI should use Student-t critical value: expected {}, got {}",
+        expected_half_width,
+        actual_half_width
+    );
+
     let point = greeks(&p, &b, 12.0, 0.0).expect("point fit");
     assert!((point.alpha - 0.006).abs() < 1e-14);
     assert!((point.r_squared - 39601.0 / 39668.0).abs() < 1e-14);

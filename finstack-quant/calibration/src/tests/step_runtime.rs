@@ -2,9 +2,7 @@ use super::*;
 use crate::api::schema::{
     CapFloorHullWhiteStepParams, HullWhiteStepParams, StudentTParams, SviSurfaceParams,
 };
-use crate::hull_white::{
-    contractual_swaption_price, scheduled_cap_floor_implied_normal_vol, scheduled_cap_floor_price,
-};
+use crate::hull_white::{scheduled_cap_floor_implied_normal_vol, scheduled_cap_floor_price};
 use crate::quotes::CdsTrancheQuote;
 use crate::quotes::QuoteId;
 use finstack_quant_core::currency::Currency;
@@ -107,37 +105,6 @@ fn build_student_t_quote(upfront_fraction: f64) -> CdsTrancheQuote {
             currency: Currency::USD,
             doc_clause: CdsDocClause::IsdaNa,
         },
-    }
-}
-
-fn set_atm_strike(quote: &mut VolQuote, discount: &DiscountCurve) {
-    let conventions = swaption::resolve_quote_leg_conventions(quote).expect("conventions");
-    let (start, end) = swaption::resolve_underlying_dates(quote, &conventions).expect("dates");
-    let periods = swaption::build_fixed_leg_periods(start, end, &conventions).expect("schedule");
-    let floating_periods =
-        swaption::build_float_leg_periods(start, end, &conventions).expect("floating schedule");
-    let annuity: f64 = periods
-        .iter()
-        .map(|period| {
-            period.accrual_year_fraction
-                * discount
-                    .df_on_date(period.payment_date)
-                    .expect("payment DF")
-        })
-        .sum();
-    let floating_pv: f64 = floating_periods
-        .iter()
-        .map(|period| {
-            (discount.df_on_date(period.accrual_start).expect("start DF")
-                / discount.df_on_date(period.accrual_end).expect("end DF")
-                - 1.0)
-                * discount
-                    .df_on_date(period.payment_date)
-                    .expect("payment DF")
-        })
-        .sum();
-    if let VolQuote::SwaptionVol { strike, .. } = quote {
-        *strike = floating_pv / annuity;
     }
 }
 
@@ -290,65 +257,46 @@ fn hull_white_quote_inputs_reject_shifted_black_without_a_displacement() {
 fn hull_white_step_builds_convention_driven_timing_roles() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("base date");
     let expiry = Date::from_calendar_date(2026, Month::January, 1).expect("expiry");
-    let swap_start = Date::from_calendar_date(2026, Month::January, 5).expect("swap start");
     let maturity = Date::from_calendar_date(2027, Month::January, 5).expect("maturity");
-    let payment = Date::from_calendar_date(2027, Month::January, 7).expect("payment");
     let discount = build_flat_discount_curve(0.03, base_date, "USD-OIS");
-    let mut quote = VolQuote::SwaptionVol {
+    let quote_at = |strike| VolQuote::SwaptionVol {
         id: QuoteId::new("USD-SWPTN-T2-LAG2"),
         expiry,
         maturity,
-        strike: 0.03,
+        strike,
         vol: 0.01,
         quote_type: VolQuoteType::Normal,
         convention: SwaptionConventionId::new("USD"),
     };
 
     for strike in [0.01, 0.10] {
-        if let VolQuote::SwaptionVol { strike: value, .. } = &mut quote {
-            *value = strike;
-        }
         let error =
-            prepare_hw_swaption_input(&quote, &discount, Currency::USD, discount.base_date())
+            prepare_hw_swaption_input(&quote_at(strike), &discount, Currency::USD, base_date)
                 .expect_err("off-ATM quote");
         assert!(error.to_string().contains("requires ATM"));
     }
-    set_atm_strike(&mut quote, &discount);
+    // One ACT/360 coupon from Jan 5, 2026 to Jan 5, 2027 on a flat 3% continuous curve.
+    let quote = quote_at(0.030037348556893335);
     let (prepared_quote, schedule) =
         prepare_hw_swaption_input(&quote, &discount, Currency::USD, discount.base_date())
             .expect("convention-driven HW input");
-    let expected_expiry = DayCount::Act365F
-        .year_fraction(base_date, expiry, DayCountContext::default())
-        .expect("expiry time");
-    let expected_start = DayCount::Act365F
-        .year_fraction(base_date, swap_start, DayCountContext::default())
-        .expect("start time");
-    let expected_maturity = DayCount::Act365F
-        .year_fraction(base_date, maturity, DayCountContext::default())
-        .expect("maturity time");
-    let expected_payment = DayCount::Act365F
-        .year_fraction(base_date, payment, DayCountContext::default())
-        .expect("payment time");
-
-    assert!((prepared_quote.expiry - expected_expiry).abs() < 1.0e-15);
-    assert!((schedule.swap_start_time - expected_start).abs() < 1.0e-15);
-    assert!((schedule.maturity_time - expected_maturity).abs() < 1.0e-15);
+    // ACT/365F model times for expiry, T+2 start, maturity and Jan 7 payment.
+    assert_eq!(prepared_quote.expiry, 1.0);
+    assert_eq!(prepared_quote.tenor, 1.0);
+    assert!((schedule.swap_start_time - 1.010958904109589).abs() < 1.0e-15);
+    assert!((schedule.maturity_time - 2.010958904109589).abs() < 1.0e-15);
     assert_eq!(schedule.payment_times.len(), 1);
-    assert!((schedule.payment_times[0] - expected_payment).abs() < 1.0e-15);
-    assert!(schedule.swap_start_time > prepared_quote.expiry);
-    assert!(schedule.payment_times[0] > schedule.maturity_time);
-    assert!((prepared_quote.tenor - (expected_maturity - expected_start)).abs() < 1.0e-15);
-    for day_count in [DayCount::Act365F, DayCount::Act360] {
-        for days_before in [0, 365] {
-            let scale = if day_count == DayCount::Act360 {
-                365.0 / 360.0
-            } else {
-                1.0
-            };
+    assert!((schedule.payment_times[0] - 2.0164383561643837).abs() < 1.0e-15);
+    // The same 3,650-day discount factor on two curve clocks.
+    for (day_count, last_knot) in [
+        (DayCount::Act365F, 10.0),
+        (DayCount::Act360, 10.13888888888889),
+    ] {
+        for curve_date in [base_date, time::macros::date!(2024 - 01 - 02)] {
             let equivalent = DiscountCurve::builder("USD-OIS")
-                .base_date(base_date - time::Duration::days(days_before))
+                .base_date(curve_date)
                 .day_count(day_count)
-                .knots([(0.0, 1.0), (10.0 * scale, (-0.3_f64).exp())])
+                .knots([(0.0, 1.0), (last_knot, 0.7408182206817179)])
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
@@ -368,12 +316,10 @@ fn hull_white_step_builds_convention_driven_timing_roles() {
 
 #[test]
 fn hull_white_step_persists_both_kappa_and_sigma_scalars() {
-    // Generate internally-consistent HW1F quotes from (κ*, σ*) = (0.05, 0.01)
-    // on a 3-swaption grid so the calibrator's κ-bounds
-    // check sees a realistic target, not a degenerate fit. The test's
-    // purpose is about output-key persistence (it checks that both
-    // `*_KAPPA` and `*_SIGMA` scalars are emitted), so the specific
-    // calibrated values don't matter as long as calibration succeeds.
+    // Fixed synthetic ATM inputs on a flat 3% continuous curve. Prepared offline
+    // with HW1F kappa 0.05 and sigma 0.01 by integrating the delayed coupons
+    // above the exercise boundary using truncated normal moments. The underlying
+    // has annual ACT/360 periods, NYSE modified following and a two-day pay lag.
     let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let params = StepParams::HullWhite(HullWhiteStepParams {
         fit_tolerance: 1e-6,
@@ -384,76 +330,45 @@ fn hull_white_step_persists_both_kappa_and_sigma_scalars() {
         initial_sigma: Some(0.008),
     });
 
-    // Convert model premiums on the actual convention-driven schedules
-    // to the flat normal quotes consumed by the engine.
-    let df_fn = |t: f64| (-0.03 * t).exp();
-
-    let mut quotes = vec![
+    let quotes = [
+        (
+            "1Yx5Y",
+            2026,
+            2031,
+            0.03003692916793818,
+            0.008791177254789395,
+        ),
+        (
+            "2Yx5Y",
+            2027,
+            2032,
+            0.030036939258965136,
+            0.008579267564607812,
+        ),
+        (
+            "5Yx5Y",
+            2030,
+            2035,
+            0.030037382188691734,
+            0.007994039525632567,
+        ),
+    ]
+    .map(|(tenor, expiry, maturity, strike, vol)| {
         MarketQuote::Vol(VolQuote::SwaptionVol {
-            id: QuoteId::new("USD-SWPTN-VOL-1Yx5Y-ATM"),
-            expiry: Date::from_calendar_date(2026, Month::January, 1).expect("expiry"),
-            maturity: Date::from_calendar_date(2031, Month::January, 1).expect("maturity"),
-            strike: 0.03,
-            vol: 0.01,
+            id: QuoteId::new(format!("USD-SWPTN-VOL-{tenor}-ATM")),
+            expiry: Date::from_calendar_date(expiry, Month::January, 1).expect("expiry"),
+            maturity: Date::from_calendar_date(maturity, Month::January, 1).expect("maturity"),
+            strike,
+            vol,
             quote_type: VolQuoteType::Normal,
             convention: SwaptionConventionId::new("USD"),
-        }),
-        MarketQuote::Vol(VolQuote::SwaptionVol {
-            id: QuoteId::new("USD-SWPTN-VOL-2Yx5Y-ATM"),
-            expiry: Date::from_calendar_date(2027, Month::January, 1).expect("expiry"),
-            maturity: Date::from_calendar_date(2032, Month::January, 1).expect("maturity"),
-            strike: 0.03,
-            vol: 0.01,
-            quote_type: VolQuoteType::Normal,
-            convention: SwaptionConventionId::new("USD"),
-        }),
-        MarketQuote::Vol(VolQuote::SwaptionVol {
-            id: QuoteId::new("USD-SWPTN-VOL-5Yx5Y-ATM"),
-            expiry: Date::from_calendar_date(2030, Month::January, 1).expect("expiry"),
-            maturity: Date::from_calendar_date(2035, Month::January, 1).expect("maturity"),
-            strike: 0.03,
-            vol: 0.01,
-            quote_type: VolQuoteType::Normal,
-            convention: SwaptionConventionId::new("USD"),
-        }),
-    ];
+        })
+    });
     let context = MarketContext::new()
-        .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+        .insert(
+            DiscountCurve::flat("USD-OIS", base_date, 0.03, DayCount::Act365F).expect("flat curve"),
+        )
         .expect("insert market curve");
-
-    for quote in &mut quotes {
-        if let MarketQuote::Vol(vol) = quote {
-            let discount = context.get_discount("USD-OIS").expect("curve");
-            set_atm_strike(vol, discount.as_ref());
-            let (prepared, schedule) =
-                prepare_hw_swaption_input(vol, discount.as_ref(), Currency::USD, base_date)
-                    .expect("contractual swaption input");
-            let VolQuote::SwaptionVol {
-                strike,
-                vol: quoted_vol,
-                ..
-            } = vol
-            else {
-                unreachable!("swaption fixture");
-            };
-            let premium = contractual_swaption_price(
-                HullWhiteCalibrationParams::new(0.05, 0.01).expect("fixture parameters"),
-                &df_fn,
-                prepared.expiry,
-                *strike,
-                &schedule,
-            )
-            .expect("contractual swaption premium");
-            let annuity: f64 = schedule
-                .payment_times
-                .iter()
-                .zip(&schedule.accruals)
-                .map(|(payment, accrual)| df_fn(*payment) * accrual)
-                .sum();
-            *quoted_vol =
-                premium / (annuity * (prepared.expiry / (2.0 * std::f64::consts::PI)).sqrt());
-        }
-    }
 
     let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
         .expect("Hull-White step should calibrate");

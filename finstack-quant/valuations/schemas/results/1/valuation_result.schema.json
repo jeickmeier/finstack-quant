@@ -2292,8 +2292,8 @@
           "type": "string"
         },
         {
-          "const": "bloomberg_cdso",
-          "description": "Bloomberg CDSO numerical-quadrature model for credit-default-swap\noptions.\n\nReference: Bloomberg L.P. Quantitative Analytics, *Pricing Credit\nIndex Options*, March 2012 (DOCS 2055833 ⟨GO⟩). The model\npreserves the lognormal-spread assumption of the original\nBlack-on-spreads model but solves `O = P(t_e) · E[(V_te + H(K) +\nD)+]` by numerical integration over the lognormal density. The\nlognormal mean `m` is calibrated by Brent root finding so that\n`F_0 = E[V_te]` (the no-knockout clean forward value); `H(K)` is\nthe strike-adjustment term `ξN(c − K)A(K)`; `D` is the realized\nloss settlement. The closed-form Black-on-spreads model was\ndecommissioned on the Bloomberg CDSO terminal in 2010.\n\nUsed for: CDS options (`InstrumentType::CdsOption`).",
+          "const": "cds_spread_quadrature",
+          "description": "CDS option quadrature on lognormal spreads with dated CDS legs repriced\nat each spread. Expected cash matches the clean delivered CDS and any\nexpected index front-end loss in exercise settlement units.",
           "type": "string"
         },
         {
@@ -3372,6 +3372,16 @@
         {
           "const": "rate_quote",
           "description": "One basis point on input rate quotes, with a rebuilt curve.",
+          "type": "string"
+        },
+        {
+          "const": "primary_quote_down",
+          "description": "Downward primary quote shift with dependent projection curves refitted.\nThis has the opposite orientation to upward quote P&L.",
+          "type": "string"
+        },
+        {
+          "const": "basis_quote_down",
+          "description": "Downward shift of term cash and basis quotes at fixed overnight rates.",
           "type": "string"
         },
         {

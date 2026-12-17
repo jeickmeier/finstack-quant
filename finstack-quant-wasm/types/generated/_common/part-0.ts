@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -3736,6 +3736,11 @@ export type TrancheCopula =
  */
 export type ProtectionStartConvention = "spot" | "forward";
 /**
+ * Mapping from lognormal exercise spreads to clean index or CDS values.
+ * Both models resolve the legal strike and forward from dated CDS legs.
+ */
+export type CdsOptionSpreadModel = "dated" | "cdx_market";
+/**
  * Typed CDS-option strike: forward-spread or clean-price convention.
  *
  * Wire format: externally tagged JSON — `{"spread": "0.0325"}` or
@@ -5368,6 +5373,10 @@ export type CurveState =
        */
       rate_calibration?: RateCalibrationRecipe | null;
       /**
+       * Dated short-end quotes, mutually exclusive with `rate_calibration`.
+       */
+      short_rate_quotes?: ShortRateQuotes | null;
+      /**
        * Canonical source interpolation and accumulated continuous transformations.
        */
       transform?: ForwardCurveTransform | null;
@@ -6224,6 +6233,8 @@ export type ShockBasis =
   | "forward_rate"
   | "per_curve_rate"
   | "rate_quote"
+  | "primary_quote_down"
+  | "basis_quote_down"
   | "workout_yield"
   | "callable_oas"
   | "par_spread"
@@ -13693,7 +13704,7 @@ export interface ForwardRateAgreement {
    */
   instrument_pricing_overrides?: InstrumentPricingOverrides;
   /**
-   * Interest period end date
+   * Business-day adjusted accrual end, exclusive.
    */
   maturity: DateWire;
   /**
@@ -13705,7 +13716,7 @@ export interface ForwardRateAgreement {
    */
   notional: Money;
   /**
-   * Optional observed fixing (locked rate) when known
+   * Annual decimal fixing, eligible only once the benchmark has been published.
    */
   observed_fixing?: number | null;
   /**
@@ -13722,7 +13733,7 @@ export interface ForwardRateAgreement {
    */
   side?: PayReceive;
   /**
-   * Interest period start date
+   * Business-day adjusted accrual start and upfront payment date.
    */
   start_date: DateWire;
 }

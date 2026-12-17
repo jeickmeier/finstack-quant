@@ -2,6 +2,12 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/pd_cycle_params.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Parameters for the Merton-Vasicek single-factor PiT/TtC conversion.",
+  "examples": [
+    {
+      "asset_correlation": 0.15,
+      "cycle_index": -1.0
+    }
+  ],
   "properties": {
     "asset_correlation": {
       "description": "Asset correlation rho in (0, 1).\n\nBasel II uses rho in [0.12, 0.24] for corporates.",

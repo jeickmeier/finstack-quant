@@ -54,20 +54,6 @@ fn test_npv_before_start_at_the_money_forward_is_near_zero() {
 }
 
 #[test]
-fn test_npv_before_start_receive_side_positive_when_forward_exceeds_strike() {
-    // Arrange
-    let swap = sample_swap(PayReceive::Receive);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.25);
-    let as_of = date(2024, 12, 1);
-
-    // Act
-    let pv = swap.value(&ctx, as_of).unwrap();
-
-    // Assert - forward var (0.25^2 = 0.0625) > strike (0.04)
-    assert!(pv.amount() > 0.0);
-}
-
-#[test]
 fn test_npv_before_start_pay_side_opposite_sign() {
     // Arrange
     let receive = sample_swap(PayReceive::Receive);

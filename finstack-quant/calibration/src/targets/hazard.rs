@@ -1,5 +1,6 @@
 //! Calibration target construction and shared input validation.
-//!
+
+use super::isda_cds::IsdaQuote;
 use crate::CalibrationReport;
 use crate::api::schema::HazardCurveParams;
 use crate::build::context::BuildCtx;
@@ -53,7 +54,63 @@ pub(crate) struct HazardCurveTarget {
 #[derive(Clone)]
 pub(crate) struct PreparedHazardQuote {
     source: PreparedQuote<CdsQuote>,
-    pricer: Arc<PreparedCds>,
+    pricer: HazardPricer,
+}
+
+#[derive(Clone)]
+enum HazardPricer {
+    Standard(Arc<PreparedCds>),
+    FixedCoupon(Arc<IsdaQuote>),
+}
+
+fn prepared_cds(source: &PreparedQuote<CdsQuote>) -> Result<&CreditDefaultSwap> {
+    source
+        .instrument
+        .as_any()
+        .downcast_ref::<CreditDefaultSwap>()
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "hazard quote '{}' must construct a CDS",
+                source.quote.id()
+            ))
+        })
+}
+
+/// Resolve settlement once for the whole curve, including mixed quotes.
+pub(crate) fn index_settlement(
+    params: &HazardCurveParams,
+    config: &HazardCurveSolveConfig,
+    quotes: &[CdsQuote],
+) -> Result<bool> {
+    let index = config.index_settlement
+        || quotes
+            .iter()
+            .any(|q| matches!(q, CdsQuote::CdsQuotedSpread { .. }));
+    if index
+        && !params
+            .cds_valuation_convention
+            .unwrap_or_default()
+            .uses_clean_price()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "index settlement requires a clean CDS convention".into(),
+        ));
+    }
+    Ok(index)
+}
+
+/// Requote a dated CDS under its original settlement and premium conventions.
+pub(crate) fn pillar_par_spread(
+    quote: &CdsQuote,
+    build: &BuildCtx,
+    market: &MarketContext,
+    recovery_rate: f64,
+) -> Result<f64> {
+    // Replay quotes are par equivalents on the fitted term curve. Only the
+    // original conventional spread needs a flat-hazard conversion.
+    let mut cds = crate::build::cds::build_cds_instrument(quote, build)?;
+    cds.protection_leg.recovery_rate = recovery_rate;
+    cds.zero_upfront_spread(market, build.as_of())
 }
 
 impl std::fmt::Debug for PreparedHazardQuote {
@@ -319,7 +376,11 @@ impl HazardCurveTarget {
             ));
         }
 
-        let config = global_config.clone();
+        // Resolve the settlement rule once for all pillars. Keep it in the
+        // stored recipe when risk replays use only equivalent par spreads.
+        let mut config = global_config.clone();
+        config.hazard_curve.index_settlement =
+            index_settlement(params, &config.hazard_curve, &cds_quotes)?;
         let target =
             HazardCurveTarget::new(params.clone(), context.clone(), config.clone(), &cds_quotes)?;
 
@@ -329,36 +390,8 @@ impl HazardCurveTarget {
         curve_ids.insert("credit".to_string(), params.curve_id.to_string());
         let build_ctx = BuildCtx::new(params.base_date, params.notional, curve_ids)
             .with_cds_valuation_convention(params.cds_valuation_convention);
-        let t_day_count = target.cds_conventions.day_count;
-
-        for (i, q) in cds_quotes.into_iter().enumerate() {
-            let prepared = crate::build::prepared::prepare_cds_quote(
-                q.clone(),
-                &build_ctx,
-                t_day_count,
-                params.base_date,
-            )
-            .map_err(|e| {
-                finstack_quant_core::Error::Validation(format!(
-                    "Failed to build credit instrument {}: {}",
-                    i, e
-                ))
-            })?;
-
-            let cds = prepared
-                .instrument
-                .as_any()
-                .downcast_ref::<CreditDefaultSwap>()
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "hazard quote must construct a CDS".into(),
-                    )
-                })?;
-            let pricer = Arc::new(PreparedCds::new(cds, context, params.base_date)?);
-            prepared_quotes.push(PreparedHazardQuote {
-                source: prepared,
-                pricer,
-            });
+        for q in cds_quotes {
+            prepared_quotes.push(target.prepare_contract(q, &build_ctx)?);
         }
 
         // Target-specific validation tolerance for hazard curves.
@@ -397,8 +430,8 @@ impl HazardCurveTarget {
         let calibrated_context = context.clone().insert(curve.clone())?;
         let mut calibration_inputs = Vec::with_capacity(prepared_quotes.len());
         let mut spread_risk_inputs = Vec::with_capacity(prepared_quotes.len());
-        for prepared in &prepared_quotes {
-            let prepared = &prepared.source;
+        for contract in &prepared_quotes {
+            let prepared = &contract.source;
             let original_quote = prepared.quote.as_ref();
             let original_payload = serde_json::to_value(original_quote).map_err(|error| {
                 finstack_quant_core::Error::Validation(format!(
@@ -413,26 +446,18 @@ impl HazardCurveTarget {
 
             let risk_quote = match original_quote {
                 crate::quotes::CdsQuote::CdsParSpread { .. } => original_quote.clone(),
-                crate::quotes::CdsQuote::CdsUpfront { id, pillar, .. } => {
-                    let cds = prepared
-                        .instrument
-                        .as_any()
-                        .downcast_ref::<finstack_quant_valuations_credit::cds::CreditDefaultSwap>()
-                        .ok_or_else(|| {
-                            finstack_quant_core::Error::Validation(format!(
-                                "cannot derive par-spread replay input for upfront quote '{}': \
-                                 calibrated instrument is not a CreditDefaultSwap",
-                                id.as_str()
-                            ))
-                        })?;
-                    let spread_bp = cds
-                        .zero_upfront_spread(&calibrated_context, params.base_date)
-                        .map_err(|error| {
-                            finstack_quant_core::Error::Validation(format!(
-                                "cannot derive par-spread replay input for upfront quote '{}': {error}",
-                                id.as_str()
-                            ))
-                        })?;
+                CdsQuote::CdsQuotedSpread { id, pillar, .. }
+                | CdsQuote::CdsUpfront { id, pillar, .. } => {
+                    let spread_bp = match &contract.pricer {
+                        HazardPricer::FixedCoupon(pricer) => pricer.par_spread_bp(&curve),
+                        HazardPricer::Standard(_) => prepared_cds(prepared)?
+                            .zero_upfront_spread(&calibrated_context, params.base_date),
+                    }.map_err(|error| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "cannot derive par-spread replay input for fixed-coupon quote '{}': {error}",
+                            id.as_str()
+                        ))
+                    })?;
                     original_quote.to_par_spread_quote(pillar.clone(), spread_bp)
                 }
             };
@@ -473,6 +498,32 @@ impl HazardCurveTarget {
         Ok((curve, report))
     }
 
+    fn prepare_contract(&self, quote: CdsQuote, ctx: &BuildCtx) -> Result<PreparedHazardQuote> {
+        let source = crate::build::prepared::prepare_cds_quote(
+            quote,
+            ctx,
+            self.cds_conventions.day_count,
+            self.params.base_date,
+        )?;
+        let cds = prepared_cds(&source)?;
+        let pricer = if self.config.hazard_curve.index_settlement {
+            HazardPricer::FixedCoupon(Arc::new(IsdaQuote::new(
+                &source.quote,
+                cds,
+                &self.base_context,
+                self.params.base_date,
+                self.params.recovery_rate,
+            )?))
+        } else {
+            HazardPricer::Standard(Arc::new(PreparedCds::new(
+                cds,
+                &self.base_context,
+                self.params.base_date,
+            )?))
+        };
+        Ok(PreparedHazardQuote { source, pricer })
+    }
+
     fn quote_hazard_guess(&self, pq: &PreparedHazardQuote) -> Option<f64> {
         // W6: prefer the *curve's* recovery (`params.recovery_rate`) for the
         // initial guess. The quote-level `recovery_rate` is the protection
@@ -485,16 +536,14 @@ impl HazardCurveTarget {
         // or sentinel (NaN).
         let curve_recovery = self.params.recovery_rate;
         let quote_spread_bp = match pq.source.quote.as_ref() {
-            crate::quotes::CdsQuote::CdsParSpread { spread_bp, .. } => *spread_bp,
+            CdsQuote::CdsParSpread { spread_bp, .. }
+            | CdsQuote::CdsQuotedSpread { spread_bp, .. } => *spread_bp,
             crate::quotes::CdsQuote::CdsUpfront { coupon_bp, .. } => *coupon_bp,
         };
         let recovery = if curve_recovery.is_finite() {
             curve_recovery
         } else {
-            match pq.source.quote.as_ref() {
-                crate::quotes::CdsQuote::CdsParSpread { recovery_rate, .. }
-                | crate::quotes::CdsQuote::CdsUpfront { recovery_rate, .. } => *recovery_rate,
-            }
+            pq.source.quote.recovery_rate()
         };
 
         let min_lgd = self.config.validation.minimum_lgd_for_hazard_guess;
@@ -516,7 +565,8 @@ impl BootstrapTarget for HazardCurveTarget {
 
     fn quote_value(&self, quote: &Self::Quote) -> Option<f64> {
         Some(match quote.source.quote.as_ref() {
-            CdsQuote::CdsParSpread { spread_bp, .. } => *spread_bp,
+            CdsQuote::CdsParSpread { spread_bp, .. }
+            | CdsQuote::CdsQuotedSpread { spread_bp, .. } => *spread_bp,
             CdsQuote::CdsUpfront {
                 upfront_fraction, ..
             } => *upfront_fraction,
@@ -548,7 +598,10 @@ impl BootstrapTarget for HazardCurveTarget {
     }
 
     fn calculate_residual(&self, curve: &Self::Curve, quote: &Self::Quote) -> Result<f64> {
-        Ok(quote.pricer.price(curve)? / self.params.notional)
+        match &quote.pricer {
+            HazardPricer::Standard(pricer) => Ok(pricer.price(curve)? / self.params.notional),
+            HazardPricer::FixedCoupon(pricer) => pricer.residual(curve),
+        }
     }
 
     fn initial_guess(&self, quote: &Self::Quote, previous_knots: &[(f64, f64)]) -> Result<f64> {
@@ -697,18 +750,13 @@ impl GlobalSolveTarget for HazardCurveTarget {
         }
 
         for (i, quote) in quotes.iter().enumerate() {
-            residuals[i] = quote.pricer.price(curve)? / self.params.notional;
+            residuals[i] = self.calculate_residual(curve, quote)?;
         }
         Ok(())
     }
 
     fn quote_value(&self, quote: &Self::Quote) -> Option<f64> {
-        Some(match quote.source.quote.as_ref() {
-            CdsQuote::CdsParSpread { spread_bp, .. } => *spread_bp,
-            CdsQuote::CdsUpfront {
-                upfront_fraction, ..
-            } => *upfront_fraction,
-        })
+        BootstrapTarget::quote_value(self, quote)
     }
 
     fn residual_key(&self, quote: &Self::Quote, _idx: usize) -> String {

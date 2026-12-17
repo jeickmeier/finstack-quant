@@ -25,7 +25,6 @@ struct ReplayCurves<'a> {
 
 /// The same recipe selection governs pricing and the basis reported to holders.
 fn replay_curves<'a>(
-    instrument: &dyn Instrument,
     market: &'a MarketContext,
     curves: &'a [(CurveId, RatesCurveKind)],
 ) -> Option<ReplayCurves<'a>> {
@@ -35,16 +34,11 @@ fn replay_curves<'a>(
     // Discovery already validated both roles. Parametric discounting has no
     // nodal calibration recipe and takes the direct zero-rate shock.
     let discount_recipe = market.curve(discount_id)?.discount()?.rate_calibration()?;
-    let fra = instrument.key() == finstack_quant_valuations_core::pricer::InstrumentType::Fra;
     let forward = match remaining {
         [(id, RatesCurveKind::Forward)] => {
-            let recipe = market.curve(id)?.forward()?.rate_calibration()?;
-            if fra && crate::fra::metrics::uses_basis_quotes(recipe) {
-                return None;
-            }
-            Some((id, recipe))
+            Some((id, market.curve(id)?.forward()?.rate_calibration()?))
         }
-        [] if !fra => None,
+        [] => None,
         _ => return None,
     };
     Some(ReplayCurves {
@@ -81,7 +75,7 @@ impl MetricCalculator for RateDv01 {
             .direct(is_irs)
             .collect_curves(instrument, market)
             .ok()?;
-        Some(if replay_curves(instrument, market, &curves).is_some() {
+        Some(if replay_curves(market, &curves).is_some() {
             ShockBasis::RateQuote
         } else {
             ShockBasis::DirectRate
@@ -97,7 +91,7 @@ impl MetricCalculator for RateDv01 {
             discount_id,
             discount_recipe,
             forward,
-        }) = replay_curves(context.instrument.as_ref(), &context.curves, &curves)
+        }) = replay_curves(&context.curves, &curves)
         else {
             if is_irs
                 && let Some(total) = crate::irs::pricer::try_analytical_rate_dv01(context, self.0)?

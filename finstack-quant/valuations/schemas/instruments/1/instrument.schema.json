@@ -4823,7 +4823,7 @@
             }
           ],
           "default": null,
-          "description": "Contractual running coupon `c` of the underlying CDS, in basis points\n(e.g., `100` for the standard CDX.NA.IG coupon, `500` for the\nstandard CDX.NA.HY coupon). When `None`, the synthetic underlying\nCDS uses `strike` as its running coupon — the appropriate single-name\nSNAC default where the trade is struck at the par spread. For CDS\nindex options where the index has a fixed standard coupon different\nfrom the option strike, set this explicitly so the strike-adjustment\nterm `H(K) = ξN(c − K)A(K)` (DOCS 2055833 Eq. 2.4) is populated."
+          "description": "Contractual running coupon `c` of the underlying CDS, in basis points\n(e.g., `100` for the standard CDX.NA.IG coupon, `500` for the\nstandard CDX.NA.HY coupon). When `None`, the synthetic underlying\nCDS uses `strike` as its running coupon — the appropriate single-name\ndefault when the trade is struck at the underlying spread. For\nindex options supply the coupon explicitly."
         },
         "credit_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -4854,7 +4854,7 @@
         },
         "index_factor": {
           "default": 1.0,
-          "description": "Current index factor `f` at valuation: the surviving fraction of the\noriginal index notional, in `(0, 1]`. Defaults to `1.0` (no settled\ndefaults) and scales the notional only when `underlying_is_index`.\nSee [`Self::strike_index_factor`] for the original factor `f0`\nattached to a clean-price strike.",
+          "description": "Current index factor `f` at valuation: the surviving fraction of the\noriginal index notional, in `(0, 1]`. Defaults to `1.0` (no settled\ndefaults) and scales the notional only when `underlying_is_index`.\nSee [`Self::strike_index_factor`] for the original factor at inception.",
           "format": "double",
           "type": "number"
         },
@@ -4886,7 +4886,7 @@
         },
         "realized_loss": {
           "default": 0.0,
-          "description": "Realized (settled) cumulative index loss from option inception to\nvaluation date, as a decimal fraction of the original index notional\nin `[0, 1]`. Defaults to `0.0`.\n\nBloomberg CDSO treats index options as no-knockout. Settled losses\nafter option inception are therefore deterministic payoff adjustments\nat exercise (DOCS 2055833 Eq. 2.5 and DOCS 2151513). Single-name\noptions knock out instead and must leave this at `0.0`.",
+          "description": "Realized (settled) cumulative index loss from option inception to\nvaluation date, as a decimal fraction of the original index notional\nin `[0, 1]`. Defaults to `0.0`.\n\nExercise-entitled loss cannot exceed the decrease in the index\nfactor since inception. Single-name options must leave this at zero.",
           "format": "double",
           "type": "number"
         },
@@ -4903,12 +4903,23 @@
           "$ref": "#/$defs/SettlementType",
           "description": "Settlement type"
         },
+        "spread_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CdsOptionSpreadModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Spread-to-cash mapping, variance clock and risk quotation convention.\nNon-knockout indices default to CDX market quotes. Single names\nand knockout contracts default to full dated CDS valuation."
+        },
         "strike": {
           "$ref": "#/$defs/CdsOptionStrike",
           "description": "Typed option strike: a decimal forward spread (`{\"spread\": \"0.0325\"}`)\nor a clean price in percentage points (`{\"clean_price_pct\": \"107.0\"}`)."
         },
         "strike_index_factor": {
-          "description": "Original index factor `f0` attached to the option strike.\n\nDistinct from [`Self::index_factor`], which is the current factor\n`f` at valuation: defaults settled between option strike and\nvaluation reduce `f` below `f0`. A clean-price strike quotes the\nprice on `f0` notional, so its deterministic payoff term scales by\n`f0 / f`; the strike factor is therefore required for clean-price\nstrikes (`CdsOptionStrike::CleanPricePct`) and must not be inferred\nfrom the current factor after a default. Rejected for spread\nstrikes, whose payoff does not reference it.",
+          "description": "Original surviving fraction `f0` at strike inception, in\n`[index_factor, 1]`. Required for both strike types on indices.\nIt scales contractual exercise cash and stays fixed after defaults.\nOmit for a single name.",
           "format": "double",
           "type": [
             "number",
@@ -4922,7 +4933,7 @@
         },
         "underlying_is_index": {
           "default": false,
-          "description": "If true, the underlying is a CDS index; else single-name CDS.\n\nThe Bloomberg CDSO model treats the two cases differently in the\nno-knockout calibration `F_0 = E[V_te]` (DOCS 2055833 §1.2): index\noptions trade no-knockout and the calibration target includes the\n`(1−R)·(1−q_te)` FEP-equivalent contribution; single-name options\nknock out on default and skip it.",
+          "description": "If true, the underlying is a CDS index; else single-name CDS.\n\nA non-knockout index includes expected front-end loss in the\ncalibration target. For a single name, any protection on a default\nbefore expiry is a separate contingent payment to the payer.",
           "type": "boolean"
         },
         "underlying_maturity": {
@@ -4959,6 +4970,21 @@
         "vol_surface_id"
       ],
       "type": "object"
+    },
+    "CdsOptionSpreadModel": {
+      "description": "Mapping from lognormal exercise spreads to clean index or CDS values.\nBoth models resolve the legal strike and forward from dated CDS legs.",
+      "oneOf": [
+        {
+          "const": "dated",
+          "description": "Refit the dated CDS at every exercise spread with ACT/365F variance.",
+          "type": "string"
+        },
+        {
+          "const": "cdx_market",
+          "description": "Non-knockout index quotes with ACT/360 variance, protection paid at\ndefault and a continuously paid risky annuity for the spread states.",
+          "type": "string"
+        }
+      ]
     },
     "CdsOptionStrike": {
       "description": "Typed CDS-option strike: forward-spread or clean-price convention.\n\nWire format: externally tagged JSON — `{\"spread\": \"0.0325\"}` or\n`{\"clean_price_pct\": \"107.0\"}` — with no bare-decimal fallback.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_credit::cds_option::CdsOptionStrike;\nuse rust_decimal::Decimal;\n\nlet spread = CdsOptionStrike::Spread(Decimal::new(325, 4)); // 0.0325 = 325 bp\nassert!(spread.spread_decimal().is_some());\nassert_eq!(spread.native_surface_coordinate(), 0.0325);\n\nlet price = CdsOptionStrike::CleanPricePct(Decimal::new(1070, 1)); // 107.0\nassert_eq!(price.native_surface_coordinate(), 107.0);\nassert!((price.clean_price_fraction().unwrap() - 1.07).abs() < 1e-15);\n```",
@@ -5175,12 +5201,12 @@
         },
         {
           "const": "bloomberg_cdsw_clean",
-          "description": "Bloomberg CDSW clean principal presentation and premium-leg policy.\n\nThis is the industry-standard convention used by Bloomberg CDSW and\nthe ISDA Standard Upfront Model. It is the default for new\n`CreditDefaultSwap` instances:\n\n- Intermediate premium cashflows accrue between business-day-adjusted\n  dates. Final accrual ends on unadjusted maturity; the final payment\n  follows the business-day convention independently.\n- The final coupon period is inclusive of the maturity date (extra\n  day) per CDSW convention.\n- The reported NPV is the clean principal value (Bloomberg\n  \"Principal\" line). Cash settlement is `Principal + Accrued`.\n- Par spread uses the risky annuity denominator (matches the CDSW\n  screen for investment-grade credits).\n- Hazard rebootstrap inside risk metrics (CS01, recovery01, etc.)\n  inherits the same CDSW pricer convention so sensitivities are\n  self-consistent with the base PV.",
+          "description": "Bloomberg CDSW clean principal presentation and premium-leg policy.\n\nThis is the industry-standard convention used by Bloomberg CDSW and\nthe ISDA Standard Upfront Model. It is the default for new\n`CreditDefaultSwap` instances:\n\n- Intermediate premium cashflows accrue between business-day-adjusted\n  dates. Final accrual ends on unadjusted maturity; the final payment\n  follows the business-day convention independently.\n- The final coupon period is inclusive of the maturity date (extra\n  day) per CDSW convention.\n- NPV is the valuation-date PV of clean principal. Standard spot\n  cash includes the accrued rebate at T+3 business days. Protection\n  pays at default independently of that cash date.\n- Par spread uses the running annuity including accrual-on-default,\n  less the discounted accrued rebate.\n- Hazard rebootstrap inside risk metrics (CS01, recovery01, etc.)\n  inherits the same CDSW pricer convention so sensitivities are\n  self-consistent with the base PV.",
           "type": "string"
         },
         {
           "const": "bloomberg_cdsw_clean_full_premium",
-          "description": "Bloomberg CDSW clean principal with full premium leg in the par-spread\ndenominator (distressed-credit variant).\n\nIdentical to [`Self::BloombergCdswClean`] except the par spread\ndenominator includes accrual-on-default. The difference vs. risky\nannuity is typically < 1bp for investment grade and 2-5bps for\ndistressed credits (hazard rate > 3%).",
+          "description": "Bloomberg CDSW clean principal with full premium leg in the par-spread\ndenominator (distressed-credit variant).\n\nPar spread uses the full running premium including accrual-on-default\nbefore deducting the accrued rebate. Clean NPV is unchanged.",
           "type": "string"
         },
         {
@@ -8415,7 +8441,7 @@
     },
     "CreditDefaultSwap": {
       "additionalProperties": false,
-      "description": "Credit Default Swap instrument.\n\n# Market Standards & Citations (Week 5)\n\n## ISDA Standards\n\nThis implementation follows the **ISDA 2014 Credit Derivatives Definitions**:\n- **Section 1.1:** General Terms and Credit Events\n- **Section 3.2:** Fixed Payments (Premium Leg)\n- **Section 3.3:** Floating Payments (Protection Leg)\n- **Section 7.1:** Settlement Terms\n\n## ISDA CDS Standard Model\n\nThe pricing engine implements the **ISDA CDS Standard Model (2009)**:\n- Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)\n- ACT/360 day count\n- Business-day rule and payment calendar from the region's record in the\n  CDS convention registry (North America: Following on `usny`)\n- Accrual-on-default included in premium leg\n- Settlement: T+3 (North America), T+1 (Europe post-2009)\n\n## Integration Method\n\nProtection and accrual-on-default legs use one piecewise-analytical\nintegration engine. Hazard- and discount-curve knots are mandatory\nboundaries; configurable intra-knot substeps control the additional\nresolution between those boundaries.\n\n## References\n\n- ISDA 2014 Credit Derivatives Definitions `docs/REFERENCES.md#isda-2014-credit-definitions`\n- \"Modelling Single-name and Multi-name Credit Derivatives\" by O'Kane (2008) `docs/REFERENCES.md#o-kane-2008`\n- ISDA CDS Standard Model Implementation (Markit, 2009) `docs/REFERENCES.md#isda-cds-standard-model`\n- Bloomberg CDSW / *The Bloomberg CDS Model* (DOCS 2057273)\n  `docs/REFERENCES.md#bloomberg-cds-model`\n\nSee unit tests and `examples/` for usage.",
+      "description": "Credit Default Swap instrument.\n\n# Market Standards & Citations (Week 5)\n\n## ISDA Standards\n\nThis implementation follows the **ISDA 2014 Credit Derivatives Definitions**:\n- **Section 1.1:** General Terms and Credit Events\n- **Section 3.2:** Fixed Payments (Premium Leg)\n- **Section 3.3:** Floating Payments (Protection Leg)\n- **Section 7.1:** Settlement Terms\n\n## ISDA CDS Standard Model\n\nThe pricing engine implements the **ISDA CDS Standard Model (2009)**:\n- Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)\n- ACT/360 day count\n- Business-day rule and payment calendar from the region's record in the\n  CDS convention registry (North America: Following on `usny`)\n- Accrual-on-default included in premium leg\n- Standard spot cash settles at T+3 business days and protection pays at default.\n\n## Integration Method\n\nThe standard clean model integrates default and accrual together over\ncivil days, splitting at intensity changes and interpolating log discount\nfactors. Explicit payment delays shift default-contingent cash flows\nby the requested number of business days.\n\n## References\n\n- ISDA 2014 Credit Derivatives Definitions `docs/REFERENCES.md#isda-2014-credit-definitions`\n- \"Modelling Single-name and Multi-name Credit Derivatives\" by O'Kane (2008) `docs/REFERENCES.md#o-kane-2008`\n- ISDA CDS Standard Model Implementation (Markit, 2009) `docs/REFERENCES.md#isda-cds-standard-model`\n- Bloomberg CDSW / *The Bloomberg CDS Model* (DOCS 2057273)\n  `docs/REFERENCES.md#bloomberg-cds-model`\n\nSee unit tests and `examples/` for usage.",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
@@ -11833,7 +11859,7 @@
         },
         "maturity": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-          "description": "Interest period end date"
+          "description": "Business-day adjusted accrual end, exclusive."
         },
         "metric_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
@@ -11844,7 +11870,7 @@
           "description": "Notional amount"
         },
         "observed_fixing": {
-          "description": "Optional observed fixing (locked rate) when known",
+          "description": "Annual decimal fixing, eligible only once the benchmark has been published.",
           "format": "double",
           "type": [
             "number",
@@ -11867,7 +11893,7 @@
         },
         "start_date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-          "description": "Interest period start date"
+          "description": "Business-day adjusted accrual start and upfront payment date."
         }
       },
       "required": [
@@ -19532,7 +19558,7 @@
           "type": "number"
         },
         "settlement_delay": {
-          "description": "Settlement delay in business days.",
+          "description": "Business days from default to protection payment. Standard CDS pay\nat default (zero). Spot upfront and accrued cash settle independently.",
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0,
@@ -26563,7 +26589,7 @@
           "protection_leg": {
             "credit_curve_id": "CORP-HAZARD",
             "recovery_rate": 0.4,
-            "settlement_delay": 3
+            "settlement_delay": 0
           },
           "side": "pay",
           "valuation_convention": "bloomberg_cdsw_clean"
@@ -26606,7 +26632,7 @@
           "protection_leg": {
             "credit_curve_id": "CDX.NA.IG.HAZARD",
             "recovery_rate": 0.4,
-            "settlement_delay": 3
+            "settlement_delay": 0
           },
           "series": 42,
           "side": "pay",

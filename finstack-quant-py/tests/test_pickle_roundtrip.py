@@ -13,6 +13,7 @@ import datetime
 import importlib.util
 import inspect
 import json
+from operator import attrgetter
 from pathlib import Path
 import pickle
 import tomllib
@@ -27,7 +28,7 @@ from finstack_quant.core.dates import StubKind
 from finstack_quant.models.factor.risk import StressAttribution
 from finstack_quant.models.liquidity import ExecutionTrajectory, ImpactEstimate, LvarBangiaScalar
 from tests.pickle_statement_fixtures import statement_pickle_values
-from tests.pickle_value_fixtures import EXTRA_PICKLE_FACTORIES
+from tests.pickle_value_fixtures import EXTRA_PICKLE_FACTORIES, RESULT_GETTERS
 
 
 def _walk_classes() -> list[tuple[str, type]]:
@@ -111,7 +112,13 @@ def _assert_pickle_state(value: object) -> None:
     owner = f"{type(value).__module__}.{type(value).__name__}"
     assert type(restored) is type(value), owner
     if callable(getattr(value, "to_json", None)):
-        assert json.loads(restored.to_json()) == json.loads(value.to_json()), owner
+        encoded = value.to_json()
+        assert json.loads(restored.to_json()) == json.loads(encoded), owner
+        if getter := RESULT_GETTERS.get(owner):
+            decoded = type(value).from_json(encoded)
+            assert type(decoded) is type(value), owner
+            read = attrgetter(getter)
+            assert read(decoded) == read(value), f"{owner}.{getter}"
     elif isinstance(value, BaseException):
         assert restored.args == value.args, owner
     elif type(value).__eq__ is not object.__eq__:
@@ -144,7 +151,9 @@ def test_value_class_examples_round_trip(monkeypatch: pytest.MonkeyPatch) -> Non
     registry, refs, examples, nested = proof.load_definitions()
     statement_samples = {type(value): value for value in statement_pickle_values()}
     missing = []
-    for name, cls in sorted(_value_classes().items()):
+    classes = _value_classes()
+    assert RESULT_GETTERS.keys() <= classes.keys()
+    for name, cls in sorted(classes.items()):
         if issubclass(cls, BaseException):
             samples = [cls("pickle example")]
         elif cls in statement_samples:
@@ -367,12 +376,6 @@ class TestRoundTrips:
 class TestCopySemantics:
     """`copy` is built on the same protocol, so it comes along for free."""
 
-    def test_deepcopy_uses_reduce(self) -> None:
-        from finstack_quant.core.money import Money
-
-        original = Money(999.99, "GBP")
-        assert copy.deepcopy(original) == original
-
     def test_deepcopy_is_independent(self) -> None:
         """A frozen value type must not alias its source after a deep copy."""
         from finstack_quant.core.money import Money
@@ -380,6 +383,7 @@ class TestCopySemantics:
         original = Money(999.99, "GBP")
         clone = copy.deepcopy(original)
         assert clone is not original
+        assert clone == original
 
 
 class TestMultiprocessing:

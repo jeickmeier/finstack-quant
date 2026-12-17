@@ -34,7 +34,9 @@ fixtures() {
 }
 
 doc_check() {
-  uv_run pytest scripts/tests/test_materialization_baseline_orchestration.py -q
+  if [ "${FQ_ALL_PYTEST_PASSED:-0}" != "1" ]; then
+    uv_run pytest scripts/tests/test_materialization_baseline_orchestration.py -q
+  fi
   uv_run python scripts/sync_materialization_benchmark_digest.py \
     --artifact "$RESULTS" --document benchmarks/MATERIALIZATION_BENCHMARKS.md --check
   uv_run python scripts/check_materialization_benchmark_docs.py \

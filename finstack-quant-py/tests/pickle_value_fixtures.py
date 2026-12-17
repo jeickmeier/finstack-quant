@@ -1,4 +1,4 @@
-"""Construct representative Python values for pickle coverage."""
+"""Inputs and representative getters for serialization tests."""
 
 from __future__ import annotations
 
@@ -11,6 +11,70 @@ from finstack_quant.models.correlation import CorrelatedBernoulli, LatentSingleF
 from finstack_quant.models.monte_carlo import Estimate, ExerciseBoundaryPoint, LsmcPricer
 from finstack_quant.portfolio import CandidatePosition, PositionVolContribution
 from finstack_quant.valuations.instruments import Deposit
+
+# Each result class must expose a public value we can read after reconstruction.
+# Keep these beside the samples used by test_value_class_examples_round_trip.
+RESULT_GETTERS: dict[str, str] = {
+    "finstack_quant.attribution.AttributionResultEnvelope": "results_meta",
+    "finstack_quant.attribution.PnlAttribution": "currency",
+    "finstack_quant.attribution.ReturnContributionResult": "portfolio_return",
+    "finstack_quant.scenarios.ApplicationReport": "operations_applied",
+    "finstack_quant.scenarios.ScenarioSpec": "id",
+    "finstack_quant.scenarios.ScenarioValidationReport": "valid",
+    "finstack_quant.statements_analytics.TornadoEntry": "parameter_id",
+    "finstack_quant.statements_analytics.GoalSeekResult": "achieved_value",
+    "finstack_quant.statements_analytics.DependencyTree": "node_id",
+    "finstack_quant.statements_analytics.ScenarioResults": "names",
+    "finstack_quant.statements_analytics.LboResult": "entry_date",
+    "finstack_quant.statements_analytics.StatementCovenantForecast": "reference_date",
+    "finstack_quant.statements_analytics.ImpairedEclResult": "allowance",
+    "finstack_quant.models.factor.FactorCovarianceMatrix": "factor_ids",
+    "finstack_quant.models.factor.FactorModelConfig": "n_factors",
+    "finstack_quant.scenarios.HorizonResult": "horizon_days",
+    "finstack_quant.analytics.PeriodStats": "wins",
+    "finstack_quant.analytics.BetaResult": "beta",
+    "finstack_quant.analytics.CorrelationResult": "tickers",
+    "finstack_quant.analytics.GreeksResult": "alpha",
+    "finstack_quant.analytics.RollingGreeks": "dates",
+    "finstack_quant.analytics.MultiFactorResult": "n_obs",
+    "finstack_quant.analytics.DrawdownEpisode": "duration_days",
+    "finstack_quant.analytics.LookbackReturns": "ref_date",
+    "finstack_quant.analytics.DatedSeries": "value_column",
+    "finstack_quant.models.monte_carlo.Estimate": "mean",
+    "finstack_quant.models.monte_carlo.LrmGreeks": "price_distribution",
+    "finstack_quant.models.monte_carlo.MoneyEstimate": "num_paths",
+    "finstack_quant.models.monte_carlo.MonteCarloResult": "run",
+    "finstack_quant.models.capture.PricingCapture": "streamed_paths",
+    "finstack_quant.models.capture.PathDataset": "model",
+    "finstack_quant.models.capture.TreeDataset": "total_steps",
+    "finstack_quant.models.monte_carlo.PathSummary": "num_paths",
+    "finstack_quant.core.math.stats.OlsResult": "coefficients",
+    "finstack_quant.models.monte_carlo.ExerciseBoundaryPoint": "step",
+    "finstack_quant.models.monte_carlo.LsmcResult": "pricing_start",
+    "finstack_quant.models.volatility.SabrCalibrationOutcome": "winning_iterations",
+    "finstack_quant.valuations.instruments.MertonMcResult": "num_paths",
+    "finstack_quant.valuations.instruments.PathStatistics": "default_rate",
+    "finstack_quant.margin.ImCollateralResult": "gross_initial_margin",
+    "finstack_quant.margin.MvaResult": "mva",
+    "finstack_quant.margin.XvaResult": "cva",
+    "finstack_quant.margin.FrtbSbaResult": "binding_scenario",
+    "finstack_quant.margin.EadResult": "ead",
+    "finstack_quant.statements.StatementResult": "node_count",
+    "finstack_quant.statements.NormalizationResult": "period",
+    "finstack_quant.portfolio.BrinsonPeriodResult": "total_selection",
+    "finstack_quant.portfolio.CarinoLinkedAttribution": "linked_selection",
+    "finstack_quant.portfolio.DurationCellTable": "base_label",
+    "finstack_quant.portfolio.ExcessReturnResult": "portfolio_excess_return",
+    "finstack_quant.portfolio.FactorBrinsonResult": "benchmark_return",
+    "finstack_quant.portfolio.FiAttributionResult": "portfolio_return",
+    "finstack_quant.portfolio.FiCarinoLinkedResult": "linked_active_carry",
+    "finstack_quant.portfolio.GridAttributionResult": "active_return",
+    "finstack_quant.portfolio.GridCarinoLinkedResult": "linked_selection",
+    "finstack_quant.portfolio.LinkedReturn": "cumulative",
+    "finstack_quant.portfolio.ReplayResult": "summary.num_steps",
+    "finstack_quant.portfolio.ScenarioPnlBatchItem": "scenario_id",
+    "finstack_quant.portfolio.WeightAllocationResult": "scheme",
+}
 
 
 def _return_contribution_result() -> ReturnContributionResult:

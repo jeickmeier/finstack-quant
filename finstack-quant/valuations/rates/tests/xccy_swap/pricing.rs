@@ -284,74 +284,27 @@ fn spread_affects_pv() {
     let base = d(2025, 1, 2);
     let maturity = d(2026, 1, 2);
 
-    let leg_no_spread = leg_usd_receive(base, maturity);
-    let mut leg_with_spread = leg_usd_receive(base, maturity);
-    leg_with_spread.leg.spread_bp = Decimal::from(50); // 50bp spread
-
-    let swap_no_spread = XccySwap::new(
-        "XCCY-NO-SPREAD",
-        leg_no_spread,
-        leg_eur_pay(base, maturity),
-        Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
-
-    let swap_with_spread = XccySwap::new(
-        "XCCY-WITH-SPREAD",
-        leg_with_spread,
-        leg_eur_pay(base, maturity),
-        Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
-
     let market = market_with_fx();
-    let pv_no_spread = swap_no_spread.value(&market, base).unwrap().amount();
-    let pv_with_spread = swap_with_spread.value(&market, base).unwrap().amount();
+    let pv = |id: &str, spread_bp: i32| {
+        let mut receive = leg_usd_receive(base, maturity);
+        receive.leg.spread_bp = Decimal::from(spread_bp);
+        XccySwap::new(id, receive, leg_eur_pay(base, maturity), Currency::USD)
+            .with_notional_exchange(NotionalExchange::None)
+            .value(&market, base)
+            .unwrap()
+            .amount()
+    };
 
-    // Spread should increase received leg value
+    let base_pv = pv("XCCY-NO-SPREAD", 0);
+    let negative = pv("XCCY-NEG-SPREAD", -50);
+    let positive = pv("XCCY-WITH-SPREAD", 50);
     assert!(
-        pv_with_spread > pv_no_spread,
-        "Positive spread on receive leg should increase PV: no_spread={}, with_spread={}",
-        pv_no_spread,
-        pv_with_spread
+        negative < base_pv,
+        "Negative spread on receive leg should decrease PV: {negative} vs {base_pv}"
     );
-}
-
-#[test]
-fn negative_spread_decreases_pv() {
-    let base = d(2025, 1, 2);
-    let maturity = d(2026, 1, 2);
-
-    let leg_no_spread = leg_usd_receive(base, maturity);
-    let mut leg_negative_spread = leg_usd_receive(base, maturity);
-    leg_negative_spread.leg.spread_bp = Decimal::from(-50); // -50bp spread
-
-    let swap_no_spread = XccySwap::new(
-        "XCCY-NO-SPREAD",
-        leg_no_spread,
-        leg_eur_pay(base, maturity),
-        Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
-
-    let swap_negative = XccySwap::new(
-        "XCCY-NEG-SPREAD",
-        leg_negative_spread,
-        leg_eur_pay(base, maturity),
-        Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
-
-    let market = market_with_fx();
-    let pv_no_spread = swap_no_spread.value(&market, base).unwrap().amount();
-    let pv_negative = swap_negative.value(&market, base).unwrap().amount();
-
-    // Negative spread on receive leg should decrease PV
     assert!(
-        pv_negative < pv_no_spread,
-        "Negative spread on receive leg should decrease PV: no_spread={}, negative={}",
-        pv_no_spread,
-        pv_negative
+        positive > base_pv,
+        "Positive spread on receive leg should increase PV: {positive} vs {base_pv}"
     );
 }
 

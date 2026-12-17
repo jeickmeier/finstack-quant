@@ -930,6 +930,53 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Hold-versus-tender economics of a distressed exchange offer.",
+  "examples": [
+    {
+      "breakeven_holdout_pv": {
+        "amount": "82",
+        "currency": "USD"
+      },
+      "clears_hurdle": true,
+      "offer": {
+        "equity_pv": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "exchange_type": "discount",
+        "holdout_pv": {
+          "amount": "45",
+          "currency": "USD"
+        },
+        "minimum_gain": {
+          "amount": "1",
+          "currency": "USD"
+        },
+        "old_par": {
+          "amount": "100",
+          "currency": "USD"
+        },
+        "position_id": "loan-42",
+        "replacement_claims_pv": {
+          "amount": "80",
+          "currency": "USD"
+        },
+        "tender_cash_pv": {
+          "amount": "2",
+          "currency": "USD"
+        },
+        "valuation_date": "2026-03-31"
+      },
+      "pv_gain": {
+        "amount": "37",
+        "currency": "USD"
+      },
+      "tender_pv": {
+        "amount": "82",
+        "currency": "USD"
+      },
+      "tender_pv_per_old_par": 0.82
+    }
+  ],
   "properties": {
     "breakeven_holdout_pv": {
       "$ref": "#/$defs/Money",

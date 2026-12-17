@@ -127,9 +127,11 @@ def _quoted_option(option: CdsOption, market: MarketContext) -> tuple[CdsOption,
 
 
 def test_option_smile_displays_spread_strikes_in_bp_and_prices_in_points(market: MarketContext) -> None:
-    option = CdsOption.example().to_builder().underlying_is_index(True).coupon_bp("100").build()
+    option = (
+        CdsOption.example().to_builder().underlying_is_index(True).coupon_bp("100").strike_index_factor(1.0).build()
+    )
     higher = option.to_builder().id("Higher").strike({"spread": "0.014"}).build()
-    price = option.to_builder().id("Price").strike_index_factor(1.0).strike({"clean_price_pct": "99.5"}).build()
+    price = option.to_builder().id("Price").strike({"clean_price_pct": "99.5"}).build()
     lower_pair, higher_pair, price_pair = [_quoted_option(t, market) for t in (option, higher, price)]
     fig = Figure()
     left, right = fig.subplots(1, 2)

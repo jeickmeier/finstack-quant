@@ -2,6 +2,9 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/volatility_convention.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Volatility quoting convention.",
+  "examples": [
+    "lognormal"
+  ],
   "oneOf": [
     {
       "const": "normal",

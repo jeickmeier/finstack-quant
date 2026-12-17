@@ -23,6 +23,7 @@ pub(crate) mod forward;
 pub(crate) mod hazard;
 /// Inflation curve bootstrapping from inflation swap quotes.
 pub(crate) mod inflation;
+mod isda_cds;
 /// Nelson-Siegel / Nelson-Siegel-Svensson parametric curve calibration.
 pub(crate) mod parametric;
 /// Conversions between rate quotes and persisted rate-calibration recipes.

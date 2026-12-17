@@ -51,6 +51,7 @@ from finstack_quant.portfolio import (
     aggregate_metrics,
     value_portfolio,
 )
+from finstack_quant.reporting import tables
 
 AS_OF = date(2025, 1, 15)
 
@@ -71,7 +72,7 @@ def base_book() -> Portfolio:
 book = base_book()
 market = build_market("base")
 
-print(book.positions_table().to_pandas().drop(columns="book_id").to_string(index=False))
+tables.show(book.positions_table().to_pandas().drop(columns="book_id"), index=False)
 ```
 {/* /notebook-block */}
 
@@ -93,10 +94,10 @@ valuation = value_portfolio(book, market, strict_risk=True, metrics=requested_me
 
 # One row per position: its value in its own currency, the FX rate applied once, the USD value.
 positions = valuation.to_pandas()
-print(
-    positions[
-        ["position_id", "currency_native", "value_native", "fx_rate", "value_base"]
-    ].to_string(index=False, float_format="{:,.2f}".format)
+tables.show(
+    positions[["position_id", "currency_native", "value_native", "fx_rate", "value_base"]],
+    index=False,
+    float_format="{:,.2f}".format,
 )
 
 # A declared risk family counts as present under its plain key or a qualified one.
@@ -136,7 +137,7 @@ qualified = totals[
     totals.complete & totals.metric_id.str.startswith(("cs01::", "pv01::", "dv01::"))
 ]
 
-print(qualified.to_string(index=False))
+tables.show(qualified, index=False)
 print("Complete qualified key count:", len(qualified))
 ```
 {/* /notebook-block */}
@@ -256,12 +257,12 @@ cold_warm = pd.concat([cold.to_pandas(), warm.to_pandas()], ignore_index=True).s
     "cold",
     "warm",
 ])
-print(cold_warm.drop(columns=[c for c in cold_warm.columns if c.startswith("phase_")]).to_string())
+tables.show(cold_warm.drop(columns=[c for c in cold_warm.columns if c.startswith("phase_")]))
 
 # Each qualified bucket in the position's own currency.
 buckets = aggregated.to_position_table().to_pandas()
 buckets = buckets[buckets.metric_id.str.startswith("bucketed_dv01::")]
-print(buckets.to_string(index=False))
+tables.show(buckets, index=False)
 ```
 {/* /notebook-block */}
 
@@ -299,7 +300,7 @@ usd_per_unit = ten_year.currency.map({"USD": 1.0, "EUR": 1.08})
 ten_year["usd_change_per_bp"] = ten_year.value * usd_per_unit
 
 ranked = ten_year.sort_values("usd_change_per_bp", key=abs, ascending=False)
-print(ranked.to_string(index=False))
+tables.show(ranked, index=False)
 print("Largest absolute 10Y contribution:", ranked.iloc[0].position_id, ranked.iloc[0].metric_id)
 ```
 {/* /notebook-block */}

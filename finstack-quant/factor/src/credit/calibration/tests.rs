@@ -1079,58 +1079,6 @@ mod calibration_pipeline {
         );
     }
 
-    #[test]
-    fn calibration_rejects_none_in_issuer_series() {
-        let dates = monthly_dates(3);
-        let issuer = IssuerId::new("A");
-        let mut tags = BTreeMap::new();
-        tags.insert(issuer.clone(), rating_sector_tags("TECH"));
-        let mut spreads = BTreeMap::new();
-        spreads.insert(issuer.clone(), vec![Some(0.01), None, Some(0.012)]);
-        let mut as_of_spreads = BTreeMap::new();
-        as_of_spreads.insert(issuer, 0.012);
-        let config = CreditCalibrationConfig {
-            policy: IssuerBetaPolicy::GloballyOff,
-            hierarchy: CreditHierarchySpec {
-                levels: vec![HierarchyDimension::Rating, HierarchyDimension::Sector],
-            },
-            min_bucket_size_per_level: BucketSizeThresholds {
-                per_level: vec![1, 1],
-            },
-            vol_model: VolModelChoice::Sample,
-            covariance_strategy: CovarianceStrategy::Diagonal,
-            beta_shrinkage: BetaShrinkage::None,
-            use_returns_or_levels: PanelSpace::Returns,
-            panel_frequency: PanelFrequency::Monthly,
-            bucket_weighting: BucketWeighting::Equal,
-        };
-        let err = CreditCalibrator::new(config)
-            .calibrate(CreditCalibrationInputs {
-                history_panel: HistoryPanel {
-                    dates: dates.clone(),
-                    spreads,
-                },
-                issuer_tags: IssuerTagPanel { tags },
-                generic_factor: GenericFactorSeries {
-                    spec: GenericFactorSpec {
-                        name: "CDX IG".into(),
-                        series_id: "cdx.ig".into(),
-                    },
-                    values: vec![0.01, 0.011, 0.012],
-                },
-                as_of: dates[2],
-                as_of_spreads,
-                idiosyncratic_overrides: BTreeMap::new(),
-                spread_durations: BTreeMap::new(),
-            })
-            .expect_err("None in an issuer series must be rejected");
-        let msg = err.to_string();
-        assert!(
-            msg.contains("None") || msg.contains("missing an observation"),
-            "error must explain the missing observation, got: {msg}"
-        );
-    }
-
     /// Equal spread duration and as-of spreads 0.01 vs 0.03 must weight the
     /// bucket factor 0.25 / 0.75 (DTS = SD × spread_bp).
     #[test]

@@ -75,61 +75,6 @@ fn test_parse_cs_complex_formula() {
     }
 }
 
-/// Test that invalid cs references produce a parse error
-#[test]
-fn test_parse_cs_invalid_format() {
-    let result = parse_formula("cs.interest_expense");
-    assert!(
-        result.is_err(),
-        "Two-part cs.* reference should produce a parse error"
-    );
-}
-
-/// Test full model evaluation with capital structure (mock cashflows)
-#[test]
-fn test_evaluate_model_with_cs_mock() {
-    // Create a simple model that references capital structure
-    let model_result = {
-        let mut model_builder = ModelBuilder::new("test");
-        model_builder.periods("2025Q1..Q2", None).unwrap();
-        model_builder.value(
-            "revenue",
-            &[
-                (
-                    PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                    AmountOrScalar::scalar(1_000_000.0),
-                ),
-                (
-                    PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                    AmountOrScalar::scalar(1_100_000.0),
-                ),
-            ],
-        );
-        model_builder.value(
-            "cogs",
-            &[
-                (
-                    PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                    AmountOrScalar::scalar(600_000.0),
-                ),
-                (
-                    PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                    AmountOrScalar::scalar(650_000.0),
-                ),
-            ],
-        );
-        model_builder.build()
-    };
-
-    assert!(model_result.is_ok());
-    let model = model_result.unwrap();
-
-    // Verify model structure
-    assert_eq!(model.nodes.len(), 2);
-    assert!(model.has_node("revenue"));
-    assert!(model.has_node("cogs"));
-}
-
 /// Test model with bond added via builder
 #[test]
 fn test_model_with_bond_builder() {

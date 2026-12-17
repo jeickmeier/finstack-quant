@@ -1,9 +1,9 @@
 /**
  * Return-shape checks on the published TypeScript declarations.
  *
- * The mirror of `finstack-quant-py/tests/parity/test_return_shapes.py`, in the
- * same order with the same entry names, so a cross-language divergence reads
- * as a one-screen diff. The declarations are wasm-bindgen's
+ * Keep these declared shapes aligned with the runtime checks in
+ * `finstack-quant-py/tests/parity/test_return_shapes.py` and the domain suites
+ * that exercise the corresponding Python wrappers. The declarations are wasm-bindgen's
  * `pkg/finstack_quant_wasm.d.ts` (typed by the `#[wasm_bindgen]` attributes in
  * `src/api/**`) plus the members the facade adds in `index.d.ts`. A member is
  * named `function` for a free export and `Class#method` (or

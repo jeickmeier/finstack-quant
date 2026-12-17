@@ -44,7 +44,7 @@
             }
           ],
           "default": null,
-          "description": "Contractual running coupon `c` of the underlying CDS, in basis points\n(e.g., `100` for the standard CDX.NA.IG coupon, `500` for the\nstandard CDX.NA.HY coupon). When `None`, the synthetic underlying\nCDS uses `strike` as its running coupon — the appropriate single-name\nSNAC default where the trade is struck at the par spread. For CDS\nindex options where the index has a fixed standard coupon different\nfrom the option strike, set this explicitly so the strike-adjustment\nterm `H(K) = ξN(c − K)A(K)` (DOCS 2055833 Eq. 2.4) is populated."
+          "description": "Contractual running coupon `c` of the underlying CDS, in basis points\n(e.g., `100` for the standard CDX.NA.IG coupon, `500` for the\nstandard CDX.NA.HY coupon). When `None`, the synthetic underlying\nCDS uses `strike` as its running coupon — the appropriate single-name\ndefault when the trade is struck at the underlying spread. For\nindex options supply the coupon explicitly."
         },
         "credit_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -75,7 +75,7 @@
         },
         "index_factor": {
           "default": 1.0,
-          "description": "Current index factor `f` at valuation: the surviving fraction of the\noriginal index notional, in `(0, 1]`. Defaults to `1.0` (no settled\ndefaults) and scales the notional only when `underlying_is_index`.\nSee [`Self::strike_index_factor`] for the original factor `f0`\nattached to a clean-price strike.",
+          "description": "Current index factor `f` at valuation: the surviving fraction of the\noriginal index notional, in `(0, 1]`. Defaults to `1.0` (no settled\ndefaults) and scales the notional only when `underlying_is_index`.\nSee [`Self::strike_index_factor`] for the original factor at inception.",
           "format": "double",
           "type": "number"
         },
@@ -107,7 +107,7 @@
         },
         "realized_loss": {
           "default": 0.0,
-          "description": "Realized (settled) cumulative index loss from option inception to\nvaluation date, as a decimal fraction of the original index notional\nin `[0, 1]`. Defaults to `0.0`.\n\nBloomberg CDSO treats index options as no-knockout. Settled losses\nafter option inception are therefore deterministic payoff adjustments\nat exercise (DOCS 2055833 Eq. 2.5 and DOCS 2151513). Single-name\noptions knock out instead and must leave this at `0.0`.",
+          "description": "Realized (settled) cumulative index loss from option inception to\nvaluation date, as a decimal fraction of the original index notional\nin `[0, 1]`. Defaults to `0.0`.\n\nExercise-entitled loss cannot exceed the decrease in the index\nfactor since inception. Single-name options must leave this at zero.",
           "format": "double",
           "type": "number"
         },
@@ -124,12 +124,23 @@
           "$ref": "#/$defs/SettlementType",
           "description": "Settlement type"
         },
+        "spread_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CdsOptionSpreadModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Spread-to-cash mapping, variance clock and risk quotation convention.\nNon-knockout indices default to CDX market quotes. Single names\nand knockout contracts default to full dated CDS valuation."
+        },
         "strike": {
           "$ref": "#/$defs/CdsOptionStrike",
           "description": "Typed option strike: a decimal forward spread (`{\"spread\": \"0.0325\"}`)\nor a clean price in percentage points (`{\"clean_price_pct\": \"107.0\"}`)."
         },
         "strike_index_factor": {
-          "description": "Original index factor `f0` attached to the option strike.\n\nDistinct from [`Self::index_factor`], which is the current factor\n`f` at valuation: defaults settled between option strike and\nvaluation reduce `f` below `f0`. A clean-price strike quotes the\nprice on `f0` notional, so its deterministic payoff term scales by\n`f0 / f`; the strike factor is therefore required for clean-price\nstrikes (`CdsOptionStrike::CleanPricePct`) and must not be inferred\nfrom the current factor after a default. Rejected for spread\nstrikes, whose payoff does not reference it.",
+          "description": "Original surviving fraction `f0` at strike inception, in\n`[index_factor, 1]`. Required for both strike types on indices.\nIt scales contractual exercise cash and stays fixed after defaults.\nOmit for a single name.",
           "format": "double",
           "type": [
             "number",
@@ -143,7 +154,7 @@
         },
         "underlying_is_index": {
           "default": false,
-          "description": "If true, the underlying is a CDS index; else single-name CDS.\n\nThe Bloomberg CDSO model treats the two cases differently in the\nno-knockout calibration `F_0 = E[V_te]` (DOCS 2055833 §1.2): index\noptions trade no-knockout and the calibration target includes the\n`(1−R)·(1−q_te)` FEP-equivalent contribution; single-name options\nknock out on default and skip it.",
+          "description": "If true, the underlying is a CDS index; else single-name CDS.\n\nA non-knockout index includes expected front-end loss in the\ncalibration target. For a single name, any protection on a default\nbefore expiry is a separate contingent payment to the payer.",
           "type": "boolean"
         },
         "underlying_maturity": {
@@ -180,6 +191,21 @@
         "vol_surface_id"
       ],
       "type": "object"
+    },
+    "CdsOptionSpreadModel": {
+      "description": "Mapping from lognormal exercise spreads to clean index or CDS values.\nBoth models resolve the legal strike and forward from dated CDS legs.",
+      "oneOf": [
+        {
+          "const": "dated",
+          "description": "Refit the dated CDS at every exercise spread with ACT/365F variance.",
+          "type": "string"
+        },
+        {
+          "const": "cdx_market",
+          "description": "Non-knockout index quotes with ACT/360 variance, protection paid at\ndefault and a continuously paid risky annuity for the spread states.",
+          "type": "string"
+        }
+      ]
     },
     "CdsOptionStrike": {
       "description": "Typed CDS-option strike: forward-spread or clean-price convention.\n\nWire format: externally tagged JSON — `{\"spread\": \"0.0325\"}` or\n`{\"clean_price_pct\": \"107.0\"}` — with no bare-decimal fallback.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_credit::cds_option::CdsOptionStrike;\nuse rust_decimal::Decimal;\n\nlet spread = CdsOptionStrike::Spread(Decimal::new(325, 4)); // 0.0325 = 325 bp\nassert!(spread.spread_decimal().is_some());\nassert_eq!(spread.native_surface_coordinate(), 0.0325);\n\nlet price = CdsOptionStrike::CleanPricePct(Decimal::new(1070, 1)); // 107.0\nassert_eq!(price.native_surface_coordinate(), 107.0);\nassert!((price.clean_price_fraction().unwrap() - 1.07).abs() < 1e-15);\n```",

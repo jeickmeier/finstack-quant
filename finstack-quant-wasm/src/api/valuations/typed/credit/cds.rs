@@ -60,7 +60,7 @@ getters!(JsCreditDefaultSwap, "CreditDefaultSwap", |i| {
         /// Valuation presentation convention (serde name).
         /// @returns `"bloomberg_cdsw_clean"` (default), `"bloomberg_cdsw_clean_full_premium"`, `"isda_dirty"` or `"quant_lib_isda_parity"`.
         valuation_convention as valuationConvention: "NonNullable< generated.valuations.CreditDefaultSwap['valuation_convention'] >" => json(i.valuation_convention),
-        /// Points-upfront payment as `(payment_date, amount)`; positive means the protection buyer pays.
+        /// Booked upfront payment as `(payment_date, amount)`. The buyer pays positive amounts on the supplied date, independently of spot settlement.
         /// @returns The upfront pair, or `null` when the trade has no upfront.
         upfront as upfront: "[string, Money] | null" => dated_money(i.upfront),
         /// Explicit ISDA documentation clause (serde name).
@@ -96,20 +96,21 @@ factories!(JsCreditDefaultSwap, "CreditDefaultSwap", finstack_quant_valuations::
 impl JsCreditDefaultSwap {
     /// Create a CDS on the standard terms of a regional ISDA convention.
     ///
-    /// Mirrors Rust `CreditDefaultSwap::from_convention`: the convention's
-    /// registry record supplies the premium day count, payment frequency, stub
-    /// rule, business-day rule and calendar, on the standard quarterly date
-    /// regime, and the protection settlement lag; `params` supplies the trade
-    /// terms. The record is the convention's own whatever the notional's
-    /// currency: Following on `usny` for `"isda_na"`, Modified Following on
-    /// `target2` for `"isda_eu"`, on the Tokyo calendar `jpto` for `"isda_as"`
-    /// and on `nyse` for `"custom"`. No upfront, documentation clause or
-    /// margin specification is set; use the builder for any other terms.
+    /// The registry selects premium terms by regional convention and notional
+    /// currency, using the region's default record when no currency-specific
+    /// record exists. For example, `"isda_as"` uses `jpto` for JPY and `auce`
+    /// for AUD. The standard schedule uses quarterly 20th dates.
+    ///
+    /// Protection pays at default. The default clean spot quote rebates current
+    /// accrual through trade-date close at T+3 business days on the premium
+    /// calendar. A fully earned interim coupon receives no rebate. The clean
+    /// par spread in basis points sets the value before upfront payments to
+    /// zero. Use `toBuilder()` for a contractual protection lag or dated upfront.
     /// @param convention - Regional ISDA convention: `"isda_na"`, `"isda_eu"`, `"isda_as"` or `"custom"`.
     /// @param couponBp - Contractual running premium coupon in basis points (`100` = 1% a year).
     /// @param params - `CdsTradeParams` (plain object or JSON text), every key required: `id`; `notional` - Money wire object `{ amount: "10000000", currency: "USD" }` (decimal string amount) on which both legs are computed; `side` - `"pay"` (buy protection) or `"receive"`; `start` / `end` - ISO-8601 premium accrual start and scheduled maturity; `recovery_rate` - decimal fraction of par (`0.4` = 40%); `discount_curve_id`; `credit_curve_id` - hazard curve; `include_valuation_date_cashflows` - true when payments dated on the valuation date are still owed.
     /// @returns The validated CDS.
-    /// @throws Error - Throws with kind `validation` if `convention` is not one of the four labels, `couponBp` is not finite, `params` is malformed or the instrument fails validation (start after end, recovery outside `[0, 1]`), and kind `invalid_type` if `convention` is not a string, `couponBp` is not a number or `params` is not an object or JSON text.
+    /// @throws Error - Throws with kind `validation` if `convention` is not one of the four labels, `couponBp` is not finite, `params` is malformed or the instrument fails validation (start after end, recovery outside `[0, 1]`). Throws with kind `not_found` if neither a currency-specific record nor a regional default exists, and kind `invalid_type` if `convention` is not a string, `couponBp` is not a number or `params` is not an object or JSON text.
     #[wasm_bindgen(js_name = fromConvention)]
     pub fn from_convention(
         #[wasm_bindgen(
@@ -171,7 +172,7 @@ setters!(JsCreditDefaultSwapBuilder, "CreditDefaultSwapBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         side as side: "generated.valuations.CreditDefaultSwap['side']" => js_wire,
         /// Set the ISDA regional convention.
-        /// @param value - `"isda_na"` is the SNAC / post-Big-Bang North American standard (ACT/360, quarterly IMM, T+3); `"isda_eu"` the European standard (T+1, TARGET2); `"isda_as"` Asian (ACT/365F, Tokyo); `"custom"` for a manually configured convention.
+        /// @param value - Use `"isda_na"` for North America, `"isda_eu"` for Europe, `"isda_as"` for Asia-Pacific or `"custom"` for bespoke terms. The leg specifications supply the schedule and protection lag.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         convention as convention: "generated.valuations.CreditDefaultSwap['convention']" => js_wire,
@@ -181,12 +182,12 @@ setters!(JsCreditDefaultSwapBuilder, "CreditDefaultSwapBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         premium_leg as premiumLeg: "generated.valuations.CreditDefaultSwap['premium_leg']" => from_js_json,
         /// Set the protection leg specification.
-        /// @param value - Protection leg specification.
+        /// @param value - Credit curve, recovery fraction and contractual payment lag. Set `settlement_delay` to zero for payment at default or a positive number of business days for deferred payment.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         protection_leg as protectionLeg: "generated.valuations.CreditDefaultSwap['protection_leg']" => from_js_json,
         /// Set the valuation presentation convention.
-        /// @param value - `"bloomberg_cdsw_clean"` (default) reports Bloomberg CDSW clean principal; `"isda_dirty"` the academic ISDA dirty PV; `"quant_lib_isda_parity"` reproduces QuantLib `IsdaCdsEngine`.
+        /// @param value - `"bloomberg_cdsw_clean"` (default) reports clean valuation-date PV with the accrued rebate. `"bloomberg_cdsw_clean_full_premium"` uses the full premium annuity for the quoted par spread. `"isda_dirty"` reports dirty PV and `"quant_lib_isda_parity"` follows QuantLib `IsdaCdsEngine`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         valuation_convention as valuationConvention: "NonNullable<generated.valuations.CreditDefaultSwap['valuation_convention']>" => js_wire,

@@ -802,7 +802,6 @@ mod tests {
         assert_eq!(result.get_metric("dv01_extra"), Some(99.0));
         assert_eq!(result.get_metric("dv"), None);
         assert_eq!(result.metric(MetricId::Dv01), Some(12.5));
-        assert_eq!(result.metric(MetricId::Dv01), Some(12.5));
         assert_eq!(result.metric(MetricId::Cs01), None);
     }
 

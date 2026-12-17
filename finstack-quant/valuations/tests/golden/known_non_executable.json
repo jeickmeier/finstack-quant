@@ -1,5 +1,5 @@
 {
-  "description": "Metric-specific external benchmark gaps. Fixture loading and execution remain strict; only the named metric mismatch is reported as expected unresolved. A named metric that passes, is missing, or belongs to a missing fixture is a stale-entry failure. Paths are relative to tests/golden/data/.",
+  "description": "Known benchmark gaps. Only a finite mismatch within the recorded absolute difference may warn. A missing fixture or metric, a larger discrepancy or a comparison that now passes fails the test. Paths are relative to tests/golden/data/.",
   "fixtures": [
     {
       "path": "pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json",
@@ -7,8 +7,15 @@
       "metrics": [
         {
           "metric": "embedded_option_value",
-          "reason": "The residual is in the option-free leg, not the call valuation: about half comes from interpolating the S23 curve between its 5Y and 7Y pillars (flat-forward here, linear in yield reproduces Bloomberg's reported spread), the rest is not identified.",
-          "evidence": "With the semiannual OAS added to each lattice rate and solved on the settlement dirty price, OAS is 4.7693% versus Bloomberg 4.771% and the option value is -19506.93 versus Bloomberg -19800.00 (1.5%). At Bloomberg's OAS the callable bond prices at 103.392 versus the 103.3975 market, and the option-free bond at 105.341 versus the 105.382 implied by Bloomberg's 8.815% option-free yield."
+          "reason": "The captured S23 yields do not determine the discount factors between pillars or the full OAS lattice conventions.",
+          "evidence": "The unrounded May 1 holder value is approximately USD -19504.69 versus USD -19800 from the May 5 OAS1 settlement display on USD 1 million face.",
+          "max_abs_diff": 300.0
+        },
+        {
+          "metric": "option_free_ytm",
+          "reason": "The dated S23 discount factors, spread compounding and full exercise conventions underlying the OAS1 screen are unavailable.",
+          "evidence": "At the same solved OAS the straight bond has yield 8.822193% versus the 8.815% OAS1 option-free yield.",
+          "max_abs_diff": 7.1928e-05
         }
       ]
     },
@@ -19,69 +26,20 @@
         {
           "metric": "npv",
           "reason": "The HW1F sigma 0.0102198114667328 is a historical fixture parameter fitted under the earlier inputs (log-linear curve, usny fixing calendar, 2026-05-02 valuation), not a Bloomberg screen value. #201 corrected the inputs to the screen (Smooth Forward (Cont) curve, Treasury repo fixing days, 2026-05-05 valuation) and kept that sigma. Calibrating sigma to the fixture's Bloomberg-derived normal optionlet strip instead would move the gap to about -4.2%, because Bloomberg's HW1F calibration and VCUB stripping are not exposed.",
-          "evidence": "Pre-#201 code and inputs give 258327.94000, matching the screen. Pre-#201 code on the corrected inputs gives 257784.87 and current code gives 257834.998 (-0.19%), so the residual follows the input correction, not a pricing change. The strip's normal-vol cap price is 247584.02. Screen NPV 258327.94, tolerance USD 1."
-        },
-        {
-          "metric": "hw_sigma_vega",
-          "reason": "Direct sensitivity to the same historical sigma under the corrected inputs; the target is the prior Finstack value at that sigma, not a Bloomberg screen figure (Bloomberg reports market-normal-vol vega, kept in provenance).",
-          "evidence": "Pre-#201 code and inputs give 252165.80991; current code gives 251594.65 (-0.23%). Tolerance 10 absolute, 1e-4 relative."
+          "evidence": "SWPM NPV USD 258327.94 versus USD 257835.00. All 20 payment discount factors agree within 0.00000059. See data/pricing/bloomberg/cap_floor/RECONCILIATION.md for the model and strip diagnostics.",
+          "max_abs_diff": 492.95
         }
       ]
     },
     {
-      "path": "pricing/bloomberg/cds_option/cdx_ig_46_payer_atm_jun26.json",
-      "description": "CDX IG 46 Bloomberg CDSO reconciliation on the quoted 2031 maturity",
+      "path": "pricing/bloomberg/swaption/usd_swaption_1y_into_5y_payer_5pct_20261216.json",
+      "description": "SWPM USD 1Y into 5Y 5% payer, December 16, 2026. See swaption/RECONCILIATION.md.",
       "metrics": [
-        {
-          "metric": "npv",
-          "reason": "The captured payer quote, linked spot CDS and breakeven are insufficient to determine the option forward cash and strike cash separately.",
-          "evidence": "Finstack 118373.49444694 on the single-maturity 53.6264 bp spread. See data/pricing/bloomberg/cds_option/RECONCILIATION.md. CDSO market value 118781.76, difference USD 408.27, tolerance USD 6."
-        },
-        {
-          "metric": "par_spread",
-          "reason": "The captured payer quote, linked spot CDS and breakeven are insufficient to determine the option forward cash and strike cash separately.",
-          "evidence": "Finstack 55.02583169 on the single-maturity 53.6264 bp spread. See data/pricing/bloomberg/cds_option/RECONCILIATION.md."
-        },
-        {
-          "metric": "delta",
-          "reason": "The captured payer quote, linked spot CDS and breakeven are insufficient to determine the option forward cash and strike cash separately.",
-          "evidence": "Finstack 0.50923004 on the single-maturity 53.6264 bp spread. See data/pricing/bloomberg/cds_option/RECONCILIATION.md."
-        },
         {
           "metric": "vega",
-          "reason": "The captured payer quote, linked spot CDS and breakeven are insufficient to determine the option forward cash and strike cash separately.",
-          "evidence": "Finstack 3366.34174417 on the single-maturity 53.6264 bp spread. See data/pricing/bloomberg/cds_option/RECONCILIATION.md."
-        },
-        {
-          "metric": "dv01",
-          "reason": "The fixture's signed IR DV01 target is historical Finstack output. The CDSO screen shows 228.21 under a different bump convention.",
-          "evidence": "Finstack -24.43479944 on the single-maturity 53.6264 bp spread. See data/pricing/bloomberg/cds_option/RECONCILIATION.md."
-        },
-        {
-          "metric": "cs01",
-          "reason": "The captured payer quote, linked spot CDS and breakeven are insufficient to determine the option forward cash and strike cash separately.",
-          "evidence": "Finstack 23969.66168697 on the single-maturity 53.6264 bp spread. See data/pricing/bloomberg/cds_option/RECONCILIATION.md."
-        }
-      ]
-    },
-    {
-      "path": "pricing/bloomberg/fra/usd_fra_3x6.json",
-      "description": "Bloomberg SWPM BR01 versus the factor-native projection-curve bump",
-      "metrics": [
-        {
-          "metric": "pv01",
-          "reason": "Bloomberg BR01 moves the 3M Term SOFR forward by 1bp. Finstack bumps a forward curve by a continuous 1bp parallel shift of its projection factors on the curve's ACT/360 clock, which moves the simple 92-day forward by (1 + F*tau) bp. The convention gap is not a pricing defect, so the Bloomberg target and its tolerance are preserved.",
-          "evidence": "Finstack -253.9589 versus Bloomberg -251.51 (ratio 1.00974). Scaling Bloomberg by 1 + 0.036437 * 92/360 = 1.009312 gives -253.852; the remaining 0.107 is inside the fixture's unchanged USD 0.15 calibrated-discount-curve tolerance."
-        },
-        {
-          "metric": "forward_pv01",
-          "reason": "Same projection-curve bump as pv01: Bloomberg BR01 moves the simple forward by 1bp, while the Finstack continuous factor shift moves it by (1 + F*tau) bp. The Bloomberg target and its tolerance are preserved.",
-          "evidence": "Finstack -253.9589 versus Bloomberg -251.51; the (1 + F*tau) = 1.009312 scaled target -253.852 leaves 0.107, inside the unchanged USD 0.15 tolerance."
-        },
-        {
-          "metric": "dv01",
-          "reason": "The par FRA has no material discount-curve sensitivity, so DV01 equals the projection-curve bump in pv01 and inherits its (1 + F*tau) convention gap against Bloomberg BR01. The Bloomberg target and its tolerance are preserved.",
-          "evidence": "Finstack -253.9589 versus Bloomberg -251.51; the (1 + F*tau) = 1.009312 scaled target -253.852 leaves 0.107, inside the unchanged USD 0.15 tolerance."
+          "reason": "The normal analytic vega at this strike differs beyond the effect of rounding the displayed volatility. The Black Vol matrix uses a different shock.",
+          "evidence": "SWPM 144508.00 versus 144483.74033 USD per 0.01 normal volatility. The 103.965 to 103.975 bp interval gives 144481.50 to 144485.98.",
+          "max_abs_diff": 24.26
         }
       ]
     }

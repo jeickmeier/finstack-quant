@@ -291,14 +291,14 @@ rate = interpolate(curve, date)
 ## Testing requirements for quant code
 
 ### Unit tests
-- Known analytical solutions (Black-Scholes, simple bonds)
+- Fixed analytical reference values prepared outside the test (Black-Scholes, simple bonds)
 - Boundary conditions (at expiry, zero vol, zero rate)
 - Symmetry properties (put-call parity, cap-floor parity)
 - Monotonicity (longer maturity → higher option value for vanillas)
 
 ### Integration tests
 - Reprice market instruments to input quotes (< 0.01 bp error)
-- Cross-validate against independent implementation
+- Compare raw production results with fixed outputs captured offline from an independent implementation
 - Regression tests with golden values
 
 ### Property-based tests

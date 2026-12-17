@@ -33,25 +33,6 @@ fn test_zero_period_deposit() {
 }
 
 #[test]
-fn test_zero_rate_deposit() {
-    // Setup
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-
-    let dep = DepositBuilder::new(base)
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.0)
-        .build();
-
-    // Execute - trade NPV (pricing view, includes the T+0 initial exchange).
-    // Holder-view `value` excludes the initial exchange and is ≈ +notional·DF.
-    let npv = dep.npv_raw(&ctx, base).unwrap();
-
-    // Validate - should be negative (time value of money)
-    assert!(npv < 0.0);
-}
-
-#[test]
 fn test_very_high_rate() {
     // Setup - test with unrealistically high rate (100%)
     let base = date(2025, 1, 1);
@@ -304,63 +285,6 @@ fn test_back_to_back_deposits_same_period() {
 
     // Validate - should have identical PVs
     assert!((pv1.amount() - pv2.amount()).abs() < PRICE_TOLERANCE);
-}
-
-#[test]
-fn test_rate_exactly_equal_to_par() {
-    // Setup
-    let base = date(2025, 1, 1);
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-    let dep = DepositBuilder::new(base).maturity(date(2025, 7, 1)).build();
-
-    // Execute - get par rate and use it
-    let par = compute_metric(&dep, &ctx, base, MetricId::ParRate);
-
-    let dep_at_par = DepositBuilder::new(base)
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(par)
-        .build();
-
-    // Par rate zeroes the *trade* NPV (pricing view via `npv_raw`); the
-    // holder-view `value` excludes the T+0 initial exchange.
-    let npv = dep_at_par.npv_raw(&ctx, base).unwrap();
-
-    // Validate - trade NPV should be essentially zero for deposit at par rate
-    // Market standard: < $0.01 on $1M notional (< 0.001bp)
-    assert!(
-        npv.abs() < 0.01,
-        "trade NPV at par rate should be < $0.01, got: {npv}",
-    );
-}
-
-#[test]
-fn test_multiple_currencies_independent() {
-    // Setup - test deposits in different currencies
-    let base = date(2025, 1, 1);
-    let ctx_usd = ctx_with_standard_disc(base, "USD-OIS");
-    let ctx_eur = ctx_with_standard_disc(base, "EUR-OIS");
-
-    let dep_usd = DepositBuilder::new(base)
-        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.03)
-        .discount_curve_id("USD-OIS")
-        .build();
-
-    let dep_eur = DepositBuilder::new(base)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .maturity(date(2025, 7, 1))
-        .fixed_rate(0.03)
-        .discount_curve_id("EUR-OIS")
-        .build();
-
-    // Execute
-    let pv_usd = dep_usd.value(&ctx_usd, base).unwrap();
-    let pv_eur = dep_eur.value(&ctx_eur, base).unwrap();
-
-    // Validate - both should compute correctly
-    assert_eq!(pv_usd.currency(), Currency::USD);
-    assert_eq!(pv_eur.currency(), Currency::EUR);
 }
 
 /// Test that validation catches BDC-induced effective date crossover.

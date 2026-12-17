@@ -3,6 +3,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Input for the Zmijewski (1984) probit bankruptcy prediction model.",
+  "examples": [
+    {
+      "current_assets_to_current_liabilities": 2.0,
+      "net_income_to_total_assets": 0.1,
+      "total_liabilities_to_total_assets": 0.4
+    }
+  ],
   "properties": {
     "current_assets_to_current_liabilities": {
       "description": "Current Assets / Current Liabilities (current ratio / liquidity).",

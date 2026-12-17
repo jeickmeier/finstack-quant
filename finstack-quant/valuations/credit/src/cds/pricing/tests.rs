@@ -4,7 +4,7 @@
 
 use super::conventions::{date_from_hazard_time, haz_t, settlement_date, sp_cond_to};
 use super::*;
-use crate::cds::CreditDefaultSwap;
+use crate::cds::{CreditDefaultSwap, IsdaCdsSchedule};
 use crate::constants::credit;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
@@ -207,6 +207,17 @@ fn test_settlement_delay_reduces_protection_pv() {
         .expect("should succeed")
         .amount();
     assert!(pv20 < pv0);
+
+    // Both opening-day rebates settle on Monday Jan 6 (three business
+    // days after Jan 1). Delaying default cash cannot move that rebate.
+    for cds in [&cds0, &cds20] {
+        let schedule = IsdaCdsSchedule::new(cds, &disc, as_of, date!(2025 - 01 - 06))
+            .expect("explicit cash date");
+        let legs = schedule.spot_legs(&credit).expect("spot legs");
+        let expected = legs.npv(cds, engine::spread_decimal(cds).expect("coupon"), 0.0);
+        let pv = npv_full(cds, &disc, &credit, as_of).expect("clean NPV");
+        assert!((pv - expected).abs() < 1e-8);
+    }
 }
 
 #[test]
@@ -815,6 +826,28 @@ fn test_forward_start_protection_at_end_near_zero() {
 }
 
 #[test]
+fn explicit_forward_start_at_next_day_maturity_has_no_protection_interval() {
+    let (disc, credit) = create_test_curves();
+    let as_of = date!(2025 - 03 - 19);
+    let end = date!(2025 - 03 - 20);
+    let cds = create_forward_start_cds(
+        "FWD-END",
+        date!(2024 - 12 - 20),
+        end,
+        100.0,
+        0.40,
+        Some(end),
+    );
+    assert_eq!(
+        pv_protection_leg_raw(&cds, &disc, &credit, as_of).expect("protection"),
+        0.0
+    );
+    let mut spot = cds;
+    spot.protection_effective_date = None;
+    assert!(pv_protection_leg_raw(&spot, &disc, &credit, as_of).expect("spot protection") > 0.0);
+}
+
+#[test]
 fn test_forward_start_invalid_before_premium_start() {
     let as_of = Date::from_calendar_date(2025, time::Month::January, 1).expect("valid date");
     let end = as_of.add_months(60).expect("valid fixture date");
@@ -883,7 +916,7 @@ fn production_cds_option_audit_premium_frequency_and_stub_are_effective() {
 }
 
 #[test]
-fn clean_quote_accrual_is_zero_at_coupon_opening_and_includes_valuation_close() {
+fn clean_quote_accrual_includes_opening_day_at_valuation_close() {
     let cds = create_test_cds(
         "IMM-ACCRUED",
         date!(2024 - 03 - 20),
@@ -892,14 +925,27 @@ fn clean_quote_accrual_is_zero_at_coupon_opening_and_includes_valuation_close() 
         0.4,
     );
     let coupon_date = date!(2024 - 06 - 20);
-    assert_eq!(cds.clean_quote_accrual(coupon_date).expect("opening"), 0.0);
+    let next_day = date!(2024 - 06 - 21);
+    let one_day = DayCount::Act360
+        .year_fraction(coupon_date, next_day, Default::default())
+        .expect("one accrued day");
+    let two_days = DayCount::Act360
+        .year_fraction(coupon_date, date!(2024 - 06 - 22), Default::default())
+        .expect("two accrued days");
     assert_eq!(
-        cds.clean_quote_accrual(coupon_date + Duration::days(1))
-            .expect("valuation close"),
-        2.0 / 360.0
+        cds.clean_quote_accrual(date!(2024 - 06 - 19)).expect("eve"),
+        0.0
     );
     assert_eq!(
-        default_accrued_fraction(&cds, coupon_date + Duration::days(1)).expect("default cutoff"),
-        1.0 / 360.0
+        cds.clean_quote_accrual(coupon_date).expect("opening"),
+        one_day
+    );
+    assert_eq!(
+        cds.clean_quote_accrual(next_day).expect("valuation close"),
+        two_days
+    );
+    assert_eq!(
+        default_accrued_fraction(&cds, next_day).expect("default cutoff"),
+        one_day
     );
 }

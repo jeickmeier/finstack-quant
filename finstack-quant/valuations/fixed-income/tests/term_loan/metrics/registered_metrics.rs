@@ -88,29 +88,16 @@ fn metric(loan: &TermLoan, id: MetricId, key: &str) -> f64 {
 }
 
 #[test]
-fn test_all_in_rate_equals_coupon_for_plain_loan() {
-    let loan = term_loan(None, false);
-    let all_in = metric(&loan, MetricId::AllInRate, "all_in_rate");
-
-    assert!(
-        all_in.is_finite() && all_in > 0.0,
-        "all-in rate should be finite and positive, got {all_in}"
-    );
-    // A plain, fee-free, bullet 6% loan's borrower all-in cost is the coupon:
-    // the time-weighted cash cost over the constant outstanding balance.
-    assert!(
-        (all_in - 0.06).abs() < 1e-3,
-        "all-in rate for a plain 6% loan should equal the coupon, got {all_in}"
-    );
-}
-
-#[test]
 fn test_all_in_rate_unchanged_by_upfront_fee_oid_eir_captures_it() {
     // `all_in_rate` is a cash running-cost metric: it sums cash interest and
     // *periodic* fees over time-weighted outstanding and intentionally excludes
     // the one-time origination/upfront fee (which is dated at issue). So it is
     // unchanged by an upfront fee...
     let plain = metric(&term_loan(None, false), MetricId::AllInRate, "all_in_rate");
+    assert!(
+        (plain - 0.06).abs() < 1e-3,
+        "all-in rate on the fee-free 6% bullet loan should equal the coupon, got {plain}"
+    );
     let with_fee = metric(
         &term_loan(
             Some(Money::new(200_000.0, Currency::USD).expect("valid money fixture")),

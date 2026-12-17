@@ -89,13 +89,14 @@ flag "--from <stage>" help="Resume at a PR stage when earlier results and build 
 # FQ_GEN_SKIP_BUILD=1. python-examples runs last against the extension
 # python-test built. Under --full, nightly stages reuse the WASM and Python
 # builds produced in the PR tier via FQ_SKIP_BUILD=1 (rebuilding once if
-# resumed late via --from).
+# resumed late via --from). Only completed PR stages can also satisfy
+# checks in all-doc. A caller's FQ_SKIP_BUILD setting says nothing about tests.
 run = '''
   set -eu
   resume_from=${usage_from:-}
-  built_wasm=0
+  passed_wasm=0
   built_rust_tests=0
-  built_python=0
+  passed_python=0
   run_stage() {
     if [ -n "$resume_from" ]; then
       [ "$resume_from" != ":::" ] || return 0
@@ -111,7 +112,7 @@ run = '''
   run_stage pre-commit-run ::: all-audit
   if [ -z "$resume_from" ] || [ "$resume_from" = "wasm-test" ]; then
     run_stage wasm-test
-    built_wasm=1
+    passed_wasm=1
   fi
   if [ -z "$resume_from" ] || [ "$resume_from" = "rust-build-tests" ]; then
     run_stage rust-build-tests
@@ -125,7 +126,7 @@ run = '''
   run_stage rust-test
   if [ -z "$resume_from" ] || [ "$resume_from" = "python-test" ]; then
     run_stage python-test
-    built_python=1
+    passed_python=1
   fi
   run_stage python-examples
   if [ -n "$resume_from" ]; then
@@ -134,14 +135,14 @@ run = '''
   fi
 
   if [ "${usage_full:-false}" = "true" ] || [ "${usage_release:-false}" = "true" ]; then
-    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$built_wasm}" mise run all-doc
-    built_wasm=1
+    FQ_ALL_DTS_PASSED="$passed_wasm" FQ_ALL_PYTEST_PASSED="$passed_python" \
+      FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$passed_wasm}" mise run all-doc
     mise run rust-test --doctest
-    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$built_python}" mise run python-test --doctest
-    built_python=1
-    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$built_wasm}" mise run wasm-test --doctest
+    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$passed_python}" mise run python-test --doctest
+    # all-doc and the Python doctests now guarantee both builds exist.
+    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-1}" mise run wasm-test --doctest
     mise run rust-test --slow
-    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-$built_python}" mise run python-test --slow
+    FQ_SKIP_BUILD="${FQ_SKIP_BUILD:-1}" mise run python-test --slow
   fi
   if [ "${usage_release:-false}" = "true" ]; then
     mise run rust-publish-checks
@@ -270,6 +271,11 @@ if [ "${usage_slow:-false}" = "true" ]; then
   export CCM_CONSUMER_EXPORT_DIR="${CCM_CONSUMER_EXPORT_DIR:-$slow_exports/consumer}"
   export CCM_CASHFLOW_CONSUMER_EXPORT="${CCM_CASHFLOW_CONSUMER_EXPORT:-$slow_exports/cashflow-consumer}"
 fi
+# On macOS, pipe creation and setting close-on-exec are separate operations.
+# Concurrent spawns can leave a sibling holding the capture pipe after a test
+# exits. Use one Tokio worker for nextest launch coordination in all four
+# test tasks. Nextest still schedules parallel test processes and checks leaks.
+if [ "$(uname -s)" = Darwin ]; then export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"; fi
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --no-tests pass --profile slow"
 if [ "${usage_coverage:-false}" = "true" ]; then
   cargo llvm-cov clean --workspace
@@ -299,6 +305,7 @@ arg "<package>" help="Cargo package (e.g. finstack-quant-core)"
 flag "--slow" help="Run only the ignored (slow) tests"
 '''
 run = '''
+if [ "$(uname -s)" = Darwin ]; then export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"; fi
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --profile slow"
 cargo nextest run -p "${usage_package?}" --tests $ignored --no-fail-fast
 '''
@@ -311,6 +318,7 @@ arg "<test>" help="Integration test binary (e.g. valuations)"
 flag "--slow" help="Run only the ignored (slow) tests"
 '''
 run = '''
+if [ "$(uname -s)" = Darwin ]; then export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"; fi
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --profile slow"
 cargo nextest run -p "${usage_package?}" --test "${usage_test?}" $ignored --no-fail-fast
 '''
@@ -325,6 +333,7 @@ flag "--lib" help="Only library unit tests"
 flag "--slow" help="Run only the ignored (slow) tests"
 '''
 run = '''
+if [ "$(uname -s)" = Darwin ]; then export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"; fi
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --profile slow"
 if [ -n "${usage_integration:-}" ] && [ "${usage_lib:-false}" = "true" ]; then
   echo "--lib and --integration are mutually exclusive" >&2
@@ -593,7 +602,7 @@ description = "Verify the TypeScript contract types (a stage of gen-check-contra
 hide = true
 run = '''
 set -eu
-node --test --test-timeout=60000 finstack-quant-wasm/tests/scripts/prepare_schema.test.mjs
+node --test --test-timeout=60000 finstack-quant-wasm/tests/scripts/prepare_schema.test.mjs finstack-quant-wasm/tests/scripts/ccm_benchmarks.test.mjs
 node finstack-quant-wasm/scripts/generate-contract-types.mjs --check
 uv run --no-sync python scripts/sync_generated_ts_index.py --check \
   || (echo 'Generated TypeScript index is out of date'; exit 1)
@@ -705,14 +714,20 @@ uv run --no-sync python scripts/check_pyo3_no_inline_docs.py >"$tmp/pyo3-docs.ou
 p3=$!
 uv run --no-sync python scripts/check_python_input_forms.py >"$tmp/input-forms.out" 2>"$tmp/input-forms.err" &
 p4=$!
+(
+  rustc --edition 2024 --test finstack-quant-py/build/pydoc.rs -o "$tmp/pydoc-tests" \
+    && "$tmp/pydoc-tests"
+) >"$tmp/pydoc-tests.out" 2>"$tmp/pydoc-tests.err" &
+p5=$!
 
 status=0
 wait "$p1" || status=1
 wait "$p2" || status=1
 wait "$p3" || status=1
 wait "$p4" || status=1
+wait "$p5" || status=1
 
-for name in ruff api-docs pyo3-docs input-forms; do
+for name in ruff api-docs pyo3-docs input-forms pydoc-tests; do
   cat "$tmp/$name.out"
   cat "$tmp/$name.err" >&2
 done
@@ -1206,6 +1221,9 @@ run = '''
 set -eu
 if [ "${FQ_SKIP_BUILD:-0}" != "1" ]; then
   mise run wasm-build
+elif [ "${FQ_ALL_DTS_PASSED:-0}" = "1" ]; then
+  # Only this gate's unchanged web package has already passed test:dts.
+  exec npm --prefix finstack-quant-wasm run docs:lint
 fi
 exec npm --prefix finstack-quant-wasm run docs:check
 '''

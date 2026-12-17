@@ -79,17 +79,11 @@ def _market() -> MarketContext:
 
 @pytest.mark.parametrize("name", SC_ENTRY_POINTS)
 def test_entry_point_is_exported(name: str) -> None:
-    """Each entry point is present and callable."""
-    assert hasattr(instruments, name), f"{name} is not exported from the instruments module"
-    assert callable(getattr(instruments, name))
-
-
-@pytest.mark.parametrize("name", SC_ENTRY_POINTS)
-def test_entry_point_reports_the_right_module(name: str) -> None:
-    """``__module__`` must place these in the instruments namespace."""
-    assert getattr(instruments, name).__module__ == "finstack_quant.valuations.instruments", (
-        f"{name} reports the wrong __module__"
-    )
+    """Each entry point is callable in the instruments namespace."""
+    entry = getattr(instruments, name, None)
+    assert entry is not None, f"{name} is not exported from the instruments module"
+    assert callable(entry)
+    assert entry.__module__ == "finstack_quant.valuations.instruments", f"{name} reports the wrong __module__"
 
 
 def test_wasm_parity_surface_is_matched() -> None:

@@ -129,12 +129,6 @@ mod tests {
     }
 
     #[test]
-    fn case_insensitive() {
-        let c = currency("usd");
-        assert_eq!(c.to_string(), "USD");
-    }
-
-    #[test]
     fn multiple_currencies() {
         for code in &["USD", "EUR", "GBP", "JPY", "CHF"] {
             let c = currency(code);

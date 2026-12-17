@@ -1,170 +1,183 @@
-"""Every public callable must accept its documented parameter names as keywords.
+"""Check published signatures independently of successful native keyword calls.
 
-PyO3 builds the runtime ``inspect.signature`` from ``text_signature``, so a stub/AST
-comparison cannot detect a Rust parameter whose name differs from the documented one
-(e.g. ``month_number`` documented as ``month``, or the Python keyword ``from``).
-The only reliable check is to *call* each callable with each documented keyword
-and assert the failure, if any, is not "unexpected keyword argument".
+A PyO3 text signature need not describe the parser Rust actually generated.
+Replay successful examples with their arguments spelled out, using the original
+bound receiver and supplying all siblings. A negative control must reject the
+unknown keyword by name. An exception during extraction is never a pass.
 """
 
 from __future__ import annotations
 
 import ast
-import functools
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+import doctest
 import importlib
 import inspect
 from pathlib import Path
-from types import ModuleType
+from types import BuiltinMethodType, MethodDescriptorType
 from typing import Any
 
 import pytest
-from tests.stub_helpers import PACKAGE_DIR, iter_stub_files, parse_stub, public_module_for_stub
+from tests.parity.keyword_examples import additional_examples
+from tests.stub_helpers import iter_stub_files, parse_stub, public_module_for_stub
 
-UNEXPECTED = "unexpected keyword argument"
+from finstack_quant.models.credit.liability_management import LmeTerms
 
-
-class _Sentinel:
-    """Deliberately wrong-typed argument; never a valid input."""
-
-
-def _module_name_for(stub: Path) -> str:
-    rel = stub.relative_to(PACKAGE_DIR.parent).with_suffix("")
-    parts = list(rel.parts)
-    if parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts)
+type Target = Callable[..., Any]
+type Declaration = tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]
 
 
-def _params(fn: ast.FunctionDef | ast.AsyncFunctionDef, *, drop_self: bool) -> list[str]:
-    names = [a.arg for a in fn.args.args] + [a.arg for a in fn.args.kwonlyargs]
-    if drop_self and names and names[0] in {"self", "cls"}:
-        names = names[1:]
-    return names
-
-
-def _collect_from(body: list[ast.stmt], module: str, cases: list[tuple[str, str, str | None, str]]) -> None:
+def _declarations(body: list[ast.stmt], owner: str = "") -> Iterator[Declaration]:
     for node in body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if node.name.startswith("_"):
+        if isinstance(node, ast.ClassDef):
+            yield from _declarations(node.body, owner + node.name + ".")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name.startswith("_") and node.name != "__init__":
                 continue
-            cases.extend((module, node.name, None, name) for name in _params(node, drop_self=False))
-        elif isinstance(node, ast.ClassDef):
-            nested = [n for n in node.body if isinstance(n, ast.ClassDef)]
-            if nested and node.name.islower():
-                # A lower-case class used as a submodule namespace (e.g. ``class pd:``).
-                _collect_from(node.body, f"{module}.{node.name}", cases)
-                continue
-            for item in node.body:
-                if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                if item.name.startswith("_") and item.name != "__init__":
-                    continue
-                deco = {d.id if isinstance(d, ast.Name) else getattr(d, "attr", "") for d in item.decorator_list}
-                if "property" in deco or "setter" in deco:
-                    continue
-                cases.extend((module, item.name, node.name, name) for name in _params(item, drop_self=True))
+            decorators = {ast.unparse(item).split(".")[-1] for item in node.decorator_list}
+            if not decorators.intersection({"property", "setter", "deleter"}):
+                yield owner + node.name, node
 
 
 def _stubs_by_module() -> dict[str, list[Path]]:
-    grouped: dict[str, list[Path]] = {}
+    grouped = defaultdict(list)
     for stub in iter_stub_files(exclude_reporting=True):
-        grouped.setdefault(public_module_for_stub(stub), []).append(stub)
-    return grouped
+        grouped[public_module_for_stub(stub)].append(stub)
+    return dict(grouped)
 
 
-def _lookup(mod: ModuleType, name: str) -> Any:
-    """Find ``name`` on ``mod`` or on any submodule it exposes (one level)."""
-    obj = getattr(mod, name, None)
-    if obj is not None:
-        return obj
-    for attr in dir(mod):
-        sub = getattr(mod, attr, None)
-        if inspect.ismodule(sub) and sub.__name__.startswith(mod.__name__):
-            obj = getattr(sub, name, None)
-            if obj is not None:
-                return obj
-    return None
+STUBS = _stubs_by_module()
 
 
-def _import(module: str) -> ModuleType:
-    """Import ``module``; a private stub fragment resolves to the public module above it."""
-    parts = module.split(".")
-    private = next((i for i, part in enumerate(parts) if i and part.startswith("_")), None)
-    return importlib.import_module(".".join(parts[:private]))
+def _inventory() -> dict[str, dict[str, dict[str, ast.arg]]]:
+    """Only named positional-or-keyword and keyword-only inputs belong here."""
+    result = defaultdict(dict)
+    for module, stubs in STUBS.items():
+        for name, fn in (decl for stub in stubs for decl in _declarations(parse_stub(stub).body)):
+            args = [*fn.args.args, *fn.args.kwonlyargs]
+            if "." in name and args and args[0].arg in {"self", "cls"}:
+                args = args[1:]
+            if args:
+                assert name not in result[module], f"duplicate declaration {module}.{name}"
+                result[module][name] = {arg.arg: arg for arg in args}
+    return dict(result)
 
 
-# One lookup and one signature per callable, shared by its parameter cases.
-@functools.cache
-def _resolve(module: str, func: str, cls: str | None) -> Any:
-    mod = _import(module)
-    if cls is None:
-        return _lookup(mod, func)
-    klass = _lookup(mod, cls)
-    if klass is None:
-        return None
-    if func == "__init__":
-        return klass
-    return getattr(klass, func, None)
+DECLARATIONS = _inventory()
 
 
-@functools.cache
-def _runtime_names(module: str, func: str, cls: str | None) -> frozenset[str] | ValueError:
-    """Runtime parameter names of a resolved callable, or the error ``inspect`` raised."""
-    try:
-        return frozenset(inspect.signature(_resolve(module, func, cls)).parameters)
-    except ValueError as exc:
-        return exc
+def _resolve(module: str, name: str) -> Target:
+    target = importlib.import_module(module)
+    for part in name.removesuffix(".__init__").split("."):
+        target = getattr(target, part)
+    assert callable(target), f"{module}.{name}"
+    return target
 
 
-_STUBS_BY_MODULE = _stubs_by_module()
-_MODULES = sorted(_STUBS_BY_MODULE)
+def test_keyword_signature_inventory() -> None:
+    """Require public resolution and keyword-capable parameters independently of examples."""
+    assert set(DECLARATIONS["finstack_quant.analytics"]["Performance.cagr"]) == {"day_count", "ctx"}
+    assert "value" in DECLARATIONS["finstack_quant.valuations.instruments"]["BondBuilder.id"]
+    for module, declarations in DECLARATIONS.items():
+        for name, args in declarations.items():
+            signature = inspect.signature(_resolve(module, name))
+            keyword_names = {
+                p.name for p in signature.parameters.values() if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+            }
+            assert args.keys() <= keyword_names, f"{module}.{name}: missing {args.keys() - keyword_names}"
 
 
-@pytest.mark.parametrize("module", _MODULES)
+class _ByKeyword(ast.NodeTransformer):
+    """Wrap calls in the examples, keeping evaluation order and the actual receiver."""
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        self.generic_visit(node)
+        node.args.insert(0, node.func)
+        node.func = ast.Name("_by_keyword", ast.Load())
+        return node
+
+
+def _examples(stub: Path) -> Iterator[str]:
+    parser = doctest.DocTestParser()
+    for node in ast.walk(parse_stub(stub)):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        doc = ast.get_docstring(node)
+        if doc and ">>>" in doc:
+            # Intentional errors are tested by the doctest runner. They cannot prove acceptance.
+            yield "\n".join(
+                ex.source for ex in parser.get_examples(doc) if not ex.exc_msg and not ex.options.get(doctest.SKIP)
+            )
+
+
+def _exercise(target: Target, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Any, set[str]]:
+    """Require an informative refusal and a valid call with precisely the same siblings."""
+    call = inspect.signature(target).bind(*args, **kwargs)
+    # LME fields depend on the chosen transaction. Supplying an absent field is invalid.
+    if target is not LmeTerms:
+        call.apply_defaults()
+    # Ellipsis denotes a Rust default with no Python literal equivalent.
+    fields = {name: value for name, value in call.arguments.items() if value is not ...}
+    if fields:
+        typo = f"{next(iter(fields))}_misspelled"
+        with pytest.raises((TypeError, ValueError), match=typo):
+            target(**fields, **{typo: True})
+    return target(**fields), set(fields)
+
+
+class _Calls:
+    def __init__(self, module: str) -> None:
+        self.module = module
+        self.samples: dict[str, Any] = {}
+        self.declarations = DECLARATIONS[module]
+        self.pending = {_resolve(module, name): set(args) for name, args in self.declarations.items()}
+        assert len(self.pending) == len(self.declarations), f"duplicate native targets in {module}"
+
+    def __call__(self, target: Target, /, *args: Any, **kwargs: Any) -> Any:
+        native = target
+        # Only the descriptor is used for look-up. Invoke the bound method.
+        if isinstance(target, BuiltinMethodType) and type(target.__self__).__module__ == self.module:
+            native = getattr(type(target.__self__), target.__name__)
+        if isinstance(native, (type, MethodDescriptorType, BuiltinMethodType)) and self.pending.get(native):
+            value, used = _exercise(target, args, kwargs)
+            self.pending[native] -= used
+        else:
+            value = target(*args, **kwargs)
+        if type(value).__module__ == self.module:
+            self.samples.setdefault(type(value).__name__, value)
+        self.restore(value)
+        return value
+
+    def restore(self, value: Any) -> None:
+        """Use a real serialized result for loaders with no positive example of their own."""
+        owner = type(value)
+        if owner.__module__ == self.module and self.pending.get(getattr(owner, "from_json", None)):
+            self(owner.from_json, value.to_json())
+
+    def replay(self) -> None:
+        module = importlib.import_module(self.module)
+        seen = set()
+        for stub in STUBS[self.module]:
+            for source in _examples(stub):
+                if not source or source in seen:
+                    continue
+                seen.add(source)
+                tree = _ByKeyword().visit(ast.parse(source))
+                # The examples have their own line numbers. Like doctest, use a
+                # synthetic filename so coverage doesn't attribute them to stub declarations.
+                code = compile(ast.fix_missing_locations(tree), f"<doctest {stub}>", "exec")
+                exec(code, dict(vars(module), _by_keyword=self))
+
+    def missing(self) -> dict[str, list[str]]:
+        return {
+            name: sorted(unused) for name in self.declarations if (unused := self.pending[_resolve(self.module, name)])
+        }
+
+
+@pytest.mark.parametrize("module", sorted(DECLARATIONS))
 def test_documented_keyword_is_accepted(module: str) -> None:
-    """Every public callable in ``module`` accepts its documented parameter names as keywords."""
-    cases: list[tuple[str, str, str | None, str]] = []
-    for stub in _STUBS_BY_MODULE[module]:
-        tree = parse_stub(stub)
-        _collect_from(tree.body, _module_name_for(stub), cases)
-
-    mismatches: list[str] = []
-    for stub_module, func, cls, param in cases:
-        qualname = f"{stub_module}.{cls + '.' if cls else ''}{func}"
-        target = _resolve(stub_module, func, cls)
-        if target is None:
-            mismatches.append(f"public declaration {qualname} is absent at runtime")
-            continue
-        if param in {"args", "kwargs"}:
-            continue
-        # 1. The runtime signature must parse (a Rust parameter named after a Python
-        #    keyword such as ``from`` makes ``text_signature`` unparseable).
-        runtime_names = _runtime_names(stub_module, func, cls)
-        if isinstance(runtime_names, ValueError):
-            mismatches.append(f"{qualname}: runtime signature invalid: {runtime_names}")
-            continue
-        # 2. The documented name must be present in the runtime signature.
-        if runtime_names and param not in runtime_names and "kwargs" not in runtime_names:
-            mismatches.append(f"{qualname}: stub parameter {param!r} not in runtime signature {sorted(runtime_names)}")
-            continue
-        # 3. Calling by keyword must not be rejected (catches text_signature overrides
-        #    that disagree with the Rust parameter name).
-        # Unbound instance methods need a receiver; pass a sentinel positionally so
-        # PyO3 reaches keyword parsing (receiver type errors are reported separately).
-        try:
-            if (
-                cls is not None
-                and func != "__init__"
-                and (inspect.ismethoddescriptor(target) or inspect.isfunction(target))
-            ):
-                target(_Sentinel(), **{param: _Sentinel()})
-            else:
-                target(**{param: _Sentinel()})
-        except TypeError as exc:
-            msg = str(exc)
-            if UNEXPECTED in msg:
-                mismatches.append(f"{qualname} rejects keyword {param!r}: {msg}")
-        except Exception:  # noqa: BLE001 - any other failure means the keyword was accepted
-            pass
-
-    assert not mismatches, f"{module}: {len(mismatches)} keyword-call mismatch(es):\n" + "\n".join(mismatches)
+    calls = _Calls(module)
+    calls.replay()
+    additional_examples(calls)
+    assert not (missing := calls.missing()), f"{module}: no successful keyword example for {missing}"

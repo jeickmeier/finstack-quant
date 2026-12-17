@@ -3,6 +3,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Input ratios for the Altman Z''-Score (non-manufacturing firms).",
+  "examples": [
+    {
+      "book_equity_to_total_liabilities": 1.5,
+      "ebit_to_total_assets": 0.15,
+      "retained_earnings_to_total_assets": 0.2,
+      "working_capital_to_total_assets": 0.1
+    }
+  ],
   "properties": {
     "book_equity_to_total_liabilities": {
       "description": "X4: Book Value of Equity / Book Value of Total Liabilities.",
