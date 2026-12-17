@@ -2,18 +2,37 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+import polars as pl
+
 from finstack_quant._wire.econ import (
+    ArdlFit,
+    ArdlPrediction,
+    ArdlPredictionSpec,
+    ArdlSimulation,
+    ArdlSimulationSpec,
+    ArdlSpec,
+    CombinationResult,
+    CombinationSpec,
+    ConditionalVarFit,
+    ConditionalVarSpec,
     EventEvaluation,
     EventEvaluationSpec,
     ExplanationSpec,
     ForecastEvaluation,
     ForecastEvaluationSpec,
     ForecastExplanation,
-    ForecastRun,
-    QuarterlyForecastSpec,
+    NowcastFit,
+    NowcastSpec,
     Sample,
     SampleSpec,
 )
+from finstack_quant.core.math.stats import MatrixInput
 
 def sample(spec: SampleSpec) -> Sample:
     """Select the latest available panel records and compute exact-period changes.
@@ -87,70 +106,43 @@ def sample(spec: SampleSpec) -> Sample:
     """
     ...
 
-def forecast(spec: QuarterlyForecastSpec) -> ForecastRun:
-    """Generate borrower forecasts from the releases available at each decision.
+def ardl(
+    x: MatrixInput,
+    y: Sequence[float | None] | npt.NDArray[Any] | pd.Series | pl.Series,
+    periods: Sequence[int] | npt.NDArray[Any] | pd.Series | pl.Series,
+    spec: ArdlSpec,
+) -> ArdlFit:
+    """Select and fit a stationary quarterly ARDL equation by BIC on one common sample.
 
     Parameters
     ----------
-    spec : QuarterlyForecastSpec
-        Supply issuers, models, decisions, targets and historical releases in one
-        reporting basis per series name. Each decision has a unique ID, a recurring
-        slot, an origin fiscal quarter ordinal (Q1 divisible by four) and distinct
-        horizons of 0 to 40 quarters from that origin. Zero requests a current or
-        post-close estimate. Forward horizons need a decision by the origin close
-        and fiscal ends in calendar. Dates are signed days since 1970-01-01. The
-        inclusive cutoff must precede the decision, which must precede the first
-        actual release.
-
-        Use external guidance names or the built-in models "seasonal", "arima",
-        "dynamic", "nardl", "pooled", "mixed", "within" and "quantile". Model names must be distinct
-        and cannot be "__proto__". Seasonal uses the corresponding quarter one year
-        earlier. Training expands by default or uses window quarters. Supply membership
-        for peer comparisons. Panel fits cluster by issuer by default. Set two_way for
-        issuer and period clustering. The optional direct quantile bootstrap requires
-        at least two replications. When clustering, give one code per calendar row.
-
-        List macro drivers in path order and supply their releases under entity "macro".
-        The VAR lag limit max_lags defaults to one. Optional nowcast uses monthly
-        indicators. For a mixed-frequency factor fit set nowcast.factor, supply the measurement
-        rules in factor.series and leave nowcast.rules empty. Bridge or factor uncertainty requires matching months and
-        lags. Inspect nowcast.attempts for each historical cutoff, first-release IDs,
-        status and exclusion reason. A comparable failed refit withholds covariance
-        and dependent simulation while preserving the current nowcast. Supply
-        previous_cutoff on a decision for revisions, news and refit contributions
-        or an update_reason. Scenario restrictions supply levels or additive changes in driver
-        units, with variance in squared units. Zero variance fixes the coordinate.
-        Optional simulation needs an unsigned 32-bit seed and at least two replications.
-        It omits paths unless retain_draws is true. Combine named models with "equal"
-        or "inverse_mse" weights. The combination window defaults to eight matched
-        decisions. A distributional combination requires simulated dynamic and pooled
-        forecasts. Actual release policy is "latest" by default or "first".
+    x : MatrixInput
+        Finite driver matrix in row order, matching ``spec["names"]``.
+    y : Sequence[float | None] | npt.NDArray[Any] | pd.Series | pl.Series
+        Outcome observations aligned with ``x``; ``None`` denotes a missing quarter.
+    periods : Sequence[int] | npt.NDArray[Any] | pd.Series | pl.Series
+        Strictly increasing integer fiscal quarter ordinals aligned with ``x`` and ``y``.
+        Periods divisible by four represent fiscal Q1 when ``seasonal`` is enabled.
+    spec : ArdlSpec
+        Driver labels, candidate lag orders ``(p, q)``, optional quarterly seasonality flag,
+        and optional inclusive ``start`` quarter ordinal.
 
     Returns
     -------
-    ForecastRun
-        Decisions retain selected sources, fitted model diagnostics and driver paths.
-        A decision's source_ids cover its latest snapshot. Each fit's evidence.kind
-        selects a dynamic equation, panel estimates or a direct quantile fit.
-        For direct quantiles, evidence.lineage records features, labels and current
-        as zero-based positions in its release_ids. Look up these IDs in the supplied archive.
-        Historical exclusion reasons follow the input calendar order.
-        Each row's point holds the schedule ID, model, issue day, value in target
-        units, quantiles and crossing flag. An unsupported point has a None value
-        and a reason. The row records source_available separately from issue day
-        and reserves distribution for simulation diagnostics. Pass the selected
-        points as forecasts to evaluate_forecasts with schedule, actuals, model
-        order and scoring date. Keep base releases in actuals alongside outcomes.
+    ArdlFit
+        Selected stable order, terms, regression coefficients, design rank, dated
+        residuals ``(period, residual)``, excluded quarters, autoregressive spectral
+        radius, and common-sample candidate BIC scores.
 
     Raises
     ------
     TypeError
-        The specification is not a dictionary or contains a value that cannot be serialized.
+        An argument has an incompatible container, non-numeric outcome or non-integer period.
     ValueError
-        Issuers, names, dates, model choices, sample controls or release values are
-        invalid or the request exceeds the workspace limit.
+        Inputs are masked, misaligned, lack a common sample with positive residual variance, or
+        no candidate order yields stationary outcome dynamics.
     RuntimeError
-        A numerical result cannot be represented in finite precision.
+        The regression solve or covariance computation fails.
 
     Sources
     -------
@@ -159,36 +151,301 @@ def forecast(spec: QuarterlyForecastSpec) -> ForecastRun:
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> run = econ.forecast({
-    ...     "issuers": ["A"],
-    ...     "decisions": [
-    ...         {
-    ...             "id": "q1",
-    ...             "origin": 4,
-    ...             "period_end": 50,
-    ...             "decision": 49,
-    ...             "cutoff": 48,
-    ...             "slot": "close",
-    ...             "horizons": [0],
-    ...         }
+    >>> x = [[float((t * 3 + 1) % 7)] for t in range(12)]
+    >>> y = [1.0 + 0.4 * (t % 5) + 0.5 * x[t][0] for t in range(12)]
+    >>> fit = econ.ardl(x, y, list(range(12)), {"names": ["orders"], "orders": [{"p": 1, "q": 0}]})
+    >>> fit["order"], len(fit["residuals"]) > 0
+    ({'p': 1, 'q': 0}, True)
+    """
+    ...
+
+def predict_ardl(fit: ArdlFit, spec: ArdlPredictionSpec) -> ArdlPrediction:
+    """Project deterministic conditional mean forecasts forward from a fitted ARDL equation.
+
+    Parameters
+    ----------
+    fit : ArdlFit
+        Frozen ARDL fit returned by :func:`ardl`.
+    spec : ArdlPredictionSpec
+        Observed ``(period, value)`` outcome history anchoring the recursion, historical and
+        projected ``(period, values)`` driver rows in fitted driver order, and inclusive
+        terminal quarter ordinal ``end`` strictly after the last observed outcome.
+
+    Returns
+    -------
+    ArdlPrediction
+        Chronological projected quarter ordinals and conditional mean forecasts in target units.
+
+    Raises
+    ------
+    TypeError
+        ``fit`` or ``spec`` is not a dictionary or contains an unserializable field.
+    ValueError
+        History or drivers are incomplete, nonfinite, duplicated, or ``end`` does not follow
+        the last released outcome.
+    RuntimeError
+        The dynamic recursion overflows finite precision.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-forecast
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [[float((t * 3 + 1) % 7)] for t in range(12)]
+    >>> y = [1.0 + 0.4 * (t % 5) + 0.5 * x[t][0] for t in range(12)]
+    >>> fit = econ.ardl(x, y, list(range(12)), {"names": ["orders"], "orders": [{"p": 1, "q": 0}]})
+    >>> pred = econ.predict_ardl(fit, {"history": [(11, 5.0)], "drivers": [(11, [3.0]), (12, [4.0])], "end": 12})
+    >>> pred["periods"], len(pred["mean"])
+    ([12], 1)
+    """
+    ...
+
+def nowcast(spec: NowcastSpec) -> NowcastFit:
+    """Estimate quarterly bridge equations on ragged monthly indicators with vintage matching.
+
+    Parameters
+    ----------
+    spec : NowcastSpec
+        Target series names, quarterly and monthly release archives, bridge aggregation rules
+        (or optional ``factor`` mixed-frequency factor specification paired with empty ``rules``),
+        requested quarter range ``first``..``last``, closing day ``period_end``, inclusive
+        information ``cutoff`` in epoch days (plus optional ``previous_cutoff`` for revision
+        attribution), minimum training history (at least 4), and minimum error sample (at least 2).
+
+    Returns
+    -------
+    NowcastFit
+        Means ordered by quarter then target, optional row-major joint sample covariance, optional
+        fitted dynamic factor state ``factor``, per-row equation diagnostics and update
+        breakdowns, historical refit ``attempts`` with first-release IDs and statuses, matured
+        error count, included and excluded error periods, and any unavailability reason.
+
+    Raises
+    ------
+    TypeError
+        ``spec`` is not a dictionary or contains an unserializable value.
+    ValueError
+        Labels, cutoffs, dates, rules, aggregation weights, or sample thresholds are invalid or
+        exceed workspace bounds.
+    RuntimeError
+        Bridge regression or covariance estimation cannot be represented finitely.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-forecast
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> releases = [
+    ...     {
+    ...         "id": f"q-{p}",
+    ...         "entity": "macro",
+    ...         "name": "output",
+    ...         "period": p,
+    ...         "period_end": p * 90,
+    ...         "available": p * 90 + 10,
+    ...         "value": 1.5 + 0.3 * ((3 * p + 2) % 7 + 1) + 0.2 * (p % 4),
+    ...     }
+    ...     for p in range(9)
+    ... ]
+    >>> monthly = [
+    ...     {
+    ...         "id": f"ord-{p}-1",
+    ...         "name": "orders",
+    ...         "period": p,
+    ...         "month": 1,
+    ...         "available": p * 90 - 40,
+    ...         "value": float((3 * p + 2) % 7 + 1),
+    ...     }
+    ...     for p in range(9)
+    ... ]
+    >>> fit = econ.nowcast({
+    ...     "entity": "macro",
+    ...     "targets": ["output"],
+    ...     "releases": releases,
+    ...     "monthly": monthly,
+    ...     "rules": [
+    ...         {"target": "output", "indicator": "orders", "aggregation": "sum", "weights": None, "growth": False}
     ...     ],
-    ...     "targets": [{"name": "fcf", "unit": "USD", "higher_better": True}],
-    ...     "releases": [
-    ...         {
-    ...             "id": "r",
-    ...             "entity": "A",
-    ...             "name": "fcf",
-    ...             "period": 0,
-    ...             "period_end": 1,
-    ...             "available": 2,
-    ...             "value": 12.0,
-    ...         }
-    ...     ],
-    ...     "models": ["seasonal"],
+    ...     "first": 8,
+    ...     "last": 8,
+    ...     "period_end": 720,
+    ...     "cutoff": 710,
+    ...     "min_history": 4,
+    ...     "min_errors": 2,
     ... })
-    >>> points = [row["point"] for row in run["rows"]]
-    >>> points[0]["value"]
-    12.0
+    >>> len(fit["means"]), fit["rows"][0]["period"], fit["rows"][0]["target"]
+    (1, 8, 'output')
+    """
+    ...
+
+def conditional_var(spec: ConditionalVarSpec) -> ConditionalVarFit:
+    """Fit a quarterly VAR by BIC and condition baseline paths on driver scenarios.
+
+    Parameters
+    ----------
+    spec : ConditionalVarSpec
+        Driver series names, consecutive released ``(period, values)`` quarterly history,
+        optional joint Gaussian prior moments covering pending quarters through ``current``,
+        decision ordinal ``current``, terminal ordinal ``end >= current``, BIC lag cap
+        ``max_lags`` (default 1), and named scenario restrictions with hard (``variance=0``)
+        or noisy guidance in driver units.
+
+    Returns
+    -------
+    ConditionalVarFit
+        Baseline ``"base"`` macro path followed by successfully conditioned scenario paths and
+        diagnostic warnings for scenario sets that could not be conditioned.
+
+    Raises
+    ------
+    TypeError
+        ``spec`` is not a dictionary or contains an unserializable value.
+    ValueError
+        History has gaps or nonfinite entries, prior moments are invalid or incompatible, no
+        stationary VAR order exists, or scenario keys collide.
+    RuntimeError
+        Gaussian conditioning or matrix factorization fails numerically.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-forecast
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> fit = econ.conditional_var({
+    ...     "names": ["orders"],
+    ...     "history": [(t, [((t * 3 + 1) % 7) * 0.01]) for t in range(1, 13)],
+    ...     "current": 12,
+    ...     "end": 13,
+    ...     "max_lags": 1,
+    ...     "scenarios": [
+    ...         {
+    ...             "name": "stress",
+    ...             "restrictions": [
+    ...                 {
+    ...                     "driver": "orders",
+    ...                     "horizon": 1,
+    ...                     "unit": "decimal",
+    ...                     "value": -0.01,
+    ...                     "relative": True,
+    ...                     "variance": 0.0,
+    ...                 }
+    ...             ],
+    ...         }
+    ...     ],
+    ... })
+    >>> [p["name"] for p in fit["paths"]]
+    ['base', 'stress']
+    """
+    ...
+
+def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
+    """Estimate forecast combination weights and aggregate point or empirical mixture forecasts.
+
+    Parameters
+    ----------
+    spec : CombinationSpec
+        Combination rule (``"equal"`` or ``"inverse_mse"``, window length, distribution flag),
+        historical ``(decision, actual, forecasts)`` tuples, optional current point forecasts,
+        optional per-model predictive draws, and optional quantile levels in ``(0, 1)``
+        (defaulting to ``[0.1, 0.5, 0.9]`` when draws are supplied).
+
+    Returns
+    -------
+    CombinationResult
+        Estimated weights, model MSEs, retained and excluded decisions, combined point estimate,
+        mixture quantiles, and negative-outcome probability when available.
+
+    Raises
+    ------
+    TypeError
+        ``spec`` is not a dictionary or contains an unserializable value.
+    ValueError
+        Model names, window, probabilities, history decisions, forecasts, or draws are invalid.
+    RuntimeError
+        MSE or mixture summary computation overflows finite precision.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-forecast
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> result = econ.combine_forecasts({
+    ...     "combination": {"models": ["m1", "m2"], "method": "inverse_mse", "window": 2, "distribution": True},
+    ...     "history": [
+    ...         {"decision": 10, "actual": 3.0, "forecasts": [4.0, 5.0]},
+    ...         {"decision": 20, "actual": 3.0, "forecasts": [4.0, 5.0]},
+    ...     ],
+    ...     "current": [10.0, 6.0],
+    ...     "draws": [[9.0, 11.0], [5.0, 7.0]],
+    ...     "probabilities": [0.25, 0.5, 0.75],
+    ... })
+    >>> round(result["fit"]["weights"][0], 2), round(result["point"], 2)
+    (0.8, 9.2)
+    """
+    ...
+
+def simulate_ardl(spec: ArdlSimulationSpec) -> ArdlSimulation:
+    """Simulate predictive ARDL distributions combining Gaussian macro draws and block shocks.
+
+    Parameters
+    ----------
+    spec : ArdlSimulationSpec
+        Frozen :func:`ardl` fit, observed outcome history, historical pre-scenario driver rows,
+        joint ``MacroPath`` covering pending and forecast quarters through ``end``, optional
+        historical VAR macro innovations for dependence checks, and simulation controls
+        (``seed``, ``replications >= 2``, ``retain_draws``).
+
+    Returns
+    -------
+    ArdlSimulation
+        Chronological forecast steps with ``p10``, ``p50``, ``p90``, negative outcome shares,
+        draw diagnostics, and optional residual-dependence summary.
+
+    Raises
+    ------
+    TypeError
+        ``spec`` is not a dictionary or contains an unserializable value.
+    ValueError
+        The fit, history, macro path coverage, covariance, residual blocks, or simulation
+        options are invalid.
+    RuntimeError
+        Covariance factorization or simulated path evaluation fails numerically.
+
+    Sources
+    -------
+    docs/REFERENCES.md#econ-forecast
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [[float((t * 3 + 1) % 7)] for t in range(12)]
+    >>> y = [1.0 + 0.4 * (t % 5) + 0.5 * x[t][0] for t in range(12)]
+    >>> fit = econ.ardl(x, y, list(range(12)), {"names": ["orders"], "orders": [{"p": 1, "q": 0}]})
+    >>> path = econ.conditional_var({
+    ...     "names": ["orders"],
+    ...     "history": [(t, x[t]) for t in range(12)],
+    ...     "current": 11,
+    ...     "end": 12,
+    ...     "max_lags": 1,
+    ... })["paths"][0]
+    >>> sim = econ.simulate_ardl({
+    ...     "fit": fit,
+    ...     "history": [(11, 5.0)],
+    ...     "drivers": [],
+    ...     "path": path,
+    ...     "end": 12,
+    ...     "simulation": {"seed": 42, "replications": 8, "retain_draws": False},
+    ... })
+    >>> sim["steps"][0]["period"], sim["steps"][0]["distribution"]["replications"]
+    (12, 8)
     """
     ...
 
@@ -216,11 +473,12 @@ def explain_forecast(spec: ExplanationSpec) -> ForecastExplanation:
     Returns
     -------
     ForecastExplanation
-        Original blend and model contributions in target units. Change is updated
-        minus original, decomposed into revisions, news, assumptions, refit, reweighting
-        and membership changes. Errors are forecast minus actual. Reruns separate driver
-        and borrower errors. Missing reruns leave the corresponding error unattributed.
-        The release revision equals first minus latest actual. Unavailable totals are None.
+        Original blend and per-model contributions in target units. When requested, ``"update"``
+        reports the later forecast and sequential change decomposed into ``"revisions"``,
+        ``"news"``, ``"assumptions"``, ``"refit"``, ``"reweight"`` and ``"membership"``,
+        while ``"error"`` reports ``"first_error"``, optional ``"latest_error"`` (forecast minus
+        actual), ``"driver_error"``, ``"residual_error"``, ``"unattributed"`` and release
+        ``"revision"`` (first minus latest actual). Absent sections are ``None``.
 
     Raises
     ------
@@ -248,7 +506,7 @@ def explain_forecast(spec: ExplanationSpec) -> ForecastExplanation:
     ...     ],
     ...     "actual": {"first": 4, "first_day": 20, "latest": 3, "latest_day": 30},
     ... })
-    >>> round(report["forecast"], 2), round(report["latest_error"], 2)
+    >>> round(report["forecast"], 2), round(report["error"]["latest_error"], 2)
     (9.2, 6.2)
     """
     ...

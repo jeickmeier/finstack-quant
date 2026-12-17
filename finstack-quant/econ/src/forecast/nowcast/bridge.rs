@@ -1,6 +1,9 @@
-use super::factor::{self, NowcastFactors};
-use crate::{check_workspace, forecast::Release};
+//! Vintage-matched quarterly bridge regressions. A partial monthly subtotal
+//! is a separate predictor fitted on the same subset of historical months.
+//! Replay errors reuse the current eligible equations, target lags and month positions.
 
+use super::factor::{self, NowcastFactors};
+use crate::{check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -11,6 +14,36 @@ use finstack_quant_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Fiscal period with an explicit closing day. Consecutive quarters differ by one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FiscalPeriod {
+    /// Fiscal quarter ordinal, with Q1 divisible by four.
+    pub period: i32,
+    /// Final day of this quarter in days since 1970-01-01.
+    pub period_end: i32,
+}
+
+/// One observed scalar, possibly revising an earlier release of the same series.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Release {
+    /// Unique source ID, stable under input reordering.
+    pub id: String,
+    /// Issuer key, or `macro` for a common economic series.
+    pub entity: String,
+    /// Series name. Keep one unit and accounting basis per name.
+    pub name: String,
+    /// Fiscal quarter being measured.
+    pub period: i32,
+    /// Final day covered, in days since 1970-01-01.
+    pub period_end: i32,
+    /// First publication day of this version, in days since 1970-01-01.
+    pub available: i32,
+    /// Observation in the declared series units, with genuine zeros retained.
+    pub value: f64,
+}
 
 /// One vintage of an indicator already mapped to a fiscal quarter by date.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -59,10 +92,16 @@ pub struct BridgeRule {
     pub growth: bool,
 }
 
-/// Point-in-time bridge inputs shared by decisions on one fiscal calendar.
+/// Point-in-time bridge inputs for nowcasting one entity across one or two quarters.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NowcastSpec {
+    /// Entity key matching the target quarterly `releases` (for example `"macro"`).
+    pub entity: String,
+    /// Distinct nonblank target series names in output row order.
+    pub targets: Vec<String>,
+    /// Quarterly outcome releases including historical vintages and revisions.
+    pub releases: Vec<Release>,
     /// Use jointly estimated monthly factors with an empty rules list. Omit for bridges.
     #[serde(default)]
     pub factor: Option<NowcastFactors>,
@@ -70,6 +109,23 @@ pub struct NowcastSpec {
     pub monthly: Vec<MonthlyRelease>,
     /// Distinct target and indicator pairs. Each eligible equation gets one vote.
     pub rules: Vec<BridgeRule>,
+    /// Optional fiscal calendar mapping quarter ordinals to closing days.
+    #[serde(default)]
+    pub calendar: Vec<FiscalPeriod>,
+    /// First requested fiscal quarter ordinal (`last` or `last - 1`).
+    pub first: i32,
+    /// Last requested fiscal quarter ordinal.
+    pub last: i32,
+    /// Closing day of `last` in whole days since 1970-01-01.
+    pub period_end: i32,
+    /// Inclusive information cutoff in whole days since 1970-01-01.
+    pub cutoff: i32,
+    /// Optional earlier cutoff strictly before `cutoff` for revision attribution.
+    #[serde(default)]
+    pub previous_cutoff: Option<i32>,
+    /// Optional fixed training window in fiscal quarters. Omit for an expanding sample.
+    #[serde(default)]
+    pub window: Option<usize>,
     /// Minimum eligible quarterly outcomes per equation, at least four.
     pub min_history: usize,
     /// Minimum aligned prior forecast errors for sample covariance, at least two.
@@ -105,7 +161,7 @@ pub struct BridgeEquation {
 /// Sequential decomposition of a change in the same quarterly target.
 /// The old training cutoff is held through the news step. A change of
 /// visible months uses the corresponding historical slot under that cutoff.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BridgeUpdate {
     /// Estimate at the previous information cutoff.
@@ -228,30 +284,27 @@ impl NowcastFit {
     }
 }
 
-pub(crate) struct NowcastRequest<'a> {
-    pub calendar: &'a [crate::FiscalPeriod],
-    pub first: i32,
-    pub last: i32,
-    pub cutoff: i32,
-    pub period_end: i32,
-    pub previous_cutoff: Option<i32>,
-    pub window: Option<usize>,
-}
-
 pub(crate) fn validate(spec: &NowcastSpec) -> Result<()> {
     check_workspace(
         spec.monthly
             .len()
             .saturating_add(spec.rules.len())
+            .saturating_add(spec.releases.len())
+            .saturating_add(spec.calendar.len())
             .saturating_mul(32),
     )?;
-    if spec.rules.is_empty() != spec.factor.is_some() || spec.min_history < 4 || spec.min_errors < 2
+    if spec.entity.trim().is_empty()
+        || spec.targets.is_empty()
+        || spec.rules.is_empty() != spec.factor.is_some()
+        || spec.min_history < 4
+        || spec.min_errors < 2
     {
         return Err(Error::Validation(
-            "Select bridge rules or factors with at least four training quarters and two prior errors"
+            "Bridge equations require entity, targets, either rules or factors, at least four training quarters and two prior errors"
                 .into(),
         ));
     }
+    check_names(&spec.targets, false)?;
     let mut pairs = BTreeSet::new();
     for rule in &spec.rules {
         if rule.target.trim().is_empty()
@@ -281,6 +334,51 @@ pub(crate) fn validate(spec: &NowcastSpec) -> Result<()> {
         {
             return Err(Error::Validation(
                 "Invalid monthly indicator, duplicate ID or ambiguous release day".into(),
+            ));
+        }
+    }
+    let mut ends = BTreeMap::new();
+    for period in &spec.calendar {
+        if ends.insert(period.period, period.period_end).is_some() {
+            return Err(Error::Validation(
+                "Duplicate fiscal period in nowcast calendar".into(),
+            ));
+        }
+    }
+    if ends
+        .get(&spec.last)
+        .is_some_and(|&end| end != spec.period_end)
+    {
+        return Err(Error::Validation(
+            "Nowcast period_end disagrees with fiscal calendar".into(),
+        ));
+    }
+    let mut release_ids = BTreeSet::new();
+    let mut release_keys = BTreeSet::new();
+    for row in &spec.releases {
+        if row.id.trim().is_empty()
+            || row.entity.trim().is_empty()
+            || row.name.trim().is_empty()
+            || !row.value.is_finite()
+            || !release_ids.insert(&row.id)
+            || !release_keys.insert((&row.entity, &row.name, row.period, row.available))
+        {
+            return Err(Error::Validation(
+                "Invalid quarterly release, duplicate ID or ambiguous release day".into(),
+            ));
+        }
+        if let Some(&end) = ends.get(&row.period) {
+            if end != row.period_end {
+                return Err(Error::Validation(
+                    "Inconsistent quarterly period ends".into(),
+                ));
+            }
+        } else {
+            ends.insert(row.period, row.period_end);
+        }
+        if row.period == spec.last && row.period_end != spec.period_end {
+            return Err(Error::Validation(
+                "Nowcast period_end disagrees with quarterly releases".into(),
             ));
         }
     }
@@ -330,29 +428,25 @@ pub(super) struct Archive<'a> {
 }
 
 impl<'a> Archive<'a> {
-    fn new(
-        spec: &'a NowcastSpec,
-        releases: &'a [Release],
-        entity: &str,
-        request: &NowcastRequest<'_>,
-    ) -> Result<Self> {
-        let cutoff = request.cutoff;
+    fn new(spec: &'a NowcastSpec) -> Result<Self> {
+        let cutoff = spec.cutoff;
         let mut data = Self {
             spec,
-            window: request.window.map(u32::try_from).transpose().map_err(|_| {
+            window: spec.window.map(u32::try_from).transpose().map_err(|_| {
                 Error::Validation("Bridge window exceeds the quarter calendar".into())
             })?,
             quarterly: BTreeMap::new(),
             monthly: BTreeMap::new(),
-            ends: request
+            ends: spec
                 .calendar
                 .iter()
                 .map(|p| (p.period, (p.period_end, i32::MIN)))
                 .collect(),
         };
-        for row in releases
+        for row in spec
+            .releases
             .iter()
-            .filter(|r| r.entity == entity && r.available <= cutoff)
+            .filter(|r| r.entity == spec.entity && r.available <= cutoff)
         {
             let (end, known) = data
                 .ends
@@ -837,36 +931,39 @@ impl<'a> Archive<'a> {
     }
 }
 
-pub(crate) fn nowcast(
-    spec: &NowcastSpec,
-    releases: &[Release],
-    entity: &str,
-    names: &[String],
-    request: &NowcastRequest<'_>,
-) -> Result<NowcastFit> {
+/// Estimate a vintage-aligned bridge nowcast and joint covariance block.
+///
+/// # Arguments
+///
+/// * `spec` - Target entity key, requested quarterly targets, dated quarterly and
+///   monthly releases, bridge rules, optional fiscal calendar, block quarters (`first`
+///   and `last`), `period_end`, information `cutoff`, optional `previous_cutoff`
+///   for revision attribution, optional training `window`, and minimum history/error counts.
+///
+/// # Errors
+///
+/// Rejects malformed rules, duplicate release IDs or timestamps, invalid dates or
+/// quarter windows, inconsistent period ends, nonfinite values or excessive workspace.
+pub fn nowcast(spec: &NowcastSpec) -> Result<NowcastFit> {
     validate(spec)?;
-    let distance = request.last.checked_sub(request.first);
-    if names.is_empty()
-        || !matches!(distance, Some(0 | 1))
-        || request
-            .previous_cutoff
-            .is_some_and(|day| day >= request.cutoff)
+    let distance = spec.last.checked_sub(spec.first);
+    if !matches!(distance, Some(0 | 1))
+        || spec.previous_cutoff.is_some_and(|day| day >= spec.cutoff)
     {
         return Err(Error::Validation(
             "A bridge requires one or two successive quarters and an earlier comparison cutoff"
                 .into(),
         ));
     }
-    let quarters = usize::from(request.first != request.last) + 1;
-    let d = names.len().saturating_mul(quarters);
-    let history = releases.len().saturating_add(spec.monthly.len());
+    let quarters = usize::from(spec.first != spec.last) + 1;
+    let d = spec.targets.len().saturating_mul(quarters);
+    let history = spec.releases.len().saturating_add(spec.monthly.len());
     let index = history
         .saturating_mul(32)
         .saturating_add(d.saturating_mul(d).saturating_mul(3));
     check_workspace(index)?;
-    crate::check_names(names, false)?;
-    let archive = Archive::new(spec, releases, entity, request)?;
-    let n = request
+    let archive = Archive::new(spec)?;
+    let n = spec
         .window
         .unwrap_or(usize::MAX)
         .min(archive.ends.len())
@@ -884,19 +981,21 @@ pub(crate) fn nowcast(
     }
     // Each retained equation row can own up to eight IDs: the label,
     // one lag and three monthly inputs from each of two quarters.
-    let max_id = releases
+    let max_id = spec
+        .releases
         .iter()
-        .filter(|r| r.entity == entity && r.available <= request.cutoff)
+        .filter(|r| r.entity == spec.entity && r.available <= spec.cutoff)
         .map(|r| r.id.len())
         .chain(
             spec.monthly
                 .iter()
-                .filter(|r| r.available <= request.cutoff)
+                .filter(|r| r.available <= spec.cutoff)
                 .map(|r| r.id.len()),
         )
         .max()
         .unwrap_or(0);
-    let names_bytes = names
+    let names_bytes = spec
+        .targets
         .iter()
         .map(String::len)
         .chain(spec.rules.iter().map(|r| r.indicator.len()))
@@ -907,22 +1006,22 @@ pub(crate) fn nowcast(
             .saturating_add(names_bytes)
             .saturating_add(index),
     )?;
-    let slot = Slot::new(request.last, request.period_end, request.cutoff);
+    let slot = Slot::new(spec.last, spec.period_end, spec.cutoff);
     let mut fit = if let Some(settings) = &spec.factor {
         factor::replay(
             settings,
             &archive,
             slot,
             quarters,
-            names,
-            request.previous_cutoff,
+            &spec.targets,
+            spec.previous_cutoff,
         )?
     } else {
         let mut rows = Vec::with_capacity(d);
-        for period in request.first..=request.last {
-            for name in names {
+        for period in spec.first..=spec.last {
+            for name in &spec.targets {
                 let mut row = archive.estimate(name, period, slot, true)?;
-                if let Some(previous) = request.previous_cutoff {
+                if let Some(previous) = spec.previous_cutoff {
                     archive.explain(&mut row, slot, previous)?;
                 }
                 rows.push(row);
@@ -935,7 +1034,7 @@ pub(crate) fn nowcast(
     } else if fit.rows.iter().all(|r| r.observed_id.is_some()) {
         fit.covariance = Some(vec![0.0; d * d]);
     } else {
-        let columns = archive.errors(&mut fit, slot, names);
+        let columns = archive.errors(&mut fit, slot, &spec.targets);
         aligned_covariance(&mut fit, &columns, spec.min_errors)?;
     }
     Ok(fit)
@@ -1019,8 +1118,18 @@ mod tests {
             });
         }
         let spec = NowcastSpec {
+            entity: "macro".into(),
+            targets: vec!["output".into()],
+            releases: releases.clone(),
             factor: None,
             monthly,
+            calendar: Vec::new(),
+            first: 15,
+            last: 15,
+            period_end: 15 * 90,
+            cutoff: 15 * 90,
+            previous_cutoff: None,
+            window: None,
             min_history: 4,
             min_errors: 3,
             rules: vec![BridgeRule {
@@ -1042,21 +1151,14 @@ mod tests {
         previous: Option<i32>,
     ) -> Result<NowcastFit> {
         let end = 15 * 90;
-        nowcast(
-            spec,
-            releases,
-            "macro",
-            &["output".into()],
-            &NowcastRequest {
-                calendar: &[],
-                first,
-                last: 15,
-                period_end: end,
-                cutoff: end + offset,
-                previous_cutoff: previous.map(|days| end + days),
-                window: None,
-            },
-        )
+        let mut request = spec.clone();
+        request.releases = releases.to_vec();
+        request.first = first;
+        request.last = 15;
+        request.period_end = end;
+        request.cutoff = end + offset;
+        request.previous_cutoff = previous.map(|days| end + days);
+        nowcast(&request)
     }
 
     #[test]
@@ -1107,16 +1209,16 @@ mod tests {
         let missing = observed.error_periods[0];
         // Force a comparable old fit to run out of iterations even if future
         // changes to the solver reduce the budget needed by the Juniper study.
-        let request = NowcastRequest {
-            calendar: &[],
-            first: 15,
-            last: 15,
-            period_end: 1350,
-            cutoff: 1350,
-            previous_cutoff: None,
-            window: None,
-        };
-        let archive = Archive::new(&spec, &releases, "macro", &request)?;
+        let mut refit_spec = spec.clone();
+        refit_spec.releases = releases.clone();
+        refit_spec.calendar.clear();
+        refit_spec.first = 15;
+        refit_spec.last = 15;
+        refit_spec.period_end = 1350;
+        refit_spec.cutoff = 1350;
+        refit_spec.previous_cutoff = None;
+        refit_spec.window = None;
+        let archive = Archive::new(&refit_spec)?;
         let mut forced = spec.factor.clone().unwrap();
         forced.max_iterations = 1;
         let failure = forced
@@ -1286,21 +1388,12 @@ mod tests {
         assert!(fit.errors >= 3 && fit.error_periods.iter().all(|p| *p < 14));
         let mut paired = Vec::new();
         for &p in &fit.error_periods {
-            let replay = nowcast(
-                &spec,
-                &labels,
-                "macro",
-                &["output".into()],
-                &NowcastRequest {
-                    calendar: &[],
-                    first: p - 1,
-                    last: p,
-                    cutoff: p * 90 - 85,
-                    period_end: p * 90,
-                    previous_cutoff: None,
-                    window: None,
-                },
-            )?;
+            let mut request = spec.clone();
+            request.first = p - 1;
+            request.last = p;
+            request.cutoff = p * 90 - 85;
+            request.period_end = p * 90;
+            let replay = nowcast(&request)?;
             paired.push((
                 replay.means[0].unwrap() - labels[p as usize - 1].value,
                 replay.means[1].unwrap() - labels[p as usize].value,
@@ -1391,75 +1484,74 @@ mod tests {
 
     #[test]
     fn juniper_nowcast_uncertainty_tracks_the_current_monthly_outage() -> Result<()> {
-        let mut spec: crate::QuarterlyForecastSpec =
+        #[derive(Deserialize)]
+        struct Bridge {
+            monthly: Vec<MonthlyRelease>,
+            rules: Vec<BridgeRule>,
+            min_history: usize,
+            min_errors: usize,
+        }
+        #[derive(Deserialize)]
+        struct Fixture {
+            calendar: Vec<FiscalPeriod>,
+            releases: Vec<Release>,
+            nowcast: Bridge,
+        }
+        let fixture: Fixture =
             serde_json::from_str(include_str!("../../../examples/quarterly_borrower.json"))
                 .unwrap();
-        spec.decisions.retain(|d| d.origin == 8102);
-        spec.decisions[0].horizons = vec![1];
-        spec.targets.retain(|t| t.name == "fcf");
-        spec.models = vec!["dynamic".into()];
-        spec.combinations.clear();
-        spec.scenarios.clear();
-        spec.simulation = None;
-        let full = crate::forecast(&spec)?;
-        let full = full.decisions[0].nowcast.as_ref().unwrap();
-        spec.nowcast
-            .as_mut()
-            .unwrap()
-            .monthly
-            .retain(|r| r.period != 8102 || r.month == 1);
-        let partial = crate::forecast(&spec)?;
-        let partial = partial.decisions[0].nowcast.as_ref().unwrap();
-        spec.nowcast
-            .as_mut()
-            .unwrap()
-            .monthly
-            .retain(|r| r.period != 8102);
-        let sparse = crate::forecast(&spec)?;
-        let sparse = sparse.decisions[0].nowcast.as_ref().unwrap();
+        let mut spec = NowcastSpec {
+            entity: "macro".into(),
+            targets: vec!["output".into(), "cost".into(), "rate".into()],
+            releases: fixture.releases,
+            monthly: fixture.nowcast.monthly,
+            rules: fixture.nowcast.rules,
+            calendar: fixture.calendar,
+            first: 8102,
+            last: 8102,
+            period_end: 20361,
+            cutoff: 20360,
+            previous_cutoff: None,
+            window: None,
+            min_history: fixture.nowcast.min_history,
+            min_errors: fixture.nowcast.min_errors,
+            factor: None,
+        };
+        let full = nowcast(&spec)?;
+        spec.monthly.retain(|r| r.period != 8102 || r.month == 1);
+        let partial = nowcast(&spec)?;
+        spec.monthly.retain(|r| r.period != 8102);
+        let sparse = nowcast(&spec)?;
         // Independent expanding QR fits for output from tests/golden/bridge.R.
         for (fit, mean, variance) in [
-            (full, 0.021727210313002, 2.6344948356637e-5),
-            (partial, 0.019005422294573, 3.1614544168328e-5),
-            (sparse, 0.0088413557564358, 2.7729246988785e-4),
+            (&full, 0.021727210313002, 2.6344948356637e-5),
+            (&partial, 0.019005422294573, 3.1614544168328e-5),
+            (&sparse, 0.0088413557564358, 2.7729246988785e-4),
         ] {
             assert_eq!(fit.rows[0].target, "output");
             assert_eq!(fit.errors, 49);
             assert!((fit.means[0].unwrap() - mean).abs() < 1e-12);
             assert!((fit.covariance.as_ref().unwrap()[0] - variance).abs() < 1e-14);
         }
-        spec.nowcast.as_mut().unwrap().monthly.clear();
-        let lag_only = crate::forecast(&spec)?;
-        assert_eq!(lag_only.decisions[0].nowcast.as_ref(), Some(sparse));
-        spec.nowcast.as_mut().unwrap().min_errors = sparse.errors + 1;
-        let short = crate::forecast(&spec)?;
-        let evidence = &short.decisions[0];
-        let fit = evidence.nowcast.as_ref().unwrap();
-        assert_eq!(fit.means, sparse.means);
-        assert!(fit.covariance.is_none() && fit.reason.is_some());
-        assert!(evidence.paths.is_empty());
-        assert!(short.rows[0].point.value.is_none() && short.rows[0].point.reason.is_some());
+        spec.monthly.clear();
+        let lag_only = nowcast(&spec)?;
+        assert_eq!(lag_only, sparse);
+        spec.min_errors = sparse.errors + 1;
+        let short = nowcast(&spec)?;
+        assert_eq!(short.means, sparse.means);
+        assert!(short.covariance.is_none() && short.reason.is_some());
         Ok(())
     }
 
     #[test]
     fn rolling_window_bounds_every_training_input_and_prior_error() -> Result<()> {
-        let (spec, labels) = study();
-        let fit = nowcast(
-            &spec,
-            &labels,
-            "macro",
-            &["output".into()],
-            &NowcastRequest {
-                calendar: &[],
-                first: 15,
-                last: 15,
-                period_end: 15 * 90,
-                cutoff: 15 * 90 - 40,
-                previous_cutoff: None,
-                window: Some(6),
-            },
-        )?;
+        let (mut spec, _) = study();
+        spec.first = 15;
+        spec.last = 15;
+        spec.period_end = 15 * 90;
+        spec.cutoff = 15 * 90 - 40;
+        spec.window = Some(6);
+        let fit = nowcast(&spec)?;
         let equation = &fit.rows[0].equations[0];
         // The earliest bound is quarter 9. It enters as the lag for quarter 10.
         assert_eq!(equation.training_periods, vec![10, 11, 12, 13, 14]);

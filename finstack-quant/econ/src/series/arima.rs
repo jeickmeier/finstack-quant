@@ -24,7 +24,7 @@ const MAX_STEPS: usize = 200;
 
 /// Non-seasonal model for x, the series after d ordinary differences.
 /// The equation is `x[t] = c + Σ φ[j] x[t−j] + e[t] + Σ θ[j] e[t−j]`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArimaSpec {
     /// AR order, or the largest candidate AR order when selecting by BIC.
@@ -52,13 +52,13 @@ pub struct ArimaFit {
     /// Selected AR order. Equal to the requested order for a fixed fit.
     pub p: usize,
     /// Number of innovations scored, equal to input length minus d and requested p.
-    pub nobs: usize,
+    pub n_obs: usize,
     /// Optional constant in differenced units, followed by dimensionless AR
     /// and positive-sign MA coefficients, each block in increasing lag order.
     pub coefficients: Vec<f64>,
     /// One-step residuals from zero-based input row d + requested p onward.
     pub innovations: Vec<f64>,
-    /// Conditional innovation sum of squares divided by nobs, in squared units.
+    /// Conditional innovation sum of squares divided by n_obs, in squared units.
     pub variance: f64,
     /// Largest inverse root modulus of the stationary AR polynomial, zero for p = 0.
     pub ar_radius: f64,
@@ -164,11 +164,10 @@ fn validate(len: usize, spec: &ArimaSpec) -> Result<()> {
     };
     let work = n as u128 * terms as u128 * terms as u128 * passes as u128
         + spec.horizon as u128 * terms as u128;
-    if work > 1_000_000_000 {
-        return Err(Error::Validation(
-            "ARIMA order or horizon exceeds the work budget".into(),
-        ));
-    }
+    crate::check_work(
+        usize::try_from(work).unwrap_or(usize::MAX),
+        "ARIMA order or horizon",
+    )?;
     Ok(())
 }
 
@@ -200,8 +199,8 @@ fn autoregression(x: &[f64], spec: &ArimaSpec, p: usize) -> Result<Candidate> {
 }
 
 fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize, tolerance: f64) -> Result<ArimaFit> {
-    let nobs = fit.innovations.len();
-    let n = nobs as f64;
+    let n_obs = fit.innovations.len();
+    let n = n_obs as f64;
     let scale = fit.innovations.iter().map(|e| e.abs()).fold(0.0, f64::max);
     if scale <= tolerance {
         return Err(Error::Validation(
@@ -222,9 +221,9 @@ fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize, tolerance: f64) -> Resu
     let deviance = n * (1.0 + std::f64::consts::TAU.ln() + variance.ln());
     let count = (fit.coefficients.len() + 1) as f64;
     Ok(ArimaFit {
-        spec: spec.clone(),
+        spec: *spec,
         p,
-        nobs,
+        n_obs,
         coefficients: fit.coefficients,
         innovations: fit.innovations,
         variance,
@@ -315,13 +314,17 @@ fn score_check(x: &[f64], spec: &ArimaSpec, beta: &[f64], errors: &[f64]) -> Res
 }
 
 fn moving_average(x: &[f64], spec: &ArimaSpec) -> Result<Candidate> {
-    let scale = x.iter().map(|v| v.abs()).fold(0.0, f64::max);
-    if scale == 0.0 {
+    let (scaled, origin, scale) = if spec.intercept {
+        crate::scale::center_scaled(x)?
+    } else {
+        let (scaled, scale) = crate::scaled_levels(x)?;
+        (scaled, 0.0, scale)
+    };
+    if crate::max_abs(&scaled) == 0.0 {
         return Err(Error::Validation(
-            "ARIMA cannot identify MA terms on a zero series".into(),
+            "ARIMA cannot identify MA terms on a zero or constant series".into(),
         ));
     }
-    let scaled: Vec<_> = x.iter().map(|v| v / scale).collect();
     let mut initial = autoregression(&scaled, spec, spec.p)?.coefficients;
     let first_ma = initial.len();
     initial.resize(first_ma + spec.q, 0.0);
@@ -368,9 +371,12 @@ fn moving_average(x: &[f64], spec: &ArimaSpec) -> Result<Candidate> {
             continue;
         }
         if spec.intercept {
-            beta[0] *= scale;
+            let ar_sum: f64 = beta[1..first_ma].iter().sum();
+            beta[0] = beta[0].mul_add(scale, origin * (1.0 - ar_sum));
         }
-        residuals(x, spec, &beta, &mut errors)?;
+        for error in &mut errors {
+            *error *= scale;
+        }
         best_norm = solution.stats.final_residual_norm;
         best = Some(Candidate {
             coefficients: beta,

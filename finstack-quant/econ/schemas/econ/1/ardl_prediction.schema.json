@@ -1,0 +1,40 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_prediction.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Deterministic conditional mean path from a frozen ARDL equation.",
+  "examples": [
+    {
+      "mean": [
+        3.72218012946
+      ],
+      "periods": [
+        12
+      ]
+    }
+  ],
+  "properties": {
+    "mean": {
+      "description": "Conditional mean forecasts in target units aligned with `periods`.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Chronological projected fiscal quarter ordinals after the last released outcome through `end`.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "mean"
+  ],
+  "title": "ArdlPrediction",
+  "type": "object"
+}

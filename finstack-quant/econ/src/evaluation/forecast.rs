@@ -162,7 +162,7 @@ pub struct ForecastActual {
 }
 
 /// Moving-block uncertainty for common-date cohort loss differences.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastBootstrap {
     /// Seed for deterministic resampling of aligned issuer panels.
@@ -223,32 +223,8 @@ pub enum ForecastExclusion {
 pub struct ForecastMatch {
     /// Input schedule row before sorting.
     pub schedule_row: usize,
-    /// Original schedule identifier.
-    pub schedule_id: String,
-    /// Entity identifier used to match forecasts with released actuals.
-    pub issuer: String,
-    /// Nonblank series key including reporting basis.
-    pub target: String,
-    /// Unit of forecasts, actuals and signed errors for this series.
-    pub unit: String,
-    /// Recurring update label distinguishing successive estimates of a realization.
-    pub slot: String,
-    /// Scenario name. Conditional paths are scored separately from baseline forecasts.
-    pub scenario: String,
-    /// Comparable group for equal-issuer aggregation.
-    pub cohort: String,
-    /// Fiscal decision ordinal. Use the original target ordinal for a post-close decision.
-    pub origin: i32,
-    /// Last day of the origin period, in whole days since 1970-01-01.
-    pub origin_end: i32,
-    /// Target fiscal ordinal on the calendar specified by frequency.
-    pub period: i32,
-    /// Last day of the target fiscal period, in whole days since 1970-01-01.
-    pub period_end: i32,
-    /// Decision day since 1970-01-01. Must precede the first release for a proposed forecast.
-    pub decision: i32,
-    /// Inclusive information cutoff in days since 1970-01-01, strictly before the decision.
-    pub cutoff: i32,
+    /// Original scheduled comparison item.
+    pub schedule: ForecastSchedule,
     /// Target ordinal less decision ordinal, zero for current and post-close estimates.
     pub horizon: u32,
     /// Whether the decision was made after the target period closed.
@@ -277,7 +253,7 @@ pub struct ForecastMatch {
 
 /// Scheduled model counts. Planned equals missing plus attempted. Attempted equals
 /// failed plus pending plus matched plus excluded.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastCounts {
     /// Expected model attempts on decisions through the scoring day.
@@ -297,7 +273,7 @@ pub struct ForecastCounts {
 }
 
 /// Marginal quantile accuracy among forecasts carrying this level.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastQuantileScore {
     /// Quantile probability as a fraction.
@@ -315,7 +291,7 @@ pub struct ForecastQuantileScore {
 }
 
 /// Central 80% predictive interval accuracy, excluding crossed intervals.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastIntervalScore {
     /// Number of noncrossing intervals from P10 to P90.
@@ -512,7 +488,7 @@ pub fn evaluate_forecasts(spec: &ForecastEvaluationSpec) -> Result<ForecastEvalu
         models: spec.models.clone(),
         loss: spec.loss,
         policy: spec.policy,
-        bootstrap: spec.bootstrap.clone(),
+        bootstrap: spec.bootstrap,
         frequency: spec.frequency,
         counts,
         matched,
@@ -593,17 +569,29 @@ pub(crate) fn alignment_workspace(spec: &ForecastEvaluationSpec) -> usize {
 
 pub(super) fn series(row: &ForecastMatch) -> (&str, &str, u32, &str, &str, &str, bool) {
     (
-        &row.issuer,
-        &row.target,
+        &row.schedule.issuer,
+        &row.schedule.target,
         row.horizon,
-        &row.scenario,
-        &row.slot,
-        &row.cohort,
+        &row.schedule.scenario,
+        &row.schedule.slot,
+        &row.schedule.cohort,
         row.post_close,
     )
 }
 
-pub(crate) fn validate_point(
+fn eligible_slot(
+    cutoff: i32,
+    decision: i32,
+    previous_end: Option<i32>,
+    origin_end: i32,
+    forward: bool,
+) -> bool {
+    cutoff < decision
+        && previous_end.is_none_or(|end| end < decision)
+        && (!forward || decision <= origin_end)
+}
+
+fn validate_point(
     point: &ForecastPoint,
     window: &ForecastSchedule,
     available: impl FnOnce(i32, Option<&str>) -> Option<i32>,
@@ -742,7 +730,7 @@ pub(crate) fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>>
             .range((issuer, i32::MIN)..(issuer, s.origin))
             .next_back()
             .map(|(_, &end)| end);
-        if !crate::forecast::validation::eligible_slot(
+        if !eligible_slot(
             s.cutoff,
             s.decision,
             previous,
@@ -868,19 +856,7 @@ pub(crate) fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>>
         }
         rows.push(ForecastMatch {
             schedule_row: i,
-            schedule_id: s.id.clone(),
-            issuer: s.issuer.clone(),
-            target: s.target.clone(),
-            unit: s.unit.clone(),
-            slot: s.slot.clone(),
-            scenario: s.scenario.clone(),
-            cohort: s.cohort.clone(),
-            origin: s.origin,
-            origin_end: s.origin_end,
-            period: s.period,
-            decision: s.decision,
-            period_end: s.period_end,
-            cutoff: s.cutoff,
+            schedule: s.clone(),
             horizon: s.period.abs_diff(s.origin),
             post_close: s.decision > s.period_end,
             forecast_rows,
@@ -896,16 +872,24 @@ pub(crate) fn align(spec: &ForecastEvaluationSpec) -> Result<Vec<ForecastMatch>>
         });
     }
     rows.sort_unstable_by(|a, b| {
-        (series(a), a.period, a.decision, a.cutoff).cmp(&(
-            series(b),
-            b.period,
-            b.decision,
-            b.cutoff,
-        ))
+        (
+            series(a),
+            a.schedule.period,
+            a.schedule.decision,
+            a.schedule.cutoff,
+        )
+            .cmp(&(
+                series(b),
+                b.schedule.period,
+                b.schedule.decision,
+                b.schedule.cutoff,
+            ))
     });
     // Keep every revision visible but use only the latest complete set per
     // target realization, horizon, scenario and recurring update slot.
-    for group in rows.chunk_by_mut(|a, b| series(a) == series(b) && a.period == b.period) {
+    for group in
+        rows.chunk_by_mut(|a, b| series(a) == series(b) && a.schedule.period == b.schedule.period)
+    {
         let mut selected = false;
         for row in group.iter_mut().rev() {
             if matches!(
@@ -1190,7 +1174,10 @@ mod tests {
         spec.forecasts[0].issued = 1;
         let report = evaluate_forecasts(&spec).unwrap();
         let row = &report.rows[0];
-        assert_eq!((row.horizon, row.cutoff, row.decision), (1, 19, 20));
+        assert_eq!(
+            (row.horizon, row.schedule.cutoff, row.schedule.decision),
+            (1, 19, 20)
+        );
         assert_eq!(row.issued, [Some(19), Some(1), Some(19)]);
         assert_eq!(row.forecast_rows, [Some(2), Some(0), Some(1)]);
         assert_eq!(row.errors, [Some(1.), Some(10.), Some(-4.)]);
@@ -1283,10 +1270,10 @@ mod tests {
         }
         let fit = evaluate_forecasts(&spec).unwrap();
         assert_eq!((fit.matched, fit.excluded), (2, 2));
-        assert_eq!(fit.rows[1].schedule_id, "earlier");
+        assert_eq!(fit.rows[1].schedule.id, "earlier");
         assert_eq!(fit.rows[1].exclusion, Some(ForecastExclusion::Superseded));
         assert_eq!(fit.rows[2].exclusion, Some(ForecastExclusion::Incomplete));
-        assert_eq!(fit.rows[3].schedule_id, "review");
+        assert_eq!(fit.rows[3].schedule.id, "review");
         assert_eq!(fit.rows[3].exclusion, None);
         spec.schedule.reverse();
         let reordered = evaluate_forecasts(&spec).unwrap();

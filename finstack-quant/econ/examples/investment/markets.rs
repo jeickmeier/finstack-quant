@@ -75,8 +75,8 @@ fn report(fit: &econ::EvaluateSignalsFit) {
 
 pub(super) fn selection(
     data: &Study,
-    decisions: &[econ::Decision],
-    run: &econ::ForecastRun,
+    decisions: &[super::forecast::Decision],
+    run: &super::forecast::ForecastRun,
     trace: &mut Trace,
 ) -> Result<()> {
     // A quarterly score is the as-issued difference from the seasonal
@@ -224,7 +224,7 @@ pub(super) fn check_close(market: &mut [Month], cutoff: i32) -> Result<()> {
 
 pub(super) fn rotation(
     market: &[Month],
-    decisions: &[econ::Decision],
+    decisions: &[super::forecast::Decision],
     trace: &mut Trace,
 ) -> Result<()> {
     // Rank broad markets by a one-month Bayesian VAR forecast. Compare
@@ -277,7 +277,7 @@ pub(super) fn rotation(
 
 pub(super) fn macro_view(
     market: &[Month],
-    spec: &econ::QuarterlyForecastSpec,
+    spec: &super::forecast::StudyArchive,
     trace: &mut Trace,
 ) -> Result<()> {
     let month = REVIEW * 3 + 2;

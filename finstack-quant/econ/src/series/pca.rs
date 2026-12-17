@@ -86,20 +86,27 @@ fn normalize(matrix: &mut DMatrix<f64>, standardize: bool) -> Result<(Vec<f64>, 
     let mut scales = Vec::with_capacity(matrix.ncols());
     for (j, mut column) in matrix.column_iter_mut().enumerate() {
         let values = column.as_mut_slice();
-        let center = mean(values)?.ok_or_else(|| Error::Validation("Empty PCA column".into()))?;
+        if values.is_empty() {
+            return Err(Error::Validation("Empty PCA column".into()));
+        }
+        let (shifted, center, unit) = crate::scale::center_scaled(values)?;
         let scale = if standardize {
-            std_dev(values)?.filter(|&s| s > 0.0).ok_or_else(|| {
+            let s = std_dev(&shifted)?.filter(|&s| s > 0.0).ok_or_else(|| {
                 Error::Validation(format!("PCA cannot standardize constant column {j}"))
-            })?
+            })?;
+            for (dst, &src) in values.iter_mut().zip(&shifted) {
+                *dst = finite(src / s)?;
+            }
+            finite(s * unit)?
         } else {
+            for (dst, &src) in values.iter_mut().zip(&shifted) {
+                *dst = finite(src * unit)?;
+            }
             1.0
         };
-        for value in values.iter_mut() {
-            *value = finite((*value - center) / scale)?;
-        }
         // A large common level can round the stored mean all the way to an
         // endpoint. The second moment would then overstate the variance.
-        let amplitude = values.iter().map(|x| x.abs()).fold(0.0, f64::max);
+        let amplitude = crate::max_abs(values);
         if mean(values)?.is_some_and(|m| m.abs() > f64::EPSILON.sqrt() * amplitude) {
             return Err(Error::Internal(format!(
                 "PCA cannot resolve centring of column {j} at this precision"
@@ -153,8 +160,10 @@ fn orient_tied(axes: &mut DMatrix<f64>, start: usize, end: usize) -> Result<()> 
     for j in start..end {
         let anchor = pivot(&diagonal);
         let mut vector = &block * block.row(anchor).transpose();
-        for prior in axes.columns(start, j - start).column_iter() {
-            vector.axpy(-prior[anchor], &prior, 1.0);
+        for _ in 0..2 {
+            for prior in axes.columns(start, j - start).column_iter() {
+                vector.axpy(-prior.dot(&vector), &prior, 1.0);
+            }
         }
         let norm = finite(vector.norm())?;
         if norm <= f64::EPSILON {

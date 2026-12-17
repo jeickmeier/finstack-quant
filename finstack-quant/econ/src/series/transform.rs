@@ -2,21 +2,6 @@
 
 use finstack_quant_core::{Error, Result};
 
-// A power-of-two rescaling bounds lag products without introducing
-// artificial variation into constant changes. Callers check finiteness.
-pub(crate) fn scaled_levels(y: &[f64]) -> Result<(Vec<f64>, f64)> {
-    let largest = y.iter().map(|x| x.abs()).fold(0.0, f64::max);
-    let exponent = (largest.log2() as i32).clamp(f64::MIN_EXP - 1, f64::MAX_EXP - 1);
-    let scale = 2.0_f64.powi(exponent);
-    let scaled: Vec<_> = y.iter().map(|v| v / scale).collect();
-    if scaled.iter().zip(y).any(|(v, raw)| v * scale != *raw) {
-        return Err(Error::Internal(
-            "Scaling lost information in the level series".into(),
-        ));
-    }
-    Ok((scaled, scale))
-}
-
 fn validate_code(code: u8) -> Result<()> {
     if (1..=7).contains(&code) {
         Ok(())

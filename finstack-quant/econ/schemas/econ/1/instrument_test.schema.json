@@ -16,10 +16,10 @@
       ]
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/econ/1/ar_test.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/econ/1/instrument_test.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Anderson-Rubin test result for a specified structural effect.",
+  "description": "Excluded-instrument Wald or F test for first-stage relevance or Anderson–Rubin inference.",
   "examples": [
     {
       "denominator_df": null,
@@ -95,6 +95,6 @@
     "df",
     "n_obs"
   ],
-  "title": "ArTest",
+  "title": "InstrumentTest",
   "type": "object"
 }

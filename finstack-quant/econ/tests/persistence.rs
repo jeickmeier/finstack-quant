@@ -109,7 +109,7 @@ fn exact_ou_transition_has_consistent_diffusion_and_time_units() {
     close(fit.phi, 335. / 542.);
     close(fit.equilibrium, 3929. / 207.);
     close(fit.speed, 1.9245418784583195);
-    close(fit.stationary_volatility, 3.1963836965039647);
+    close(fit.stationary_std, 3.1963836965039647);
     close(fit.diffusion, 6.271011361455314);
     close(fit.half_life, 0.360162170705893);
     let periods = ou_fit(&LEVELS, 1.).unwrap();
@@ -228,4 +228,19 @@ fn reject_unidentified_models_and_impossible_requests() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn half_life_interval_requires_eight_levels_and_skips_rare_degenerate_draws() {
+    assert!(half_life_interval(&LEVELS[..7], &BOOT).is_err());
+    let sparse = [
+        0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.5,
+    ];
+    let spec = HalfLifeSpec {
+        seed: 7,
+        replications: 99,
+        level: 0.9,
+    };
+    let interval = half_life_interval(&sparse, &spec).unwrap();
+    assert!(interval.phi_lower <= interval.phi_upper);
 }

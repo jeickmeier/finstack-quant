@@ -133,7 +133,7 @@ test('econ: unresolved estimates raise mapped errors', () => {
     import.meta.url
   );
   for (const [name, args] of Object.entries(JSON.parse(readFileSync(url, 'utf8')))) {
-    const operation = name === 'panel_iv' ? econ.panelIv : econ[name];
+    const operation = econ[name];
     const kind = name === 'bellman' ? 'computation' : 'validation';
     assert.throws(() => operation(...args), { kind }, name);
   }

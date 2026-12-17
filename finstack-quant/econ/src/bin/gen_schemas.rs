@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         manifest_dir,
         &["schemas/econ"],
         ARTIFACTS,
-        Some(std::path::Path::new("schemas/index.json")),
+        Some(Path::new("schemas/index.json")),
         &command,
     )?;
     Ok(())

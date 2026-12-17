@@ -15,7 +15,7 @@ are exactly zero, split all mass evenly across those components.
 The resulting weights reflect marginal past performance and omit
 cross-model error covariance.
 
-The [replay](../../../../finstack-quant/econ/src/forecast/replay.rs) groups
+Combination matching groups
 archived and newly issued forecasts by issuer, target, unit, scenario,
 update slot, fiscal horizon and whether the decision followed period close.
 Within that group, retain all attempts for a target period until selecting
@@ -67,7 +67,7 @@ Where G is unavailable, report the weighted first-release error as
 unattributed. Keep hindsight calculations out of training and selection.
 See [forecasting with realized predictors](../../../REFERENCES.md#econ-explain-forecast).
 
-In the [synthetic example](../../../../finstack-quant/econ/examples/quarterly_borrower.rs)
+In the [synthetic fixture](../../../../finstack-quant/econ/examples/quarterly_borrower.json)
 prescribed MSEs of 1 and 4 imply shares of 0.8 and 0.2. Applied to $10m
 and $6m they give $9.2m, with errors of +$5.2m against $4m and +$6.2m
 against $3m. These prescribed weights check the arithmetic only.

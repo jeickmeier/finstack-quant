@@ -1,0 +1,277 @@
+{
+  "$defs": {
+    "ArdlOrder": {
+      "additionalProperties": false,
+      "description": "One autoregressive distributed lag candidate. Every equation has a constant.",
+      "properties": {
+        "p": {
+          "description": "Number of previous quarterly outcomes, zero for no autoregression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last lag of each driver, zero for contemporaneous inputs only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "ArdlScore": {
+      "additionalProperties": false,
+      "description": "Common-sample fit diagnostics, including unstable candidates.",
+      "properties": {
+        "bic": {
+          "description": "Gaussian BIC, including the estimated innovation variance in the penalty.",
+          "format": "double",
+          "type": "number"
+        },
+        "order": {
+          "$ref": "#/$defs/ArdlOrder",
+          "description": "Outcome and driver lag counts."
+        },
+        "spectral_radius": {
+          "description": "Largest inverse root modulus of the autoregressive polynomial.",
+          "format": "double",
+          "type": "number"
+        },
+        "stable": {
+          "description": "Whether the autoregressive terms permit a stationary recursion.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "bic",
+        "spectral_radius",
+        "stable"
+      ],
+      "type": "object"
+    },
+    "ArdlSpec": {
+      "additionalProperties": false,
+      "description": "A common set of drivers and a predeclared grid of lag orders.",
+      "properties": {
+        "names": {
+          "description": "Distinct driver names in column order at each lag. Include at least one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "orders": {
+          "description": "Unique candidates in tie-breaking order. At least one stable fit is required.",
+          "items": {
+            "$ref": "#/$defs/ArdlOrder"
+          },
+          "type": "array"
+        },
+        "seasonal": {
+          "default": false,
+          "description": "Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.",
+          "type": "boolean"
+        },
+        "start": {
+          "default": null,
+          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "names",
+        "orders"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Selected stationary ARDL equation, common-sample scores and residual history.",
+  "examples": [
+    {
+      "coefficients": [
+        1.87370084787,
+        -0.008579642217,
+        0.472844373168
+      ],
+      "excluded": [
+        0
+      ],
+      "order": {
+        "p": 1,
+        "q": 0
+      },
+      "rank": 3,
+      "residuals": [
+        [
+          1,
+          -0.352208877215
+        ],
+        [
+          2,
+          -0.0445300643308
+        ],
+        [
+          3,
+          0.423209388618
+        ],
+        [
+          4,
+          0.920977589326
+        ],
+        [
+          5,
+          -0.77134359779
+        ],
+        [
+          6,
+          -0.320763429275
+        ],
+        [
+          7,
+          -0.0130846163904
+        ],
+        [
+          8,
+          0.454654836558
+        ],
+        [
+          9,
+          0.762333649443
+        ],
+        [
+          10,
+          -0.769926897609
+        ],
+        [
+          11,
+          -0.289317981335
+        ]
+      ],
+      "scores": [
+        {
+          "bic": 27.6168274232,
+          "order": {
+            "p": 1,
+            "q": 0
+          },
+          "spectral_radius": 0.008579642217,
+          "stable": true
+        }
+      ],
+      "spec": {
+        "names": [
+          "orders"
+        ],
+        "orders": [
+          {
+            "p": 1,
+            "q": 0
+          }
+        ],
+        "seasonal": false,
+        "start": null
+      },
+      "spectral_radius": 0.008579642217,
+      "terms": [
+        "intercept",
+        "outcome[1]",
+        "orders[t-0]"
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Slopes in original outcome units per unit of each term.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "excluded": {
+      "description": "Quarters in the training window missing an outcome, driver or required lag.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "order": {
+      "$ref": "#/$defs/ArdlOrder",
+      "description": "First stable candidate attaining the lowest BIC."
+    },
+    "rank": {
+      "description": "Full design rank including intercept and season indicators.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residuals": {
+      "description": "Chronological fiscal ordinals and one-step observed-minus-fitted innovations.",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "format": "int32",
+            "type": "integer"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "scores": {
+      "description": "Diagnostics in the requested order on the same retained quarters.",
+      "items": {
+        "$ref": "#/$defs/ArdlScore"
+      },
+      "type": "array"
+    },
+    "spec": {
+      "$ref": "#/$defs/ArdlSpec",
+      "description": "Requested drivers, seasonality and candidate order grid."
+    },
+    "spectral_radius": {
+      "description": "Companion spectral radius of the selected outcome dynamics.",
+      "format": "double",
+      "type": "number"
+    },
+    "terms": {
+      "description": "Intercept, outcome lags, drivers by lag then column and optional season indicators.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "spec",
+    "order",
+    "terms",
+    "coefficients",
+    "rank",
+    "residuals",
+    "excluded",
+    "scores",
+    "spectral_radius"
+  ],
+  "title": "ArdlFit",
+  "type": "object"
+}

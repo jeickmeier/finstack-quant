@@ -1,0 +1,276 @@
+{
+  "$defs": {
+    "InitialMoments": {
+      "additionalProperties": false,
+      "description": "Joint Gaussian prior moments for pending quarterly driver coordinates.",
+      "properties": {
+        "covariance": {
+          "description": "Row-major joint covariance matrix in squared driver units, matching `mean.len()` per side.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Joint mean vector in `(quarter, driver)` order from the first pending quarter through `current`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mean",
+        "covariance"
+      ],
+      "type": "object"
+    },
+    "Restriction": {
+      "additionalProperties": false,
+      "description": "Hard or noisy guidance for one driver and fiscal quarter.",
+      "properties": {
+        "driver": {
+          "description": "Exact driver label in the quarterly system.",
+          "type": "string"
+        },
+        "horizon": {
+          "description": "Number of fiscal quarters from the decision quarter, zero for the current quarter.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "relative": {
+          "description": "If true, add the value to the unrestricted mean at this coordinate.",
+          "type": "boolean"
+        },
+        "unit": {
+          "description": "Same unit as the underlying series, such as decimal annual rate.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Absolute level or additive change in driver units. For a decimal rate, 200 bp is 0.02.",
+          "format": "double",
+          "type": "number"
+        },
+        "variance": {
+          "description": "Independent guidance noise variance in squared driver units. Zero fixes the coordinate.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "driver",
+        "horizon",
+        "unit",
+        "value",
+        "relative",
+        "variance"
+      ],
+      "type": "object"
+    },
+    "Scenario": {
+      "additionalProperties": false,
+      "description": "A named set of simultaneous restrictions on quarterly driver coordinates.",
+      "properties": {
+        "name": {
+          "description": "Nonblank unique scenario key. The unrestricted path reserves \"base\".",
+          "type": "string"
+        },
+        "restrictions": {
+          "description": "Nonempty restrictions with independent guidance errors.",
+          "items": {
+            "$ref": "#/$defs/Restriction"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "restrictions"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_var_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Released macro history, optional bridge moments and driver scenario restrictions.",
+  "examples": [
+    {
+      "current": 12,
+      "end": 13,
+      "history": [
+        [
+          1,
+          [
+            0.04
+          ]
+        ],
+        [
+          2,
+          [
+            0.0
+          ]
+        ],
+        [
+          3,
+          [
+            0.03
+          ]
+        ],
+        [
+          4,
+          [
+            0.06
+          ]
+        ],
+        [
+          5,
+          [
+            0.02
+          ]
+        ],
+        [
+          6,
+          [
+            0.05
+          ]
+        ],
+        [
+          7,
+          [
+            0.01
+          ]
+        ],
+        [
+          8,
+          [
+            0.04
+          ]
+        ],
+        [
+          9,
+          [
+            0.0
+          ]
+        ],
+        [
+          10,
+          [
+            0.03
+          ]
+        ],
+        [
+          11,
+          [
+            0.06
+          ]
+        ],
+        [
+          12,
+          [
+            0.02
+          ]
+        ]
+      ],
+      "initial": null,
+      "max_lags": 1,
+      "names": [
+        "orders"
+      ],
+      "scenarios": [
+        {
+          "name": "stress",
+          "restrictions": [
+            {
+              "driver": "orders",
+              "horizon": 1,
+              "relative": true,
+              "unit": "decimal",
+              "value": -0.01,
+              "variance": 0.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "current": {
+      "description": "Decision quarter ordinal anchoring horizon zero of scenario restrictions.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "end": {
+      "description": "Inclusive final fiscal quarter ordinal (`end >= current`).",
+      "format": "int32",
+      "type": "integer"
+    },
+    "history": {
+      "description": "Consecutive released quarterly driver rows paired as `(period, values)`.",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "format": "int32",
+            "type": "integer"
+          },
+          {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "initial": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InitialMoments"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional joint bridge mean and covariance covering pending quarters through `current`."
+    },
+    "max_lags": {
+      "default": 1,
+      "description": "Positive upper bound for common-window Schwarz BIC lag selection. Defaults to one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Distinct nonblank driver series labels in row order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "scenarios": {
+      "default": [],
+      "description": "Named scenario restriction sets conditioned jointly on the fitted baseline VAR.",
+      "items": {
+        "$ref": "#/$defs/Scenario"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "history",
+    "current",
+    "end"
+  ],
+  "title": "ConditionalVarSpec",
+  "type": "object"
+}

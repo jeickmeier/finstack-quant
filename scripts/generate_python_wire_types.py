@@ -295,6 +295,18 @@ def bundle(crate: dict, owners: dict[str, dict]) -> dict:
                     result["$ref"] = f"#/$defs/{owner['name']}"
                 else:
                     result["customTypePath"] = f"{PACKAGE}.{owner['module']}.{owner['name']}"
+        if (
+            isinstance(result.get("type"), list)
+            and set(result["type"]) == {"object", "null"}
+            and isinstance(result.get("additionalProperties"), dict)
+            and "properties" not in result
+        ):
+            obj = {k: v for k, v in result.items() if k not in ("type", "description")}
+            obj["type"] = "object"
+            normalized: dict = {"anyOf": [obj, {"type": "null"}]}
+            if "description" in result:
+                normalized["description"] = result["description"]
+            result = normalized
         return distribute(result)
 
     for artifact in crate["artifacts"]:

@@ -131,10 +131,10 @@ fn reference_fit(data: &Sample, cases: &[Reference], id: &str) -> RdFit {
     close(fit.std_error, expected.std_error);
     close(fit.bias_corrected, expected.bias_corrected);
     close(fit.robust_std_error, expected.robust_std_error);
-    close(fit.ci_lower, expected.ci[0]);
-    close(fit.ci_upper, expected.ci[1]);
-    close(fit.robust_ci_lower, expected.robust_ci[0]);
-    close(fit.robust_ci_upper, expected.robust_ci[1]);
+    close(fit.lower, expected.ci[0]);
+    close(fit.upper, expected.ci[1]);
+    close(fit.robust_lower, expected.robust_ci[0]);
+    close(fit.robust_upper, expected.robust_ci[1]);
     close(fit.outcome_jump, expected.outcome_jump);
     assert_eq!(fit.weak_treatment, expected.weak_treatment);
     if expected.fuzzy {

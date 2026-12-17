@@ -1,4 +1,4 @@
-use crate::{check_workspace, series::transform::scaled_levels};
+use crate::{check_workspace, scaled_levels};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Lags and first-stage parameter adjustment for the ARCH score test.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArchLmSpec {
     /// Number of consecutive squared residual lags, at least one.
@@ -22,7 +22,7 @@ pub struct ArchLmSpec {
 }
 
 /// Engle's test of no conditional heteroskedasticity through the specified lag.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArchLmTest {
     /// Auxiliary regression rows after removing the lagged prefix.
@@ -62,7 +62,7 @@ pub fn arch_lm(residuals: &[f64], spec: &ArchLmSpec) -> Result<ArchLmTest> {
         || n <= p.saturating_add(1)
         || n <= spec.fit_df
         || residuals.iter().any(|x| !x.is_finite())
-        || n.saturating_mul(p).saturating_mul(p) > 1_000_000_000
+        || n.saturating_mul(p).saturating_mul(p) > crate::MAX_WORK
     {
         return Err(Error::Validation("ARCH LM needs finite residuals, a positive lag order and sufficient rows for the lagged regression".into()));
     }

@@ -3,11 +3,13 @@
 use crate::{
     check_names, check_workspace,
     regression::{design, fitted, predict},
+    with_intercept_name,
 };
 use finstack_quant_core::{
     Error, Result,
     math::{stats::LeastSquares, summation::neumaier_sum},
 };
+use nalgebra::{DMatrix, DVector, linalg::SVD};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +39,7 @@ pub struct LogitFit {
     pub ridge: f64,
     /// Changes in log odds per unit of the original predictors.
     pub coefficients: Vec<f64>,
-    /// Model-based standard errors from inverse Fisher information, absent for positive ridge.
+    /// Model-based standard errors from inverse Fisher information, absent for positive ridge with slopes.
     pub std_errors: Option<Vec<f64>>,
     /// Number of binary outcomes used in estimation.
     pub n_obs: usize,
@@ -75,29 +77,118 @@ impl LogitSpec {
         )
     }
 
-    // Fit a Newton increment using the whitened score and design. Each penalty row
-    // contributes a slope derivative and zero intercept derivative to the system.
-    fn step(&self, rows: &[f64], y: &[f64], eta: &[f64], beta: &[f64]) -> Result<LeastSquares> {
+    // Fit a Newton increment using the whitened score and design when all margins fit in IEEE range,
+    // falling back to finite normal equations H Δβ = g on extreme margins where 1/sqrt(p(1-p)) overflows.
+    fn step_direction(
+        &self,
+        rows: &[f64],
+        y: &[f64],
+        eta: &[f64],
+        beta: &[f64],
+    ) -> Result<Vec<f64>> {
         let k = beta.len();
-        let mut target = Vec::with_capacity(y.len() + self.names.len());
-        let mut weighted = Vec::with_capacity(rows.len());
+        let whitened_safe = eta
+            .iter()
+            .zip(y)
+            .all(|(&z, &outcome)| -0.5 * (2.0 * outcome - 1.0) * z <= 300.0);
+        if whitened_safe {
+            let mut target = Vec::with_capacity(y.len() + self.names.len());
+            let mut weighted = Vec::with_capacity(rows.len());
+            for ((row, &z), &outcome) in rows.chunks_exact(k).zip(eta).zip(y) {
+                let tail = (-0.5 * z.abs()).exp();
+                let root = tail / (1.0 + tail * tail);
+                weighted.extend(row.iter().map(|x| root * x));
+                // (y - p) / sqrt(p (1 - p)), retaining precision even when p rounds to one.
+                let sign = 2.0 * outcome - 1.0;
+                target.push(sign * (-0.5 * sign * z).exp());
+            }
+            if self.ridge > 0.0 {
+                let scale = self.ridge.sqrt();
+                weighted.resize(rows.len() + k * self.names.len(), 0.0);
+                for (j, b) in beta.iter().enumerate().skip(usize::from(self.intercept)) {
+                    weighted[target.len() * k + j] = scale;
+                    target.push(-scale * b);
+                }
+            }
+            return Ok(LeastSquares::fit(&weighted, k, &target, false, None)?
+                .coefficients()
+                .to_vec());
+        }
+
+        let mut hessian = DMatrix::<f64>::zeros(k, k);
+        let mut grad = DVector::<f64>::zeros(k);
         for ((row, &z), &outcome) in rows.chunks_exact(k).zip(eta).zip(y) {
             let tail = (-0.5 * z.abs()).exp();
             let root = tail / (1.0 + tail * tail);
-            weighted.extend(row.iter().map(|x| root * x));
-            // (y - p) / sqrt(p (1 - p)), retaining precision even when p rounds to one.
+            let w = root * root;
             let sign = 2.0 * outcome - 1.0;
-            target.push(sign * (-0.5 * sign * z).exp());
-        }
-        if self.ridge > 0.0 {
-            let scale = self.ridge.sqrt();
-            weighted.resize(rows.len() + k * self.names.len(), 0.0);
-            for (j, b) in beta.iter().enumerate().skip(usize::from(self.intercept)) {
-                weighted[target.len() * k + j] = scale;
-                target.push(-scale * b);
+            let residual = sign * probability(-sign * z);
+            for a in 0..k {
+                grad[a] += residual * row[a];
+                for b in 0..=a {
+                    let add = w * row[a] * row[b];
+                    hessian[(a, b)] += add;
+                    if a != b {
+                        hessian[(b, a)] += add;
+                    }
+                }
             }
         }
-        LeastSquares::fit(&weighted, k, &target, false, None)
+        if self.ridge > 0.0 {
+            for (j, &b) in beta.iter().enumerate().skip(usize::from(self.intercept)) {
+                hessian[(j, j)] += self.ridge;
+                grad[j] -= self.ridge * b;
+            }
+        }
+        if !hessian.iter().chain(grad.iter()).all(|v| v.is_finite()) {
+            return Err(Error::Internal(
+                "logit Hessian or score exceeded finite range".into(),
+            ));
+        }
+        let scales: Vec<f64> = (0..k)
+            .map(|j| {
+                let d = hessian[(j, j)].sqrt();
+                if d > 0.0 && d.is_finite() { d } else { 1.0 }
+            })
+            .collect();
+        let mut h_scaled = hessian.clone();
+        let mut g_scaled = grad.clone();
+        for i in 0..k {
+            g_scaled[i] /= scales[i];
+            for j in 0..k {
+                h_scaled[(i, j)] /= scales[i] * scales[j];
+            }
+        }
+        let solved = if let Some(chol) = h_scaled.clone().cholesky() {
+            Some(chol.solve(&g_scaled))
+        } else {
+            let svd = SVD::try_new(h_scaled, true, true, f64::EPSILON, 1000).ok_or_else(|| {
+                Error::Internal("logit normal system SVD did not converge".into())
+            })?;
+            let max_sv = svd.singular_values.amax();
+            let cutoff = 8.0 * f64::EPSILON * y.len() as f64 * max_sv.max(1.0);
+            if svd.singular_values.iter().any(|&s| s <= cutoff) {
+                if self.ridge == 0.0 {
+                    return Err(Error::Validation(
+                        "logit Fisher information is rank deficient under large margins".into(),
+                    ));
+                }
+                None
+            } else {
+                Some(svd.solve(&g_scaled, cutoff).map_err(|e| {
+                    Error::Internal(format!("logit normal system solve failed: {e}"))
+                })?)
+            }
+        };
+        if let Some(mut delta) = solved {
+            for j in 0..k {
+                delta[j] /= scales[j];
+            }
+            if delta.iter().all(|v| v.is_finite()) && grad.dot(&delta) >= 0.0 {
+                return Ok(delta.as_slice().to_vec());
+            }
+        }
+        Ok(grad.as_slice().to_vec())
     }
 }
 
@@ -127,8 +218,17 @@ fn check_overlap(rows: &[f64], k: usize, y: &[f64], eta: &[f64]) -> Result<()> {
 
 // For the unpenalized whitened design A, the row norms of its pseudoinverse
 // are the square roots of the diagonal entries of (A' A)^-1.
-fn standard_errors(step: &LeastSquares, n: usize) -> Result<Vec<f64>> {
-    step.coefficient_weights()?
+fn standard_errors(rows: &[f64], eta: &[f64], k: usize) -> Result<Vec<f64>> {
+    let n = eta.len();
+    let mut weighted = Vec::with_capacity(rows.len());
+    for (row, &z) in rows.chunks_exact(k).zip(eta) {
+        let tail = (-0.5 * z.abs()).exp();
+        let root = tail / (1.0 + tail * tail);
+        weighted.extend(row.iter().map(|x| root * x));
+    }
+    let dummy = vec![0.0; n];
+    let info = LeastSquares::fit(&weighted, k, &dummy, false, None)?;
+    info.coefficient_weights()?
         .chunks_exact(n)
         .map(|column| {
             let se = column.iter().fold(0.0_f64, |norm, &v| norm.hypot(v));
@@ -167,7 +267,7 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
             "logit ridge must be finite and nonnegative".into(),
         ));
     }
-    if k == 0 || (spec.ridge == 0.0 && n <= k) {
+    if k == 0 || ((spec.ridge == 0.0 || width == 0) && n <= k) {
         return Err(Error::Validation(
             "logit needs at least one coefficient and more observations than coefficients without ridge".into(),
         ));
@@ -187,9 +287,8 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
     let mut eta = vec![0.0; n];
     let mut objective = loss(&eta, y)?;
     for iterations in 1..=100 {
-        let step = spec.step(&rows, y, &eta, &beta)?;
-        let delta = step.coefficients();
-        let change = fitted(&rows, delta)?;
+        let delta = spec.step_direction(&rows, y, &eta, &beta)?;
+        let change = fitted(&rows, &delta)?;
         // A saturated row can have a very large logit even at a finite optimum.
         let small = change
             .iter()
@@ -197,7 +296,7 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
             .all(|(d, z)| d.abs() <= 1e-10 * (1.0 + z.abs()));
         // A direction that improves at least one margin and worsens none
         // rules out a finite MLE, including under quasi-complete separation.
-        if spec.ridge == 0.0
+        if (spec.ridge == 0.0 || width == 0)
             && !small
             && change
                 .iter()
@@ -210,7 +309,11 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
         }
         let mut scale = 1.0;
         loop {
-            let trial: Vec<_> = beta.iter().zip(delta).map(|(b, d)| b + scale * d).collect();
+            let trial: Vec<_> = beta
+                .iter()
+                .zip(&delta)
+                .map(|(b, d)| b + scale * d)
+                .collect();
             let values = fitted(&rows, &trial)?;
             let next = loss(&values, y)? + spec.penalty(&trial)?;
             if next <= objective + 16.0 * f64::EPSILON * objective {
@@ -224,23 +327,18 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
                 return Err(Error::Internal("logit line search failed".into()));
             }
         }
-        // Likelihood increments alone vanish on the way to an infinite estimate.
-        // Apply even a small step first. Predictors in tiny units can still
-        // correspond to a material update to the coefficients.
-        if small && spec.penalty(delta)? <= 1e-20 {
-            if spec.ridge == 0.0 {
+        let penalty_small = spec.penalty(&delta)? <= 1e-20 * (1.0 + spec.penalty(&beta)?);
+        if small && penalty_small {
+            if spec.ridge == 0.0 || width == 0 {
                 check_overlap(&rows, k, y, &eta)?;
             }
-            let mut names = spec.names.clone();
-            if spec.intercept {
-                names.insert(0, "intercept".into());
-            }
+            let unpenalized = spec.ridge == 0.0 || width == 0;
             return Ok(LogitFit {
-                names,
+                names: with_intercept_name(&spec.names, spec.intercept),
                 intercept: spec.intercept,
                 ridge: spec.ridge,
-                std_errors: (spec.ridge == 0.0)
-                    .then(|| standard_errors(&spec.step(&rows, y, &eta, &beta)?, n))
+                std_errors: unpenalized
+                    .then(|| standard_errors(&rows, &eta, k))
                     .transpose()?,
                 coefficients: beta,
                 n_obs: n,
@@ -250,7 +348,7 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
             });
         }
     }
-    if spec.ridge == 0.0 {
+    if spec.ridge == 0.0 || width == 0 {
         Err(Error::Validation(
             "logit failed to converge, check for separation".into(),
         ))
@@ -272,16 +370,17 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
 /// predictors and unrepresentable linear predictors.
 pub fn predict_logit(fit: &LogitFit, x: &[f64], names: &[String]) -> Result<Vec<f64>> {
     let k = fit.coefficients.len();
+    let unpenalized = fit.ridge == 0.0 || (fit.intercept && k == 1);
     if !fit.ridge.is_finite()
         || fit.ridge < 0.0
         || fit.n_obs < 2
-        || (fit.ridge == 0.0 && fit.n_obs <= k)
+        || (unpenalized && fit.n_obs <= k)
         || fit.n_obs != fit.probabilities.len()
         || fit.probabilities.iter().any(|v| !(0.0..=1.0).contains(v))
         || !fit.log_likelihood.is_finite()
         || fit.log_likelihood > 0.0
         || fit.iterations == 0
-        || fit.std_errors.is_some() != (fit.ridge == 0.0)
+        || fit.std_errors.is_some() != unpenalized
         || fit
             .std_errors
             .as_ref()

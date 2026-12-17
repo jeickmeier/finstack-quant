@@ -194,3 +194,16 @@ fn arch_score_size_and_power_on_seeded_gaussian_innovations() {
         "{alternative} detected ARCH paths"
     );
 }
+
+#[test]
+fn student_t_fit_preserves_shape_under_shift_and_extreme_scale() {
+    let spec = settings(DistributionFamily::StudentT);
+    let base = distribution_fit(&HEAVY_TAILS, &spec).unwrap();
+    let shifted: Vec<_> = HEAVY_TAILS.iter().map(|&v| 1e8 + v).collect();
+    let fit_shifted = distribution_fit(&shifted, &spec).unwrap();
+    close(fit_shifted.df.unwrap(), base.df.unwrap(), 1e-6);
+    close(fit_shifted.ks, base.ks, 1e-8);
+    let huge: Vec<_> = HEAVY_TAILS.iter().map(|&v| v * 1e200).collect();
+    let fit_huge = distribution_fit(&huge, &spec).unwrap();
+    close(fit_huge.df.unwrap(), base.df.unwrap(), 1e-8);
+}

@@ -162,6 +162,15 @@
           "default": false,
           "description": "Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.",
           "type": "boolean"
+        },
+        "start": {
+          "default": null,
+          "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
@@ -422,7 +431,8 @@
               "q": 1
             }
           ],
-          "seasonal": false
+          "seasonal": false,
+          "start": null
         },
         "spectral_radius": 0.417521317703,
         "terms": [

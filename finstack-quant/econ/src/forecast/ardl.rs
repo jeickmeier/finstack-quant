@@ -2,7 +2,7 @@
 //! ordinals, including when an issuer skipped a filing or a driver is missing.
 
 use crate::{
-    ArimaSpec, Covariance, LinearFit, LinearSpec, arima, check_names, check_workspace, linear,
+    Covariance, LinearFit, LinearSpec, check_finite, check_names, check_workspace, linear,
     series::var::{ROOT_LIMIT, ar_radius},
 };
 use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
@@ -33,10 +33,35 @@ pub struct ArdlSpec {
     /// Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.
     #[serde(default)]
     pub seasonal: bool,
+    /// Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.
+    #[serde(default)]
+    pub start: Option<i32>,
+}
+
+/// Inputs for projecting a frozen ARDL equation over calendar quarters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlPredictionSpec {
+    /// Released outcomes paired as `(period, value)` in target units. The last quarter anchors the recursion.
+    pub history: Vec<(i32, f64)>,
+    /// Historical and projected driver rows paired as `(period, values)` in fitted `spec.names` order.
+    pub drivers: Vec<(i32, Vec<f64>)>,
+    /// Inclusive final fiscal quarter ordinal strictly after the last released outcome.
+    pub end: i32,
+}
+
+/// Deterministic conditional mean forecasts from a frozen ARDL equation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArdlPrediction {
+    /// Chronological projected fiscal quarter ordinals after the last released outcome through `end`.
+    pub periods: Vec<i32>,
+    /// Conditional mean forecasts in target units aligned with `periods`.
+    pub mean: Vec<f64>,
 }
 
 /// Common-sample fit diagnostics, including unstable candidates.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArdlScore {
     /// Outcome and driver lag counts.
@@ -370,6 +395,110 @@ pub(crate) fn project(
     Ok((first..=end).zip(path.iter().copied()).collect())
 }
 
+/// Fit an autoregressive distributed lag model by BIC across stable order candidates.
+///
+/// # Arguments
+///
+/// * `x` - Finite row-major driver matrix with columns in `spec.names` order aligned with `periods`.
+/// * `y` - Outcome values aligned with `periods`, using `None` for missing outcome quarters.
+/// * `periods` - Distinct integer fiscal quarter ordinals, one per row of `x` and entry of `y`.
+/// * `spec` - Driver column names, candidate `(p, q)` grid, quarterly seasonality flag and
+///   optional inclusive earliest estimation quarter `start`.
+///
+/// # Errors
+///
+/// Rejects invalid grids, mismatched dimensions, duplicate periods, nonfinite inputs,
+/// rank-deficient designs or lag grids where every candidate has unstable dynamics.
+pub fn ardl(x: &[f64], y: &[Option<f64>], periods: &[i32], spec: &ArdlSpec) -> Result<ArdlFit> {
+    spec.validate()?;
+    let n = periods.len();
+    let k = spec.names.len();
+    if y.len() != n
+        || x.len()
+            != n.checked_mul(k)
+                .ok_or_else(|| Error::Validation("ARDL dimensions overflow".into()))?
+    {
+        return Err(Error::Validation(
+            "ARDL periods, outcomes and driver rows must align".into(),
+        ));
+    }
+    check_workspace(n.saturating_mul(k.saturating_add(4)))?;
+    check_finite(x)?;
+    if y.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(Error::Validation(
+            "all present ARDL outcomes must be finite".into(),
+        ));
+    }
+    let mut y_map = BTreeMap::new();
+    let mut x_map = BTreeMap::new();
+    for (i, &period) in periods.iter().enumerate() {
+        if x_map
+            .insert(period, x[i * k..(i + 1) * k].to_vec())
+            .is_some()
+        {
+            return Err(Error::Validation("duplicate period in ARDL sample".into()));
+        }
+        if let Some(value) = y[i] {
+            y_map.insert(period, value);
+        }
+    }
+    fit(spec, &y_map, &x_map, spec.start.unwrap_or(i32::MIN))
+}
+
+/// Project conditional means recursively from a frozen ARDL equation over calendar quarters.
+///
+/// # Arguments
+///
+/// * `fit` - Frozen ARDL fit providing lag orders, ordered coefficients and driver labels.
+/// * `spec` - Released outcome `(period, value)` history anchoring the recursion,
+///   historical and projected driver `(period, values)` rows, and inclusive final quarter `end`.
+///
+/// # Errors
+///
+/// Rejects invalid or unstable equations, duplicate or nonfinite inputs, missing
+/// required driver or outcome lags, or projections that fail to advance past `history`.
+pub fn predict_ardl(fit: &ArdlFit, spec: &ArdlPredictionSpec) -> Result<ArdlPrediction> {
+    fit.spec.validate()?;
+    let k = fit.spec.names.len();
+    check_workspace(
+        spec.history
+            .len()
+            .saturating_add(spec.drivers.len().saturating_mul(k.saturating_add(2)))
+            .saturating_mul(4),
+    )?;
+    let mut y_map = BTreeMap::new();
+    for &(period, value) in &spec.history {
+        if !value.is_finite() {
+            return Err(Error::Validation(
+                "ARDL outcome history values must be finite".into(),
+            ));
+        }
+        if y_map.insert(period, value).is_some() {
+            return Err(Error::Validation(
+                "duplicate quarter in ARDL prediction history".into(),
+            ));
+        }
+    }
+    let mut x_map = BTreeMap::new();
+    for (period, row) in &spec.drivers {
+        if row.len() != k || row.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation(
+                "ARDL prediction driver rows must match fitted names and be finite".into(),
+            ));
+        }
+        if x_map.insert(*period, row.clone()).is_some() {
+            return Err(Error::Validation(
+                "duplicate quarter in ARDL prediction drivers".into(),
+            ));
+        }
+    }
+    let path = project(fit, &y_map, &x_map, spec.end)?;
+    Ok(ArdlPrediction {
+        periods: path.keys().copied().collect(),
+        mean: path.into_values().collect(),
+    })
+}
+
 // A point forecast validates its own input. Simulations borrow this same checked
 // equation and reset only the forecast values and scratch row between draws.
 pub(super) struct Recursion<'a> {
@@ -453,42 +582,6 @@ impl<'a> Recursion<'a> {
     }
 }
 
-/// Extend one windowed driver from its own last publication using AR(1).
-/// A gap within the observed series cannot be treated as a one-quarter lag.
-pub(super) fn arima_path(mut x: BTreeMap<i32, f64>, end: i32) -> Result<BTreeMap<i32, f64>> {
-    let (&last, _) = x
-        .last_key_value()
-        .ok_or_else(|| Error::Validation("no driver history for ARIMA".into()))?;
-    if last >= end {
-        return Ok(x);
-    }
-    let horizon = steps(last, end)?;
-    check_workspace(
-        horizon
-            .saturating_mul(13)
-            .saturating_add(x.len().saturating_mul(40)),
-    )?;
-    if x.keys()
-        .zip(x.keys().skip(1))
-        .any(|(&a, &b)| a.checked_add(1) != Some(b))
-    {
-        return Err(Error::Validation(
-            "ARIMA drivers require a complete quarterly history".into(),
-        ));
-    }
-    let spec = ArimaSpec {
-        p: 1,
-        d: 0,
-        q: 0,
-        intercept: true,
-        select_p: false,
-        horizon,
-    };
-    let model = arima(&x.values().copied().collect::<Vec<_>>(), &spec)?;
-    x.extend((last + 1..=end).zip(model.forecasts));
-    Ok(x)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -536,6 +629,7 @@ mod tests {
                 .into_iter()
                 .map(|(p, q)| ArdlOrder { p, q })
                 .collect(),
+            start: None,
         };
         let fit = fit(&spec, &y, &x, 0).unwrap();
         assert_eq!(fit.order, spec.orders[2]);
@@ -583,6 +677,7 @@ mod tests {
             names: vec!["orders".into()],
             orders: vec![order],
             seasonal: false,
+            start: None,
         };
         ArdlFit {
             terms: spec.terms(order),
@@ -661,6 +756,7 @@ mod tests {
             names: vec!["driver".into()],
             orders: vec![ArdlOrder { p: 1, q: 0 }],
             seasonal: false,
+            start: None,
         };
         assert!(fit(&spec, &y, &x, 0).is_err());
         spec.orders.push(ArdlOrder { p: 0, q: 0 });
@@ -689,17 +785,5 @@ mod tests {
             q: usize::MAX,
         }];
         assert!(model.spec.validate().is_err());
-    }
-
-    #[test]
-    fn driver_arima_extends_only_after_the_last_release() {
-        let mut x: BTreeMap<_, _> = (0..).zip([0.0, 1.0, 2.0, 3.0, 2.0]).collect();
-        // Regression is 1.4 + 0.4 * lag.
-        let path = arima_path(x.clone(), 6).unwrap();
-        assert_eq!(path.len(), 7);
-        close(&[path[&4], path[&5], path[&6]], &[2.0, 2.2, 2.28]);
-        assert_eq!(arima_path(x.clone(), 4).unwrap(), x);
-        x.remove(&2);
-        assert!(arima_path(x, 6).is_err());
     }
 }

@@ -75,9 +75,20 @@ fn two_period_lag_order_matches_statsmodels() {
     close(result.tests[0].trace, 8.684592415465875);
     close(result.tests[0].max_eigen, 7.975684810882799);
     close(result.tests[1].trace, 0.7089076045830754);
-    assert_eq!(result.tests[0].trace_critical, [13.4294, 15.4943, 19.9349]);
     assert_eq!(
-        result.tests[0].max_eigen_critical,
+        [
+            result.tests[0].trace_critical_10pct,
+            result.tests[0].trace_critical_5pct,
+            result.tests[0].trace_critical_1pct,
+        ],
+        [13.4294, 15.4943, 19.9349]
+    );
+    assert_eq!(
+        [
+            result.tests[0].max_eigen_critical_10pct,
+            result.tests[0].max_eigen_critical_5pct,
+            result.tests[0].max_eigen_critical_1pct,
+        ],
         [12.2971, 14.2639, 18.5200]
     );
     assert_eq!(result.trace_rank, 0);
@@ -166,4 +177,27 @@ fn reject_invalid_or_unidentified_regressions() {
     let mut missing = inputs;
     missing[3] = f64::NAN;
     assert!(johansen(&missing, &spec(Constant, 1)).is_err());
+}
+
+#[test]
+fn uniform_and_separated_feasible_column_scales_succeed() {
+    let base = johansen(&pair(), &spec(Constant, 2)).unwrap();
+    let tiny: Vec<_> = pair().into_iter().map(|v| v * 1e-200).collect();
+    let fit_tiny = johansen(&tiny, &spec(Constant, 2)).unwrap();
+    for i in 0..2 {
+        close(fit_tiny.eigenvalues[i], base.eigenvalues[i]);
+        close(
+            fit_tiny.vectors[i][0] / fit_tiny.vectors[i][1],
+            base.vectors[i][0] / base.vectors[i][1],
+        );
+    }
+    let split: Vec<_> = Y
+        .into_iter()
+        .zip(X)
+        .flat_map(|(y, x)| [y * 1e-100, x * 1e100])
+        .collect();
+    let fit_split = johansen(&split, &spec(Constant, 2)).unwrap();
+    for i in 0..2 {
+        close(fit_split.eigenvalues[i], base.eigenvalues[i]);
+    }
 }

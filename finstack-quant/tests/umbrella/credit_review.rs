@@ -2,8 +2,10 @@
 use finstack_quant::{
     core::dates::days_since_epoch,
     econ::{
-        self, EventEvaluationSpec, ForecastEvaluationSpec, QuarterlyForecastSpec, ReleasePolicy,
-        SampleSpec,
+        self, ArdlOrder, ArdlPredictionSpec, ArdlSpec, BridgeRule, ConditionalVarSpec,
+        EventEvaluationSpec, ExplanationSpec, FiscalPeriod, ForecastComponent,
+        ForecastEvaluationSpec, ForecastOutcome, FrozenProjection, InitialMoments, MonthlyRelease,
+        NowcastSpec, ProjectionPath, Release, ReleasePolicy, SampleSpec, Scenario,
     },
     portfolio::{CreditAction, CreditAllocationSpec, credit_allocation},
     statements_analytics::analysis::{
@@ -11,6 +13,7 @@ use finstack_quant::{
     },
 };
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 const STUDY: &str = include_str!("../fixtures/credit_review.json");
 
@@ -155,14 +158,118 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+struct BridgeFixture {
+    monthly: Vec<MonthlyRelease>,
+    rules: Vec<BridgeRule>,
+    min_history: usize,
+    min_errors: usize,
+}
+
+struct DecisionFixture {
+    origin: i32,
+    period_end: i32,
+    decision: i32,
+    cutoff: i32,
+    slot: String,
+}
+
+struct GuidanceFixture {
+    entity: String,
+    name: String,
+    period: i32,
+    available: i32,
+    model: String,
+    value: f64,
+}
+
+struct BorrowerFixture {
+    calendar: Vec<FiscalPeriod>,
+    decisions: Vec<DecisionFixture>,
+    releases: Vec<Release>,
+    guidance: Vec<GuidanceFixture>,
+    scenarios: Vec<Scenario>,
+    nowcast: BridgeFixture,
+    max_lags: usize,
+}
+
+fn json_i32(v: &Value, key: &str) -> Result<i32, Box<dyn std::error::Error>> {
+    Ok(v[key]
+        .as_i64()
+        .ok_or_else(|| format!("missing integer {key}"))?
+        .try_into()?)
+}
+
+fn json_usize(v: &Value, key: &str) -> Result<usize, Box<dyn std::error::Error>> {
+    Ok(v[key]
+        .as_u64()
+        .ok_or_else(|| format!("missing usize {key}"))?
+        .try_into()?)
+}
+
+fn json_str(v: &Value, key: &str) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(v[key]
+        .as_str()
+        .ok_or_else(|| format!("missing string {key}"))?
+        .to_string())
+}
+
+impl BorrowerFixture {
+    fn load(raw: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut root: Value = serde_json::from_str(raw)?;
+        let decisions = root["decisions"]
+            .as_array()
+            .ok_or("missing decisions")?
+            .iter()
+            .map(|d| {
+                Ok(DecisionFixture {
+                    origin: json_i32(d, "origin")?,
+                    period_end: json_i32(d, "period_end")?,
+                    decision: json_i32(d, "decision")?,
+                    cutoff: json_i32(d, "cutoff")?,
+                    slot: json_str(d, "slot")?,
+                })
+            })
+            .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+        let guidance = root["guidance"]
+            .as_array()
+            .ok_or("missing guidance")?
+            .iter()
+            .map(|g| {
+                Ok(GuidanceFixture {
+                    entity: json_str(g, "entity")?,
+                    name: json_str(g, "name")?,
+                    period: json_i32(g, "period")?,
+                    available: json_i32(g, "available")?,
+                    model: json_str(g, "model")?,
+                    value: g["value"].as_f64().ok_or("missing guidance value")?,
+                })
+            })
+            .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+        Ok(Self {
+            calendar: serde_json::from_value(root["calendar"].take())?,
+            decisions,
+            releases: serde_json::from_value(root["releases"].take())?,
+            guidance,
+            scenarios: serde_json::from_value(root["scenarios"].take())?,
+            nowcast: BridgeFixture {
+                min_history: json_usize(&root["nowcast"], "min_history")?,
+                min_errors: json_usize(&root["nowcast"], "min_errors")?,
+                monthly: serde_json::from_value(root["nowcast"]["monthly"].take())?,
+                rules: serde_json::from_value(root["nowcast"]["rules"].take())?,
+            },
+            max_lags: json_usize(&root, "max_lags")?,
+        })
+    }
+}
+
 #[test]
 fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn std::error::Error>> {
     let mut data: Value = serde_json::from_str(STUDY)?;
     let review: FinancialReviewSpec = serde_json::from_value(data["financial_review"].take())?;
     let mut spec: ForecastEvaluationSpec =
         serde_json::from_value(data["evaluate_forecasts"].take())?;
-    let borrower: QuarterlyForecastSpec =
-        serde_json::from_str(include_str!("../../econ/examples/quarterly_borrower.json"))?;
+    let borrower =
+        BorrowerFixture::load(include_str!("../../econ/examples/quarterly_borrower.json"))?;
     let september = &spec.schedule[0];
     let decision = borrower
         .decisions
@@ -258,6 +365,171 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
             close(report.summaries[0].scores[*name].bias, error * 1_000_000.);
         }
     }
+
+    // Compose nowcast -> conditional_var -> ardl -> predict_ardl -> explain_forecast at September cutoff.
+    let targets = vec!["output".into(), "cost".into(), "rate".into()];
+    let bridge = econ::nowcast(&NowcastSpec {
+        entity: "macro".into(),
+        targets: targets.clone(),
+        releases: borrower.releases.clone(),
+        factor: None,
+        monthly: borrower.nowcast.monthly,
+        rules: borrower.nowcast.rules,
+        calendar: borrower.calendar,
+        first: decision.origin,
+        last: decision.origin,
+        period_end: decision.period_end,
+        cutoff: decision.cutoff,
+        previous_cutoff: None,
+        window: None,
+        min_history: borrower.nowcast.min_history,
+        min_errors: borrower.nowcast.min_errors,
+    })?;
+    let mut macro_map: BTreeMap<i32, [Option<f64>; 3]> = BTreeMap::new();
+    let mut macro_actual_q4 = [None; 3];
+    for r in &borrower.releases {
+        if r.entity == "macro"
+            && let Some(idx) = targets.iter().position(|t| t == &r.name)
+        {
+            if r.period < decision.origin && r.available <= decision.cutoff {
+                macro_map.entry(r.period).or_default()[idx] = Some(r.value);
+            } else if r.period == q4 {
+                macro_actual_q4[idx] = Some(r.value);
+            }
+        }
+    }
+    let macro_history: Vec<(i32, Vec<f64>)> = macro_map
+        .into_iter()
+        .filter_map(|(p, row)| Some((p, vec![row[0]?, row[1]?, row[2]?])))
+        .collect();
+    let var_fit = econ::conditional_var(&ConditionalVarSpec {
+        names: targets.clone(),
+        history: macro_history.clone(),
+        initial: Some(InitialMoments {
+            mean: bridge
+                .means
+                .into_iter()
+                .map(|v| v.ok_or("missing bridge mean"))
+                .collect::<Result<Vec<_>, _>>()?,
+            covariance: bridge.covariance.ok_or("missing bridge covariance")?,
+        }),
+        current: decision.origin,
+        end: q4,
+        max_lags: borrower.max_lags,
+        scenarios: borrower.scenarios,
+    })?;
+    let base_path = &var_fit.paths[0];
+    let mut fcf_map = BTreeMap::new();
+    let mut q4_releases = Vec::new();
+    for r in &borrower.releases {
+        if r.entity == review.issuer && r.name == september.target {
+            if r.period < decision.origin && r.available <= decision.cutoff {
+                fcf_map.insert(r.period, r.value);
+            } else if r.period == q4 {
+                q4_releases.push(r);
+            }
+        }
+    }
+    q4_releases.sort_by_key(|r| r.available);
+    let first_q4 = q4_releases.first().ok_or("missing Q4 FCF release")?;
+    let latest_q4 = q4_releases.last().ok_or("missing Q4 FCF revision")?;
+
+    let periods: Vec<i32> = macro_history.iter().map(|(p, _)| *p).collect();
+    let x_flat: Vec<f64> = macro_history
+        .iter()
+        .flat_map(|(_, v)| v.iter().copied())
+        .collect();
+    let y: Vec<Option<f64>> = periods.iter().map(|p| fcf_map.get(p).copied()).collect();
+    let fit = econ::ardl(
+        &x_flat,
+        &y,
+        &periods,
+        &ArdlSpec {
+            names: targets,
+            orders: vec![ArdlOrder { p: 1, q: 0 }, ArdlOrder { p: 1, q: 1 }],
+            seasonal: true,
+            start: None,
+        },
+    )?;
+    let fcf_history: Vec<(i32, f64)> = fcf_map.into_iter().collect();
+    let mut pred_drivers = macro_history;
+    for step in 0..=1 {
+        pred_drivers.push((
+            base_path.first + step as i32,
+            base_path.mean[step * 3..(step + 1) * 3].to_vec(),
+        ));
+    }
+    let pred = econ::predict_ardl(
+        &fit,
+        &ArdlPredictionSpec {
+            history: fcf_history.clone(),
+            drivers: pred_drivers.clone(),
+            end: q4,
+        },
+    )?;
+    let dyn_q4 = *pred.mean.last().ok_or("missing dynamic Q4 prediction")?;
+    let macro_actual_origin = borrower
+        .releases
+        .iter()
+        .filter(|r| {
+            r.entity == "macro" && r.period == decision.origin && r.available <= first_q4.available
+        })
+        .fold([None; 3], |mut acc, r| {
+            if let Some(i) = ["output", "cost", "rate"].iter().position(|n| *n == r.name) {
+                acc[i] = Some(r.value);
+            }
+            acc
+        });
+    let realized_drivers = vec![
+        vec![
+            macro_actual_origin[0].ok_or("missing origin output")?,
+            macro_actual_origin[1].ok_or("missing origin cost")?,
+            macro_actual_origin[2].ok_or("missing origin rate")?,
+        ],
+        vec![
+            macro_actual_q4[0].ok_or("missing q4 output")?,
+            macro_actual_q4[1].ok_or("missing q4 cost")?,
+            macro_actual_q4[2].ok_or("missing q4 rate")?,
+        ],
+    ];
+    let explanation = econ::explain_forecast(&ExplanationSpec {
+        target: format!("{}:{}:USD", review.issuer, september.target),
+        period: q4,
+        decision: decision.decision,
+        components: vec![ForecastComponent {
+            model: "dynamic".into(),
+            weight: 1.0,
+            forecast: dyn_q4,
+            realized: None,
+            projection: Some(FrozenProjection {
+                fit,
+                initial: ProjectionPath {
+                    last_period: decision.origin - 1,
+                    history: fcf_history.into_iter().map(|(_, v)| v).collect(),
+                    drivers: pred_drivers.into_iter().map(|(_, row)| row).collect(),
+                },
+                realized: Some(realized_drivers),
+            }),
+        }],
+        update: None,
+        actual: Some(ForecastOutcome {
+            first: first_q4.value,
+            first_day: first_q4.available,
+            latest: Some(latest_q4.value),
+            latest_day: Some(latest_q4.available),
+        }),
+    })?;
+    let err = explanation.error.ok_or("missing error breakdown")?;
+    close(
+        err.driver_error.ok_or("missing driver error")?
+            + err.residual_error.ok_or("missing residual error")?
+            + err.unattributed,
+        err.first_error,
+    );
+    close(
+        err.first_error + err.revision.ok_or("missing revision")?,
+        err.latest_error.ok_or("missing latest error")?,
+    );
     Ok(())
 }
 

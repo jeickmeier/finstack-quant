@@ -121,7 +121,8 @@ def test_forecast_revision_keeps_news_separate_from_outcome_revisions() -> None:
     plots.forecast_revision(report, ax=ax)
     assert [bar.get_y() for bar in ax.patches] == [0, 10, 11, 13, 10, 0]
     assert [bar.get_height() for bar in ax.patches] == [10, 1, 2, -3, 2, 12]
-    assert ax.patches[-1].get_height() == report["updated"]
+    assert report["update"] is not None
+    assert ax.patches[-1].get_height() == report["update"]["forecast"]
 
 
 def test_matched_forecast_scores_have_signed_bias_and_calibration_only_where_available() -> None:

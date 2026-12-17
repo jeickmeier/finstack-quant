@@ -43,6 +43,8 @@ macro_rules! study {
 
 #[path = "investment/credit.rs"]
 mod credit;
+#[path = "investment/forecast.rs"]
+mod forecast;
 #[path = "investment/markets.rs"]
 mod markets;
 #[path = "investment/timing.rs"]
@@ -126,14 +128,11 @@ struct Loan {
     event: Option<econ::ExitCause>,
 }
 
-fn inputs(data: &Study) -> Result<econ::QuarterlyForecastSpec> {
-    let mut spec: econ::QuarterlyForecastSpec =
+fn inputs(data: &Study) -> Result<forecast::StudyArchive> {
+    let mut spec: forecast::StudyArchive =
         serde_json::from_str(include_str!("quarterly_borrower.json"))?;
     spec.calendar.extend_from_slice(&data.calendar);
     spec.targets.retain(|t| t.name == "fcf");
-    spec.simulation = None;
-    spec.combinations.clear();
-    spec.guidance.retain(|r| r.name == "fcf");
     spec.releases
         .retain(|r| r.name == "fcf" || r.entity == "macro");
     spec.decisions
@@ -146,20 +145,35 @@ fn inputs(data: &Study) -> Result<econ::QuarterlyForecastSpec> {
 
 // The original twelve-name comparison remains fixed. Track the additional
 // issuer histories separately for security selection and credit estimation.
-fn focus_spec(spec: &econ::QuarterlyForecastSpec, data: &Study) -> econ::QuarterlyForecastSpec {
-    let mut focus = spec.clone();
-    focus.issuers = data.issuers[..12].iter().map(|i| i.name.clone()).collect();
-    focus.decisions.retain(|d| d.origin == REVIEW);
-    focus.decisions[0].horizons = (0..=10).collect();
-    focus.models = ["dynamic", "mixed", "seasonal"].map(String::from).to_vec();
+fn focus_archive(spec: &forecast::StudyArchive, data: &Study) -> forecast::StudyArchive {
+    let mut focus = forecast::StudyArchive {
+        calendar: spec.calendar.clone(),
+        decisions: spec
+            .decisions
+            .iter()
+            .filter(|d| d.origin == REVIEW)
+            .cloned()
+            .collect(),
+        drivers: spec.drivers.clone(),
+        targets: spec.targets.clone(),
+        issuers: data.issuers[..12].iter().map(|i| i.name.clone()).collect(),
+        releases: spec.releases.clone(),
+        membership: spec.membership.clone(),
+        nowcast: forecast::Bridge {
+            monthly: spec.nowcast.monthly.clone(),
+            rules: spec.nowcast.rules.clone(),
+            min_history: spec.nowcast.min_history,
+            min_errors: spec.nowcast.min_errors,
+        },
+        scenarios: spec.scenarios.clone(),
+        max_lags: spec.max_lags,
+    };
+    focus.issuers.truncate(12);
     focus
 }
 
-fn selection_spec(spec: &econ::QuarterlyForecastSpec, data: &Study) -> econ::QuarterlyForecastSpec {
-    let mut selection = spec.clone();
-    selection.scenarios.clear();
-    selection.issuers = data
-        .issuers
+fn selection_issuers(spec: &forecast::StudyArchive, data: &Study) -> Vec<String> {
+    data.issuers
         .iter()
         .filter(|i| {
             i.membership
@@ -167,17 +181,21 @@ fn selection_spec(spec: &econ::QuarterlyForecastSpec, data: &Study) -> econ::Qua
                 .any(|m| spec.decisions.iter().any(|d| m.available <= d.cutoff))
         })
         .map(|i| i.name.clone())
-        .collect();
-    selection.models = vec!["dynamic".into(), "seasonal".into()];
-    for decision in &mut selection.decisions {
-        decision.horizons = vec![1];
-    }
-    selection
+        .collect()
 }
 
-fn forecast(spec: &econ::QuarterlyForecastSpec, data: &Study, trace: &mut Trace) -> Result<()> {
-    let focus = focus_spec(spec, data);
-    let path = study!(trace, forecast, "credit/peers", &focus);
+fn forecast(spec: &forecast::StudyArchive, data: &Study, trace: &mut Trace) -> Result<()> {
+    let focus = focus_archive(spec, data);
+    let horizons: Vec<_> = (0..=10).collect();
+    let path = forecast::run(
+        &focus,
+        &focus.issuers,
+        &horizons,
+        true,
+        &["dynamic", "mixed", "seasonal"],
+        trace,
+        Some("credit/macro"),
+    )?;
     for row in &path.rows {
         if row.issuer == JUNIPER && row.scenario == "base" && row.horizon == 1 {
             eprintln!(
@@ -189,17 +207,25 @@ fn forecast(spec: &econ::QuarterlyForecastSpec, data: &Study, trace: &mut Trace)
     }
     credit::run(data, &focus, &path, trace)?;
 
-    let selection = selection_spec(spec, data);
-    let forecasts = study!(trace, forecast, "selection/forecasts", &selection);
-    challenge(&selection, &forecasts, trace)?;
-    markets::selection(data, &selection.decisions, &forecasts, trace)
+    let listed = selection_issuers(spec, data);
+    let forecasts = forecast::run(
+        spec,
+        &listed,
+        &[1],
+        false,
+        &["dynamic", "seasonal"],
+        trace,
+        None,
+    )?;
+    challenge(spec, &forecasts, trace)?;
+    markets::selection(data, &spec.decisions, &forecasts, trace)
 }
 
 // Freeze one penalized challenger after walk-forward development. The
 // decision in q knows q-1, and its q+1 label is first available in q+2.
 fn challenge(
-    spec: &econ::QuarterlyForecastSpec,
-    run: &econ::ForecastRun,
+    spec: &forecast::StudyArchive,
+    run: &forecast::ForecastRun,
     trace: &mut Trace,
 ) -> Result<()> {
     let mut first = BTreeMap::new();

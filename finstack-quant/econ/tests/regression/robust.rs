@@ -178,3 +178,15 @@ fn rejects_unresolved_scale_rank_invalid_controls_and_stalled_iterations() {
     spec.names[0] = "intercept".into();
     assert!(robust(&x, &y, &spec).is_err());
 }
+
+#[test]
+fn single_extreme_outlier_does_not_mask_bulk_residual_scale() {
+    let spec = spec();
+    let x = [0., 1., 2., 3., 4., 5., 6., 7., 8., 9.];
+    let y = [0.0, 1.1, 1.9, 3.1, 3.9, 5.1, 5.9, 7.1, 7.9, 1e16];
+    let fit = robust(&x, &y, &spec).unwrap();
+    assert!((fit.coefficients[1] - 1.0).abs() < 0.05);
+
+    let constant_residual = [0., 1., 2., 3., 4., 5., 6., 7., 8., 1e16];
+    assert!(robust(&x, &constant_residual, &spec).is_err());
+}

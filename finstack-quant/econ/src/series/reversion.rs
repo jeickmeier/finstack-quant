@@ -4,6 +4,7 @@
 //! dispersion across horizons. The [AR(1) half-life](https://doi.org/10.1111/caje.12672)
 //! measures decay of the absolute impulse response.
 
+use crate::regression::linear::negligible_residual;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -11,8 +12,9 @@ use finstack_quant_core::{
         stats::{
             covariance,
             exact::{exact_pair, rational_to_f64},
-            mean, population_std, variance,
+            population_std, variance,
         },
+        summation::neumaier_sum,
     },
 };
 use schemars::JsonSchema;
@@ -65,9 +67,7 @@ pub fn hurst(y: &[f64], max_lag: usize) -> Result<HurstFit> {
             "Hurst estimation requires 2 <= max_lag <= sample size - 2".into(),
         ));
     }
-    if n.saturating_mul(max_lag) > 1_000_000_000 {
-        return Err(Error::Validation("Hurst lag work limit exceeded".into()));
-    }
+    crate::check_work(n.saturating_mul(max_lag), "Hurst lag")?;
     crate::check_workspace(n + SLOPE_WORKSPACE_PER_PAIR * max_lag)?;
     if y.iter().any(|v| !v.is_finite()) {
         return Err(Error::Validation(
@@ -103,7 +103,7 @@ pub fn hurst(y: &[f64], max_lag: usize) -> Result<HurstFit> {
 }
 
 /// Ordinary least squares fit of `y[t] = intercept + phi × y[t−1] + innovation`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MeanReversion {
     /// Number of adjacent transitions, one fewer than the number of levels.
@@ -117,6 +117,94 @@ pub struct MeanReversion {
     /// Periods for a shock's magnitude to halve, absent unless |phi| < 1.
     /// Zero denotes no persistence beyond the current observation.
     pub half_life: Option<f64>,
+}
+
+pub(crate) struct Ar1Series {
+    pub(crate) fit: MeanReversion,
+    pub(crate) scale: f64,
+    pub(crate) shifted: Vec<f64>,
+    pub(crate) residuals: Vec<f64>,
+}
+
+pub(crate) fn ar1_residuals(y: &[f64], phi: f64) -> Result<Vec<f64>> {
+    let mut residuals: Vec<_> = y.windows(2).map(|w| (-phi).mul_add(w[0], w[1])).collect();
+    let shift = neumaier_sum(residuals.iter().copied())? / residuals.len() as f64;
+    for e in &mut residuals {
+        *e -= shift;
+    }
+    if negligible_residual(&residuals, &y[1..], true) {
+        return Err(Error::Validation(
+            "AR(1) innovations have negligible variation".into(),
+        ));
+    }
+    Ok(residuals)
+}
+
+pub(crate) fn ar1_fit(y: &[f64]) -> Result<Ar1Series> {
+    if y.len() < 3 || y.iter().any(|v| !v.is_finite()) {
+        return Err(Error::Validation(
+            "Mean reversion requires at least three finite levels".into(),
+        ));
+    }
+    crate::check_workspace(y.len().saturating_mul(SLOPE_WORKSPACE_PER_PAIR))?;
+    let n_obs = y.len() - 1;
+    let (scaled, scale) = crate::scaled_levels(y)?;
+    let origin = scaled[0];
+    let shifted: Vec<_> = scaled.into_iter().map(|v| v - origin).collect();
+    let mut phi = slope(&shifted[..n_obs], &shifted[1..])?;
+    if (phi.abs() - 1.0).abs() <= 16.0 * f64::EPSILON {
+        // Rounding covariance and variance independently can put an exact
+        // unit root just inside the stable region and invent a half-life.
+        let pair = exact_pair(&y[..n_obs], &y[1..])?;
+        phi = rational_to_f64(&(pair.sxy / pair.sxx))?;
+    }
+
+    // Center residuals in origin-shifted coordinates so separate rounded means
+    // cannot erase small fluctuations around a large common level.
+    let mut residuals: Vec<_> = shifted
+        .windows(2)
+        .map(|w| (-phi).mul_add(w[0], w[1]))
+        .collect();
+    let offset = neumaier_sum(residuals.iter().copied())? / residuals.len() as f64;
+    for e in &mut residuals {
+        *e -= offset;
+    }
+    let unscaled_intercept = (1.0 - phi).mul_add(origin, offset);
+    let intercept = unscaled_intercept * scale;
+    if !intercept.is_finite() || (intercept == 0.0 && unscaled_intercept != 0.0) {
+        return Err(Error::Internal(
+            "AR(1) intercept outside floating-point range".into(),
+        ));
+    }
+    let (equilibrium, half_life) = if phi.abs() < 1.0 {
+        let unscaled_center = offset / (1.0 - phi) + origin;
+        let center = unscaled_center * scale;
+        if !center.is_finite() || (center == 0.0 && unscaled_center != 0.0) {
+            return Err(Error::Internal(
+                "AR(1) equilibrium outside floating-point range".into(),
+            ));
+        }
+        let periods = if phi == 0.0 {
+            0.0
+        } else {
+            -std::f64::consts::LN_2 / phi.abs().ln()
+        };
+        (Some(center), Some(periods))
+    } else {
+        (None, None)
+    };
+    Ok(Ar1Series {
+        fit: MeanReversion {
+            n_obs,
+            phi,
+            intercept,
+            equilibrium,
+            half_life,
+        },
+        scale,
+        shifted,
+        residuals,
+    })
 }
 
 /// Fit an AR(1) with an intercept and estimate the half-life of a shock.
@@ -137,57 +225,7 @@ pub struct MeanReversion {
 /// Rejects short or nonfinite samples, constant lagged levels, excessive
 /// workspace and results outside the finite floating-point range.
 pub fn mean_reversion(y: &[f64]) -> Result<MeanReversion> {
-    if y.len() < 3 || y.iter().any(|v| !v.is_finite()) {
-        return Err(Error::Validation(
-            "Mean reversion requires at least three finite levels".into(),
-        ));
-    }
-    crate::check_workspace(y.len().saturating_mul(SLOPE_WORKSPACE_PER_PAIR))?;
-    let n_obs = y.len() - 1;
-    let (mut scaled, scale) = super::scaled_levels(y)?;
-    let mut phi = slope(&scaled[..n_obs], &scaled[1..])?;
-    if (phi.abs() - 1.0).abs() <= 16.0 * f64::EPSILON {
-        // Rounding covariance and variance independently can put an exact
-        // unit root just inside the stable region and invent a half-life.
-        let pair = exact_pair(&y[..n_obs], &y[1..])?;
-        phi = rational_to_f64(&(pair.sxy / pair.sxx))?;
-    }
-
-    // Average the differences directly so separate rounded means cannot
-    // erase a small drift around a large level.
-    for t in 0..n_obs {
-        scaled[t] = (-phi).mul_add(scaled[t], scaled[t + 1]);
-    }
-    let offset = mean(&scaled[..n_obs])?.unwrap_or_default();
-    let intercept = offset * scale;
-    if !intercept.is_finite() || (intercept == 0.0 && offset != 0.0) {
-        return Err(Error::Internal(
-            "AR(1) intercept outside floating-point range".into(),
-        ));
-    }
-    let (equilibrium, half_life) = if phi.abs() < 1.0 {
-        let center = intercept / (1.0 - phi);
-        if !center.is_finite() || (center == 0.0 && intercept != 0.0) {
-            return Err(Error::Internal(
-                "AR(1) equilibrium outside floating-point range".into(),
-            ));
-        }
-        let periods = if phi == 0.0 {
-            0.0
-        } else {
-            -std::f64::consts::LN_2 / phi.abs().ln()
-        };
-        (Some(center), Some(periods))
-    } else {
-        (None, None)
-    };
-    Ok(MeanReversion {
-        n_obs,
-        phi,
-        intercept,
-        equilibrium,
-        half_life,
-    })
+    Ok(ar1_fit(y)?.fit)
 }
 
 // Both regressions have an intercept and can have just two observations.

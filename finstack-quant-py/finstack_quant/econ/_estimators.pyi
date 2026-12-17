@@ -7,15 +7,14 @@ from collections.abc import Sequence
 import numpy as np
 import numpy.typing as npt
 
-from finstack_quant._wire.core import TableEnvelope
 from finstack_quant._wire.econ import (
-    ArTest,
     DidFit,
     DidSpec,
     FeFit,
     FeSpec,
     GmmFit,
     GmmSpec,
+    InstrumentTest,
     IvFit,
     IvSpec,
     LinearFit,
@@ -33,6 +32,7 @@ from finstack_quant._wire.econ import (
     RobustSpec,
 )
 from finstack_quant.core.math.stats import MatrixInput, SeriesInput
+from finstack_quant.core.table import ArrowTable
 
 def linear(
     x: MatrixInput,
@@ -457,21 +457,20 @@ def predict_robust(
     """
     ...
 
-def coefficient_table(fit: LinearFit) -> TableEnvelope:
-    """Collect labelled coefficient estimates and inference into a column-oriented table.
+def coefficient_table(fit: LinearFit) -> ArrowTable:
+    """Collect labelled coefficient estimates and inference into an Arrow table.
 
     Parameters
     ----------
     fit : LinearFit
-        Result of linear, or the "fit" entry of a fixed_effects, iv or panel_iv result.
+        Result of linear, or the "fit" entry of a fixed_effects or iv result.
 
     Returns
     -------
-    TableEnvelope
-        Dictionary with row_count and ordered columns for term, estimate, std_error,
-        statistic, p_value, lower, upper and level. Each column has a name and typed
-        data with a values array. When a term lacks support for inference, its statistic,
-        p-value and both confidence bounds are None.
+    ArrowTable
+        Arrow table with columns for term, estimate, std_error, statistic, p_value,
+        lower, upper and level. When a term lacks support for inference, its
+        statistic, p-value and both confidence bounds are null.
 
     Raises
     ------
@@ -489,8 +488,9 @@ def coefficient_table(fit: LinearFit) -> TableEnvelope:
     >>> from finstack_quant import econ
     >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
     >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
-    >>> econ.coefficient_table(fit)["columns"][0]["data"]["values"]
-    ['intercept', 'x']
+    >>> table = econ.coefficient_table(fit)
+    >>> (table.num_rows, table.to_dict()["term"])
+    (2, ['intercept', 'x'])
     """
     ...
 
@@ -651,7 +651,7 @@ def iv(
     instruments: MatrixInput,
     spec: IvSpec,
 ) -> IvFit:
-    """Estimate a cross-sectional treatment coefficient by two-stage least squares.
+    """Estimate a cross-sectional or panel two-stage least-squares treatment coefficient.
 
     Parameters
     ----------
@@ -667,24 +667,26 @@ def iv(
         controls.
     spec : IvSpec
         Name controls, instruments and treatment. Specify intercept, covariance and interval
-        level in (0, 1). Omit panel and choose "classical" or "hc1" covariance.
+        level in (0, 1). Omit panel and choose "classical" or "hc1" covariance for cross
+        sections, or set intercept to False, choose entity-clustered "cr0" or "cr1" covariance
+        and supply panel with signed 32-bit entities and periods plus time_effects for panel IV.
 
     Returns
     -------
     IvFit
-        Dictionary containing structural estimates under "fit" with treatment last, a partial
-        R² and the excluded-instrument test. A singular test covariance yields a reason and
-        None for its statistic and probability.
+        Dictionary containing structural estimates under "fit" with treatment last, optional
+        panel absorption provenance, a partial R² and the excluded-instrument test. A singular
+        test covariance yields a reason and None for its statistic and probability.
 
     Raises
     ------
     TypeError
         An argument has an incompatible container or element type.
     ValueError
-        Dimensions or labels disagree, the first stage fails to identify treatment, or the
-        model options are invalid.
+        Dimensions or labels disagree, the first stage fails to identify treatment, panel
+        effects collapse identification, or the model options are invalid.
     RuntimeError
-        The numerical solve or covariance computation fails.
+        The numerical solve, fixed-effects absorption or covariance computation fails.
 
     Sources
     -------
@@ -709,77 +711,6 @@ def iv(
     """
     ...
 
-def panel_iv(
-    controls: MatrixInput,
-    y: SeriesInput,
-    treatment: SeriesInput,
-    instruments: MatrixInput,
-    spec: IvSpec,
-) -> IvFit:
-    """Estimate an instrumented treatment effect after absorbing panel effects.
-
-    Parameters
-    ----------
-    controls : MatrixInput
-        Finite matrix of exogenous controls included in both stages, one row per outcome. Use
-        [] when there are no controls.
-    y : SeriesInput
-        Finite outcome values, one for each observation in the same row order.
-    treatment : SeriesInput
-        One finite endogenous treatment measurement per outcome.
-    instruments : MatrixInput
-        Finite excluded instruments in named column order, one row per outcome. Exclude the
-        controls.
-    spec : IvSpec
-        Name controls, instruments and treatment. Specify intercept, covariance and interval
-        level in (0, 1). Set intercept to False, choose entity-clustered "cr0" or "cr1"
-        covariance and supply panel with signed 32-bit entities and periods plus a time_effects
-        flag.
-
-    Returns
-    -------
-    IvFit
-        Dictionary with the structural slope on treatment last in "fit", remaining first-stage
-        variation explained by instruments, a joint test and panel support. Structural
-        residuals follow retained row order.
-
-    Raises
-    ------
-    TypeError
-        An argument has an incompatible container or element type.
-    ValueError
-        Invalid keys or options, missing rows, or loss of identification after absorbing
-        effects prevents estimation.
-    RuntimeError
-        Within projections fail to converge or the numerical solve fails.
-
-    Sources
-    -------
-    docs/REFERENCES.md#econ-iv
-
-    Examples
-    --------
-    >>> from finstack_quant import econ
-    >>> z = [-1, 0, 1] * 2 + [1, 0, -1] * 2
-    >>> u = [-1, 0, 1, 1, 0, -1] * 2
-    >>> d = [a + b for a, b in zip(z, u)]
-    >>> y = [3 * t + 2 * b for t, b in zip(d, u)]
-    >>> panel = {"entities": [i // 3 for i in range(12)], "periods": [1, 2, 3] * 4, "time_effects": True}
-    >>> spec = {
-    ...     "controls": [],
-    ...     "instruments": ["z"],
-    ...     "treatment": "d",
-    ...     "intercept": False,
-    ...     "covariance": "cr1",
-    ...     "level": 0.95,
-    ...     "panel": panel,
-    ... }
-    >>> fit = econ.panel_iv([], y, d, [[a] for a in z], spec)
-    >>> round(fit["fit"]["coefficients"][-1], 6)
-    3.0
-    """
-    ...
-
 def anderson_rubin(
     controls: MatrixInput,
     y: SeriesInput,
@@ -787,7 +718,7 @@ def anderson_rubin(
     instruments: MatrixInput,
     spec: IvSpec,
     null: float,
-) -> ArTest:
+) -> InstrumentTest:
     """Test a treatment effect in the instrument regression of the adjusted outcome.
 
     Parameters
@@ -811,7 +742,7 @@ def anderson_rubin(
 
     Returns
     -------
-    ArTest
+    InstrumentTest
         Dictionary with the null, F or chi-square law, degrees of freedom and upper-tail
         probability. The test remains available without a strong first stage. A singular
         restriction covariance gives None for the statistic and p-value plus a reason.
@@ -872,7 +803,7 @@ def did(
     DidFit
         Dictionary with cohort-period effects relative to the last pre-treatment period,
         event-time averages, the treated-cell average under "simple" and joint covariance
-        indexed by "labels". Only supported horizons appear. With one control or a
+        indexed by "names". Only supported horizons appear. With one control or a
         single-entity contributing cohort, "std_error", "lower" and "upper" are None
         and "unavailable" gives the reason. The normalized reference at event time
         -1 retains known zero bounds. Raw influence covariance remains available for

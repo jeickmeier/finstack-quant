@@ -244,10 +244,21 @@ fn summarize(
     let count = observed.len();
     let mut matrix = vec![vec![0.0; count]; count];
     let mut metrics = Vec::with_capacity(count);
+    let scales: Vec<f64> = errors
+        .iter()
+        .map(|series| crate::scale::power_of_two_scale(crate::max_abs(series)))
+        .collect::<Result<Vec<_>>>()?;
+    let scaled_errors: Vec<Vec<f64>> = errors
+        .iter()
+        .zip(&scales)
+        .map(|(series, &scale)| series.iter().map(|&v| v / scale).collect())
+        .collect();
     for (i, (name, estimate)) in observed.into_iter().enumerate() {
         let null_value = spec.null_values.get(&name).copied().unwrap_or_default();
-        let var = variance(&errors[i])?.unwrap_or_default();
-        let std_error = var.sqrt();
+        let scale_i = scales[i];
+        let scaled_var = variance(&scaled_errors[i])?.unwrap_or_default();
+        let var = finite((scaled_var * scale_i) * scale_i)?;
+        let std_error = finite(scaled_var.sqrt() * scale_i)?;
         if std_error <= 16.0 * f64::EPSILON * estimate.abs() {
             return Err(Error::Validation(format!(
                 "No resolvable bootstrap variation for metric {name}"
@@ -255,8 +266,9 @@ fn summarize(
         }
         matrix[i][i] = var;
         for j in 0..i {
-            let cross = covariance(&errors[i], &errors[j])?
+            let scaled_cross = covariance(&scaled_errors[i], &scaled_errors[j])?
                 .ok_or_else(|| Error::Internal("Missing joint metric covariance".into()))?;
+            let cross = finite((scaled_cross * scale_i) * scales[j])?;
             matrix[j][i] = cross;
             matrix[i][j] = cross;
         }
@@ -383,11 +395,7 @@ pub fn joint_metric_test(
     let n_obs = data.len() / width;
     let draws = spec.replications;
     check_blocks(n_obs, spec.block_length, draws, spec.level)?;
-    if data.len().saturating_mul(draws) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Joint metric bootstrap exceeds the data work limit".into(),
-        ));
-    }
+    crate::check_work(data.len().saturating_mul(draws), "Joint metric bootstrap")?;
     check_workspace(data.len().saturating_add(width.saturating_mul(8)))?;
     check_names(&spec.names, false)?;
     if spec
@@ -409,11 +417,7 @@ pub fn joint_metric_test(
     }
     let count = observed.len();
     let square = count.saturating_mul(count);
-    if square.saturating_mul(draws) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Joint metric covariance exceeds the work limit".into(),
-        ));
-    }
+    crate::check_work(square.saturating_mul(draws), "Joint metric covariance")?;
     // The covariance routine may need exact rational temporaries for a
     // nearly zero off-diagonal entry.
     check_workspace(

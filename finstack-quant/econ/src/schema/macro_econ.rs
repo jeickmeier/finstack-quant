@@ -34,3 +34,31 @@ pub(super) fn io_spec() -> crate::IoSpec {
         ..Default::default()
     }
 }
+
+pub(super) fn bellman_spec() -> crate::BellmanSpec {
+    crate::BellmanSpec {
+        states: vec!["empty".into(), "stocked".into()],
+        actions: vec!["hold".into(), "sell".into()],
+        rewards: vec![0., 0., 0., 2.],
+        feasible: vec![true, false, true, true],
+        transitions: vec![0., 1., 0., 0., 0., 1., 1., 0.],
+        discount: 0.5,
+        method: crate::BellmanMethod::PolicyIteration,
+        tolerance: 1e-12,
+        max_iterations: 100,
+    }
+}
+
+pub(super) fn economy_spec() -> crate::EconomySpec {
+    crate::EconomySpec {
+        variables: vec!["output".into()],
+        shocks: vec!["demand".into()],
+        current: vec![1.],
+        lagged: vec![0.5],
+        constant: vec![2.],
+        loadings: vec![0.25],
+        initial: None,
+        innovations: vec![1., 0., 0.],
+        horizon: 3,
+    }
+}

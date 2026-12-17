@@ -68,7 +68,7 @@ Y = permutedims(reshape(fields["x"],3,:))
 model = estimate_var(Y,2;varnames=["output","prices","policy"])
 n = effective_nobs(model)
 df = dof_residual(model)
-@assert n == only(fields["nobs"]) == 18 && df == 11
+@assert n == only(fields["n_obs"]) == 18 && df == 11
 println("R three-variable VAR(2), n=",n,", df=",df)
 check("coefficient rows",vec(model.B),fields["coefficients"])
 check("innovations",rowmajor(model.U),fields["innovations"])

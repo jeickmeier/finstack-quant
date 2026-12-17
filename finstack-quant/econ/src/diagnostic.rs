@@ -5,8 +5,8 @@ use crate::{
     AdfRegression, AdfSpec, AdfTest, Covariance, CusumTest, EngleGrangerSpec, EngleGrangerTest,
     HalfLifeInterval, HalfLifeSpec, HurstFit, JohansenSpec, JohansenTest, KpssRegression, KpssSpec,
     KpssTest, LinearSpec, MeanReversion, VarianceRatioTest, adf, check_names, check_workspace,
-    cusum_test, engle_granger, half_life_interval, hurst, johansen, kpss, linear, mean_reversion,
-    series::scaled_levels, variance_ratio,
+    cusum_test, engle_granger, half_life_interval, hurst, johansen, kpss, linear,
+    series::reversion::ar1_fit, variance_ratio,
 };
 use finstack_quant_core::{
     Error, Result,
@@ -194,21 +194,16 @@ pub fn reversion_report(y: &[f64], spec: &ReversionSpec) -> Result<ReversionRepo
         report.unavailable = Some("A trend does not identify a fixed equilibrium".into());
         return Ok(report);
     }
-    let ar = mean_reversion(y)?;
-    let (center, phi) = (ar.equilibrium, ar.phi);
-    report.reversion = Some(ar);
+    let ar_series = ar1_fit(y)?;
+    let (center, phi) = (ar_series.fit.equilibrium, ar_series.fit.phi);
+    report.reversion = Some(ar_series.fit);
     let Some(center) = center else {
         report.unavailable = Some("AR(1) persistence has magnitude at least one".into());
         return Ok(report);
     };
 
-    // Fit the same AR(1) in shifted, scaled units to keep residual sums
-    // representable. Residual CUSUM is invariant to this change in units.
-    let (mut scaled, scale) = scaled_levels(y)?;
-    let origin = scaled[0];
-    for v in &mut scaled {
-        *v -= origin;
-    }
+    let scale = ar_series.scale;
+    let scaled = ar_series.shifted;
     let fit = linear(
         &scaled[..y.len() - 1],
         &scaled[1..],

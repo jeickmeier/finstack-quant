@@ -1,6 +1,6 @@
-//! Point-in-time data and evaluation adapters.
+//! Point-in-time data, forecasting kernels and evaluation adapters.
 
-use super::input::specification;
+use super::input::{integers, matrix, nullable_numbers, specification};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_econ as econ;
 use wasm_bindgen::prelude::*;
@@ -24,25 +24,89 @@ pub fn sample(
     to_js_value(&econ::sample(&specification(&spec)?).map_err(to_js_err)?)
 }
 
-/// Generate quarterly borrower forecasts from the information available at each decision.
-/// A decision's source_ids cover its latest snapshot. Each fit's evidence.kind selects
-/// a dynamic equation, panel estimates or a direct quantile fit. For direct quantiles,
-/// evidence.lineage records features, labels and current as zero-based positions in
-/// its release_ids. Look up these IDs in the supplied release archive.
-/// Historical exclusion reasons follow the input calendar order.
-/// @param spec - Issuers, targets with units, model names, quarterly decisions and dated releases. Use fiscal quarter ordinals, nonnegative quarter horizons and signed days since 1970-01-01. Each cutoff precedes its decision. Supply a fiscal calendar for forward horizons. Select seasonal, arima, dynamic, pooled, mixed, nardl, within, quantile or a named external model. The training window expands by default. Use nowcast.factor with named series and empty bridge rules to estimate joint macro factors. Optional driver scenarios, combinations and simulations use the same information cutoff.
-/// @returns Scheduled rows, decisions and actual releases. Each row.point holds the schedule ID, model, issue day, prediction in target units, quantiles and crossing flag. Unavailable points have a null value and an explanatory reason. The row records source_available separately from issue day and reserves distribution for simulation diagnostics. Pass selected points as forecasts to evaluateForecasts and keep base releases in actuals. Inspect nowcast.attempts for historical cutoffs, first-release IDs, statuses and reasons. Comparable refit failures withhold covariance and dependent simulation without changing current nowcasts. With previous_cutoff, each pending row reports revision, news and refit effects or an update_reason. Issuer names are own enumerable keys in intercept and excluded-peer objects.
-/// @throws Error - Throws for malformed inputs, invalid timing, duplicate identifiers, unsupported model settings, nonfinite values or excessive workspace.
-#[wasm_bindgen(js_name = forecast, unchecked_return_type = "generated.econ.ForecastRun")]
-pub fn forecast(
-    #[wasm_bindgen(unchecked_param_type = "generated.econ.QuarterlyForecastSpec")] spec: JsValue,
+/// Select and fit a stationary quarterly ARDL equation by BIC on one common sample.
+/// @param x - Finite driver matrix rows or flat row-major values matching `spec.names`.
+/// @param y - Outcome values aligned with `x`, using `null` for missing quarters.
+/// @param periods - Strictly increasing integer fiscal quarter ordinals aligned with `x` and `y` (Q1 divisible by 4).
+/// @param spec - Driver names, candidate lag orders `(p, q)`, optional `seasonal` flag and optional `start` quarter ordinal.
+/// @returns Selected stable lag order, terms, regression coefficients, design rank, dated residuals, excluded quarters, autoregressive spectral radius and candidate BIC scores.
+/// @throws Error - Throws for invalid containers, non-numeric outcomes, non-integer periods, masked or misaligned rows, or if no candidate has stationary dynamics.
+#[wasm_bindgen(js_name = ardl, unchecked_return_type = "generated.econ.ArdlFit")]
+pub fn ardl(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] x: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly (number | null)[] | Float64Array")] y: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly number[] | Int32Array")] periods: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ArdlSpec")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
-    keyed_result(&econ::forecast(&specification(&spec)?).map_err(to_js_err)?)
+    let spec: econ::ArdlSpec = specification(&spec)?;
+    let x = matrix(&x, "x", spec.names.len(), None)?;
+    let y = nullable_numbers(&y, "y")?;
+    let periods = integers(&periods, "periods")?;
+    to_js_value(&econ::ardl(&x, &y, &periods, &spec).map_err(to_js_err)?)
+}
+
+/// Project deterministic conditional mean forecasts forward from a fitted ARDL equation.
+/// @param fit - Frozen ARDL fit returned by `ardl`.
+/// @param spec - Observed `(period, value)` history anchoring the recursion, `(period, values)` driver rows in fitted driver order and inclusive terminal quarter ordinal `end`.
+/// @returns Chronological projected quarter ordinals and conditional mean forecasts in target units.
+/// @throws Error - Throws for malformed inputs, incomplete history or drivers, nonfinite values, invalid terminal period or recursion overflow.
+#[wasm_bindgen(js_name = predictArdl, unchecked_return_type = "generated.econ.ArdlPrediction")]
+pub fn predict_ardl(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ArdlFit")] fit: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ArdlPredictionSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let fit: econ::ArdlFit = super::input::object(&fit, "fit")?;
+    let spec: econ::ArdlPredictionSpec = specification(&spec)?;
+    to_js_value(&econ::predict_ardl(&fit, &spec).map_err(to_js_err)?)
+}
+
+/// Estimate quarterly bridge equations (or mixed-frequency macro factors) on ragged monthly indicators with vintage matching.
+/// @param spec - Target names, quarterly and monthly release archives, bridge aggregation rules (or optional `factor` settings paired with empty `rules`), requested quarter range `first`..`last`, closing day `period_end`, cutoffs in epoch days and minimum history and error counts.
+/// @returns Ordered means, optional joint sample covariance, optional fitted `factor` state, per-row equation diagnostics and updates, historical refit `attempts`, matured error counts and excluded error periods.
+/// @throws Error - Throws for invalid labels, dates, rules, aggregation weights, sample thresholds or numerical failure.
+#[wasm_bindgen(js_name = nowcast, unchecked_return_type = "generated.econ.NowcastFit")]
+pub fn nowcast(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.NowcastSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::nowcast(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Fit a quarterly VAR by BIC and condition baseline paths on optional driver scenarios.
+/// @param spec - Driver names, consecutive released `(period, values)` history, optional Gaussian prior moments, decision ordinal `current`, terminal ordinal `end`, `max_lags` (default 1) and named scenario restrictions.
+/// @returns Baseline `"base"` macro path followed by successfully conditioned scenario paths and warnings for scenarios that could not be conditioned.
+/// @throws Error - Throws for gapped or nonfinite history, invalid prior moments, unstable VAR dynamics, duplicate scenario keys or conditioning failure.
+#[wasm_bindgen(js_name = conditionalVar, unchecked_return_type = "generated.econ.ConditionalVarFit")]
+pub fn conditional_var(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ConditionalVarSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::conditional_var(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Estimate forecast combination weights and aggregate point or empirical mixture forecasts.
+/// @param spec - Combination rule (`equal` or `inverse_mse`, window length, distribution flag), historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
+/// @returns Estimated weights, model MSEs, retained and excluded decisions, combined point forecast, mixture quantiles and negative-outcome probability when available.
+/// @throws Error - Throws for invalid model labels, window lengths, probabilities, decisions, forecasts or numerical overflow.
+#[wasm_bindgen(js_name = combineForecasts, unchecked_return_type = "generated.econ.CombinationResult")]
+pub fn combine_forecasts(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.CombinationSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::combine_forecasts(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Simulate predictive ARDL distributions combining Gaussian macro draws and block-bootstrapped shocks.
+/// @param spec - Frozen `ardl` fit, observed outcome history, pre-scenario historical drivers, joint `MacroPath` covering `path.first` through `end`, optional macro innovations and simulation settings (`seed`, `replications`, `retain_draws`).
+/// @returns Chronological forecast steps with quantiles (`p10`, `p50`, `p90`), negative-outcome frequency, draw diagnostics and optional residual-dependence summary.
+/// @throws Error - Throws for invalid fits, incomplete history or path coverage, invalid covariances, missing four-quarter blocks, bad simulation options or numerical failure.
+#[wasm_bindgen(js_name = simulateArdl, unchecked_return_type = "generated.econ.ArdlSimulation")]
+pub fn simulate_ardl(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ArdlSimulationSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::simulate_ardl(&specification(&spec)?).map_err(to_js_err)?)
 }
 
 /// Explain a weighted forecast error or change between two borrower decisions.
 /// @param spec - Target, fiscal period ordinal, decision day and named contributions with nonnegative weights summing to one. Supply actual releases, a later update or both. Express forecasts, realized-driver reruns and intermediate revised, news and assumption levels in the same target units. Use signed days since 1970-01-01, with each decision before the first release.
-/// @returns Weighted forecast and per-model contributions. Available error decompositions use forecast minus actual and separate driver, borrower, unattributed and revision effects. Updates measure the later forecast minus the original.
+/// @returns Weighted forecast and per-model contributions, plus grouped `update` (later forecast and sequential revisions, news, assumptions, refit, reweight and membership changes) and `error` (`first_error`, optional `latest_error`, `driver_error`, `residual_error`, `unattributed` and release `revision`) breakdowns when requested.
 /// @throws Error - Throws for invalid weights, inconsistent model labels, incomplete releases, invalid timing, nonfinite values or arithmetic overflow.
 #[wasm_bindgen(js_name = explainForecast, unchecked_return_type = "generated.econ.ForecastExplanation")]
 pub fn explain_forecast(

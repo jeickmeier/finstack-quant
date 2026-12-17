@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Specification for a sharp or fuzzy discontinuity at a single score cutoff.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RdSpec {
     /// Finite score at which assignment changes. Ties belong to the right side.
@@ -30,17 +30,17 @@ pub struct RdFit {
     /// Conventional HC0 standard error in effect units.
     pub std_error: f64,
     /// Lower endpoint of the conventional interval.
-    pub ci_lower: f64,
+    pub lower: f64,
     /// Upper endpoint of the conventional interval.
-    pub ci_upper: f64,
+    pub upper: f64,
     /// Estimate with the leading local-linear bias removed.
     pub bias_corrected: f64,
     /// HC0 standard error accounting for estimation of the bias.
     pub robust_std_error: f64,
     /// Lower endpoint of the robust bias-corrected interval.
-    pub robust_ci_lower: f64,
+    pub robust_lower: f64,
     /// Upper endpoint of the robust bias-corrected interval.
-    pub robust_ci_upper: f64,
+    pub robust_upper: f64,
     /// Uncorrected outcome discontinuity in outcome units.
     pub outcome_jump: f64,
     /// Uncorrected first-stage discontinuity, absent for sharp designs.
@@ -186,17 +186,17 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
             first_stage = first_stage.hypot(checked(main.weight * main.d)?);
         }
     }
-    let (ci_lower, ci_upper) = interval(estimate, std_error, critical)?;
-    let (robust_ci_lower, robust_ci_upper) = interval(bias_corrected, robust_std_error, critical)?;
+    let (lower, upper) = interval(estimate, std_error, critical)?;
+    let (robust_lower, robust_upper) = interval(bias_corrected, robust_std_error, critical)?;
     Ok(RdFit {
         estimate,
         std_error,
-        ci_lower,
-        ci_upper,
+        lower,
+        upper,
         bias_corrected,
         robust_std_error,
-        robust_ci_lower,
-        robust_ci_upper,
+        robust_lower,
+        robust_upper,
         outcome_jump,
         treatment_jump: fuzzy.then_some(denominator),
         treatment_std_error: fuzzy.then_some(first_stage),

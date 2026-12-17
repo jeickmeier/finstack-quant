@@ -1,7 +1,6 @@
 //! Maximum likelihood and refitted parametric bootstrap tests for a marginal law.
 
-use super::standardize::Standardized;
-use crate::{check_workspace, regression::bootstrap::default_replications};
+use crate::{check_workspace, regression::bootstrap::default_replications, scale::Standardized};
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -26,7 +25,7 @@ pub enum DistributionFamily {
 }
 
 /// Distribution to fit and reproducibility settings for goodness-of-fit tests.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DistributionSpec {
     /// Null family. Fit each family on the same sample to compare AIC or BIC.
@@ -39,7 +38,7 @@ pub struct DistributionSpec {
 }
 
 /// Fitted continuous density with omnibus tests against the estimated law.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DistributionFit {
     /// Family and parametric resampling controls used in the fit.
@@ -93,17 +92,26 @@ fn student_profile(y: &[f64], df: f64) -> Result<(Density, f64)> {
     let mut m = 0.0;
     let mut variance = 1.0;
     for _ in 0..256 {
-        let (mut mass, mut drift, mut spread) = (0.0, 0.0, 0.0);
+        let (mut mass, mut drift) = (0.0, 0.0);
         for &v in y {
             let d = v - m;
             let w = 1.0 / (df * variance + d * d);
             mass += w;
             drift += w * d;
-            spread += w * d * d;
         }
         let shift = drift / mass;
+        let old_m = m;
         m += shift;
-        let next = spread / mass - shift * shift;
+        let next = y
+            .iter()
+            .map(|&v| {
+                let d_old = v - old_m;
+                let w = 1.0 / (df * variance + d_old * d_old);
+                let d = v - m;
+                w * d * d
+            })
+            .sum::<f64>()
+            / mass;
         if !next.is_finite() || next <= f64::MIN_POSITIVE {
             break;
         }
@@ -255,7 +263,11 @@ pub fn distribution_fit(y: &[f64], spec: &DistributionSpec) -> Result<Distributi
     for _ in 0..spec.replications {
         for x in &mut draw {
             *x = match fit.df {
-                Some(df) => student_t_inv_cdf(rng.uniform().max(f64::EPSILON * 0.5), df)?,
+                Some(df) => student_t_inv_cdf(
+                    rng.uniform()
+                        .clamp(f64::EPSILON * 0.5, 1.0 - f64::EPSILON * 0.5),
+                    df,
+                )?,
                 None => rng.normal(0.0, 1.0)?,
             };
         }
@@ -268,7 +280,7 @@ pub fn distribution_fit(y: &[f64], spec: &DistributionSpec) -> Result<Distributi
     let total = (spec.replications + 1) as f64;
     let parameters = if fit.df.is_some() { 3.0 } else { 2.0 };
     Ok(DistributionFit {
-        spec: spec.clone(),
+        spec: *spec,
         n_obs: n,
         location,
         scale,

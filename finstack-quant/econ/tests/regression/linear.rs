@@ -377,16 +377,17 @@ fn coefficient_export_preserves_labels_nulls_level_and_full_precision() {
     );
     let wire = serde_json::to_vec(&table).unwrap();
     assert_eq!(table, serde_json::from_slice(&wire).unwrap());
-    let mean = predict(&fit, &[0.], &spec.names).unwrap();
-    assert_eq!(mean.lower, [3.]);
-    assert_eq!(mean.upper, [3.]);
+    assert!(predict(&fit, &[0.], &spec.names).is_err());
     fit.lower[0] = Some(3.);
     assert!(coefficient_table(&fit).is_err());
-    assert!(predict(&fit, &[0.], &spec.names).is_err());
     fit.upper[0] = Some(3.);
     assert!(coefficient_table(&fit).is_err());
     fit.upper.pop();
     assert!(coefficient_table(&fit).is_err());
+
+    let mut non_exact = linear(&[-2., -1., 0., 1., 2.], &[0., 0., 2., 3., 5.], &spec).unwrap();
+    non_exact.lower[0] = Some(100.0);
+    assert!(predict(&non_exact, &[0.], &spec.names).is_err());
 }
 
 #[test]
@@ -456,4 +457,53 @@ fn nested_or_coincident_clusters_reduce_to_the_coarser_one_way_fit() {
             }
         }
     }
+}
+
+#[test]
+fn predict_rejects_active_unidentified_terms_and_allows_zero_inactive_terms() {
+    let x = [[1., 1., 1., -1.].repeat(100), [0., 1., 0., 1.].repeat(100)].concat();
+    let y = [[10., -10.].repeat(100), [9., 11.].repeat(100)].concat();
+    let model = LinearSpec {
+        names: vec!["flag".into(), "trend".into()],
+        intercept: false,
+        ..spec(Covariance::Hc0)
+    };
+    let fit = linear(&x, &y, &model).unwrap();
+    assert!(fit.statistics[0].is_none());
+    assert!(fit.statistics[1].is_some());
+    assert!(predict(&fit, &[1.0, 1.0], &model.names).is_err());
+    let allowed = predict(&fit, &[0.0, 2.0], &model.names).unwrap();
+    close(allowed.mean[0], 20.0);
+}
+
+#[test]
+fn classical_wls_and_chow_test_handle_extreme_scales() {
+    let mut model = spec(Covariance::Classical);
+    model.intercept = false;
+    model.weights = Some(vec![1.0, 1.0, 1.0, 1e-220]);
+    let wls = linear(
+        &[1.0, 2.0, 3.0, 4.0],
+        &[1e120, 2.1e120, 2.9e120, 4.0e120],
+        &model,
+    )
+    .unwrap();
+    assert!(wls.std_errors[0].is_finite() && wls.std_errors[0] > 0.0);
+
+    let chow = finstack_quant_econ::chow_test(
+        &[0., 1., 2., 3., 0., 1., 2., 3.],
+        &[
+            0.0,
+            1.0,
+            2.0,
+            3.1,
+            1e120,
+            1e120 + 1.0,
+            1e120 + 2.0,
+            1e120 + 3.1,
+        ],
+        4,
+        &spec(Covariance::Classical),
+    )
+    .unwrap();
+    assert!(chow.statistic.is_finite() && chow.statistic > 0.0);
 }

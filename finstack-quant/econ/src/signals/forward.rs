@@ -159,11 +159,7 @@ fn validate(
         ));
     }
     let n = signals.len().saturating_mul(delays.len());
-    if n.saturating_mul(horizon) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Forward return work limit exceeded".into(),
-        ));
-    }
+    crate::check_work(n.saturating_mul(horizon), "Forward return")?;
     let label_bytes = signals
         .iter()
         .fold(0usize, |n, s| n.saturating_add(s.entity.len()));

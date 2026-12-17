@@ -245,7 +245,7 @@
       ]
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/econ/1/fama_mac_beth_fit.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/econ/1/fama_macbeth_fit.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Cross-sectional coefficient histories, average risk premia and joint covariance.",

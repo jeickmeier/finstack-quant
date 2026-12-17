@@ -44,7 +44,7 @@
       "aic": 2,
       "bic": 2,
       "hq": 2,
-      "nobs": 10,
+      "n_obs": 10,
       "scores": [
         {
           "aic": 2.57307033466,
@@ -80,7 +80,7 @@
       "minimum": 0,
       "type": "integer"
     },
-    "nobs": {
+    "n_obs": {
       "description": "Number of observations used by every candidate after maximum lag trimming.",
       "format": "uint",
       "minimum": 0,
@@ -95,7 +95,7 @@
     }
   },
   "required": [
-    "nobs",
+    "n_obs",
     "aic",
     "hq",
     "bic",

@@ -4,7 +4,7 @@
 
 ## Direct and simulated forecasts
 
-Select `quantile` for [direct predictions](../../../../finstack-quant/econ/src/forecast/direct.rs)
+Direct quantile predictions (`quantile`)
 for one issuer at each decision offset and horizon. Fit the 0.1, 0.5 and 0.9
 [conditional quantiles](21-resistant-regression.md) against observed
 predictors. Match their current release lags at historical cutoffs. When

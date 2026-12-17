@@ -336,14 +336,17 @@ def forecast_revision(report: ForecastExplanation, *, ax: Axes | None = None) ->
     """
     from itertools import accumulate
 
-    updated = report.get("updated")
+    update = report.get("update")
+    if update is None:
+        raise ValueError("Expected a forecast explanation with a complete update")
+    updated = update.get("forecast")
     drivers = [
-        ("Revisions", report.get("revisions")),
-        ("News", report.get("news")),
-        ("Assumptions", report.get("assumptions")),
-        ("Refit", report.get("refit")),
-        ("Weights", report.get("reweight")),
-        ("Membership", report.get("membership")),
+        ("Revisions", update.get("revisions")),
+        ("News", update.get("news")),
+        ("Assumptions", update.get("assumptions")),
+        ("Refit", update.get("refit")),
+        ("Weights", update.get("reweight")),
+        ("Membership", update.get("membership")),
     ]
     if updated is None or any(value is None for _, value in drivers):
         raise ValueError("Expected a forecast explanation with a complete update")

@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "ArdlOrder": {
+      "additionalProperties": false,
+      "description": "One autoregressive distributed lag candidate. Every equation has a constant.",
+      "properties": {
+        "p": {
+          "description": "Number of previous quarterly outcomes, zero for no autoregression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last lag of each driver, zero for contemporaneous inputs only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Autoregressive distributed lag candidate grid, seasonality and estimation start.",
+  "examples": [
+    {
+      "names": [
+        "orders"
+      ],
+      "orders": [
+        {
+          "p": 1,
+          "q": 0
+        }
+      ],
+      "seasonal": false,
+      "start": null
+    }
+  ],
+  "properties": {
+    "names": {
+      "description": "Distinct driver names in column order at each lag. Include at least one.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "orders": {
+      "description": "Unique candidates in tie-breaking order. At least one stable fit is required.",
+      "items": {
+        "$ref": "#/$defs/ArdlOrder"
+      },
+      "type": "array"
+    },
+    "seasonal": {
+      "default": false,
+      "description": "Include Q2, Q3 and Q4 indicators. Periods divisible by four are fiscal Q1.",
+      "type": "boolean"
+    },
+    "start": {
+      "default": null,
+      "description": "Earliest inclusive fiscal quarter ordinal for estimation. Omit to include all rows.",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "orders"
+  ],
+  "title": "ArdlSpec",
+  "type": "object"
+}

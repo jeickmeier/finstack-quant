@@ -6,7 +6,7 @@
 //! five MC standard errors or a standard-error scale error over 15%.
 
 use finstack_quant_core::{Result, math::random::Pcg64Rng};
-use finstack_quant_econ::{Covariance, DidSpec, IvSpec, PanelIndex, RdSpec, did, panel_iv, rd};
+use finstack_quant_econ::{Covariance, DidSpec, IvSpec, PanelIndex, RdSpec, did, iv, rd};
 
 const REPS: usize = 1000;
 
@@ -122,7 +122,7 @@ fn causal_intervals_cover_planted_effects() -> Result<()> {
             a.lower.expect("supported adoption lower bound"),
             a.upper.expect("supported adoption upper bound"),
         );
-        let b = panel_iv(&[], &responses, &treatments, &instruments, &instrument)?.fit;
+        let b = iv(&[], &responses, &treatments, &instruments, &instrument)?.fit;
         take_up.record(
             b.coefficients[0],
             3.,
@@ -130,7 +130,7 @@ fn causal_intervals_cover_planted_effects() -> Result<()> {
             b.lower[0].unwrap(),
             b.upper[0].unwrap(),
         );
-        let raw = panel_iv(&[], &responses, &treatments, &instruments, &cr0)?.fit;
+        let raw = iv(&[], &responses, &treatments, &instruments, &cr0)?.fit;
         // 300 entity indicators and 3 independent time indicators plus the slope.
         let correction = 300. / 299. * 1199. / (1200. - 304.);
         assert!((b.covariance[0][0] / raw.covariance[0][0] - correction).abs() < 1e-12);
@@ -146,8 +146,8 @@ fn causal_intervals_cover_planted_effects() -> Result<()> {
             c.bias_corrected,
             4.,
             c.robust_std_error,
-            c.robust_ci_lower,
-            c.robust_ci_upper,
+            c.robust_lower,
+            c.robust_upper,
         );
         let receipts: Vec<f64> = scores
             .iter()
@@ -161,8 +161,8 @@ fn causal_intervals_cover_planted_effects() -> Result<()> {
             f.bias_corrected,
             4.,
             f.robust_std_error,
-            f.robust_ci_lower,
-            f.robust_ci_upper,
+            f.robust_lower,
+            f.robust_upper,
         );
     }
     policy.check("did");

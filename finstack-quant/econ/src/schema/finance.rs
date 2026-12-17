@@ -1,5 +1,7 @@
 //! Small deterministic examples for financial studies and statistical tests.
 
+use std::sync::OnceLock;
+
 use super::series::SPREAD;
 use crate::{
     AdfRegression, Alternative, ArchLmSpec, DeflatedSharpeSpec, DistributionFamily,
@@ -201,7 +203,10 @@ pub(super) fn forward_spec() -> ForwardSpec {
 }
 
 pub(super) fn panel() -> Result<ForwardReturns> {
-    crate::forward_returns(&forward_spec())
+    static PANEL: OnceLock<Result<ForwardReturns>> = OnceLock::new();
+    PANEL
+        .get_or_init(|| crate::forward_returns(&forward_spec()))
+        .clone()
 }
 
 pub(super) fn signal_spec() -> SignalSpec {
@@ -242,11 +247,15 @@ pub(super) fn markov_fit() -> Result<MarkovFit> {
 }
 
 pub(super) fn garch_fit() -> Result<GarchFit> {
-    let observations = [
-        0.2, -0.1, 0.1, -0.3, 0.2, -0.2, 2.0, -1.5, 1.7, -1.9, 1.2, -1.0, 0.4, -0.3, 0.3, -0.2,
-        0.3, -0.2, 1.6, -1.3, 1.9, -1.6, 1.3, -1.0, 0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3,
-    ];
-    crate::garch(&observations, &GarchSpec::default())
+    static FIT: OnceLock<Result<GarchFit>> = OnceLock::new();
+    FIT.get_or_init(|| {
+        let observations = [
+            0.2, -0.1, 0.1, -0.3, 0.2, -0.2, 2.0, -1.5, 1.7, -1.9, 1.2, -1.0, 0.4, -0.3, 0.3, -0.2,
+            0.3, -0.2, 1.6, -1.3, 1.9, -1.6, 1.3, -1.0, 0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3,
+        ];
+        crate::garch(&observations, &GarchSpec::default())
+    })
+    .clone()
 }
 
 pub(super) fn volatility_spec() -> VolatilitySpec {

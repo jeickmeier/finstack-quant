@@ -19,6 +19,7 @@ MANIFEST = Path(__file__).with_suffix(".json")
 ROOT = MANIFEST.parents[4]
 CUTOFF = 20360  # 2025-09-29 inclusive
 ORIGIN = 2025 * 4 + 1  # last released credit grade
+REVIEW = ORIGIN + 1
 
 
 def _opening(firm: dict) -> int | None:
@@ -43,8 +44,6 @@ def _cases(expanded: bool) -> dict:
     firms = sample["issuers"]
     peers = [f["name"] for f in firms[:12]]
     decisions = [d for d in archive["decisions"] if d["slot"] == "close" and d["origin"] >= 2023 * 4]
-    last_cutoff = max(d["cutoff"] for d in decisions)
-    listed = [f["name"] for f in firms if any(m["available"] <= last_cutoff for m in f["membership"])]
     markets = {"as_of": 2027 * 12 - 1, "horizons": [1, 3, 6, 12]}
     cases = {
         "regime/macro/volatility": {"train_rows": 96, "y.length": 188},
@@ -55,17 +54,16 @@ def _cases(expanded: bool) -> dict:
             "nowcast.target": "output",
         },
         "event_study/filings/2025H1": {"assets.0.issuer": peers[0], "assets.length": 3},
-        "forecast/credit/peers": {
-            "decisions.length": 1,
-            "decisions.0.cutoff": CUTOFF,
-            "decisions.0.horizons": list(range(11)),
-            "issuers": peers,
-            "scenarios.0.name": "downside",
+        "nowcast/credit/macro": {
+            "entity": "macro",
+            "cutoff": CUTOFF,
+            "first": REVIEW,
+            "last": REVIEW,
         },
-        "forecast/selection/forecasts": {
-            "issuers": listed,
-            "decisions.length": 12,
-            **{f"decisions.{i}.cutoff": d["cutoff"] for i, d in enumerate(decisions)},
+        "conditional_var/credit/macro": {
+            "current": REVIEW,
+            "end": REVIEW + 10,
+            "scenarios.0.name": "downside",
         },
         "penalized/Juniper Packaging/development/2022Q4": {
             "splits.as_of": 2022 * 4 + 3,
@@ -143,13 +141,6 @@ def _cases(expanded: bool) -> dict:
         raise ValueError("Review credit eligibility changes before updating the manifest")
     cohorts = {"peers": peers}
     if expanded:
-        cases["forecast/credit/expanded"] = {
-            "decisions.0.cutoff": CUTOFF,
-            "decisions.0.horizons": [0, 1],
-            "decisions.length": 1,
-            "scenarios.0.name": "downside",
-            "issuers": [name for name in issuers if name not in peers],
-        }
         cohorts["expanded"] = issuers
     for cohort, members in cohorts.items():
         window = {"as_of": ORIGIN + 4, "horizon": 4, "rows.0.origin": ORIGIN, "rows.length": len(members)}
@@ -168,11 +159,10 @@ def _mutations(calls: list[dict]) -> Iterator[tuple[str, list[dict]]]:
     yield "one-per-method", list({c["method"]: c for c in calls if c["method"] != "facility_path"}.values())
     yield "duplicate", [calls[1], *calls[1:]]
     yield "unknown-id", [{**calls[0], "id": calls[0]["id"] + "/unknown"}, *calls[1:]]
-    focus = next(c for c in calls if c["id"].endswith("/forecast/credit/peers"))
-    day = focus["args"][0]["decisions"][0]
-    day["cutoff"] -= 1
+    focus = next(c for c in calls if c["id"].endswith("/nowcast/credit/macro"))
+    focus["args"][0]["cutoff"] -= 1
     yield "earlier-cutoff", calls
-    day["cutoff"] += 1
+    focus["args"][0]["cutoff"] += 1
     base, stress = [
         next(c for c in calls if c["id"].endswith(f"/predict_survival/Juniper Packaging/{s}/borrower"))
         for s in ("base", "downside")
